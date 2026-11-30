@@ -45,15 +45,15 @@ function testArgsAndProfiles() {
     [["--plan", "--base", "staging"], /--base.*--local/],
     [["--plan", "--issue", "123x"], /positive issue number/],
   ]) throws(() => parseArgs(args), message);
-  deepStrictEqual(modelSettings("codex", "full"), { model: "gpt-6-astra", effort: "medium" });
-  deepStrictEqual(modelSettings("codex", "light"), { model: "gpt-6.1-sol", effort: "high" });
+  deepStrictEqual(modelSettings("codex", "full"), { model: "gpt-6.2-astra", effort: "medium" });
+  deepStrictEqual(modelSettings("codex", "light"), { model: "gpt-6.2-sol", effort: "high" });
   deepStrictEqual(modelSettings("opus", "full"), { model: "opus", effort: "high" });
   deepStrictEqual(modelSettings("opus", "light"), { model: "opus", effort: "medium" });
-  equal(displayModel("codex"), "Codex (gpt-6-astra, medium)");
+  equal(displayModel("codex"), "Codex (gpt-6.2-astra, medium)");
   equal(displayModel("opus"), "Claude Opus (high)");
-  equal(displayModel("codex", "light"), "Codex (gpt-6.1-sol, high)");
+  equal(displayModel("codex", "light"), "Codex (gpt-6.2-sol, high)");
   equal(displayModel("opus", "light"), "Claude Opus (medium)");
-  equal(modelLabel("codex", "light"), "Codex gpt-6.1-sol");
+  equal(modelLabel("codex", "light"), "Codex gpt-6.2-sol");
   equal(modelLabel("opus", "light"), "Claude Opus");
 }
 
@@ -111,10 +111,10 @@ function testReportsAndPriors(root) {
   ok(markdown.includes(`Reviewed head: \`${aggregate.headSha}\``));
   ok(markdown.includes(`Base: \`staging\` at \`${aggregate.baseSha}\``));
   match(markdown, /Round: 1/);
-  match(markdown, /Models: Codex \(gpt-6.1-sol, high\) \+ Claude Opus \(medium\) \(profile light\)/);
+  match(markdown, /Models: Codex \(gpt-6.2-sol, high\) \+ Claude Opus \(medium\) \(profile light\)/);
   const codexOnly = { ...aggregate, models: ["codex"] };
-  deepStrictEqual(buildReportJson(codexOnly).models, { codex: "gpt-6.1-sol" });
-  match(aggregateReport(codexOnly), /^Models: Codex \(gpt-6.1-sol, high\) \(profile light\)$/m);
+  deepStrictEqual(buildReportJson(codexOnly).models, { codex: "gpt-6.2-sol" });
+  match(aggregateReport(codexOnly), /^Models: Codex \(gpt-6.2-sol, high\) \(profile light\)$/m);
 
   const path = join(root, "prior.json");
   const load = () => loadPriors([path]);
@@ -185,7 +185,7 @@ function testPrompts(priors) {
   match(local, /Branch:\nName: feat\/example\nTitle: Example/);
   ok(!local.includes("Pull request:"));
   ok(!local.includes("Body:"));
-  match(local, /Reviewer: Codex gpt-6.1-sol/);
+  match(local, /Reviewer: Codex gpt-6.2-sol/);
 }
 
 async function testLocalGit(root) {
