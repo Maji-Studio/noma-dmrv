@@ -13,12 +13,13 @@ vi.mock("@/hooks/use-facility-context", () => ({
 }));
 vi.mock("@/hooks/use-entities", () => ({ useEntityById: () => ({ data: undefined }) }));
 const pickers = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+const dialogs = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/components/forms/entity-select", async () => ({
   useSelectDefault: (await vi.importActual<typeof import("@/components/forms/entity-select/use-select-default")>(
     "@/components/forms/entity-select/use-select-default",
   )).useSelectDefault,
   EntitySelect: (props: Record<string, unknown>) => { pickers.push(props); return null; },
-  StorageLocationQuickAddDialog: () => null,
+  StorageLocationQuickAddDialog: (props: Record<string, unknown>) => { dialogs.push(props); return null; },
   useQuickAddDialog: () => ({ isOpen: false, open: vi.fn(), close: vi.fn() }),
 }));
 const switches = vi.hoisted(() => ({ multiBinRuns: true }));
@@ -57,7 +58,7 @@ const savedRun = {
   biocharStorageLocationId: "44444444-4444-4444-8444-444444444444",
 } as unknown as ProductionRunWithRelations;
 
-afterEach(() => { cleanup(); pickers.length = 0; previewProps.length = 0; });
+afterEach(() => { cleanup(); pickers.length = 0; dialogs.length = 0; previewProps.length = 0; });
 
 describe("ProductionRunForm reactor picker", () => {
   it("links to creating a reactor at the run's facility", () => {
@@ -250,5 +251,59 @@ describe("ProductionRunForm Add source with several source bins switched off", (
     render(<ProductionRunForm onSubmit={vi.fn()} />);
     expect(screen.getByRole("button", { name: /Add source/ })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Remove source" })).toHaveLength(1);
+  });
+});
+
+describe("ProductionRunForm output section by status", () => {
+  const outputInputs = () => document.querySelectorAll('input[name="biocharOutputKg"], input[name="biocharMoisturePercent"]');
+
+  it("shows the Output section and requires it for Complete", () => {
+    render(<ProductionRunForm onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Complete" }));
+    expect(outputInputs()).toHaveLength(2);
+    expect(screen.getByText("Output")).toBeTruthy();
+  });
+
+  it("shows the Output section for Failed with the same required markers as Complete", () => {
+    render(<ProductionRunForm onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
+    expect(outputInputs()).toHaveLength(2);
+    expect(screen.getByText("Output")).toBeTruthy();
+    const bin = pickers.findLast((props) => props.entityType === "storageLocation") as { id: string };
+    for (const id of ["biocharOutputKg", "biocharMoisturePercent", bin.id]) {
+      expect(document.querySelector(`label[for="${id}"]`)?.textContent).toContain("Required");
+    }
+  });
+
+  it("filters the output bin by status and clears a bin picked for the other kind", async () => {
+    render(<ProductionRunForm onSubmit={vi.fn()} />);
+    const bin = () => pickers.findLast((props) => props.entityType === "storageLocation") as {
+      filterBy: Record<string, string>; value?: string; onChange: (id: string) => void;
+    };
+    fireEvent.click(screen.getByRole("radio", { name: "Complete" }));
+    expect(bin().filterBy).toMatchObject({ type: "biochar_bin", uncarbonized: "false" });
+    await act(async () => bin().onChange("44444444-4444-4444-8444-444444444444"));
+    expect(bin().value).toBe("44444444-4444-4444-8444-444444444444");
+    fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
+    expect(bin().filterBy).toMatchObject({ type: "biochar_bin", uncarbonized: "true" });
+    expect(bin().value).toBeUndefined();
+    expect(screen.getByText(/uncarbonized bin/)).toBeTruthy();
+  });
+
+  it("creates a tagged bin from quick-add only for a Failed run", () => {
+    render(<ProductionRunForm onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Complete" }));
+    expect(dialogs.at(-1)?.uncarbonized).toBe(false);
+    fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
+    expect(dialogs.at(-1)?.uncarbonized).toBe(true);
+  });
+
+  it("requires output to save a Failed run", async () => {
+    const onSubmit = vi.fn();
+    render(<ProductionRunForm productionRun={{ ...savedRun, status: "running", biocharOutputKg: null, biocharMoisturePercent: null, biocharStorageLocationId: null }} onSubmit={onSubmit} lock={OPEN_LOCK} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Failed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update production run" }));
+    await waitFor(() => expect(screen.getAllByText(/needs/).length).toBeGreaterThan(0));
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

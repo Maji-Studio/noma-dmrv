@@ -9,10 +9,12 @@ import {
   outputStockAllocations,
   outputStockRunAllocations,
   productionRuns,
+  storageLocations,
 } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { SafeError } from '@/lib/errors';
 import { and, eq, sql, notInArray } from "drizzle-orm";
+import { productionRunAddsStockSql } from "../production-run-output-stock";
 import { formatFacilityDateTime } from "@/lib/format-utils";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { isCountMovementSql } from "../output-stock-count";
@@ -39,7 +41,9 @@ export async function getProductionRunDependentProduct(
   };
   const [count] = await tx.select({ reason: binMovements.reason, at: binMovements.occurredAt }).from(binMovements)
     .innerJoin(productionRuns, and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.id, productionRunId), eq(productionRuns.biocharStorageLocationId, binMovements.storageLocationId)))
+    .innerJoin(storageLocations, and(eq(storageLocations.id, productionRuns.biocharStorageLocationId), eq(storageLocations.organizationId, ctx.organizationId)))
     .where(and(eq(binMovements.organizationId, ctx.organizationId), isCountMovementSql(),
+      productionRunAddsStockSql(),
       sql`(${productionRuns.endTime} is null or (${productionRuns.endTime} at time zone 'UTC') <= ${binMovements.occurredAt})`, sql`${productionRuns.createdAt} <= ${binMovements.createdAt}`)).limit(1);
   if (count) throw new SafeError(`Production stock is covered by count: ${count.reason} (${await at(count.at)}).`);
   const [effect] = await tx.select({ kind: binMovements.outputKind, reason: binMovements.reason, at: binMovements.occurredAt })
