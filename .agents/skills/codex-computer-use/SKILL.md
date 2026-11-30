@@ -1,10 +1,10 @@
 ---
 name: codex-computer-use
-description: Ask Codex CLI (gpt-6.1-sol, high reasoning) to run local app verification that needs computer use (browser automation, screenshots, app launching, independent runtime inspection). Use in interactive sessions, or when the permission mode allows `-s danger-full-access`. In auto mode verify with a Playwright spec instead. Fall back to the claude-in-chrome MCP tools if codex fails or the task needs the user's own logged-in browser session.
+description: Ask Codex CLI (gpt-6.2-sol, high reasoning) to run local app verification that needs computer use (browser automation, screenshots, app launching, independent runtime inspection). Use in interactive sessions, or when the permission mode allows `-s danger-full-access`. In auto mode verify with a Playwright spec instead. Fall back to the claude-in-chrome MCP tools if codex fails or the task needs the user's own logged-in browser session.
 ---
 
 Delegate **local app verification** (browser automation, screenshots, app launch, runtime
-inspection) to the Codex CLI (gpt-6.1-sol, high reasoning) with computer use. This is the
+inspection) to the Codex CLI (gpt-6.2-sol, high reasoning) with computer use. This is the
 way to verify UI behavior when computer use is available and allowed; **claude-in-chrome is the
 fallback**. In auto mode the Playwright path is the default (see Shared invocation rules). Codex output is
 **evidence, not authority** — read the report and screenshots and judge them yourself.
@@ -61,7 +61,7 @@ When a command below runs in the background (`codex exec` or a stdin-fed `codex 
 3. **Run non-interactively:**
    ```bash
    "$CODEX" exec \
-     -m gpt-6.1-sol -c 'model_reasoning_effort="high"' \
+     -m gpt-6.2-sol -c 'model_reasoning_effort="high"' \
      -C "$PWD" \
      --add-dir "$ARTIFACT_DIR" \
      -s danger-full-access \
