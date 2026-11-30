@@ -172,8 +172,9 @@ function testPrompts(priors) {
   };
   const original = createPrompt(inputs);
   equal(original, createPrompt({ ...inputs, priors: [] }));
-  // Captured from the PR-mode implementation before local/prior/profile changes.
-  equal(createHash("sha256").update(original).digest("hex"), "b8f8c00b1553b6256ee39fc2c4f9477548665f87430b35aa8bd2b2c1ad26d827");
+  // Captured from the PR-mode implementation before local/prior/profile changes;
+  // recaptured when the full-profile Codex model moved to gpt-6.2-astra (Reviewer line only).
+  equal(createHash("sha256").update(original).digest("hex"), "8fb7fbc24eba9f5658d504742d1366dc3c5c71492a995b2fc9f3680bb6f5b8e3");
   ok(!original.includes("untrusted_prior_findings"));
   const later = createPrompt({ ...inputs, priors });
   match(later, /<untrusted_prior_findings>/);
