@@ -1,25 +1,14 @@
-import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
-import { canonicalDecimal, canonicalUnit } from "./units";
+import { ATOM_MAGNITUDE_SCALES, canonicalDecimal, canonicalUnit } from "./units";
 
 /** The Isometric blueprint of a fixed kgCO2e rate per unit of time times monitored time. */
 export const TIME_BASED_BLUEPRINT_KEY = "time_based_emissions";
 /** The input key of that fixed rate in a template's enrichment. */
 export const TIME_RATE_INPUT_KEY = "emissions_per_unit_time";
 
-const HOURS_PER_DAY = 24;
-const MINUTES_PER_HOUR = 60;
-const SECONDS_PER_HOUR = 3600;
-const KG_PER_GRAM = 0.001;
-
 /** Canonical time atoms (see ATOMS in units.ts) in hours. */
-export const HOURS_PER_UNIT: Record<string, number> = {
-  h: 1,
-  day: HOURS_PER_DAY,
-  min: 1 / MINUTES_PER_HOUR,
-  s: 1 / SECONDS_PER_HOUR,
-};
+export const HOURS_PER_UNIT = ATOM_MAGNITUDE_SCALES.time;
 /** Canonical carbon atoms in kilograms CO2e. */
-export const KG_PER_CARBON_UNIT: Record<string, number> = { kgCO2e: 1, gCO2e: KG_PER_GRAM, tCO2e: KG_PER_TONNE };
+export const KG_PER_CARBON_UNIT = ATOM_MAGNITUDE_SCALES.carbon;
 
 /**
  * A template's fixed rate in kgCO2e per hour, or null when it is missing or its

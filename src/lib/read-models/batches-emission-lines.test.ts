@@ -58,6 +58,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   assert(ready.status === "ready");
   expect(ready.storedEntries).toEqual([]);
   expect(ready.lines.map(line => line.componentId)).toEqual(["electricity"]);
+  expect(ready.lines[0].co2eFactor).toBeNull();
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
@@ -123,6 +124,26 @@ it("derives different template pins independently", async () => {
   const results = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", removalTemplateId: "other-template" }]);
   expect(results.get("ready")).toMatchObject({ status: "ready", lines: [expect.objectContaining({ componentId: "electricity" })] });
   expect(results.get("sibling")).toEqual({ status: "ready", lines: [], storedEntries: [] });
+});
+
+it("exposes the factor from each batch's own template enrichment", async () => {
+  const first = structuredClone(observation);
+  first.definition.groups[0].components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "datapoint",
+  });
+  first.enrichment.electricity.intensity = { unit: "gCO2e / kWh", fixedValue: "500.0" };
+  const second = structuredClone(first);
+  second.id = "other-observation";
+  second.externalTemplateId = "other-template";
+  second.enrichment.electricity.intensity = { unit: "kgCO2e / MWh", fixedValue: 800 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([first, second] as never);
+  const result = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", removalTemplateId: second.externalTemplateId }]);
+  expect(result.get("ready")).toMatchObject({ status: "ready", lines: [{ timeEmission: null, co2eFactor: {
+    magnitude: "500.0", unit: "gCO2e / kWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.5,
+  } }] });
+  expect(result.get("sibling")).toMatchObject({ status: "ready", lines: [{ timeEmission: null, co2eFactor: {
+    magnitude: "800", unit: "kgCO2e / MWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.8,
+  } }] });
 });
 
 it("avoids all reads for an empty set", async () => {
