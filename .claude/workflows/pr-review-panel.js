@@ -18,6 +18,10 @@ const base = input.base ?? 'staging'
 const context = input.context ?? ''
 if (!pr || !head) throw new Error('args must include {pr, head}; optional {base, context}')
 
+// Keep in step with meta.description, which must stay a pure literal.
+const CODEX_MODEL = 'gpt-6.2-astra'
+const CODEX_EFFORT = 'medium'
+
 const FINDINGS_SCHEMA = {
   type: 'object',
   required: ['summary', 'findings'],
@@ -82,7 +86,7 @@ phase('Review')
 const [codexReview, claudeReview] = await parallel([
   () =>
     agent(
-      `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m gpt-6.2-astra -c 'model_reasoning_effort="medium"': PR reviews run on gpt-6.2-astra, not the skill's gpt-6.2-sol default. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
+      `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m ${CODEX_MODEL} -c 'model_reasoning_effort="${CODEX_EFFORT}"': PR reviews run on gpt-6.2-astra, not the skill's gpt-6.2-sol default. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
 ${target}
 ${context ? `Task context to include in the codex prompt: ${context}` : ''}
 Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. When the report arrives, translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If codex is unavailable or errors after one retry, return findings: [] and explain in summary.`,
@@ -101,7 +105,7 @@ Report findings only — no praise, no summary padding. Every finding needs a co
 
 const raw = []
 for (const [source, review] of [
-  ['gpt-6.2-astra', codexReview],
+  [CODEX_MODEL, codexReview],
   ['claude-opus', claudeReview],
 ]) {
   for (const f of review?.findings ?? []) raw.push({ ...f, source })
