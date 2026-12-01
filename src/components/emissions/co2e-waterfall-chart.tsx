@@ -176,7 +176,8 @@ interface Co2eWaterfallChartProps {
   activeKey: string | null;
   pinnedKey: string | null;
   onHover: (key: string | null) => void;
-  onSelect: (key: string) => void;
+  /** `viaKeyboard` is true when Enter or Space activated the column (a click event with no pointer detail). */
+  onSelect: (key: string, viaKeyboard: boolean) => void;
   ariaLabel: string;
 }
 
@@ -322,7 +323,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           onPointerLeave={() => onHover(null)}
           onFocus={() => onHover(column.key)}
           onBlur={() => onHover(null)}
-          onClick={() => onSelect(column.key)}
+          onClick={(event) => onSelect(column.key, event.detail === 0)}
         />
       ))}
     </div>

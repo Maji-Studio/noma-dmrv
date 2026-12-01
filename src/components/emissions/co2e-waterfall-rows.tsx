@@ -31,7 +31,7 @@ interface Co2eWaterfallRowsProps {
   model: Co2eChartModel;
   groupLabels: ReadonlyMap<string, string>;
   activeKey: string | null;
-  onSelect: (key: string) => void;
+  onSelect: (key: string, viaKeyboard: boolean) => void;
   renderDetail?: (column: Co2eColumn) => ReactNode;
   ariaLabel: string;
 }
@@ -58,7 +58,7 @@ export function Co2eWaterfallRows({ model, groupLabels, activeKey, onSelect, ren
           className={cn("grid min-h-44 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-8 gap-y-6 px-8 py-10 text-left", !active && "hover:bg-[var(--clr-dark-purple-1)]")}
           aria-pressed={active}
           aria-label={`${column.label}: ${column.value}`}
-          onClick={() => onSelect(column.key)}
+          onClick={(event) => onSelect(column.key, event.detail === 0)}
         >
           <span className="body-small flex min-w-0 items-center gap-8" style={{ color: lit ? LIT_INK : "var(--color-text-primary)" }}>
             <ColumnIcon column={column} size={18} className="shrink-0" />

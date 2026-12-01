@@ -79,9 +79,14 @@ interface BatchEmissionsProps {
   co2eStored?: Co2eStored;
 }
 
-/** Scrolls to a row once React has drawn the change that reveals it. */
-function scrollToRow(id: string, block: ScrollLogicalPosition = "start") {
-  requestAnimationFrame(() => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block }), 0));
+/** Scrolls to a row once React has drawn the change that reveals it; `focusTrigger` also moves focus to the row's accordion button. */
+function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTrigger = false) {
+  requestAnimationFrame(() => setTimeout(() => {
+    const row = document.getElementById(id);
+    row?.scrollIntoView({ behavior: "smooth", block });
+    // The scroll already runs; focusing must not start a second, instant one.
+    if (focusTrigger) row?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+  }, 0));
 }
 
 export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored }: BatchEmissionsProps) {
@@ -124,17 +129,18 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
       return next;
     });
   /** A chart step opens its line below: clear a filter that hides it, open it, scroll to it. */
-  const openLine = (componentId: string) => {
+  const openLine = (componentId: string, focusTrigger = false) => {
     const line = lines.find((candidate) => candidate.componentId === componentId);
     if (!line) return;
     if (!lineMatches(line, filter)) setFilter(null);
     setExpandedLine(line, true);
-    scrollToRow(lineRowId(componentId));
+    scrollToRow(lineRowId(componentId), "start", focusTrigger);
   };
   /** A step narrows the list to its template group and opens its line; the stored or net column, or the step again, shows every group. */
-  const selectStep = (next: Co2eSelection | null) => {
+  const selectStep = (next: Co2eSelection | null, { viaKeyboard = false }: { viaKeyboard?: boolean } = {}) => {
     setSelection(next);
-    if (next?.groupKey) openLine(next.key);
+    // A keyboard press moves focus with the opened component; a pointer click leaves it where it is.
+    if (next?.groupKey) openLine(next.key, viaKeyboard);
   };
   const toggleLine = (line: EmissionLine) => {
     const open = !expanded.has(line.componentId);

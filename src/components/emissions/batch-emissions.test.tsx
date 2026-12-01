@@ -37,19 +37,23 @@ vi.mock("./batch-emissions-pager", () => ({ BatchEmissionsPager: () => <nav aria
 vi.mock("./batch-emissions-toolbar", () => ({ BatchKpiStrip: () => null, LineToolbar: () => null, lineChipLabel: () => null }));
 vi.mock("./emission-entry-form-panel", () => ({ EmissionEntryFormPanel: () => null }));
 // The list itself is covered by emission-line-list.test.tsx; here each row offers a Delete and shows its Undo bar.
-vi.mock("./emission-line-list", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./emission-line-list")>()),
+vi.mock("./emission-line-list", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./emission-line-list")>();
+  return {
+  ...original,
   EmissionLineList: ({ lines, actions, undo }: { lines: EmissionLine[]; actions: LineActions; undo: RowUndo | null }) => (
     <ul aria-label="Components">
       {lines.map((line) => (
-        <li key={line.componentId} aria-label={line.displayName}>
+        <li key={line.componentId} id={original.lineRowId(line.componentId)} aria-label={line.displayName}>
+          <button type="button" aria-expanded={false} aria-label={`${line.displayName} row`} />
           <button type="button" onClick={() => actions.deleteEntry(line, line.entries[0])}>Delete</button>
           {undo?.componentId === line.componentId && undo.bar}
         </li>
       ))}
     </ul>
   ),
-}));
+  };
+});
 
 import { BatchEmissions } from "./batch-emissions";
 
@@ -92,6 +96,26 @@ describe("BatchEmissions waterfall selection", () => {
     render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: null, gap: null }} />);
     fireEvent.click(screen.getByRole("button", { name: "Metered electricity: 78.4 kg" }));
     expect(screen.getByText("78.4 kg CO₂e", { exact: true })).toBeTruthy();
+  });
+
+  it("moves focus to the opened component's trigger after a keyboard press, not after a pointer click", async () => {
+    // Let the scroll and focus timers an earlier test's click scheduled run out first.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    mocks.width = 1000;
+    mocks.lines = [makeLine({
+      displayName: "Metered electricity", total: { magnitude: "98", unit: "kWh" },
+      co2eFactor: { magnitude: "0.8", unit: "kgCO2e / kWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.8 },
+    })];
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
+    const step = screen.getByRole("button", { name: /^Metered electricity:/ });
+    // A pointer click reports detail 1: focus stays where it is.
+    fireEvent.click(step, { detail: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Metered electricity row" }));
+    fireEvent.click(step, { detail: 1 });
+    // Enter fires a click with no pointer detail.
+    fireEvent.click(step, { detail: 0 });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Metered electricity row" })));
   });
 
   it("shows all groups when the selected step disappears after a delete", async () => {
