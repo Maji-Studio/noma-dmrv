@@ -87,6 +87,13 @@ describe("BatchEmissions waterfall selection", () => {
     expect(within(balance).queryByText("0")).toBeNull();
   });
 
+  it("says what fills the empty panel, in the words Traceability uses", () => {
+    mocks.lines = [];
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
+    expect(screen.getByText("Record activity or a manual entry below to see this credit batch's CO₂e.")).toBeTruthy();
+    expect(screen.queryByText("There is no net preview yet.")).toBeNull();
+  });
+
   it("keeps a selected component's caption positive without CO₂e stored", () => {
     mocks.width = 1000;
     mocks.lines = [makeLine({

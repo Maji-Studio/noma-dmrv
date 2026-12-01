@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
-import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
+import { NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
 import { lineActivityText, recordsSourceText, stepManualEntriesText } from "@/components/emissions/emission-line-display";
@@ -149,7 +149,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   }
   if (lines.isError || batch.isError) return empty("CO₂e could not be loaded", "Open Emissions to see the components, or reload this page.", openEmissions);
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.countedLines === 0) return empty("No emissions recorded yet", "Record activity or a manual entry on the Emissions tab to see this credit batch's CO₂e.", openEmissions);
+  if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription("on the Emissions tab"), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
   if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions);

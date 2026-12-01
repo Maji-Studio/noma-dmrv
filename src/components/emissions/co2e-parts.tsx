@@ -96,13 +96,18 @@ export function useCo2eFocus(initial: string | null = null) {
   };
 }
 
+/** What fills the empty CO₂e view, in one wording for both surfaces; `where` says where the Emissions tab is from the reader's spot. */
+export function noEmissionsDescription(where: "below" | "on the Emissions tab"): string {
+  return `Record activity or a manual entry ${where} to see this credit batch's CO₂e.`;
+}
+
 /** No component holds activity yet: the key numbers above show CO₂e stored or its gap, so this only says why there is no net. */
 export function NoEmissionsYet() {
   return (
     <EmptyState
       icon={<ChartBarIcon size={EMPTY_ICON_SIZE} weight="thin" />}
       title="No emissions recorded yet"
-      description="There is no net preview yet."
+      description={noEmissionsDescription("below")}
       padding="sm"
     />
   );
