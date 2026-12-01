@@ -42,6 +42,10 @@ export interface Co2eLineStep {
   /** The line's CO₂e preview, or null when recorded activity cannot be previewed. */
   kg: number | null;
   incomplete: boolean;
+  /** Why the amount is a floor: records without a reading. */
+  missingReading: boolean;
+  /** Why the amount is a floor: a manual entry waits for confirmation. */
+  awaitingConfirmation: boolean;
 }
 
 export interface Co2eGroupStep {
@@ -50,6 +54,8 @@ export interface Co2eGroupStep {
   /** Sum of the group's previewed lines. */
   kg: number;
   incomplete: boolean;
+  missingReading: boolean;
+  awaitingConfirmation: boolean;
   /** Lines with a preview, in template order. */
   lines: Co2eLineStep[];
   /** Lines with recorded activity and no preview. */
@@ -68,25 +74,44 @@ export interface Co2eBalance {
   notInPreviewCount: number;
   /** Previewed lines with a known amount and readings or entries still outstanding. */
   incompleteCount: number;
+  /** Of those, the lines with records without a reading, and the lines with a manual entry awaiting confirmation (a line can be both). */
+  missingReadingCount: number;
+  awaitingConfirmationCount: number;
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
   /** True when a recorded line has an incomplete or missing preview: the net can only be lower. */
   netIsUpperBound: boolean;
 }
 
+/** Why a previewed line's amount is only a floor; mirrors the floor rule in `sumBatchCo2ePreview`. */
+function floorReasons(line: EmissionLine, incomplete: boolean): { missingReading: boolean; awaitingConfirmation: boolean } {
+  if (!incomplete) return { missingReading: false, awaitingConfirmation: false };
+  const awaitingConfirmation = line.state === "needsReview" && line.entries.some((entry) => entry.kind === "value" && !entry.counts);
+  const unread = !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count));
+  // A floor with no other reason still comes from its records.
+  return { missingReading: unread || !awaitingConfirmation, awaitingConfirmation };
+}
+
 export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
   const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
+  let missingReadingCount = 0;
+  let awaitingConfirmationCount = 0;
   for (const line of lines) {
     if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
     const incomplete = incompleteIds.has(line.componentId);
     // A complete zero needs no step. Keep a recorded zero when it is only a floor.
     if (kg === 0 && !incomplete) continue;
-    const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, incomplete: false, lines: [], notInPreview: [] };
-    const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete };
+    const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, incomplete: false, missingReading: false, awaitingConfirmation: false, lines: [], notInPreview: [] };
+    const reasons = floorReasons(line, incomplete);
+    const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
+    group.missingReading ||= reasons.missingReading;
+    group.awaitingConfirmation ||= reasons.awaitingConfirmation;
+    if (reasons.missingReading) missingReadingCount++;
+    if (reasons.awaitingConfirmation) awaitingConfirmationCount++;
     if (kg === null) group.notInPreview.push(step);
     else {
       group.lines.push(step);
@@ -106,13 +131,23 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     countedLines: sum.countedLines,
     notInPreviewCount: sum.missing.length,
     incompleteCount: sum.incomplete.length,
+    missingReadingCount,
+    awaitingConfirmationCount,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
     netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
   };
 }
 
+/** A group's amount is a floor when a line has records without a reading or a component is left out of the preview. */
+export function groupIsPartial(group: Pick<Co2eGroupStep, "incomplete" | "notInPreview">): boolean {
+  return group.incomplete || group.notInPreview.length > 0;
+}
+
 export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
-  return step.incomplete ? "Some records have no reading, so this is a partial amount." : null;
+  if (!step.incomplete) return null;
+  if (step.missingReading && step.awaitingConfirmation) return "Some records have no reading and a manual entry awaits confirmation, so this is a partial amount.";
+  if (step.awaitingConfirmation) return "A manual entry awaits confirmation, so this is a partial amount.";
+  return "Some records have no reading, so this is a partial amount.";
 }
 
 type Co2eBound = "lower" | "upper";
@@ -238,7 +273,10 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   if (emissions === null) return null;
   const reasons = [
     balance.notInPreviewCount ? `${componentsHave(balance.notInPreviewCount)} no preview` : null,
-    balance.incompleteCount ? `${componentsHave(balance.incompleteCount, { first: balance.notInPreviewCount === 0 })} records without a reading` : null,
+    balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: balance.notInPreviewCount === 0 })} records without a reading` : null,
+    balance.awaitingConfirmationCount
+      ? `${componentsHave(balance.awaitingConfirmationCount, { first: balance.notInPreviewCount === 0 && balance.missingReadingCount === 0 })} ${balance.awaitingConfirmationCount === 1 ? "a manual entry" : "manual entries"} awaiting confirmation`
+      : null,
   ].filter((reason) => reason !== null);
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";

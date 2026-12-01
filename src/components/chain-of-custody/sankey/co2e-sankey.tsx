@@ -14,7 +14,7 @@ import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { EmptyState } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
-import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -71,7 +71,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
               <span>{group.label}</span>
               {/* A group with no previewed line says "not in preview" once, in the figure cell. */}
               <span className="text-[var(--color-text-tertiary)]">{group.lines.length && group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
-              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance, { partial: group.incomplete }) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
+              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance, { partial: groupIsPartial(group) }) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
               <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
             </button>
           </li>

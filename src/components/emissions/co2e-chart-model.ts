@@ -8,7 +8,7 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, groupIsPartial, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote } from "./co2e-balance-model";
 import { lineActivityText } from "./emission-line-display";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
@@ -49,7 +49,7 @@ export interface Co2eChartModel {
 /** Detail for the selected column, shared by the chart and the rows. */
 export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
   if (column.kind === "start") return "Carbon stored in the biochar this credit batch applied, before emissions.";
-  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or records without a reading, so the net can only be lower" : ""}.`;
+  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or only a partial amount, so the net can only be lower" : ""}.`;
   if (column.kind === "total") return "Every previewed component added up.";
 
   const [step] = column.lines;
@@ -117,7 +117,7 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   for (const group of balance.groups) {
     for (const step of group.lines) {
       const [top, bottom] = descending ? [level, level - (step.kg ?? 0)] : [level + (step.kg ?? 0), level];
-      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true }), lines: [step], icon: iconOf(step), incomplete: step.incomplete });
+      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true, partial: step.incomplete }), lines: [step], icon: iconOf(step), incomplete: step.incomplete });
       level = descending ? bottom : top;
     }
     for (const step of group.notInPreview) {
@@ -139,8 +139,9 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
     const [top, bottom] = descending ? [level, level - group.kg] : [level + group.kg, level];
     const all = [...group.lines, ...group.notInPreview];
     const kind = group.lines.length ? "step" : "gap";
-    const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : `${co2eContributionText(group.kg, balance, { short: true })}${group.notInPreview.length ? " +" : ""}`;
-    columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group", incomplete: group.incomplete });
+    const partial = groupIsPartial(group);
+    const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : co2eContributionText(group.kg, balance, { short: true, partial });
+    columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group", incomplete: partial });
     level = descending ? bottom : top;
   }
   return closeColumns(balance, columns);

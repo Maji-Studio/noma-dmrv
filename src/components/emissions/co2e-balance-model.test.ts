@@ -134,6 +134,27 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(balance)).toMatch(/One component has no preview and 1 component has records without a reading, so the net can only be lower\.$/);
   });
 
+  it("names a manual entry awaiting confirmation, not a missing reading, when every reading is present", () => {
+    const awaiting = makeLine({ ...power, state: "needsReview", entries: [makeEntry({ counts: false })] });
+    const balance = buildCo2eBalance([awaiting], { tonnes: 4, gap: null });
+    expect(balance).toMatchObject({ incompleteCount: 1, missingReadingCount: 0, awaitingConfirmationCount: 1 });
+    const sentence = balanceSentence(balance);
+    expect(sentence).toMatch(/One component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
+    expect(sentence).not.toContain("without a reading");
+    expect(stepNote(balance.groups[0].lines[0])).toBe("A manual entry awaits confirmation, so this is a partial amount.");
+  });
+
+  it("names each reason only when it applies and both when a line has both", () => {
+    const figure = { magnitude: "20", unit: "kWh" };
+    const both = makeLine({
+      ...power, total: figure, automaticFigure: figure, state: "needsReview", entries: [makeEntry({ counts: false })],
+      records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true },
+    });
+    const balance = buildCo2eBalance([both], { tonnes: 4, gap: null });
+    expect(balanceSentence(balance)).toMatch(/One component has records without a reading and 1 component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
+    expect(stepNote(balance.groups[0])).toBe("Some records have no reading and a manual entry awaits confirmation, so this is a partial amount.");
+  });
+
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
     const sequestration = makeLine({
       componentId: "sequestration", state: "filled",
@@ -299,6 +320,30 @@ describe("buildChartModel", () => {
     expect(model.columns.map((column) => [column.key, column.kind])).toEqual([["stored", "start"], ["diesel", "step"], ["ch4", "gap"], ["net", "end"]]);
     expect(model.columns.at(-1)?.value).toBe("≤ 3.73 t");
     expect(model.columns.find((column) => column.key === "ch4")?.value).toBe("Not in preview");
+  });
+
+  it("says at least on a step with records without a reading, in its label and accessible value", () => {
+    const figure = { magnitude: "200", unit: "kWh" };
+    const partialPower = makeLine({ ...power, automaticFigure: figure, records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true } });
+    const balance = buildCo2eBalance([diesel, partialPower], { tonnes: 4, gap: null });
+    const columns = buildChartModel(balance, { perGroup: false, breakAxis: false }).columns;
+    expect(columns.find((column) => column.key === "diesel")?.value).toBe("−270 kg");
+    expect(columns.find((column) => column.key === "power")?.value).toBe("at least 100 kg");
+  });
+
+  it("rounds a partial step's label down, never up", () => {
+    // 0.399 kWh at 0.5 kg per kWh is 0.1995 kg: the nearest tenth is 0.2, the floor is 0.1.
+    const figure = { magnitude: "0.399", unit: "kWh" };
+    const floor = makeLine({ ...power, total: figure, automaticFigure: figure, records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true } });
+    const model = buildChartModel(buildCo2eBalance([floor], { tonnes: 4, gap: null }), { perGroup: false, breakAxis: false });
+    expect(model.columns.find((column) => column.key === "power")?.value).toBe("at least 0.1 kg");
+  });
+
+  it("uses the same words, not a trailing plus, for a group with a component left out", () => {
+    const leftOut = makeLine({ ...direct, componentId: "leftout", groupKey: "pyrolysis", groupName: "Pyrolysis" } as never);
+    const together = buildChartModel(buildCo2eBalance([diesel, leftOut], { tonnes: 4, gap: null }), { perGroup: true, breakAxis: false });
+    expect(together.columns.find((column) => column.key === "group:pyrolysis")?.value).toBe("at least 270 kg");
+    expect(together.columns.find((column) => column.key === "group:pyrolysis")?.value).not.toContain("+");
   });
 
   it("uses the same wording for a group without a preview", () => {
