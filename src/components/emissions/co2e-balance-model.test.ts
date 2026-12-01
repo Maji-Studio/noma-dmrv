@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, emissionsText, shareOfStored } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored } from "./co2e-balance-model";
 import { buildChartModel, niceStep, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
@@ -246,5 +246,17 @@ describe("buildChartModel", () => {
     const model = buildChartModel(buildCo2eBalance([diesel, power], { tonnes: null, gap: null }), { perGroup: true, breakAxis: true });
     expect(model.columns.map((column) => [column.kind, column.bottom, column.top])).toEqual([["step", 0, 370], ["total", 0, 370]]);
     expect(model.broken).toBe(false);
+  });
+
+  it("ends the floor sentence on higher emissions when there is no stored figure", () => {
+    const balance = buildCo2eBalance([diesel, direct], { tonnes: null, gap: null });
+    expect(balanceSentence(balance)).toBe("1 component with a preview. One component has no preview, so emissions could be higher.");
+  });
+
+  it("gives each line without a preview only the reason the line knows", () => {
+    const margin = { contract: { automaticSource: "safety-margin" }, co2eFactor: litres } as never;
+    expect(notInPreviewReason(margin)).toMatch(/^The tab shows the produced dry mass, and Isometric applies the factor to the applied mass/);
+    expect(notInPreviewReason({ contract: undefined, co2eFactor: litres } as never)).toBe("The activity could not be converted using the template's factor.");
+    expect(notInPreviewReason({ contract: undefined, co2eFactor: null } as never)).toBe("Not in preview.");
   });
 });

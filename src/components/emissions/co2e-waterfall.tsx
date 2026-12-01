@@ -12,12 +12,12 @@ import { useState } from "react";
 import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { cn } from "@/lib/utils";
-import { co2eContributionText, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
+import { co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "./co2e-chart-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
-import { lineTotalText } from "./emission-line-display";
+import { lineActivityText } from "./emission-line-display";
 
 // The chart wrapper uses px-16 on both sides.
 const CHART_INSET_X = 32;
@@ -29,7 +29,9 @@ export interface Co2eSelection {
   groupKey: string | null;
 }
 
-const CAPTION_ROW = "flex min-h-44 items-center px-16 py-12";
+// The caption's height is reserved under the chart at rest, so hovering never moves the page.
+const CAPTION_RESERVE = "min-h-44";
+const CAPTION_ROW = "flex min-h-44 items-center px-16 py-12 [border-top:var(--row-divider)]";
 
 /** What the caption row says about a column. */
 function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string; detail: string } {
@@ -38,11 +40,9 @@ function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string
   if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or records without a reading, so the net can only be lower" : ""}.` };
   if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
   const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
-  const activity = step ? lineTotalText(step.line) ?? "" : "";
+  const activity = step ? lineActivityText(step.line) ?? "" : "";
   if (column.kind === "gap") {
-    const reason = step?.line.co2eFactor
-      ? "The activity could not be converted using the template's factor."
-      : "No single fixed factor on the template, so it is not in the preview.";
+    const reason = step ? notInPreviewReason(step.line) : `${NOT_IN_PREVIEW_LABEL}.`;
     return { title: column.label, detail: `${group}. ${activity ? `${activity}. ` : ""}${reason}` };
   }
   const share = shareOfStored(column.kg, balance.storedKg);
@@ -50,8 +50,8 @@ function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string
 }
 
 function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: Co2eBalance }) {
-  // At rest the row stays empty but keeps its height, so hovering never moves the page.
-  if (!column) return <div className={CAPTION_ROW} aria-live="polite" />;
+  // At rest nothing is drawn: no divider, only the reserved height.
+  if (!column) return <div className={CAPTION_RESERVE} aria-live="polite" />;
   const { title, detail } = captionParts(column, balance);
   return (
     <div className={cn(CAPTION_ROW, "flex-wrap gap-x-16 gap-y-4")} aria-live="polite">
@@ -94,7 +94,14 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
       </div>
       {rows ? (
         <div className="px-8 pb-12">
-          <Co2eWaterfallRows model={model} groupLabels={groupLabels} activeKey={selectedKey} onSelect={select} ariaLabel="CO₂e waterfall" />
+          <Co2eWaterfallRows
+            model={model}
+            groupLabels={groupLabels}
+            activeKey={selectedKey}
+            onSelect={select}
+            renderDetail={(column) => <p className={cn("body-small", MUTED)}>{captionParts(column, balance).detail}</p>}
+            ariaLabel="CO₂e waterfall"
+          />
         </div>
       ) : (
         <>
@@ -111,9 +118,7 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
               ariaLabel="CO₂e waterfall: CO₂e stored, each component, net removal"
             />
           </div>
-          <div className="[border-top:var(--row-divider)]">
-            <CaptionRow column={active} balance={balance} />
-          </div>
+          <CaptionRow column={active} balance={balance} />
         </>
       )}
     </section>

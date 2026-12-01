@@ -11,12 +11,14 @@ const state = vi.hoisted(() => ({
   preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[] },
   lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
+  tab: "overview" as string,
   useLines: vi.fn(),
 }));
 
 vi.mock("next/link", () => ({ default: ({ children }: { children: unknown }) => <a>{children as never}</a> }));
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
+    tab: state.tab,
     batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, removalTemplateId: state.removalTemplateId },
     pageModel: undefined,
     pageModelError: null,
@@ -35,6 +37,7 @@ vi.mock("@/hooks/use-emission-entries", async (importOriginal) => ({
 describe("CreditBatchKeyNumbers", () => {
   beforeEach(() => {
     state.removalTemplateId = "template-1";
+    state.tab = "overview";
     state.useLines.mockReset().mockImplementation((scope) => scope ? state.lines : {});
     state.preview = null;
     state.lines = { data: undefined };
@@ -57,6 +60,15 @@ describe("CreditBatchKeyNumbers", () => {
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("Before project emissions");
     expect(html).toContain("3.73 t after emissions (preview)");
+  });
+
+  it("leaves the net line to the headline on the Emissions tab", () => {
+    state.tab = "emissions";
+    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.lines = { data: [diesel] };
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).toContain("CO₂e stored");
+    expect(html).not.toContain("after emissions (preview)");
   });
 
   it("disables the emissions read when the batch has no Removal template", () => {

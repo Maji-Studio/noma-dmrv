@@ -3,8 +3,9 @@
 /**
  * The second line of the CO₂e stored key number (#1723): the net preview, or
  * the emissions alone when there is no stored figure, linking to the Emissions
- * tab. Nothing while the lines load or fail, without a Removal template, and
- * before any component has a preview.
+ * tab. Nothing on the Emissions tab itself (its headline says it), while the
+ * lines load or fail, without a Removal template, and before any component has
+ * a preview.
  */
 import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
@@ -16,16 +17,18 @@ import { useCreditBatchPage } from "./credit-batch-page-context";
 import { FOCUS_RING } from "./credit-batch-page-parts";
 
 export function CreditBatchNetPreview() {
-  const { batch } = useCreditBatchPage();
-  const lines = useBatchEmissionLines(batch.removalTemplateId === null ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
-  if (lines.isError || !lines.data) return null;
+  const { batch, tab } = useCreditBatchPage();
+  // The Emissions tab shows the net in its own headline.
+  const onEmissionsTab = tab === "emissions";
+  const lines = useBatchEmissionLines(batch.removalTemplateId === null || onEmissionsTab ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
+  if (onEmissionsTab || lines.isError || !lines.data) return null;
   const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch));
   const text = netPreviewLine(balance);
   if (!text) return null;
   return (
     <Link
       href={recordHref("creditBatch", batch.id, { facilityId: batch.facilityId, tab: "emissions" })}
-      className={cn("inline-flex min-h-44 items-center gap-4 text-left body-caption text-[var(--color-text-secondary)] underline-offset-2 hover:underline sm:min-h-0", FOCUS_RING)}
+      className={cn("inline-flex min-h-44 items-center gap-4 text-left body-small font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:underline sm:min-h-0", FOCUS_RING)}
     >
       {text}
       <ArrowRightIcon size={14} aria-hidden />

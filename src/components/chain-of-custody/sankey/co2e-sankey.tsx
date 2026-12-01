@@ -13,7 +13,8 @@
 import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { EmptyState } from "@/components/ui";
-import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { buttonVariants } from "@/components/ui/button";
+import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -32,6 +33,7 @@ import type { WaterfallItem } from "./waterfall-model";
 import { useMeasuredWidth } from "./waterfall-parts";
 
 const PLOT_HEIGHT_PX = 168;
+const STORED_KEY = "stored";
 const NO_TEMPLATE_TITLE = "No Removal template set";
 /** The chart's column of the 3fr / 9fr grid below, and the gap between its columns. */
 const CHART_GRID_GAP_PX = 48;
@@ -44,7 +46,7 @@ function lineHref(batchId: string, facilityId: string, componentId: string): str
 }
 
 /** What stands behind a column: the applications behind CO₂e stored, a group's lines, the ledger behind the net. */
-function ColumnRecords({ column, balance, batchId, facilityId, applied }: { column: Co2eColumn; balance: Co2eBalance; batchId: string; facilityId: string; applied: WaterfallItem | null }) {
+function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect }: { column: Co2eColumn; balance: Co2eBalance; batchId: string; facilityId: string; applied: WaterfallItem | null; onSelect: (key: string) => void }) {
   if (column.kind === "start") {
     return applied ? <RecordRows item={applied} facilityId={facilityId} /> : null;
   }
@@ -53,7 +55,14 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
     return (
       <ul className="flex flex-col">
         {balance.storedKg !== null && (
-          <li className={cn(GROUP_ROW)}><span>CO₂e stored</span><span /><span className="tabular-nums">{co2eText(balance.storedKg)}</span><CaretRightIcon size={14} className="invisible" aria-hidden /></li>
+          <li>
+            <button type="button" onClick={() => onSelect(STORED_KEY)} className={cn(GROUP_ROW, "w-full text-left hover:bg-[var(--clr-dark-purple-1)]")}>
+              <span>CO₂e stored</span>
+              <span />
+              <span className="tabular-nums">{co2eText(balance.storedKg)}</span>
+              <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
+            </button>
+          </li>
         )}
         {balance.groups.map((group) => (
           <li key={group.key} className="border-t border-[var(--clr-dark-purple-10)]">
@@ -76,8 +85,8 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
           <Link href={lineHref(batchId, facilityId, step.componentId)} className={ROW}>
             <span className="flex min-w-0 flex-col">
               <span className="truncate font-medium">{step.label}</span>
-              <span className="truncate text-[var(--color-text-secondary)]">
-                {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null].filter(Boolean).join(" · ")}
+              <span className={cn("text-[var(--color-text-secondary)]", step.kg !== null && "truncate")}>
+                {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null, step.kg === null ? notInPreviewReason(step.line) : null].filter(Boolean).join(" · ")}
               </span>
             </span>
             <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance)}</span>
@@ -119,7 +128,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
           icon={<ChartBarIcon size={48} weight="thin" />}
           title={title}
           description={description}
-          action={<Link href={action.href} className="body-small font-medium underline underline-offset-4">{action.label}</Link>}
+          action={<Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link>}
         />
       </div>
     </div>
@@ -138,13 +147,16 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
   if (balance.countedLines === 0) return empty("No emissions recorded yet", "Record activity or a manual entry on the Emissions tab to see this credit batch's CO₂e.", openEmissions);
 
+  // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
+  if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions);
+
   const model = buildChartModel(balance, { perGroup: true, breakAxis: true });
   // Rows on a phone, and whenever the columns would sit too close for their value labels.
   const rows = width < ROWS_BELOW_PX || !chartFits(model, (width - CHART_GRID_GAP_PX) * CHART_GRID_SHARE);
   const selected = model.columns.find((column) => column.key === focus.pinned) ?? model.columns[model.columns.length - 1];
   const detail = (column: Co2eColumn) => (
     <div className="border-[1.5px] border-[var(--clr-dark-purple-20)] bg-[var(--paper)]">
-      <ColumnRecords column={column} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} />
+      <ColumnRecords column={column} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} onSelect={focus.pin} />
     </div>
   );
   return (
@@ -175,7 +187,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
             </div>
             <section className="border-[1.5px] border-[var(--clr-dark-purple-40)] bg-[var(--paper)]" aria-label={`Behind ${selected.label}`} aria-live="polite">
               <RecordsHeader column={selected} />
-              <div className="pt-8"><ColumnRecords column={selected} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} /></div>
+              <div className="pt-8"><ColumnRecords column={selected} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} onSelect={focus.pin} /></div>
             </section>
           </>
         )}

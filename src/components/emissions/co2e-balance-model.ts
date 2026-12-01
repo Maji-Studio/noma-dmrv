@@ -197,7 +197,23 @@ export function balanceSentence(balance: Co2eBalance): string | null {
     balance.notInPreviewCount ? `${componentsHave(balance.notInPreviewCount)} no preview` : null,
     balance.incompleteCount ? `${componentsHave(balance.incompleteCount, { first: balance.notInPreviewCount === 0 })} records without a reading` : null,
   ].filter((reason) => reason !== null);
-  const bound = reasons.length ? ` ${reasons.join(" and ")}, so the net can only be lower.` : "";
+  const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
+  const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;
   return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
+}
+
+/**
+ * Why a component sits in "Not in preview", from what the line itself knows.
+ * The safety margin is deliberately left out: the tab shows the produced dry
+ * mass, and Isometric applies its factor to the applied mass. A line with a
+ * factor whose activity could not be converted says so. Any other line gives
+ * no reason: the line does not say whether its factor is missing or unreadable.
+ */
+export function notInPreviewReason(line: Pick<EmissionLine, "co2eFactor" | "contract">): string {
+  if (line.contract?.automaticSource === "safety-margin") {
+    return "The tab shows the produced dry mass, and Isometric applies the factor to the applied mass, so it is not in the preview.";
+  }
+  if (line.co2eFactor) return "The activity could not be converted using the template's factor.";
+  return `${NOT_IN_PREVIEW_LABEL}.`;
 }

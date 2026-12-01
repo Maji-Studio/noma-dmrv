@@ -3,6 +3,7 @@
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr";
 import type { CreditBatchWithRelations } from "@/data-access/credit-batches";
 import { Button } from "@/components/ui/button";
+import { INLINE_HIT_AREA } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { BatchPicker } from "./batch-picker";
 import { RunPicker, type RunPickerOption } from "./run-picker";
@@ -171,7 +172,7 @@ export function TraceabilityHeader({
                 type="button"
                 aria-pressed={measure === value}
                 onClick={() => onMeasureChange(value)}
-                className={cn(SEGMENT_BUTTON_CLASS, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
+                className={cn(SEGMENT_BUTTON_CLASS, INLINE_HIT_AREA, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
               >
                 {value === "mass" ? "Mass" : "CO₂e"}
               </button>
