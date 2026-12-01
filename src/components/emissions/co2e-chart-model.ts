@@ -94,7 +94,7 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
       level = descending ? bottom : top;
     }
     for (const step of group.notInPreview) {
-      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: "Not in preview", lines: [step], icon: iconOf(step) });
+      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: "No preview", lines: [step], icon: iconOf(step) });
     }
   }
   return closeColumns(balance, columns);

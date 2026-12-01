@@ -122,7 +122,7 @@ describe("buildChartModel", () => {
     const model = buildChartModel(buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null }), { perGroup: false, breakAxis: false });
     expect(model.columns.map((column) => [column.key, column.kind])).toEqual([["stored", "start"], ["diesel", "step"], ["ch4", "gap"], ["net", "end"]]);
     expect(model.columns.at(-1)?.value).toBe("≤ 3.73 t");
-    expect(model.columns.find((column) => column.key === "ch4")?.value).toBe("Not in preview");
+    expect(model.columns.find((column) => column.key === "ch4")?.value).toBe("No preview");
   });
 
   it("has no steps when nothing is recorded", () => {

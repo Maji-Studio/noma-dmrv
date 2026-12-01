@@ -81,7 +81,7 @@ describe("BatchEmissions waterfall selection", () => {
       return { id: "entry-1", version: 2 };
     });
     render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: Not in preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: No preview" }));
     const list = screen.getByRole("list", { name: "Components" });
     expect(within(list).queryByRole("listitem", { name: otherGroup.displayName })).toBeNull();
     fireEvent.click(within(within(list).getByRole("listitem", { name: selected.displayName })).getByRole("button", { name: "Delete" }));
