@@ -43,6 +43,7 @@ export function makeLine(overrides: Partial<EmissionLine> = {}): EmissionLine {
     records: null,
     entries: [],
     total: null,
+    co2eFactor: null,
     unit: "kWh",
     inputShape: [{ key: "energy", type: "monitored", quantityKind: "energy", unit: "kWh" }],
     ...overrides,

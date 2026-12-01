@@ -9,6 +9,8 @@ Status: accepted (2026-07-02)
 > (approved 2026-06-17, reconfirmed 2026-07-02):
 > [`docs/archive/plans/2026-06-17-remove-project-emissions-journal.md`](../archive/plans/2026-06-17-remove-project-emissions-journal.md).
 
+> **Amended 2026-12-01** ([#1723](https://github.com/Maji-Studio/noma-dmrv/issues/1723)): noma shows a display-only CO₂e preview per component and a net preview per credit batch, computed from the Removal template's own fixed factors ([ADR 0031](./0031-operator-energy-estimates.md), amendment of the same date). Nothing in this ADR changes: no journal, no stored emission value, nothing submitted from the preview, and Isometric's figure stays the official one.
+
 > **Amended 2026-07-29**: the scope guard now carries one named-component
 > carve-out — `miscellaneous/mass_based_ci_emissions/mass` is REMOVAL-scope
 > for the template component `Safety margin` only (per-tonne deduction that

@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const query = vi.hoisted(() => ({ data: undefined as unknown, isLoading: false, error: null as Error | null }));
+const query = vi.hoisted(() => ({ data: undefined as unknown, isLoading: false, error: null as Error | null, refetch: vi.fn() }));
 vi.mock("@/hooks/use-emission-entries", () => ({
-  useBatchEmissionLines: () => ({ ...query, refetch: vi.fn(), isRefetching: false }),
+  useBatchEmissionLines: () => ({ ...query, isRefetching: false }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("@/components/forms/section-label", () => ({ SectionLabel: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3> }));
 
 import { CreditBatchEmissionsPanel } from "./credit-batch-emissions-panel";
 import { EmissionLinesBlockedError } from "@/lib/certification/emission-lines-blocked-error";
-import { REMOVAL_TEMPLATE_BLOCKERS, removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
+import { removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
 
 const line = (componentId: string, label: string, state: string) => ({ componentId, label, state });
 const render_ = () => render(<CreditBatchEmissionsPanel creditBatchId="cb-1" facilityId="f-1" />);
 
-beforeEach(() => { query.data = undefined; query.isLoading = false; query.error = null; });
+beforeEach(() => { query.data = undefined; query.isLoading = false; query.error = null; query.refetch.mockClear(); });
 afterEach(cleanup);
 
 describe("CreditBatchEmissionsPanel", () => {
@@ -49,11 +49,13 @@ describe("CreditBatchEmissionsPanel", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("shows Try again for a template that is still being read", () => {
-    query.error = new Error(REMOVAL_TEMPLATE_BLOCKERS.templateNotFullyRead);
+  it("can refetch a persistent template read blocker and still links to Settings", () => {
+    query.error = new EmissionLinesBlockedError(removalTemplateBlocker("templateNotFullyRead"));
     render_();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Set template" })).toBeNull();
+    expect(screen.getByText("Template not fully read. Try again.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Removal templates" }).getAttribute("href")).toBe("/settings/removal-templates?facility=f-1");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(query.refetch).toHaveBeenCalledTimes(1);
   });
 
   it("keeps Try again for a real load failure", () => {

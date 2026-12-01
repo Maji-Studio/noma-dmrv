@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import type { Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
+import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "./emission-co2e-preview";
+
+const factor: Co2eFactor = { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 };
+const automaticFigure = { magnitude: "3", unit: "kWh" };
+const entry = { kind: "value" as const, counts: true, total: { magnitude: "0.002", unit: "MWh" } };
+const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const };
+const electricity = {
+  ...noSources, componentId: "electricity", total: { magnitude: "5", unit: "kWh" }, co2eFactor: factor, automaticFigure, entries: [entry],
+};
+
+describe("lineCo2eKg", () => {
+  it("previews the line total and can convert each source figure on its own", () => {
+    expect(lineCo2eKg(electricity)).toBe(2.5);
+    expect(co2ePreviewKg(electricity, electricity.automaticFigure)).toBe(1.5);
+    expect(co2ePreviewKg(electricity, electricity.entries[0].total)).toBe(1);
+    expect(co2ePreviewKg(electricity, null)).toBeNull();
+  });
+
+  it("adds the records and every counting manual entry when their units differ", () => {
+    const records = { magnitude: "100", unit: "L" };
+    const line = {
+      ...noSources, componentId: "diesel", total: null, automaticFigure: records, records: { count: 1 }, state: "needsReview" as const,
+      co2eFactor: { magnitude: "2", unit: "kgCO2e / L", inputKind: "volume" as const, inputUnit: "L", kgPerInputUnit: 2 },
+      entries: [
+        { kind: "value" as const, counts: true, total: { magnitude: "0.1", unit: "m^3" } },
+        { kind: "value" as const, counts: true, total: { magnitude: "50", unit: "L" } },
+        { kind: "value" as const, counts: false, total: { magnitude: "10", unit: "kg" } },
+      ],
+    };
+
+    expect(lineCo2eKg(line)).toBe(500);
+    expect(sumBatchCo2ePreview([line])).toMatchObject({ kg: 500, previewedLines: 1, missing: [] });
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: { magnitude: "10", unit: "kg" } }] })).toBeNull();
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: null }] })).toBeNull();
+  });
+});
+
+describe("sumBatchCo2ePreview", () => {
+  it("covers entries awaiting confirmation without adding their values", () => {
+    const awaiting = { ...entry, counts: false };
+    const manualOnly = {
+      ...noSources, componentId: "manual-only", state: "needsReview" as const,
+      total: null, co2eFactor: factor, entries: [awaiting],
+    };
+    const knownAndAwaiting = {
+      ...electricity, state: "needsReview" as const, total: automaticFigure, entries: [awaiting],
+    };
+
+    expect(sumBatchCo2ePreview([manualOnly, knownAndAwaiting])).toEqual({
+      kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual-only"], incomplete: ["electricity"],
+    });
+  });
+
+  it("sums line totals once and tracks lines with activity but no preview", () => {
+    const lines = [
+      electricity,
+      { ...noSources, componentId: "zero", co2eFactor: factor, total: { magnitude: "0", unit: "kWh" } },
+      { ...noSources, componentId: "no-factor", co2eFactor: null, total: electricity.total },
+      { ...noSources, componentId: "no-total", co2eFactor: factor, total: null, entries: [{ ...entry, total: null }] },
+      { ...noSources, componentId: "incompatible-total", co2eFactor: factor, total: { magnitude: "2", unit: "kg" } },
+      { ...noSources, componentId: "empty", co2eFactor: null, total: null },
+    ];
+    expect(sumBatchCo2ePreview(lines)).toEqual({
+      kg: 2.5, previewedLines: 2, countedLines: 5, missing: ["no-factor", "no-total", "incompatible-total"], incomplete: [],
+    });
+  });
+
+  it("returns zero totals and coverage for an empty batch", () => {
+    expect(sumBatchCo2ePreview([])).toEqual({ kg: 0, previewedLines: 0, countedLines: 0, missing: [], incomplete: [] });
+  });
+});

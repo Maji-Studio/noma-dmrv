@@ -1,8 +1,9 @@
 /**
  * TemplateSetupNotice: shown instead of the emission lines when the credit
- * batch has no usable Removal template. It says what is missing and links to
- * where it is fixed, with no Retry because reloading cannot change it.
+ * batch has no usable Removal template. It links to setup and can offer an
+ * in-place retry when the template read is incomplete.
  */
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Notice } from "@/components/ui/notice";
 import { buttonVariants } from "@/components/ui/button";
@@ -20,18 +21,8 @@ export function templateSetupNoticeText(blocker: RemovalTemplateBlocker, readOnl
   return blocker.copy?.readOnlyDetail ?? blocker.copy?.detail ?? blocker.message;
 }
 
-export function TemplateSetupNotice({
-  blocker,
-  facilityId,
-  creditBatchId,
-  readOnly = false,
-}: {
-  blocker: RemovalTemplateBlocker;
-  facilityId: string;
-  creditBatchId: string;
-  /** A read-only batch states the problem without its repair step or Settings link. */
-  readOnly?: boolean;
-}) {
+/** Where and under what label a blocker is fixed: the same link the notice offers. */
+export function templateSetupLink(blocker: RemovalTemplateBlocker, facilityId: string, creditBatchId: string): { href: string; label: string } {
   const fixTarget = removalTemplateBlockerDestination(blocker.code);
   const link = batchHealthFixLinkFor(
     { key: fixTarget === "templateSetup" ? "templateSet" : "templateLines", fixTarget },
@@ -39,11 +30,29 @@ export function TemplateSetupNotice({
     creditBatchId,
   );
   // The Overview tab calls the unpinned state "Set template"; the link helper says "Switch".
-  const label = blocker.code === "unpinnedTemplate" ? SET_TEMPLATE_LABEL : link.label;
+  return { href: link.href, label: blocker.code === "unpinnedTemplate" ? SET_TEMPLATE_LABEL : link.label };
+}
+
+export function TemplateSetupNotice({
+  blocker,
+  facilityId,
+  creditBatchId,
+  readOnly = false,
+  retryAction,
+}: {
+  blocker: RemovalTemplateBlocker;
+  facilityId: string;
+  creditBatchId: string;
+  /** A read-only batch states the problem without its repair step or Settings link. */
+  readOnly?: boolean;
+  retryAction?: ReactNode;
+}) {
+  const link = templateSetupLink(blocker, facilityId, creditBatchId);
+  const settingsAction = readOnly ? undefined : <Link href={link.href} className={buttonVariants({ variant: "weak", size: "small" })}>{link.label}</Link>;
   return (
     <Notice
       tone="warning"
-      action={readOnly ? undefined : <Link href={link.href} className={buttonVariants({ variant: "weak", size: "small" })}>{label}</Link>}
+      action={retryAction ? <>{retryAction}{" "}{settingsAction}</> : settingsAction}
     >
       {templateSetupNoticeText(blocker, readOnly)}
     </Notice>

@@ -7,7 +7,8 @@
  */
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, Notice } from "@/components/ui";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
 import { Skeleton } from "@/components/ui/loading-skeleton";
@@ -19,6 +20,7 @@ import {
   type EmissionBatchScope,
 } from "@/hooks/use-emission-entries";
 import { useFacilityClock } from "@/hooks/use-facility-context";
+import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { formatFacilityDate } from "@/lib/date-utils";
 import { toSaveErrorMessage } from "@/lib/stale-version";
 import { useBatchLineQuery, useOpenedFromEmissionsList } from "./batch-emissions-query";
@@ -26,7 +28,10 @@ import { BatchEmissionsPager } from "./batch-emissions-pager";
 import { BatchKpiStrip, LineToolbar, lineChipLabel, type BatchKpis } from "./batch-emissions-toolbar";
 import { EmissionEntryFormPanel } from "./emission-entry-form-panel";
 import type { EntryFormMode } from "./manual-entry-form";
-import { EmissionLineList } from "./emission-line-list";
+import { EmissionLineList, lineRowId } from "./emission-line-list";
+import { buildCo2eBalance, type Co2eStored } from "./co2e-balance-model";
+import { GroupFilterLine } from "./co2e-group-filter-line";
+import { Co2eWaterfall, type Co2eSelection } from "./co2e-waterfall";
 import {
   isOpen,
   lineCounts,
@@ -70,9 +75,16 @@ interface BatchEmissionsProps {
   readOnly?: boolean;
   /** The batch's own facility zone when that facility is archived and outside the facility list. */
   timeZone?: string;
+  /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
+  co2eStored?: Co2eStored;
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone }: BatchEmissionsProps) {
+/** Scrolls to a row once React has drawn the change that reveals it. */
+function scrollToRow(id: string, block: ScrollLogicalPosition = "start") {
+  requestAnimationFrame(() => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block }), 0));
+}
+
+export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
@@ -81,7 +93,12 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const linesQuery = useBatchEmissionLines(scope);
   const { filter, sort, setFilter, setSort } = useBatchLineQuery();
   const [form, setForm] = useState<{ componentId: string; mode: EntryFormMode } | null>(null);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // `?line=` opens one line on arrival (the Traceability CO₂e records link here).
+  const lineParam = useSearchParams()?.get("line") ?? null;
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(lineParam ? [lineParam] : []));
+  const scrolledToParam = useRef(false);
+  // The waterfall's selected step: the list below narrows to its template group.
+  const [selection, setSelection] = useState<Co2eSelection | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [undoing, setUndoing] = useState(false);
@@ -91,7 +108,14 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const restoreEntry = useRestoreEmissionEntry(scope);
   const lines = linesQuery.data ?? [];
   const formLine = form ? (lines.find((line) => line.componentId === form.componentId) ?? null) : null;
-  const visible = sortLines(lines.filter((line) => lineMatches(line, filter)), sort);
+  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored) : null;
+  const selectedGroup = balance?.groups.find((group) => group.key === selection?.groupKey);
+  const selectedStepExists =
+    selectedGroup?.lines.some((step) => step.componentId === selection?.key)
+    || selectedGroup?.notInPreview.some((step) => step.componentId === selection?.key);
+  const activeSelection = selection?.groupKey && !selectedStepExists ? null : selection;
+  const groupPick = activeSelection?.groupKey ?? null;
+  const visible = sortLines(lines.filter((line) => lineMatches(line, filter) && (!groupPick || line.groupKey === groupPick)), sort);
   const setExpandedLine = (line: EmissionLine, open: boolean) =>
     setExpanded((current) => {
       const next = new Set(current);
@@ -99,6 +123,19 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
       else next.delete(line.componentId);
       return next;
     });
+  /** A chart step opens its line below: clear a filter that hides it, open it, scroll to it. */
+  const openLine = (componentId: string) => {
+    const line = lines.find((candidate) => candidate.componentId === componentId);
+    if (!line) return;
+    if (!lineMatches(line, filter)) setFilter(null);
+    setExpandedLine(line, true);
+    scrollToRow(lineRowId(componentId));
+  };
+  /** A step narrows the list to its template group and opens its line; the stored or net column, or the step again, shows every group. */
+  const selectStep = (next: Co2eSelection | null) => {
+    setSelection(next);
+    if (next?.groupKey) openLine(next.key);
+  };
   const toggleLine = (line: EmissionLine) => {
     const open = !expanded.has(line.componentId);
     setExpandedLine(line, open);
@@ -151,24 +188,44 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
     <EmissionsUndoBar key={undo.id} inline={undoInline} message={undoMessage} undoing={undoing} onUndo={() => void undoLast()} onDismiss={() => setUndo(null)} />
   ) : null;
   const counts = lineCounts(lines);
+  const retryAction = <Button size="small" variant="default" onClick={() => void linesQuery.refetch()}>{TRY_AGAIN_LABEL}</Button>;
   return (
     <div className="flex min-w-0 flex-col gap-24">
       {fromEmissionsList && (
         <BatchEmissionsPager creditBatchId={scope.creditBatchId} facilityId={scope.facilityId} lineFilter={filter} lineSort={sort} timeZone={timeZone} />
       )}
       {isEmissionLinesBlocked(linesQuery.error) ? (
-        <TemplateSetupNotice blocker={linesQuery.error.blocker} facilityId={scope.facilityId} creditBatchId={scope.creditBatchId} readOnly={readOnly} />
+        <TemplateSetupNotice
+          blocker={linesQuery.error.blocker} facilityId={scope.facilityId} creditBatchId={scope.creditBatchId} readOnly={readOnly}
+          retryAction={linesQuery.error.blocker.code === "templateNotFullyRead" ? retryAction : undefined}
+        />
       ) : linesQuery.error && !linesQuery.data ? (
-        <Notice tone="error" action={<Button size="small" variant="default" onClick={() => void linesQuery.refetch()}>Try again</Button>}>
+        <Notice tone="error" action={retryAction}>
           {linesQuery.error.message || "The components could not be loaded."}
         </Notice>
       ) : linesQuery.isLoading ? (
         <Skeleton className={LIST_SKELETON} />
       ) : (
         <>
+          {/* A failed refetch keeps the cached list but not a net drawn from it: say so, and offer another try. */}
+          {linesQuery.isError ? (
+            <Notice tone="error" action={retryAction}>
+              {linesQuery.error.message || "The components could not be loaded."}
+            </Notice>
+          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
-          <div className="flex flex-col gap-12">
+          <div
+            className="flex flex-col gap-12"
+            ref={(element) => {
+              if (!element || !lineParam || scrolledToParam.current) return;
+              scrolledToParam.current = true;
+              scrollToRow(lineRowId(lineParam), "center");
+            }}
+          >
             <LineToolbar counts={counts} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
+            {groupPick && (
+              <GroupFilterLine label={lines.find((line) => line.groupKey === groupPick)?.groupName ?? ""} onClear={() => setSelection(null)} />
+            )}
             <EmissionLineList
               lines={visible}
               grouped={sort === "template"}
@@ -178,6 +235,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               undo={undo && undoInline ? { componentId: undo.line.componentId, bar: undoBar } : null}
               filterLabel={lineChipLabel(filter)}
               onClearFilter={() => setFilter(null)}
+              previewInfo={!balance?.hasPreview}
               actions={{
                 readOnly,
                 toggle: toggleLine,

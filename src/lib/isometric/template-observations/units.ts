@@ -1,9 +1,34 @@
+import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
 import type { QuantityKind } from "./types";
 
+const MILLI_PER_UNIT = 1000;
+const KILO_PER_MEGA = 1000;
+const METERS_PER_KILOMETER = 1000;
+const METERS_PER_MILE = 1609.344;
+const LITERS_PER_CUBIC_METER = 1000;
+const JOULES_PER_KILOWATT_HOUR = 3_600_000;
+const JOULES_PER_MEGAJOULE = 1_000_000;
+const WH_PER_KWH = 1000;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const SECONDS_PER_HOUR = 3600;
+const KG_PER_GRAM = 1 / MILLI_PER_UNIT;
+
+/** Size of each canonical atom in kg, kgCO2e, km, L, kWh or h, respectively. */
+export const ATOM_MAGNITUDE_SCALES: Record<"mass" | "carbon" | "distance" | "volume" | "energy" | "time", Record<string, number>> = {
+  mass: { mg: KG_PER_GRAM / MILLI_PER_UNIT, g: KG_PER_GRAM, kg: 1, tonne: KG_PER_TONNE },
+  carbon: { gCO2e: KG_PER_GRAM, kgCO2e: 1, tCO2e: KG_PER_TONNE },
+  distance: { m: 1 / METERS_PER_KILOMETER, km: 1, mi: METERS_PER_MILE / METERS_PER_KILOMETER },
+  volume: { mL: 1 / MILLI_PER_UNIT, L: 1, "m^3": LITERS_PER_CUBIC_METER },
+  energy: { Wh: 1 / WH_PER_KWH, kWh: 1, MWh: KILO_PER_MEGA, J: 1 / JOULES_PER_KILOWATT_HOUR, MJ: JOULES_PER_MEGAJOULE / JOULES_PER_KILOWATT_HOUR },
+  time: { s: 1 / SECONDS_PER_HOUR, min: 1 / MINUTES_PER_HOUR, h: 1, day: HOURS_PER_DAY },
+};
+
 type Dimensions = Record<string, number>;
-interface Atom { canonical: string; dimension: string }
+type AtomDimension = keyof typeof ATOM_MAGNITUDE_SCALES | "";
+interface Atom { canonical: string; dimension: AtomDimension }
 const ATOMS: Record<string, Atom> = {};
-function atoms(dimension: string, spellings: Record<string, string[]>) {
+function atoms(dimension: AtomDimension, spellings: Record<string, string[]>) {
   for (const [canonical, aliases] of Object.entries(spellings)) {
     for (const spelling of [canonical, ...aliases]) ATOMS[spelling] = { canonical, dimension };
   }
@@ -19,6 +44,19 @@ atoms("", { "%": ["percent"], dimensionless: ["1"], ppm: [] });
 /** The canonical atom names of one dimension ("time", "carbon", ...), for tests that pin conversion tables to them. */
 export function canonicalAtoms(dimension: string): string[] {
   return [...new Set(Object.values(ATOMS).filter((atom) => atom.dimension === dimension).map((atom) => atom.canonical))];
+}
+
+/** Scale of a canonical unit made entirely of convertible atoms in the numerator. */
+export function canonicalProductScale(unit: string): number | undefined {
+  let scale = 1;
+  for (const name of unit.split(" * ")) {
+    const atom = Object.hasOwn(ATOMS, name) ? ATOMS[name] : undefined;
+    if (!atom?.dimension) return undefined;
+    const scales = ATOM_MAGNITUDE_SCALES[atom.dimension];
+    if (!Object.hasOwn(scales, name)) return undefined;
+    scale *= scales[name];
+  }
+  return scale;
 }
 
 const KIND_DIMENSIONS: Partial<Record<QuantityKind, Dimensions>> = {

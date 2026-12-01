@@ -10,12 +10,13 @@
 import { useSearchParams } from "next/navigation";
 import { ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { Button, EmptyState } from "@/components/ui";
+import { ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { SANKEY_EMPTY_DESCRIPTION, SANKEY_NO_DRY_MASS_DESCRIPTION, SANKEY_RUN_EMPTY_DESCRIPTION } from "@/lib/chain-of-custody/copy";
 import type { CreditBatchSankeyData } from "@/lib/chain-of-custody/sankey";
 import { RecordRows, RecordsPanel, RecordsSummaryLine } from "./records-panel";
 import { WaterfallChart } from "./waterfall-chart";
 import { buildWaterfall, DEFAULT_COLUMN } from "./waterfall-model";
-import { HeadlineFigure, MassWarnings, ROWS_BELOW_PX, UnbalancedNotice, useColumnFocus, useMeasuredWidth } from "./waterfall-parts";
+import { HeadlineFigure, MassWarnings, UnbalancedNotice, useColumnFocus, useMeasuredWidth } from "./waterfall-parts";
 import { WaterfallRows } from "./waterfall-rows";
 
 const PLOT_HEIGHT_PX = 168;

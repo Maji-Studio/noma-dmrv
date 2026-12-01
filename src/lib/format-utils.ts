@@ -29,9 +29,9 @@ const SHORT_DAY_FORMAT = "MMM d";
 const YEAR_FORMAT = "yyyy";
 const UTC_ZONE = "UTC";
 const KG_PER_TONNE = 1000;
-const CO2E_TONNES_MAX_FRACTION_DIGITS = 3;
+export const CO2E_TONNES_MAX_FRACTION_DIGITS = 3;
 /** A CO₂e preview shows kg to one decimal, so a short run does not read as zero. */
-const CO2E_PREVIEW_KG_FRACTION_DIGITS = 1;
+export const CO2E_PREVIEW_KG_FRACTION_DIGITS = 1;
 const CO2E_PREVIEW_MIN_KG = 0.1;
 const PERCENT_DEFAULT_FRACTION_DIGITS = 1;
 

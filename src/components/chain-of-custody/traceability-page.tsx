@@ -36,6 +36,8 @@ import { ChainNodeSheet, type ChainNodeSheetNode } from "./chain-node-sheet";
 import { ApplicationTraceMap, TraceMap } from "./map";
 import { type RunPickerOption } from "./run-picker";
 import { BatchSankey, SankeyEmpty } from "./sankey";
+import { Co2eSankey } from "./sankey/co2e-sankey";
+import { buildWaterfall } from "./sankey/waterfall-model";
 import { TraceabilityHeader } from "./traceability-header";
 import { ApplicationTrail } from "./trail";
 import {
@@ -156,7 +158,6 @@ export function TraceabilityPage() {
   const { facilityId, selectedFacility } = useFacilityContext();
   const { timeZone } = useFacilityClock(facilityId);
   const selectedApplicationId = searchParams.get("application");
-  const selectedRunId = searchParams.get("run");
   const batchSelection = useCreditBatchCardSelection(facilityId);
   // Only a batch returned by the current facility's layered list query may
   // anchor or appear selected. This prevents a prior facility's URL value
@@ -171,6 +172,10 @@ export function TraceabilityPage() {
       : "none";
   const applicationView = parseApplicationView(searchParams.get("view"));
   const batchView = parseBatchView(searchParams.get("view"));
+  // The stepped view in kg or in CO₂e (#1723). CO₂e always reads the whole credit batch.
+  const measure = searchParams.get("measure") === "co2e" ? "co2e" : "mass";
+  const co2eView = anchor === "batch" && batchView === "sankey" && measure === "co2e";
+  const selectedRunId = co2eView ? null : searchParams.get("run");
 
   // The Flow selection: the clicked record, whose lineage stays lit.
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -537,6 +542,14 @@ export function TraceabilityPage() {
       return <LoadingState label="Loading batch roll-up..." />;
     }
     if (!batchData) return null;
+    // Before the no-runs guard: manual entries and the template's blockers exist without member runs.
+    if (co2eView && selectedBatchId && facilityId) {
+      // The applications behind CO₂e stored are the mass view's applied column; without runs there is none.
+      const applied = batchData.rollForwards.length === 0 || batchData.lineages.length === 0
+        ? null
+        : buildWaterfall(batchData.sankey).items.find((item) => item.key === "applied") ?? null;
+      return <Co2eSankey batchId={selectedBatchId} facilityId={facilityId} applied={applied} />;
+    }
     if (batchData.rollForwards.length === 0) {
       return (
         <CenteredMessage>
@@ -629,7 +642,7 @@ export function TraceabilityPage() {
             onSelectBatch={handleBatchChange}
             anchor={anchor}
             runOptions={runOptions}
-            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW}
+            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW && !co2eView}
             selectedRunId={selectedRunId}
             onRunChange={handleRunChange}
             runFilterDisabled={batchLoading || runOptions.length === 0}
@@ -638,6 +651,12 @@ export function TraceabilityPage() {
             showMassToggle={showMassToggle}
             massUnit={massUnit}
             onMassUnitChange={setMassUnit}
+            showMeasureToggle={anchor === "batch" && batchView === "sankey"}
+            measure={measure}
+            onMeasureChange={(next) => updateParams((params) => {
+              if (next === "co2e") params.set("measure", next);
+              else params.delete("measure");
+            })}
             viewModes={viewModes}
             activeView={activeView}
             defaultView={defaultView}

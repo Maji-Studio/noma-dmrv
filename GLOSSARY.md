@@ -102,9 +102,12 @@ submission data noma does not measure directly. Distinct from a measured value.
 kg CO₂e per unit of recorded activity (litre of diesel, kWh of grid
 electricity, tonne-km of road freight). Isometric applies its own **fixed
 constants** on the template to what is submitted; noma shows recorded
-activity only (ADR 0031), except a time-based line, which shows a
-display-only CO₂e preview next to its hours from the template's fixed rate
-([#1600](https://github.com/Maji-Studio/noma-dmrv/issues/1600)).
+activity, and next to it a display-only **CO₂e preview** wherever the
+**Removal template** gives the component exactly one monitored input and one
+fixed factor ([#1722](https://github.com/Maji-Studio/noma-dmrv/issues/1722),
+ADR 0031). noma has no factors of its own. A credit batch's **net preview**
+is its CO₂e stored less the previewed emissions; Isometric calculates the
+official figures.
 _Avoid_: carbon intensity (the registry's word for its template factor),
 emission estimate (a submission input, above).
 

@@ -3,6 +3,7 @@
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr";
 import type { CreditBatchWithRelations } from "@/data-access/credit-batches";
 import { Button } from "@/components/ui/button";
+import { INLINE_HIT_AREA } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { BatchPicker } from "./batch-picker";
 import { RunPicker, type RunPickerOption } from "./run-picker";
@@ -22,7 +23,7 @@ const EYEBROW_CLASS =
 const SEGMENT_GROUP_CLASS =
   "flex items-stretch border-[1.5px] border-[var(--clr-dark-purple-20)]";
 const SEGMENT_BUTTON_CLASS =
-  "flex cursor-pointer items-center border-r-[1.5px] border-[var(--clr-dark-purple-20)] " +
+  INLINE_HIT_AREA + " flex cursor-pointer items-center border-r-[1.5px] border-[var(--clr-dark-purple-20)] " +
   "px-12 text-[11px] font-medium last:border-r-0";
 const SEGMENT_ACTIVE_CLASS =
   "bg-[var(--clr-dark-purple)] text-[var(--color-background-white)]";
@@ -58,6 +59,10 @@ export interface TraceabilityHeaderProps {
   showMassToggle: boolean;
   massUnit: "kg" | "pct";
   onMassUnitChange: (unit: "kg" | "pct") => void;
+  /** Mass | CO₂e on the stepped (Sankey) view (#1723). */
+  showMeasureToggle?: boolean;
+  measure?: "mass" | "co2e";
+  onMeasureChange?: (measure: "mass" | "co2e") => void;
   viewModes: Array<{ value: string; label: string }>;
   activeView: string;
   defaultView: string;
@@ -84,6 +89,9 @@ export function TraceabilityHeader({
   showMassToggle,
   massUnit,
   onMassUnitChange,
+  showMeasureToggle = false,
+  measure = "mass",
+  onMeasureChange,
   viewModes,
   activeView,
   defaultView,
@@ -151,6 +159,22 @@ export function TraceabilityHeader({
                 )}
               >
                 {mode.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {showMeasureToggle && onMeasureChange ? (
+          <div className={cn(SEGMENT_GROUP_CLASS, CONTROL_HEIGHT_CLASS)} role="group" aria-label="Measure" data-testid="chain-measure-toggle">
+            {(["mass", "co2e"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={measure === value}
+                onClick={() => onMeasureChange(value)}
+                className={cn(SEGMENT_BUTTON_CLASS, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
+              >
+                {value === "mass" ? "Mass" : "CO₂e"}
               </button>
             ))}
           </div>

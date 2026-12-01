@@ -188,6 +188,10 @@ working facility. Still open:
   legacy deletion path without a run event. Route it through the operation runner
   or record on its own transaction; preserve document retirement events.
 
+## Emissions preview for one production run (`traceability/co2e-per-run`) - **open**
+
+On Traceability the CO₂e view always reads the whole credit batch and hides the run filter (#1723, Kenji's pick, 2026-12-01). His note on the pick: seeing the emissions of a single run "would be nice but not sure whats best". Run-level components (diesel, electricity, feedstock transport) could be narrowed to a run; sampling, staff travel and delivery transport belong to no run and would need a rule (leave out, or share by mass). Decide the rule before building.
+
 ## Energy estimates paused (`energy/emission-factors`) - **dormant**
 
 - `src/db/schema/emission-factors.ts:facilityEmissionFactors` has no reader and

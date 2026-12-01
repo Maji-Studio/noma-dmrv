@@ -9,6 +9,7 @@
  */
 "use client";
 
+import { RemovalTemplateFactors } from "@/components/certification/removal-template-factors";
 import { RemovalTemplateSummaryCard } from "@/components/certification/removal-template-summary-card";
 import { SelectFacilityEmptyState } from "@/components/navigation";
 import { useFacilityContext } from "@/hooks/use-facility-context";
@@ -23,9 +24,12 @@ export function RemovalTemplatesSettingsPane() {
   }
 
   return (
-    <RemovalTemplateSummaryCard
-      key={`removal-template-summary-${facilityId}`}
-      facilityId={facilityId}
-    />
+    <div className="flex flex-col gap-24">
+      <RemovalTemplateSummaryCard
+        key={`removal-template-summary-${facilityId}`}
+        facilityId={facilityId}
+      />
+      <RemovalTemplateFactors key={`removal-template-factors-${facilityId}`} facilityId={facilityId} />
+    </div>
   );
 }

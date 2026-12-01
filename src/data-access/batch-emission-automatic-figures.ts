@@ -6,6 +6,7 @@ import { requireOrgScope } from "@/data-access/utils";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
 import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
+import { missingFeedstockTransportIds } from "@/lib/certification/submission-readiness";
 import type { OrgContext } from "@/lib/auth/server";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
@@ -16,7 +17,7 @@ import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticFacts = Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
+type AutomaticFacts = Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
 type AutomaticOptions = { requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
@@ -79,13 +80,16 @@ export async function loadBatchesEmissionAutomaticFacts(
         .filter((owner) => owner.creditBatchId !== id).map((owner) => [owner.creditBatchId, owner] as const)).values()]
         .sort((a, b) => a.code.localeCompare(b.code))
       : [];
-    const automaticFigures = batchAutomaticFigures(batchRuns, legs, masses, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)));
+    const automatic = batchAutomaticFigures(batchRuns, legs, masses, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)));
+    if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
+      automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
+    }
     // Unknown load mass makes the whole delivery figure unknown, never a partial sum.
-    if (missing) automaticFigures["delivery-transport"] = null;
+    if (missing) automatic.automaticFigures["delivery-transport"] = null;
     const count = emissionRuns.length;
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
-      automaticFigures,
+      ...automatic,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
       automaticRecordCounts: {
         "run-electricity": count, "run-genset-diesel": count, "run-startup-diesel": count,

@@ -109,8 +109,15 @@ inside batch context, with a "Batch roll-up" button back.
     driven off hatched, as in the moisture split; the last lit column is what was applied.
     Under the chart, the records behind the selected column (the lit one by
     default), one line each, the whole row a link to the record. The run filter
-    narrows every figure; with nothing applied the view is an `EmptyState`. No
-    net-tCO₂e: project emissions/counterfactual are registry-owned
+    narrows every figure; with nothing applied the view is an `EmptyState`. A
+    Mass | CO₂e switch (`?measure=co2e`, `sankey/co2e-sankey.tsx`) redraws the
+    stepped view in CO₂e: CO₂e stored, one step per Removal template group, the
+    net preview lit, and under it the components behind the selected column,
+    each a link to its line on the credit batch's Emissions tab. It always reads
+    the whole credit batch, so the run filter is hidden. The figures are a
+    display-only preview from the template's fixed factors
+    ([ADR 0031](adr/0031-operator-energy-estimates.md)); project emissions and
+    the counterfactual stay registry-owned
     ([ADR 0018](adr/0018-isometric-owns-project-emissions.md)). Exit taxonomy and
     residual clamping: the header of `src/lib/chain-of-custody/sankey.ts`; the
     waterfall model is `sankey/waterfall-model.ts`, pure, and adds no figure the

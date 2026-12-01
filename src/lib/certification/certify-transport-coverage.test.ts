@@ -43,5 +43,5 @@ it("does not block a later batch whose linked-but-not-owned feedstock has no leg
   expect(coverage.feedstock).toMatchObject({ count: 0, missingEntityIds: [], ownedElsewhere: true });
   expect(transportCategoryCovered(coverage.feedstock)).toBe(true);
   expect(buildSubmissionLineageBlockers([], coverage.feedstock.missingEntityIds ?? [], {}, ["feedstock"])).toEqual([]);
-  expect(batchAutomaticFigures([], legs)["feedstock-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
+  expect(batchAutomaticFigures([], legs).automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
 });

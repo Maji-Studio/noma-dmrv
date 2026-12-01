@@ -29,14 +29,13 @@ import { APPLIED_DRY_LABEL } from "@/lib/credit-batches/batch-page";
 import { LOAD_FAILED, MISSING_VALUE, TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { computeCohortInputTotals } from "./cohort-input-ledger";
-import { carbonGapLabels } from "@/lib/certification/batch-health-facts";
-import { STORED_CO2E_PREVIEW_REVERIFICATION_GAP } from "@/lib/certification/preview-gaps";
+import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { Notice } from "@/components/ui/notice";
 import { CreditBatchEmissionsPanel } from "./credit-batch-emissions-panel";
 import { CreditBatchLateRunsNotice, CreditBatchMissingRunsNotice, type LateRunRef, type MissingRunRef } from "./credit-batch-missing-runs-notice";
 
 /** Names the figure, so the headline needs no label of its own. */
-const CARBON_ESTIMATE_TITLE = "Carbon estimate, before project emissions";
+const CARBON_ESTIMATE_TITLE = "CO₂e stored, before project emissions";
 const CARBON_ESTIMATE_HINT =
   "A local estimate of stored CO₂e before project emissions. The registry result is authoritative.";
 /** What the input rows are to the estimate above them. */
@@ -44,19 +43,6 @@ const CARBON_ESTIMATE_BASIS =
   "These inputs are not in the estimate. Isometric turns them into project emissions at submission.";
 /** Durable fractions read as a percentage with one decimal. */
 const DURABILITY_PERCENT_DIGITS = 1;
-
-/**
- * Why the estimate is missing, as one caption under the empty figure. Setup
- * gaps come first because they block every other input.
- */
-export function carbonEstimateGap(missingInputs: readonly string[]): string | null {
-  if (missingInputs.includes("facilityCertifierProject")) return "No certifier project is linked to this facility.";
-  if (missingInputs.includes("isometricCertifier")) return "Estimates are available for Isometric projects only.";
-  if (missingInputs.includes(STORED_CO2E_PREVIEW_REVERIFICATION_GAP)) return "Paused for 200-year batches until the soil storage module is re-verified.";
-  if (missingInputs.includes("applicationIds")) return "No applications recorded for this batch yet.";
-  const gaps = carbonGapLabels(missingInputs);
-  return gaps.length > 0 ? `Missing: ${gaps.join(", ")}.` : null;
-}
 
 function formatInput(value: number | null, unit: string): string {
   return value == null
