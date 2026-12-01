@@ -38,6 +38,21 @@ describe("lineCo2eKg", () => {
 });
 
 describe("sumBatchCo2ePreview", () => {
+  it("covers entries awaiting confirmation without adding their values", () => {
+    const awaiting = { ...entry, counts: false };
+    const manualOnly = {
+      ...noSources, componentId: "manual-only", state: "needsReview" as const,
+      total: null, co2eFactor: factor, entries: [awaiting],
+    };
+    const knownAndAwaiting = {
+      ...electricity, state: "needsReview" as const, total: automaticFigure, entries: [awaiting],
+    };
+
+    expect(sumBatchCo2ePreview([manualOnly, knownAndAwaiting])).toEqual({
+      kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual-only"], incomplete: ["electricity"],
+    });
+  });
+
   it("sums line totals once and tracks lines with activity but no preview", () => {
     const lines = [
       electricity,

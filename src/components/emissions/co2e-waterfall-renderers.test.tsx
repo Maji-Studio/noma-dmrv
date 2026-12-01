@@ -58,6 +58,29 @@ it("fills the plot and row track when the broken axis spans less than a kilogram
   expect(Number.parseFloat(step?.style.width ?? "")).toBeCloseTo(50);
 });
 
+it("draws zero and keeps every gridline in the plot for a negative net", () => {
+  const power = makeLine({
+    total: { magnitude: "130", unit: "kWh" },
+    co2eFactor: { magnitude: "1", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 1 },
+  });
+  const balance = buildCo2eBalance([power], { tonnes: 0.1, gap: null });
+  expect(balance.netKg).toBe(-30);
+  const model = buildChartModel(balance, { perGroup: false, breakAxis: true });
+  const width = 800;
+  const plotHeight = 200;
+  const { container } = render(
+    <Co2eWaterfallChart model={model} width={width} plotHeight={plotHeight} descending activeKey={null}
+      pinnedKey={null} onHover={onSelect} onSelect={onSelect} ariaLabel="CO₂e chart" />,
+  );
+
+  const ticks = [...container.querySelectorAll('svg text[text-anchor="end"]')];
+  expect(ticks.map((tick) => tick.textContent)).toEqual(["-50", "0", "50", "100"]);
+  const gridlines = [...container.querySelectorAll(`line[x2="${width}"]`)];
+  const bottom = Number(gridlines[0].getAttribute("y1"));
+  const top = Number(gridlines.at(-1)?.getAttribute("y1"));
+  expect(bottom - top).toBeCloseTo(plotHeight);
+});
+
 it("draws chart hatches and step colors from the shared waterfall tokens", () => {
   const model = buildChartModel(buildCo2eBalance([makeLine({
     displayName: "Power",

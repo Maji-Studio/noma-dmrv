@@ -261,6 +261,16 @@ export function manualEntriesText(count: number): string {
 export function valueEntries(line: EmissionLine): EmissionEntry[] {
   return line.entries.filter((entry) => entry.kind === "value" && entry.counts);
 }
+
+export function countingValueEntryCount(line: EmissionLine): number {
+  return valueEntries(line).length;
+}
+
+export function stepManualEntriesText(line: EmissionLine): string | null {
+  const count = countingValueEntryCount(line);
+  return count > 0 ? manualEntriesText(count) : null;
+}
+
 /** Entries that stopped counting after a template change (Check entry). */
 export function stoppedEntries(line: EmissionLine): EmissionEntry[] {
   return line.entries.filter((entry) => !entry.counts);

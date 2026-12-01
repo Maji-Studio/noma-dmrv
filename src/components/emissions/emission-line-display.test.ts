@@ -14,6 +14,7 @@ import {
   lineTotalText,
   withCo2ePreview,
   co2ePreviewKg,
+  countingValueEntryCount,
   draftCo2eText,
   kgToTonnes,
   multiplyDecimals,
@@ -33,6 +34,13 @@ import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 import type { EmissionLine } from "./emission-line-display";
 
 const RUNS = { source: "productionRuns" as const, count: 22, figure: { magnitude: "120", unit: "L" } };
+
+it("counts only manual value entries that contribute to a step", () => {
+  const stopped = makeEntry({ counts: false });
+  const zero = makeEntry({ kind: "zero", total: null });
+  expect(countingValueEntryCount(makeLine({ entries: [makeEntry(), stopped, zero] }))).toBe(1);
+  expect(countingValueEntryCount(makeLine({ entries: [stopped, zero] }))).toBe(0);
+});
 
 describe("formatCo2eFactor", () => {
   it.each([

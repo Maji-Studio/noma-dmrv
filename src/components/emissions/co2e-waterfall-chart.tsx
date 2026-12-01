@@ -31,7 +31,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL, STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
-import { axisFraction, levelAfter, niceStep, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
+import { axisFraction, levelAfter, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
@@ -179,7 +179,7 @@ interface Co2eWaterfallChartProps {
 
 export function Co2eWaterfallChart({ model, width, plotHeight, descending, activeKey, pinnedKey, onHover, onSelect, ariaLabel }: Co2eWaterfallChartProps) {
   const gapId = `co2e-gap-${useId().replace(/:/g, "")}`;
-  const { columns, brackets, axisMin, axisMax, broken } = model;
+  const { columns, brackets, axisMin, axisMax, tickStep, broken } = model;
   const breaksBefore = columns.map((column, index) => index > 0 && columns[index - 1].groupKey !== column.groupKey);
   const groupGap = groupGapFor(width);
   const gapsBefore = breaksBefore.map((_, index) => breaksBefore.slice(0, index + 1).filter(Boolean).length);
@@ -188,8 +188,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
   const colX = (index: number) => AXIS_W + index * pitch + gapsBefore[index] * groupGap + (pitch - colW) / 2;
   const centerX = (index: number) => colX(index) + colW / 2;
 
-  const step = niceStep(axisMax - axisMin);
-  const ticks = Array.from({ length: Math.round((axisMax - axisMin) / step) + 1 }, (_, index) => axisMin + index * step);
+  const firstTick = Math.round(axisMin / tickStep);
+  const lastTick = Math.round(axisMax / tickStep);
+  const ticks = Array.from({ length: lastTick - firstTick + 1 }, (_, index) => (firstTick + index) * tickStep);
   const base = TOP_PAD + plotHeight;
   const y = (kg: number) => base - axisFraction(kg, model) * plotHeight;
   const { unit, scale: unitScale } = axisUnit(model);
@@ -210,7 +211,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           <g key={tick}>
             <line x1={AXIS_W - GRID_OVERHANG} x2={width} y1={y(tick)} y2={y(tick)} stroke={tick === axisMin ? "var(--clr-dark-purple-40)" : "var(--clr-dark-purple-10)"} strokeWidth={1} />
             <text x={AXIS_W - TICK_LABEL_GAP} y={y(tick) + TICK_TEXT_BASELINE} textAnchor="end" className="fill-[var(--color-text-tertiary)] font-mono text-[10px] tabular-nums">
-              {tickLabel(tick, unitScale, step)}
+              {tickLabel(tick, unitScale, tickStep)}
             </text>
           </g>
         ))}

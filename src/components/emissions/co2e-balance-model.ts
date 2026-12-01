@@ -9,9 +9,9 @@
  */
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
-import { countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { activityUsesUnappliedMass, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { CO2E_PREVIEW_KG_FRACTION_DIGITS, CO2E_TONNES_MAX_FRACTION_DIGITS, formatCo2ePreview } from "@/lib/format-utils";
-import type { EmissionLine } from "./emission-line-display";
+import { countingValueEntryCount, type EmissionLine } from "./emission-line-display";
 
 const KG_PER_TONNE = 1000;
 const KG_DISPLAY_INCREMENT = 10 ** -CO2E_PREVIEW_KG_FRACTION_DIGITS;
@@ -41,6 +41,7 @@ export interface Co2eLineStep {
   line: EmissionLine;
   /** The line's CO₂e preview, or null when recorded activity cannot be previewed. */
   kg: number | null;
+  incomplete: boolean;
 }
 
 export interface Co2eGroupStep {
@@ -48,6 +49,7 @@ export interface Co2eGroupStep {
   label: string;
   /** Sum of the group's previewed lines. */
   kg: number;
+  incomplete: boolean;
   /** Lines with a preview, in template order. */
   lines: Co2eLineStep[];
   /** Lines with recorded activity and no preview. */
@@ -64,7 +66,7 @@ export interface Co2eBalance {
   /** Previewed lines plus lines with activity that could not be previewed. */
   countedLines: number;
   notInPreviewCount: number;
-  /** Previewed lines that have a known amount and missing source readings. */
+  /** Previewed lines with a known amount and readings or entries still outstanding. */
   incompleteCount: number;
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
@@ -74,14 +76,17 @@ export interface Co2eBalance {
 
 export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
+  const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
   for (const line of lines) {
     if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
+    const incomplete = incompleteIds.has(line.componentId);
     // A complete zero needs no step. Keep a recorded zero when it is only a floor.
-    if (kg === 0 && !sum.incomplete.includes(line.componentId)) continue;
-    const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, lines: [], notInPreview: [] };
-    const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg };
+    if (kg === 0 && !incomplete) continue;
+    const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, incomplete: false, lines: [], notInPreview: [] };
+    const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete };
+    group.incomplete ||= incomplete;
     if (kg === null) group.notInPreview.push(step);
     else {
       group.lines.push(step);
@@ -104,6 +109,10 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
     netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
   };
+}
+
+export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
+  return step.incomplete ? "Some records have no reading, so this is a partial amount." : null;
 }
 
 type Co2eBound = "lower" | "upper";
@@ -187,10 +196,40 @@ function componentsHave(count: number, { first = true }: { first?: boolean } = {
   return `${count} components have`;
 }
 
+function previewGap(line: EmissionLine): "missingReading" | "conversion" | "noPreview" {
+  const { records } = line;
+  if (records && !records.figure && (records.count > 0 || records.hasMissingReadings)) return "missingReading";
+  if (!activityUsesUnappliedMass(line) && (line.total || line.automaticFigure || countingValueEntryCount(line) > 0)) {
+    return "conversion";
+  }
+  return "noPreview";
+}
+
+function noPreviewSentence(balance: Co2eBalance): string {
+  let missingReadings = 0;
+  let conversionGaps = 0;
+  for (const group of balance.groups) {
+    for (const { line } of group.notInPreview) {
+      const gap = previewGap(line);
+      if (gap === "missingReading") missingReadings++;
+      if (gap === "conversion") conversionGaps++;
+    }
+  }
+  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps;
+  const reasons: string[] = [];
+  if (missingReadings) reasons.push(`${componentsHave(missingReadings)} records without a reading`);
+  if (conversionGaps) {
+    const components = reasons.length === 0 && conversionGaps === 1 ? "One component" : componentCountText(conversionGaps);
+    reasons.push(`${components} cannot be converted`);
+  }
+  if (otherGaps) reasons.push(`${componentsHave(otherGaps, { first: reasons.length === 0 })} no preview`);
+  return `${reasons.join(" and ")}.`;
+}
+
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
 export function balanceSentence(balance: Co2eBalance): string | null {
   if (balance.countedLines === 0) return "No emissions recorded yet.";
-  if (!balance.hasPreview) return `${componentsHave(balance.notInPreviewCount)} recorded activity that cannot be converted yet.`;
+  if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
   const reasons = [
@@ -203,17 +242,13 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
 }
 
-/**
- * Why a component sits in "Not in preview", from what the line itself knows.
- * The safety margin is deliberately left out: the tab shows the produced dry
- * mass, and Isometric applies its factor to the applied mass. A line with a
- * factor whose activity could not be converted says so. Any other line gives
- * no reason: the line does not say whether its factor is missing or unreadable.
- */
-export function notInPreviewReason(line: Pick<EmissionLine, "co2eFactor" | "contract">): string {
+/** Additional detail for a component that sits in "Not in preview". */
+export function notInPreviewReason(line: EmissionLine): string | null {
   if (line.contract?.automaticSource === "safety-margin") {
     return "The tab shows the produced dry mass, and Isometric applies the factor to the applied mass, so it is not in the preview.";
   }
-  if (line.co2eFactor) return "The activity could not be converted using the template's factor.";
-  return `${NOT_IN_PREVIEW_LABEL}.`;
+  const gap = previewGap(line);
+  if (gap === "missingReading") return "Its records have no reading yet.";
+  if (line.co2eFactor && gap === "conversion") return "The activity could not be converted using the template's factor.";
+  return null;
 }

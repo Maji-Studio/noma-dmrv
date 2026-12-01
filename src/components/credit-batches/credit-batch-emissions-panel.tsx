@@ -55,11 +55,15 @@ export function CreditBatchEmissionsPanel({
   const { data: lines, isLoading, error, refetch, isRefetching } = useBatchEmissionLines(
     facilityId && creditBatchId ? { facilityId, creditBatchId } : null,
   );
+  const retryAction = <Button variant="weak" size="small" busy={isRefetching} onClick={() => void refetch()}>{TRY_AGAIN_LABEL}</Button>;
 
   if (isEmissionLinesBlocked(error)) {
     return (
       <PanelSection>
-        <TemplateSetupNotice blocker={error.blocker} facilityId={facilityId} creditBatchId={creditBatchId} readOnly={readOnly} />
+        <TemplateSetupNotice
+          blocker={error.blocker} facilityId={facilityId} creditBatchId={creditBatchId} readOnly={readOnly}
+          retryAction={error.blocker.code === "templateNotFullyRead" ? retryAction : undefined}
+        />
       </PanelSection>
     );
   }
@@ -68,7 +72,7 @@ export function CreditBatchEmissionsPanel({
       <PanelSection>
         <Notice
           tone="warning"
-          action={<Button variant="weak" size="small" busy={isRefetching} onClick={() => void refetch()}>{TRY_AGAIN_LABEL}</Button>}
+          action={retryAction}
         >
           Emissions lines could not be loaded.
         </Notice>

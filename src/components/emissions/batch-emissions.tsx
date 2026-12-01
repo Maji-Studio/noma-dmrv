@@ -20,6 +20,7 @@ import {
   type EmissionBatchScope,
 } from "@/hooks/use-emission-entries";
 import { useFacilityClock } from "@/hooks/use-facility-context";
+import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { formatFacilityDate } from "@/lib/date-utils";
 import { toSaveErrorMessage } from "@/lib/stale-version";
 import { useBatchLineQuery, useOpenedFromEmissionsList } from "./batch-emissions-query";
@@ -187,15 +188,19 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
     <EmissionsUndoBar key={undo.id} inline={undoInline} message={undoMessage} undoing={undoing} onUndo={() => void undoLast()} onDismiss={() => setUndo(null)} />
   ) : null;
   const counts = lineCounts(lines);
+  const retryAction = <Button size="small" variant="default" onClick={() => void linesQuery.refetch()}>{TRY_AGAIN_LABEL}</Button>;
   return (
     <div className="flex min-w-0 flex-col gap-24">
       {fromEmissionsList && (
         <BatchEmissionsPager creditBatchId={scope.creditBatchId} facilityId={scope.facilityId} lineFilter={filter} lineSort={sort} timeZone={timeZone} />
       )}
       {isEmissionLinesBlocked(linesQuery.error) ? (
-        <TemplateSetupNotice blocker={linesQuery.error.blocker} facilityId={scope.facilityId} creditBatchId={scope.creditBatchId} readOnly={readOnly} />
+        <TemplateSetupNotice
+          blocker={linesQuery.error.blocker} facilityId={scope.facilityId} creditBatchId={scope.creditBatchId} readOnly={readOnly}
+          retryAction={linesQuery.error.blocker.code === "templateNotFullyRead" ? retryAction : undefined}
+        />
       ) : linesQuery.error && !linesQuery.data ? (
-        <Notice tone="error" action={<Button size="small" variant="default" onClick={() => void linesQuery.refetch()}>Try again</Button>}>
+        <Notice tone="error" action={retryAction}>
           {linesQuery.error.message || "The components could not be loaded."}
         </Notice>
       ) : linesQuery.isLoading ? (

@@ -12,12 +12,11 @@ import { useState } from "react";
 import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { cn } from "@/lib/utils";
-import { co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
-import { buildChartModel, type Co2eColumn } from "./co2e-chart-model";
+import { co2eContributionText, type Co2eBalance } from "./co2e-balance-model";
+import { buildChartModel, co2eCaptionDetail, type Co2eColumn } from "./co2e-chart-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
-import { lineActivityText } from "./emission-line-display";
 
 // The chart wrapper uses px-16 on both sides.
 const CHART_INSET_X = 32;
@@ -33,33 +32,16 @@ export interface Co2eSelection {
 const CAPTION_RESERVE = "min-h-44";
 const CAPTION_ROW = "flex min-h-44 items-center px-16 py-12 [border-top:var(--row-divider)]";
 
-/** What the caption row says about a column. */
-function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string; detail: string } {
-  const [step] = column.lines;
-  if (column.kind === "start") return { title: "CO₂e stored", detail: "Carbon stored in the biochar this credit batch applied, before emissions." };
-  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or records without a reading, so the net can only be lower" : ""}.` };
-  if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
-  const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
-  const activity = step ? lineActivityText(step.line) ?? "" : "";
-  if (column.kind === "gap") {
-    const reason = step ? notInPreviewReason(step.line) : `${NOT_IN_PREVIEW_LABEL}.`;
-    return { title: column.label, detail: `${group}. ${activity ? `${activity}. ` : ""}${reason}` };
-  }
-  const share = shareOfStored(column.kg, balance.storedKg);
-  return { title: column.label, detail: `${group}. ${activity}${share ? `. ${share} of CO₂e stored` : ""}.` };
-}
-
 function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: Co2eBalance }) {
   // At rest nothing is drawn: no divider, only the reserved height.
   if (!column) return <div className={CAPTION_RESERVE} aria-live="polite" />;
-  const { title, detail } = captionParts(column, balance);
   return (
     <div className={cn(CAPTION_ROW, "flex-wrap gap-x-16 gap-y-4")} aria-live="polite">
       <span className="inline-flex items-center gap-8 body-small font-medium" style={{ color: column.kind === "end" ? LIT_INK : undefined }}>
         <ColumnIcon column={column} size={16} />
-        {title}
+        {column.label}
       </span>
-      <span className={cn("body-small min-w-0 flex-1", MUTED)}>{detail}</span>
+      <span className={cn("body-small min-w-0 flex-1", MUTED)}>{co2eCaptionDetail(column, balance)}</span>
       {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? co2eContributionText(column.kg, balance) : column.value}</span>}
     </div>
   );
@@ -99,7 +81,7 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
             groupLabels={groupLabels}
             activeKey={selectedKey}
             onSelect={select}
-            renderDetail={(column) => <p className={cn("body-small", MUTED)}>{captionParts(column, balance).detail}</p>}
+            renderDetail={(column) => <p className={cn("body-small", MUTED)}>{co2eCaptionDetail(column, balance)}</p>}
             ariaLabel="CO₂e waterfall"
           />
         </div>

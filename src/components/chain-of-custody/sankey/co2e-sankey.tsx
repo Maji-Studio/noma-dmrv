@@ -19,7 +19,7 @@ import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-ch
 import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
-import { lineActivityText, recordsSourceText } from "@/components/emissions/emission-line-display";
+import { lineActivityText, recordsSourceText, stepManualEntriesText } from "@/components/emissions/emission-line-display";
 import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useCreditBatch } from "@/hooks/use-credit-batches";
@@ -86,7 +86,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
             <span className="flex min-w-0 flex-col">
               <span className="truncate font-medium">{step.label}</span>
               <span className={cn("text-[var(--color-text-secondary)]", step.kg !== null && "truncate")}>
-                {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null, step.kg === null ? notInPreviewReason(step.line) : null].filter(Boolean).join(" · ")}
+                {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, stepManualEntriesText(step.line), step.kg === null ? notInPreviewReason(step.line) : null].filter(Boolean).join(" · ")}
               </span>
             </span>
             <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance)}</span>

@@ -8,7 +8,8 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored } from "./co2e-balance-model";
+import { lineActivityText } from "./emission-line-display";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
 
@@ -38,8 +39,24 @@ export interface Co2eChartModel {
   brackets: Co2eBracket[];
   axisMin: number;
   axisMax: number;
-  /** True when the axis does not start at zero: the start and end columns carry a break mark. */
+  tickStep: number;
+  /** True when the axis cuts off the range below its positive minimum. */
   broken: boolean;
+}
+
+/** Detail for the selected column, shared by the chart and the rows. */
+export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
+  if (column.kind === "start") return "Carbon stored in the biochar this credit batch applied, before emissions.";
+  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or records without a reading, so the net can only be lower" : ""}.`;
+  if (column.kind === "total") return "Every previewed component added up.";
+
+  const [step] = column.lines;
+  const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label;
+  const activity = step ? lineActivityText(step.line) : null;
+  const share = column.kind === "step" ? shareOfStored(column.kg, balance.storedKg) : null;
+  const reason = column.kind === "gap" && step ? notInPreviewReason(step.line) : null;
+  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of CO₂e stored.`, reason]
+    .filter(Boolean).join(" ");
 }
 
 /** Position along the visible axis, clamped below the cut. */
@@ -141,19 +158,20 @@ export function bracketsOf(columns: readonly Co2eColumn[], balance: Co2eBalance)
   return brackets;
 }
 
-/** The axis: from zero when the emissions are a visible part of the chart, else broken below the net. */
-export function chartAxis(columns: readonly Co2eColumn[], { breakAxis }: { breakAxis: boolean }): Pick<Co2eChartModel, "axisMin" | "axisMax" | "broken"> {
+/** Align the visible range to ticks, with an optional break below a positive net. */
+export function chartAxis(columns: readonly Co2eColumn[], { breakAxis }: { breakAxis: boolean }): Pick<Co2eChartModel, "axisMin" | "axisMax" | "tickStep" | "broken"> {
   const max = Math.max(1, ...columns.map((column) => column.top));
   const lowestLevel = Math.min(...columns.filter((column) => column.kind !== "start").map((column) => (column.kind === "end" ? column.top : column.bottom)), max);
   const range = max - lowestLevel;
   if (!breakAxis || range <= 0 || lowestLevel <= 0) {
-    const step = niceStep(max);
-    return { axisMin: Math.min(0, ...columns.map((column) => column.bottom)), axisMax: Math.ceil(max / step) * step, broken: false };
+    const min = Math.min(0, ...columns.map((column) => column.bottom));
+    const tickStep = niceStep(max - min);
+    return { axisMin: Math.floor(min / tickStep) * tickStep, axisMax: Math.ceil(max / tickStep) * tickStep, tickStep, broken: false };
   }
   const floor = lowestLevel - range * NET_HEADROOM;
-  const step = niceStep(max - floor);
-  const axisMin = Math.max(0, Math.floor(floor / step) * step);
-  return { axisMin, axisMax: Math.ceil(max / step) * step, broken: axisMin > 0 };
+  const tickStep = niceStep(max - floor);
+  const axisMin = Math.max(0, Math.floor(floor / tickStep) * tickStep);
+  return { axisMin, axisMax: Math.ceil(max / tickStep) * tickStep, tickStep, broken: axisMin > 0 };
 }
 
 export function buildChartModel(balance: Co2eBalance, { perGroup, breakAxis }: { perGroup: boolean; breakAxis: boolean }): Co2eChartModel {

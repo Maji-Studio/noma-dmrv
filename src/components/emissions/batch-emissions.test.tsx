@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   linesError: null as Error | null,
   filter: null as string | null,
   fromList: false,
+  refetchLines: vi.fn(),
   deleteEntry: vi.fn(),
   restoreEntry: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -24,7 +25,7 @@ vi.mock("@/hooks/use-facility-context", () => ({
   useFacilityClock: () => ({ timeZone: "UTC", hint: "" }),
 }));
 vi.mock("@/hooks/use-emission-entries", () => ({
-  useBatchEmissionLines: () => ({ data: mocks.linesError ? undefined : mocks.lines, isLoading: false, error: mocks.linesError, refetch: vi.fn() }),
+  useBatchEmissionLines: () => ({ data: mocks.linesError ? undefined : mocks.lines, isLoading: false, error: mocks.linesError, refetch: mocks.refetchLines }),
   useDeleteEmissionEntry: () => ({ isPending: false, mutateAsync: mocks.deleteEntry }),
   useRestoreEmissionEntry: () => ({ isPending: false, mutateAsync: mocks.restoreEntry }),
 }));
@@ -155,6 +156,13 @@ describe("BatchEmissions template blocker", () => {
     expect(screen.getByText("Set a Removal template in Settings, Removal templates.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Set template" }).getAttribute("href")).toBe("/settings/removal-templates?facility=fac&setup=template");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+  it("can refetch when the template could not be fully read", () => {
+    mocks.linesError = new EmissionLinesBlockedError(removalTemplateBlocker("templateNotFullyRead"));
+    renderBatch();
+    expect(screen.getByText("Template not fully read. Try again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.refetchLines).toHaveBeenCalledTimes(1);
   });
   it("keeps Try again for a real load failure", () => {
     mocks.lines = [];
