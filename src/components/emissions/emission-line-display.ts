@@ -69,7 +69,7 @@ export function displayUnit(unit: string | null | undefined): string {
 }
 
 /** "46 L · 124.2 kg CO₂e" on a line whose template gives one fixed factor (a preview, Isometric calculates the official figure); the figure alone otherwise. */
-export function withCo2ePreview(line: Pick<EmissionLine, "co2eFactor">, figure: EmissionFigure): string {
+export function withCo2ePreview(line: Pick<EmissionLine, "co2eFactor" | "contract">, figure: EmissionFigure): string {
   const text = formatFigure(figure);
   const kg = co2ePreviewKg(line, figure);
   return kg === null ? text : `${text} · ${formatCo2ePreview(kg)}`;
@@ -87,8 +87,8 @@ export function formatCo2eFactor(factor: { kgPerInputUnit: number; inputUnit: st
   return `${FACTOR_FORMAT.format(factor.kgPerInputUnit)} kg CO₂e per ${displayUnit(factor.inputUnit)}`;
 }
 
-/** The (i) beside the first preview on the Emissions tab. */
-export const CO2E_PREVIEW_HINT = "Preview from the template's factor. Isometric calculates the official figure.";
+/** The explanation shared by the component and chart previews. */
+export const CO2E_PREVIEW_HINT = "Preview from the template's factors. Isometric calculates the official figure.";
 
 export function formatFigure(figure: EmissionFigure | null | undefined): string {
   if (!figure) return MISSING_VALUE.notRecorded;

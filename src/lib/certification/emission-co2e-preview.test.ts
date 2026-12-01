@@ -48,11 +48,11 @@ describe("sumBatchCo2ePreview", () => {
       { ...noSources, componentId: "empty", co2eFactor: null, total: null },
     ];
     expect(sumBatchCo2ePreview(lines)).toEqual({
-      kg: 2.5, previewedLines: 2, countedLines: 5, missing: ["no-factor", "no-total", "incompatible-total"],
+      kg: 2.5, previewedLines: 2, countedLines: 5, missing: ["no-factor", "no-total", "incompatible-total"], incomplete: [],
     });
   });
 
   it("returns zero totals and coverage for an empty batch", () => {
-    expect(sumBatchCo2ePreview([])).toEqual({ kg: 0, previewedLines: 0, countedLines: 0, missing: [] });
+    expect(sumBatchCo2ePreview([])).toEqual({ kg: 0, previewedLines: 0, countedLines: 0, missing: [], incomplete: [] });
   });
 });

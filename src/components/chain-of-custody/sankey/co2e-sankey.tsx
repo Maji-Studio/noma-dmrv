@@ -13,14 +13,13 @@
 import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { EmptyState } from "@/components/ui";
-import { buildCo2eBalance, co2eText, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { NetHeadline, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
 import { lineTotalText, recordsSourceText } from "@/components/emissions/emission-line-display";
-import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
-import { LIT_INK } from "@/components/ui/chart-tokens";
+import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useCreditBatch } from "@/hooks/use-credit-batches";
 import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
@@ -29,7 +28,7 @@ import { recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
 import { RecordRows } from "./records-panel";
 import type { WaterfallItem } from "./waterfall-model";
-import { ROWS_BELOW_PX, useMeasuredWidth } from "./waterfall-parts";
+import { useMeasuredWidth } from "./waterfall-parts";
 
 const PLOT_HEIGHT_PX = 168;
 const ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-12 px-16 py-8 hover:bg-[var(--clr-dark-purple-1)]";
@@ -53,7 +52,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
           <li key={group.key} className={cn(ROW, "border-t border-[var(--clr-dark-purple-10)] hover:bg-transparent")}>
             <span>{group.label}</span>
             <span className="text-[var(--color-text-tertiary)]">{group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
-            <span className="tabular-nums">{group.lines.length ? `−${co2eText(group.kg)}` : "Not in preview"}</span>
+            <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance) : NOT_IN_PREVIEW_LABEL}</span>
           </li>
         ))}
       </ul>
@@ -70,7 +69,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
                 {[lineTotalText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null].filter(Boolean).join(" · ")}
               </span>
             </span>
-            <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">Not in preview</span> : `−${co2eText(step.kg)}`}</span>
+            <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance)}</span>
             <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
           </Link>
         </li>
@@ -98,10 +97,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, {
-        tonnes: batch.data.co2eStoredPreview?.co2eStoredTonnes ?? null,
-        gap: carbonEstimateGap(batch.data.co2eStoredPreview?.missingInputs ?? []),
-      })
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data))
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 

@@ -27,8 +27,9 @@ export interface ExactEmissionMasses {
 /** Same presence and transport guards as submission. Sum decimal text, never floats.
  * Energy and distances originate in real columns; stringify those once at the boundary.
  */
-export function batchAutomaticFigures(runs: ProductionRunForCertification[], legs: TransportLegsByCategory, exact?: ExactEmissionMasses, failedContributors: ProductionRunForCertification[] = []): BatchEmissionLineFacts["automaticFigures"] {
+export function batchAutomaticFigures(runs: ProductionRunForCertification[], legs: TransportLegsByCategory, exact?: ExactEmissionMasses, failedContributors: ProductionRunForCertification[] = []) {
   const figures: BatchEmissionLineFacts["automaticFigures"] = { sequestration: null, "sample-transport": null };
+  const automaticSourcesWithMissingReadings: AutomaticSourceId[] = [];
   for (const [source, fields] of Object.entries(RUN_SOURCE_FIELDS)) {
     const unit = SOURCE_UNITS[source as keyof typeof RUN_SOURCE_FIELDS];
     const sourceRuns = source === "biochar-dry-mass" || source === "safety-margin" ? runs : [...runs, ...failedContributors];
@@ -37,6 +38,9 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
       const value = mass && exact ? exact.runs[run.id]?.[field] : run[field];
       return value == null ? [] : [{ magnitude: String(value), unit }];
     }));
+    if (values.length < sourceRuns.length * fields.length) {
+      automaticSourcesWithMissingReadings.push(source as keyof typeof RUN_SOURCE_FIELDS);
+    }
     figures[source as keyof typeof RUN_SOURCE_FIELDS] = sumFigures(values);
   }
   for (const category of ["feedstock", "biochar"] as const) {
@@ -58,5 +62,5 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
     });
     figures[source] = ownedElsewhereZero ? { magnitude: "0", unit: SOURCE_UNITS[source] } : sumFigures(values);
   }
-  return figures;
+  return { automaticFigures: figures, automaticSourcesWithMissingReadings };
 }

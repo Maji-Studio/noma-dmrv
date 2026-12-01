@@ -161,7 +161,7 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
  * entry holds a pair with no single total.
  */
 /** An entry's figures; pass the line to add the CO₂e preview to a counting one-figure entry. */
-export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2eFactor">): { figures: string[]; detail: string | null } {
+export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2eFactor" | "contract">): { figures: string[]; detail: string | null } {
   const [first] = entry.values;
   if (entry.total && entry.values.length === 1) {
     const md = first?.massDistanceDetail;

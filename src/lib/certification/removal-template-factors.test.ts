@@ -6,7 +6,7 @@ import type { IsometricComponentBlueprint } from "../isometric/projects";
 import type { Datapoint } from "../isometric/submissions";
 import { loadTemplateEnrichment } from "../isometric/template-observations/load-enrichment";
 import { normalizeTemplateDefinition } from "../isometric/template-observations/normalize";
-import type { GhgEntryTemplate, TemplateEnrichment } from "../isometric/template-observations/types";
+import type { GhgEntryTemplate, TemplateDefinition, TemplateEnrichment } from "../isometric/template-observations/types";
 import { removalTemplateFactors } from "./removal-template-factors";
 
 const template = templateFixture as GhgEntryTemplate;
@@ -27,6 +27,31 @@ describe("removalTemplateFactors", () => {
     expect(components.some((component) => component.factor !== null)).toBe(true);
     expect(components.some((component) => component.factor === null)).toBe(true);
     expect(groups.every((group) => group.components.length > 0)).toBe(true);
+  });
+
+  it("distinguishes an absent factor from an unreadable fixed factor value, unit, or enrichment", () => {
+    const activity = { key: "activity", type: "monitored", quantityKind: "energy" } as const;
+    const factor = { key: "factor", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor-id" } as const;
+    const component = { id: "grid", displayName: "Grid electricity", description: null, blueprintKey: "grid_electricity_use" };
+    const definition: TemplateDefinition = { groups: [{
+      id: "power", key: "power", displayName: "Power", description: "",
+      components: [
+        { ...component, id: "absent", inputs: [activity] },
+        ...["unread", "unit", "value"].map((id) => ({ ...component, id, inputs: [activity, factor] })),
+      ],
+    }] };
+    const enrichment: TemplateEnrichment = {
+      unread: { activity: { unit: "kWh" } },
+      unit: { activity: { unit: "kWh" }, factor: { unit: "unknown", fixedValue: "0.5" } },
+      value: { activity: { unit: "kWh" }, factor: { unit: "kgCO2e / kWh", fixedValue: "unknown" } },
+    };
+
+    expect(removalTemplateFactors({ definition, enrichment })[0].components).toMatchObject([
+      { id: "absent", factor: null, reason: "noSingleFixedFactor" },
+      { id: "unread", factor: null, reason: "unreadableFactor" },
+      { id: "unit", factor: null, reason: "unreadableFactor" },
+      { id: "value", factor: null, reason: "unreadableFactor" },
+    ]);
   });
 
   it("orders groups as the template does", () => {

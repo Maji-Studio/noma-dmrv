@@ -35,6 +35,8 @@ import { levelAfter, niceStep, tickLabel, type Co2eChartModel, type Co2eColumn, 
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
+const MAX_GROUP_GAP = 24;
+const GROUP_GAP_DIVISOR = 60;
 const MIN_COL_W = 16;
 const COL_SHARE = 0.5;
 const TOP_PAD = 32;
@@ -59,6 +61,7 @@ const ITEM_ICON_SIZE = 18;
 const BREAK_FROM_BOTTOM = 18;
 const BREAK_H = 6;
 const BREAK_TEETH = 4;
+const BREAK_TOOTH_H = 2;
 const KG_PER_TONNE = 1000;
 const STEP_FILL = "var(--clr-dark-purple-10)";
 const STEP_STROKE = "var(--clr-dark-purple-60)";
@@ -95,7 +98,7 @@ export function axisUnit(model: Pick<Co2eChartModel, "axisMax">): { unit: string
 function BreakMark({ x, width, y }: { x: number; width: number; y: number }) {
   const tooth = width / BREAK_TEETH;
   const edge = (offset: number) =>
-    Array.from({ length: BREAK_TEETH }, (_, index) => `L${x + tooth * (index + 0.5)} ${offset - 2}L${x + tooth * (index + 1)} ${offset}`).join("");
+    Array.from({ length: BREAK_TEETH }, (_, index) => `L${x + tooth * (index + 0.5)} ${offset - BREAK_TOOTH_H}L${x + tooth * (index + 1)} ${offset}`).join("");
   const top = `M${x - 1} ${y}${edge(y)}`;
   const bottom = `M${x - 1} ${y + BREAK_H}${edge(y + BREAK_H)}`;
   return (
@@ -124,7 +127,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
   const gapId = `co2e-gap-${useId().replace(/:/g, "")}`;
   const { columns, brackets, axisMin, axisMax, broken } = model;
   const breaksBefore = columns.map((column, index) => index > 0 && columns[index - 1].groupKey !== column.groupKey);
-  const groupGap = Math.min(24, width / 60);
+  const groupGap = Math.min(MAX_GROUP_GAP, width / GROUP_GAP_DIVISOR);
   const gapsBefore = breaksBefore.map((_, index) => breaksBefore.slice(0, index + 1).filter(Boolean).length);
   const totalGaps = gapsBefore[gapsBefore.length - 1] ?? 0;
   const pitch = Math.max(0, (width - AXIS_W - totalGaps * groupGap) / Math.max(1, columns.length));

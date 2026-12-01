@@ -9,7 +9,7 @@ import { EmissionAllocationSection } from "@/components/emissions/allocation";
 import { BatchEmissions } from "@/components/emissions/batch-emissions";
 import { TemplatePermissionProvider } from "@/components/emissions/template-permission";
 import { useCreditBatchPage } from "./credit-batch-page-context";
-import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
+import { co2eStoredOf } from "@/components/emissions/co2e-balance-model";
 
 export function CreditBatchEmissionsTab() {
   const { batch, canManage, readOnly, facilityTimeZone } = useCreditBatchPage();
@@ -23,10 +23,7 @@ export function CreditBatchEmissionsTab() {
           readOnly={!!readOnly}
           timeZone={facilityTimeZone}
           batch={{ creditBatchId: batch.id, code: batch.code, startDate: batch.startDate, endDate: batch.endDate }}
-          co2eStored={{
-            tonnes: batch.co2eStoredPreview?.co2eStoredTonnes ?? null,
-            gap: carbonEstimateGap(batch.co2eStoredPreview?.missingInputs ?? []),
-          }}
+          co2eStored={co2eStoredOf(batch)}
         />
       </TemplatePermissionProvider>
       <div className="mt-32"><EmissionAllocationSection creditBatchId={batch.id} /></div>

@@ -11,16 +11,14 @@ import { MISSING_VALUE } from "@/lib/copy-utils";
 import { cn } from "@/lib/utils";
 import { LIT_INK } from "@/components/ui/chart-tokens";
 import { balanceSentence, co2eText, type Co2eBalance } from "./co2e-balance-model";
-
-/** The chart's (i): several factors are behind the figure. */
-export const CO2E_CHART_HINT = "Preview from the template's factors. Isometric calculates the official figure.";
+import { CO2E_PREVIEW_HINT } from "./emission-line-display";
 
 export const MUTED = "text-[var(--color-text-secondary)]";
 export const FAINT = "text-[var(--color-text-tertiary)]";
 export const PANEL = "bg-[var(--paper)] [border:var(--panel-border)]";
 
 export function Co2ePreviewInfo({ title = "Net removal (preview)" }: { title?: string }) {
-  return <ExplanationInfo title={title} hint={CO2E_CHART_HINT} />;
+  return <ExplanationInfo title={title} hint={CO2E_PREVIEW_HINT} />;
 }
 
 /** "CO₂e stored: Not yet computed. Missing: ...": the existing missing-value wording. */
@@ -35,6 +33,7 @@ export function StoredMissingLine({ balance, className }: { balance: Co2eBalance
 
 /** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. */
 export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance; size?: "large" | "medium" }) {
+  if (!balance.hasPreview) return null;
   const hasNet = balance.netKg !== null;
   const figure = hasNet ? balance.netKg! : balance.emissionsKg;
   const bound = hasNet ? (balance.netIsUpperBound ? "at most" : null) : (balance.netIsUpperBound ? "at least" : null);

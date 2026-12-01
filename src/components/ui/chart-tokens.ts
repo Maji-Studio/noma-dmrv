@@ -7,6 +7,9 @@ export const START_FILL = "var(--clr-dark-purple-5)";
 export const START_STROKE = "var(--clr-dark-purple-40)";
 export const HATCH_STROKE = "var(--clr-dark-purple-40)";
 
+/** Below this content width the mass and CO₂e waterfalls switch to rows. */
+export const ROWS_BELOW_PX = 720;
+
 /** The water hatch as CSS, for HTML bars. */
 export const HATCH_BACKGROUND: CSSProperties = {
   backgroundImage:

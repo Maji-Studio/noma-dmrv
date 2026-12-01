@@ -9,6 +9,7 @@ import { removalTemplateBlocker } from "@/lib/certification/removal-template-blo
 
 const mocks = vi.hoisted(() => ({
   lines: [] as unknown[],
+  width: 0,
   linesError: null as Error | null,
   filter: null as string | null,
   fromList: false,
@@ -18,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/ui/toast", () => ({ useToast: () => mocks.toast }));
-vi.mock("@/hooks/use-measured-width", () => ({ useMeasuredWidth: () => [0, vi.fn()] }));
+vi.mock("@/hooks/use-measured-width", () => ({ useMeasuredWidth: () => [mocks.width, vi.fn()] }));
 vi.mock("@/hooks/use-facility-context", () => ({
   useFacilityClock: () => ({ timeZone: "UTC", hint: "" }),
 }));
@@ -58,6 +59,7 @@ const COUNTING = makeLine({ state: "filled", entries: [makeEntry({ version: 4 })
 
 beforeEach(() => {
   mocks.lines = [COUNTING];
+  mocks.width = 0;
   mocks.linesError = null;
   mocks.filter = null;
   mocks.fromList = false;
@@ -71,6 +73,26 @@ afterEach(() => {
 });
 
 describe("BatchEmissions waterfall selection", () => {
+  it("keeps the gap selectable without a numeric emissions preview when no component converts", () => {
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: null, gap: null }} />);
+    const balance = screen.getByRole("region", { name: "CO₂e balance" });
+    expect(within(balance).getByRole("button", { name: /^Metered electricity use emissions:/ })).toBeTruthy();
+    expect(within(balance).queryByRole("button", { name: /^Emissions \(preview\):/ })).toBeNull();
+    expect(within(balance).queryByText("at least")).toBeNull();
+    expect(within(balance).queryByText("0")).toBeNull();
+  });
+
+  it("keeps a selected component's caption positive without CO₂e stored", () => {
+    mocks.width = 1000;
+    mocks.lines = [makeLine({
+      displayName: "Metered electricity", total: { magnitude: "98", unit: "kWh" },
+      co2eFactor: { magnitude: "0.8", unit: "kgCO2e / kWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.8 },
+    })];
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: null, gap: null }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: 78.4 kg" }));
+    expect(screen.getByText("78.4 kg CO₂e", { exact: true })).toBeTruthy();
+  });
+
   it("shows all groups when the selected step disappears after a delete", async () => {
     const selected = makeLine({ componentId: "selected", displayName: "Metered electricity", state: "filled", entries: [makeEntry()] });
     const otherInGroup = makeLine({ componentId: "still-previewed", displayName: "Other electricity", state: "filled", entries: [makeEntry()] });
@@ -81,7 +103,7 @@ describe("BatchEmissions waterfall selection", () => {
       return { id: "entry-1", version: 2 };
     });
     render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: No preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: Not in preview" }));
     const list = screen.getByRole("list", { name: "Components" });
     expect(within(list).queryByRole("listitem", { name: otherGroup.displayName })).toBeNull();
     fireEvent.click(within(within(list).getByRole("listitem", { name: selected.displayName })).getByRole("button", { name: "Delete" }));

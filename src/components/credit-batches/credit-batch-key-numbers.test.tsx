@@ -9,7 +9,7 @@ const direct = makeLine({ componentId: "ch4", co2eFactor: null, total: { magnitu
 
 const state = vi.hoisted(() => ({
   preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[] },
-  lines: { data: undefined } as { data?: unknown[]; error?: unknown },
+  lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
   useLines: vi.fn(),
 }));
@@ -77,6 +77,12 @@ describe("CreditBatchKeyNumbers", () => {
     state.preview = { co2eStoredTonnes: null, missingInputs: [] };
     state.lines = { data: [diesel] };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("270 kg emissions (preview)");
+  });
+
+  it("hides the previous net when a refetch fails with cached lines", () => {
+    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.lines = { data: [diesel], error: new Error("blocked"), isError: true };
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
   });
 
   it("adds nothing without lines (no template, a failed read, still loading) or without a previewed component", () => {

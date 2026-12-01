@@ -34,8 +34,6 @@ import {
   type WaterfallStage,
 } from "./waterfall-model";
 
-/** Below this content width the chart turns into rows, like the product page on a phone. */
-export const ROWS_BELOW_PX = 720;
 export const MINUS = "−";
 
 export const ITEM_ICONS: Record<WaterfallItemKey, Icon> = {

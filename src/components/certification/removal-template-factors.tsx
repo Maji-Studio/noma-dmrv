@@ -10,8 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { formatCo2eFactor } from "@/components/emissions/emission-line-display";
 import { useRemovalTemplateFactors } from "@/hooks/use-removal-template-setup";
+import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 
-const NO_FACTOR = "No single fixed factor";
+const NO_FACTOR_COPY = {
+  noSingleFixedFactor: "No single fixed factor",
+  unreadableFactor: "Factor could not be read",
+};
 
 export function RemovalTemplateFactors({ facilityId }: { facilityId: string }) {
   const query = useRemovalTemplateFactors(facilityId);
@@ -19,7 +23,7 @@ export function RemovalTemplateFactors({ facilityId }: { facilityId: string }) {
     return (
       <ServerError
         message="The CO₂e factors could not be loaded."
-        action={<Button size="small" busy={query.isFetching} onClick={() => void query.refetch()}>Try again</Button>}
+        action={<Button size="small" busy={query.isFetching} onClick={() => void query.refetch()}>{TRY_AGAIN_LABEL}</Button>}
       />
     );
   }
@@ -40,7 +44,7 @@ export function RemovalTemplateFactors({ facilityId }: { facilityId: string }) {
               <dd key={component.id} className="grid grid-cols-1 gap-x-16 gap-y-2 px-20 py-8 [border-top:var(--row-divider)] sm:grid-cols-[minmax(0,1fr)_auto]">
                 <span className="body-small">{component.name}</span>
                 <span className={component.factor ? "body-small tabular-nums sm:text-right" : "body-small text-[var(--color-text-tertiary)] sm:text-right"}>
-                  {component.factor ? formatCo2eFactor(component.factor) : NO_FACTOR}
+                  {component.factor ? formatCo2eFactor(component.factor) : NO_FACTOR_COPY[component.reason]}
                 </span>
               </dd>
             ))}

@@ -8,7 +8,7 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL } from "./co2e-balance-model";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
 
@@ -42,7 +42,6 @@ export interface Co2eChartModel {
   broken: boolean;
 }
 
-const MINUS = "−";
 /** Below the net, the axis keeps this share of the emissions range so the net still reads as a column. */
 const NET_HEADROOM = 0.6;
 const TICK_TARGET = 4;
@@ -77,8 +76,6 @@ function iconOf(step: Co2eLineStep): IconKind {
 /** A column's figure: the axis names CO₂e, so the column says "124.2 kg". */
 export const shortCo2e = co2eAmount;
 
-const signed = (kg: number) => `${MINUS}${shortCo2e(kg)}`;
-
 /** One step per previewed line (bracketed by group), a gap marker per line not in preview. */
 export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   const descending = balance.storedKg !== null;
@@ -90,11 +87,11 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   for (const group of balance.groups) {
     for (const step of group.lines) {
       const [top, bottom] = descending ? [level, level - (step.kg ?? 0)] : [level + (step.kg ?? 0), level];
-      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: descending ? signed(step.kg ?? 0) : shortCo2e(step.kg ?? 0), lines: [step], icon: iconOf(step) });
+      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true }), lines: [step], icon: iconOf(step) });
       level = descending ? bottom : top;
     }
     for (const step of group.notInPreview) {
-      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: "No preview", lines: [step], icon: iconOf(step) });
+      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: NOT_IN_PREVIEW_LABEL, lines: [step], icon: iconOf(step) });
     }
   }
   return closeColumns(balance, columns);
@@ -112,7 +109,7 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
     const [top, bottom] = descending ? [level, level - group.kg] : [level + group.kg, level];
     const all = [...group.lines, ...group.notInPreview];
     const kind = group.lines.length ? "step" : "gap";
-    const value = kind === "gap" ? "Not in preview" : `${descending ? signed(group.kg) : shortCo2e(group.kg)}${group.notInPreview.length ? " +" : ""}`;
+    const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : `${co2eContributionText(group.kg, balance, { short: true })}${group.notInPreview.length ? " +" : ""}`;
     columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group" });
     level = descending ? bottom : top;
   }
@@ -122,7 +119,7 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
 function closeColumns(balance: Co2eBalance, columns: Co2eColumn[]): Co2eColumn[] {
   if (balance.netKg !== null) {
     columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: `${balance.netIsUpperBound ? "≤ " : ""}${shortCo2e(balance.netKg)}`, lines: [], icon: "net" });
-  } else if (balance.storedKg === null && balance.countedLines > 0) {
+  } else if (balance.storedKg === null && balance.hasPreview) {
     columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: `${balance.netIsUpperBound ? "≥ " : ""}${shortCo2e(balance.emissionsKg)}`, lines: [], icon: "total" });
   }
   return columns;

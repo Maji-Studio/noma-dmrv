@@ -4,21 +4,33 @@
  * CO₂e preview at the template's fixed factor (`lineCo2eKg`,
  * `sumBatchCo2ePreview`), gives the net preview. Nothing is estimated here:
  * a line with recorded activity that cannot be converted is named "not in preview" in
- * its group, and the net is then an upper bound ("at most"), because the
- * emissions it leaves out can only take more off.
+ * its group. Missing or incomplete components make the emissions a floor
+ * and the net an upper bound ("at most").
  */
+import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
+import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { formatCo2ePreview } from "@/lib/format-utils";
 import type { EmissionLine } from "./emission-line-display";
 
 const KG_PER_TONNE = 1000;
 const PERCENT = 100;
+export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 
 /** What the batch page knows about CO₂e stored: the figure, or why there is none. */
 export interface Co2eStored {
   tonnes: number | null;
   /** The existing missing-value wording when there is no figure ("Missing: ..."). */
   gap: string | null;
+}
+
+export function co2eStoredOf(batch: {
+  co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "co2eStoredTonnes" | "missingInputs"> | null;
+}): Co2eStored {
+  return {
+    tonnes: batch.co2eStoredPreview?.co2eStoredTonnes ?? null,
+    gap: carbonEstimateGap(batch.co2eStoredPreview?.missingInputs ?? []),
+  };
 }
 
 export interface Co2eLineStep {
@@ -46,12 +58,15 @@ export interface Co2eBalance {
   groups: Co2eGroupStep[];
   emissionsKg: number;
   previewedLines: number;
+  hasPreview: boolean;
   /** Previewed lines plus lines with activity that could not be previewed. */
   countedLines: number;
   notInPreviewCount: number;
-  /** Stored less the previewed emissions; null without a stored figure or without any emission line. */
+  /** Previewed lines that have a known amount and missing source readings. */
+  incompleteCount: number;
+  /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
-  /** True when some recorded line has no preview: the net can only be lower. */
+  /** True when a recorded line has an incomplete or missing preview: the net can only be lower. */
   netIsUpperBound: boolean;
 }
 
@@ -61,8 +76,8 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   for (const line of lines) {
     if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
-    // Zero contributes to coverage, with no step for the chart to draw.
-    if (kg === 0) continue;
+    // A complete zero needs no step. Keep a recorded zero when it is only a floor.
+    if (kg === 0 && !sum.incomplete.includes(line.componentId)) continue;
     const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, lines: [], notInPreview: [] };
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg };
     if (kg === null) group.notInPreview.push(step);
@@ -73,16 +88,19 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     groups.set(line.groupKey, group);
   }
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
+  const hasPreview = sum.previewedLines > 0;
   return {
     storedKg,
     storedGap: storedKg === null ? stored.gap : null,
     groups: [...groups.values()],
     emissionsKg: sum.kg,
     previewedLines: sum.previewedLines,
+    hasPreview,
     countedLines: sum.countedLines,
     notInPreviewCount: sum.missing.length,
-    netKg: storedKg === null || sum.countedLines === 0 ? null : storedKg - sum.kg,
-    netIsUpperBound: sum.missing.length > 0,
+    incompleteCount: sum.incomplete.length,
+    netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
+    netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
   };
 }
 
@@ -96,13 +114,24 @@ export function co2eAmount(kg: number): string {
   return co2eText(kg).replace(" CO₂e", "");
 }
 
+/** The signed contribution of a component or group in the balance's direction. */
+export function co2eContributionText(
+  kg: number,
+  balance: Pick<Co2eBalance, "storedKg">,
+  { short = false }: { short?: boolean } = {},
+): string {
+  const contribution = balance.storedKg === null ? kg : -kg;
+  const amount = (short ? co2eAmount : co2eText)(Math.abs(contribution));
+  return contribution < 0 ? `−${amount}` : amount;
+}
+
 /**
  * The second line under CO₂e stored in the credit batch's key numbers:
  * the net after emissions, or the emissions alone when there is no stored
  * figure. Null when no component has a preview yet (nothing to say).
  */
-export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound" | "emissionsKg" | "previewedLines">): string | null {
-  if (balance.previewedLines === 0) return null;
+export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound" | "emissionsKg" | "hasPreview">): string | null {
+  if (!balance.hasPreview) return null;
   if (balance.netKg !== null) return `${balance.netIsUpperBound ? "at most " : ""}${co2eAmount(balance.netKg)} after emissions (preview)`;
   return `${balance.netIsUpperBound ? "at least " : ""}${co2eAmount(balance.emissionsKg)} emissions (preview)`;
 }
@@ -114,7 +143,8 @@ export function netText(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound">)
 }
 
 /** The previewed emissions with their bound: "at least 302.3 kg CO₂e" when lines are left out. */
-export function emissionsText(balance: Pick<Co2eBalance, "emissionsKg" | "netIsUpperBound">): string {
+export function emissionsText(balance: Pick<Co2eBalance, "emissionsKg" | "netIsUpperBound" | "hasPreview">): string | null {
+  if (!balance.hasPreview) return null;
   return `${balance.netIsUpperBound ? "at least " : ""}${co2eText(balance.emissionsKg)}`;
 }
 
@@ -132,11 +162,13 @@ export function componentCountText(count: number): string {
 }
 
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
-export function balanceSentence(balance: Co2eBalance): string {
+export function balanceSentence(balance: Co2eBalance): string | null {
+  if (balance.countedLines === 0) return "No emissions recorded yet.";
+  const emissions = emissionsText(balance);
+  if (emissions === null) return null;
   const missing = balance.notInPreviewCount
     ? ` ${balance.notInPreviewCount === 1 ? "One component has" : `${balance.notInPreviewCount} components have`} no preview, so the net can only be lower.`
     : "";
-  if (balance.countedLines === 0) return "No emissions recorded yet.";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${missing}`;
-  return `${co2eText(balance.storedKg)} stored, less ${co2eText(balance.emissionsKg)} from ${componentCountText(balance.previewedLines)}.${missing}`;
+  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${missing}`;
 }

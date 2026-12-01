@@ -1,3 +1,5 @@
+import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
+import { co2ePreviewKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
 vi.mock("@/data-access/emission-entry-contenders", () => ({ listEmissionEntryDraftContenders: vi.fn() }));
 import { loadComponentFileReservations } from "@/data-access/component-file-reservations";
@@ -144,6 +146,70 @@ it("exposes the factor from each batch's own template enrichment", async () => {
   expect(result.get("sibling")).toMatchObject({ status: "ready", lines: [{ timeEmission: null, co2eFactor: {
     magnitude: "800", unit: "kgCO2e / MWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.8,
   } }] });
+});
+
+it("keeps the known electricity preview when another production run lacks a reading", () => {
+  const template = structuredClone(observation);
+  template.definition.groups[0].components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "datapoint",
+  });
+  template.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+  template.lineSources.electricity.automaticSource = "run-electricity";
+  const automatic = batchAutomaticFigures(
+    [{ id: "measured", electricityKwh: 100 }, { id: "missing", electricityKwh: null }] as Parameters<typeof batchAutomaticFigures>[0],
+    { feedstock: [], biochar: [], sample: [] },
+  );
+
+  const lines = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic,
+    automaticRecordCounts: { "run-electricity": 2 },
+  });
+
+  expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 50, previewedLines: 1, missing: [], incomplete: ["electricity"] });
+});
+
+it("keeps produced mass as safety-margin activity without previewing it as applied mass", () => {
+  const template: EntryObservation = {
+    ...observation,
+    definition: { groups: [
+      { id: "misc", key: "miscellaneous", displayName: "Miscellaneous", description: "", components: [{
+        id: "margin", displayName: "Safety margin", description: null, blueprintKey: "mass_based_ci_emissions",
+        inputs: [
+          { key: "mass", type: "monitored", quantityKind: "mass" },
+          { key: "intensity", type: "fixed", quantityKind: "mass_carbon_emission_factor", fixedDatapointId: "margin-factor" },
+        ],
+      }] },
+      { id: "pyrolysis", key: "pyrolysis", displayName: "Pyrolysis", description: "", components: [{
+        id: "diesel", displayName: "Startup diesel", description: null, blueprintKey: "liquid_fuel_use",
+        inputs: [
+          { key: "volume", type: "monitored", quantityKind: "volume" },
+          { key: "intensity", type: "fixed", quantityKind: "volume_carbon_emission_factor", fixedDatapointId: "diesel-factor" },
+        ],
+      }] },
+    ] },
+    lineSources: {
+      margin: { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "safety-margin" },
+      diesel: { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "run-startup-diesel" },
+    },
+    enrichment: {
+      margin: { mass: { unit: "kg" }, intensity: { unit: "kgCO2e / kg", fixedValue: "0.1" } },
+      diesel: { volume: { unit: "L" }, intensity: { unit: "kgCO2e / L", fixedValue: "2" } },
+    },
+  };
+  const automatic = batchAutomaticFigures(
+    [{ id: "partially-applied", biocharDryMassKg: 1000, dieselOperationLiters: 10 }] as Parameters<typeof batchAutomaticFigures>[0],
+    { feedstock: [], biochar: [], sample: [] },
+  );
+
+  const lines = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic, automaticRecordCounts: { "safety-margin": 1, "run-startup-diesel": 1 },
+  });
+
+  const margin = lines.find((line) => line.componentId === "margin");
+  assert(margin);
+  expect(margin.total).toEqual({ magnitude: "1000", unit: "kg" });
+  expect(co2ePreviewKg(margin, margin.total)).toBeNull();
+  expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["margin"], incomplete: [] });
 });
 
 it("avoids all reads for an empty set", async () => {

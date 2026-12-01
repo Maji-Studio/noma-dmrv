@@ -3,13 +3,13 @@
  * observation, for Settings → Removal templates (#1722). Read only: the
  * factor is set on the Isometric template, and noma has no factor form.
  */
-import { deriveCo2eFactor, type Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
+import { readCo2eFactor, type Co2eFactorRead } from "@/lib/isometric/template-observations/factor-emission";
 import type { TemplateDefinition, TemplateEnrichment } from "@/lib/isometric/template-observations/types";
 
 export interface TemplateFactorGroup {
   key: string;
   name: string;
-  components: { id: string; name: string; factor: Co2eFactor | null }[];
+  components: ({ id: string; name: string } & Co2eFactorRead)[];
 }
 
 type Ordered = { templateOrder?: { groupPosition: number; position: number } };
@@ -27,7 +27,7 @@ export function removalTemplateFactors(observation: { definition: TemplateDefini
       components: group.components.map((component) => ({
         id: component.id,
         name: component.displayName,
-        factor: deriveCo2eFactor(component, observation.enrichment),
+        ...readCo2eFactor(component, observation.enrichment),
       })),
     }));
 }

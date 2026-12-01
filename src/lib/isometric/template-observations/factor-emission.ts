@@ -23,33 +23,42 @@ export interface Co2eFactor extends EmissionFigure {
 }
 
 export function deriveCo2eFactor(component: TemplateComponent, enrichment: TemplateEnrichment): Co2eFactor | null {
+  return readCo2eFactor(component, enrichment).factor;
+}
+
+export type Co2eFactorRead =
+  | { factor: Co2eFactor }
+  | { factor: null; reason: "noSingleFixedFactor" | "unreadableFactor" };
+
+export function readCo2eFactor(component: TemplateComponent, enrichment: TemplateEnrichment): Co2eFactorRead {
   const monitored = component.inputs.filter((input) => input.type === "monitored");
   const factors = component.inputs.filter((input) => input.type === "fixed" && Object.hasOwn(FACTOR_INPUT_KINDS, input.quantityKind));
-  if (monitored.length !== 1 || factors.length !== 1) return null;
+  if (monitored.length !== 1 || factors.length !== 1) return { factor: null, reason: "noSingleFixedFactor" };
+  const unreadable = { factor: null, reason: "unreadableFactor" } as const;
   const [input] = monitored;
   const [factor] = factors;
   const inputKind = ownValue<FactorInputKind>(FACTOR_INPUT_KINDS, factor.quantityKind);
-  if (!inputKind || inputKind !== input.quantityKind) return null;
+  if (!inputKind || inputKind !== input.quantityKind) return unreadable;
 
   const activity = inputEnrichment(enrichment, component.id, input.key);
   const fixed = inputEnrichment(enrichment, component.id, factor.key);
-  if (!activity || "status" in activity || typeof activity.unit !== "string") return null;
-  if (!fixed || "status" in fixed || typeof fixed.unit !== "string" || fixed.fixedValue == null) return null;
+  if (!activity || "status" in activity || typeof activity.unit !== "string") return unreadable;
+  if (!fixed || "status" in fixed || typeof fixed.unit !== "string" || fixed.fixedValue == null) return unreadable;
 
   const inputUnit = canonicalUnit(inputKind, activity.unit);
   const factorUnit = canonicalUnit(factor.quantityKind, fixed.unit);
   const value = canonicalDecimal(fixed.fixedValue);
-  if (!inputUnit || !factorUnit || value === undefined) return null;
+  if (!inputUnit || !factorUnit || value === undefined) return unreadable;
   const [carbon, denominator] = factorUnit.split(" / ");
   const denominatorUnit = denominator && canonicalUnit(inputKind, denominator);
   const carbonScale = ownValue(ATOM_MAGNITUDE_SCALES.carbon, carbon);
   const denominatorScale = denominatorUnit ? canonicalProductScale(denominatorUnit) : undefined;
   const inputScale = canonicalProductScale(inputUnit);
-  if (carbonScale === undefined || denominatorScale === undefined || inputScale === undefined) return null;
+  if (carbonScale === undefined || denominatorScale === undefined || inputScale === undefined) return unreadable;
 
   const kgPerInputUnit = ((Number(value) * carbonScale) / denominatorScale) * inputScale;
-  if (!Number.isFinite(kgPerInputUnit)) return null;
-  return { magnitude: String(fixed.fixedValue), unit: fixed.unit, kgPerInputUnit, inputUnit, inputKind };
+  if (!Number.isFinite(kgPerInputUnit)) return unreadable;
+  return { factor: { magnitude: String(fixed.fixedValue), unit: fixed.unit, kgPerInputUnit, inputUnit, inputKind } };
 }
 
 export function factorEmissionKg(figure: EmissionFigure, factor: Co2eFactor | null): number | null {

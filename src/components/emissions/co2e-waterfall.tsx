@@ -9,17 +9,18 @@
  * every group. Scale: a broken axis below the net (see `chartAxis`).
  */
 import { useState } from "react";
-import { LIT_INK } from "@/components/ui/chart-tokens";
+import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { cn } from "@/lib/utils";
-import { co2eText, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
+import { co2eContributionText, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "./co2e-chart-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
 import { lineTotalText } from "./emission-line-display";
 
-const ROWS_BELOW_PX = 720;
+// The chart wrapper uses px-16 on both sides.
+const CHART_INSET_X = 32;
 const PLOT_HEIGHT_PX = 220;
 
 /** The selected column: a step or gap carries its template group, the stored and net columns none. */
@@ -32,7 +33,7 @@ export interface Co2eSelection {
 function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string; detail: string } {
   const [step] = column.lines;
   if (column.kind === "start") return { title: "CO₂e stored", detail: "Carbon stored in the biochar this credit batch applied, before emissions." };
-  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview, so the net can only be lower" : ""}.` };
+  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.notInPreviewCount > 0 ? ". Some components have no preview, so the net can only be lower" : ""}.` };
   if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
   const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
   const activity = step ? lineTotalText(step.line) ?? "" : "";
@@ -56,7 +57,7 @@ function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: C
         {title}
       </span>
       <span className={cn("body-small min-w-0 flex-1", MUTED)}>{detail}</span>
-      {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? `−${co2eText(column.kg)}` : column.value}</span>}
+      {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? co2eContributionText(column.kg, balance) : column.value}</span>}
     </div>
   );
 }
@@ -96,7 +97,7 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
           <div className="px-16 pt-8">
             <Co2eWaterfallChart
               model={model}
-              width={Math.max(0, width - 32)}
+              width={Math.max(0, width - CHART_INSET_X)}
               plotHeight={PLOT_HEIGHT_PX}
               descending={balance.storedKg !== null}
               activeKey={hovered ?? selectedKey}

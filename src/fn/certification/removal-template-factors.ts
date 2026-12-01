@@ -1,7 +1,6 @@
 "use server";
 
 import { getCertifierProjectByFacility } from "@/data-access/certification";
-import { listPinnedRemovalTemplateIds } from "@/data-access/credit-batch-removal-template";
 import { getLatestTemplateObservation } from "@/data-access/removal-template-observations";
 import { requireOrgFacility } from "@/data-access/utils";
 import { removalTemplateFactors } from "@/lib/certification/removal-template-factors";
@@ -19,7 +18,7 @@ export async function loadRemovalTemplateFactors(facilityId: string) {
     const id = loadRemovalTemplateReviewSchema.parse(facilityId);
     await requireOrgFacility(ctx, id);
     const mapping = await getCertifierProjectByFacility(ctx, id, ISOMETRIC_PROVIDER);
-    const templateId = mapping?.removalTemplateId ?? (await listPinnedRemovalTemplateIds(ctx, id))[0] ?? null;
+    const templateId = mapping?.removalTemplateId;
     if (!templateId) return null;
     const observation = await getLatestTemplateObservation(ctx, ISOMETRIC_PROVIDER, templateId);
     return observation ? removalTemplateFactors(observation) : null;
