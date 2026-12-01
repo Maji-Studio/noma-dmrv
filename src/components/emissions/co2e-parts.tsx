@@ -52,7 +52,7 @@ export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance;
   const hasNet = balance.netKg !== null;
   const figure = hasNet ? balance.netKg! : balance.emissionsKg;
   const bound = hasNet ? (balance.netIsUpperBound ? "at most" : null) : (balance.netIsUpperBound ? "at least" : null);
-  const [number, ...unit] = co2eText(figure).split(" ");
+  const [number, ...unit] = co2eText(figure, balance.netIsUpperBound ? (hasNet ? "upper" : "lower") : undefined).split(" ");
   return (
     <div className="flex min-w-0 flex-col">
       {bound && <div className={cn("body-small", MUTED)}>{bound}</div>}

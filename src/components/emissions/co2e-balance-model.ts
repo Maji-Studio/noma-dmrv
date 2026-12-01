@@ -10,10 +10,12 @@
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
-import { formatCo2ePreview } from "@/lib/format-utils";
+import { CO2E_PREVIEW_KG_FRACTION_DIGITS, CO2E_TONNES_MAX_FRACTION_DIGITS, formatCo2ePreview } from "@/lib/format-utils";
 import type { EmissionLine } from "./emission-line-display";
 
 const KG_PER_TONNE = 1000;
+const KG_DISPLAY_INCREMENT = 10 ** -CO2E_PREVIEW_KG_FRACTION_DIGITS;
+const TONNE_DISPLAY_INCREMENT_KG = KG_PER_TONNE / 10 ** CO2E_TONNES_MAX_FRACTION_DIGITS;
 const PERCENT = 100;
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 
@@ -104,14 +106,32 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   };
 }
 
-/** "4.581 t CO₂e", "302.3 kg CO₂e": kg below 1 t, tonnes from 1 t. */
-export function co2eText(kg: number): string {
-  return formatCo2ePreview(kg);
+type Co2eBound = "lower" | "upper";
+
+/** Format a preview amount at the displayed precision, preserving its bound when present. */
+export function co2eText(kg: number, bound?: Co2eBound): string {
+  if (!bound) return formatCo2ePreview(kg);
+  const roundsAwayFromZero = bound === "lower" ? kg < 0 : kg > 0;
+  const absKg = Math.abs(kg);
+  const inTonnes = absKg >= KG_PER_TONNE ||
+    (roundsAwayFromZero && absKg > KG_PER_TONNE - KG_DISPLAY_INCREMENT);
+  if (inTonnes) {
+    // Round at tonne precision in kg first, before division can erase a fractional kg.
+    const round = bound === "lower" ? Math.floor : Math.ceil;
+    const tonnes = round(kg / TONNE_DISPLAY_INCREMENT_KG) * TONNE_DISPLAY_INCREMENT_KG / KG_PER_TONNE;
+    return `${tonnes.toLocaleString(undefined, { maximumFractionDigits: CO2E_TONNES_MAX_FRACTION_DIGITS })} t CO₂e`;
+  }
+  const amount = kg.toLocaleString(undefined, {
+    maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS,
+    roundingMode: bound === "lower" ? "floor" : "ceil",
+    signDisplay: "negative",
+  });
+  return `${amount} kg CO₂e`;
 }
 
 /** The figure without its unit label: "4.278 t", "302.3 kg". */
-export function co2eAmount(kg: number): string {
-  return co2eText(kg).replace(" CO₂e", "");
+export function co2eAmount(kg: number, bound?: Co2eBound): string {
+  return co2eText(kg, bound).replace(" CO₂e", "");
 }
 
 /** The signed contribution of a component or group in the balance's direction. */
@@ -132,20 +152,20 @@ export function co2eContributionText(
  */
 export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound" | "emissionsKg" | "hasPreview">): string | null {
   if (!balance.hasPreview) return null;
-  if (balance.netKg !== null) return `${balance.netIsUpperBound ? "at most " : ""}${co2eAmount(balance.netKg)} after emissions (preview)`;
-  return `${balance.netIsUpperBound ? "at least " : ""}${co2eAmount(balance.emissionsKg)} emissions (preview)`;
+  const figure = netText(balance) ?? emissionsText(balance);
+  return figure === null ? null : `${figure.replace(" CO₂e", "")} ${balance.netKg === null ? "emissions" : "after emissions"} (preview)`;
 }
 
 /** The net figure with its bound: "at most 4.278 t CO₂e" when lines are left out. */
 export function netText(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound">): string | null {
   if (balance.netKg === null) return null;
-  return `${balance.netIsUpperBound ? "at most " : ""}${co2eText(balance.netKg)}`;
+  return balance.netIsUpperBound ? `at most ${co2eText(balance.netKg, "upper")}` : co2eText(balance.netKg);
 }
 
 /** The previewed emissions with their bound: "at least 302.3 kg CO₂e" when lines are left out. */
 export function emissionsText(balance: Pick<Co2eBalance, "emissionsKg" | "netIsUpperBound" | "hasPreview">): string | null {
   if (!balance.hasPreview) return null;
-  return `${balance.netIsUpperBound ? "at least " : ""}${co2eText(balance.emissionsKg)}`;
+  return balance.netIsUpperBound ? `at least ${co2eText(balance.emissionsKg, "lower")}` : co2eText(balance.emissionsKg);
 }
 
 /** Share of CO₂e stored the emissions take, as a whole percent ("7%"), or "<1%". */

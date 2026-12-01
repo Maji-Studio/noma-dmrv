@@ -29,9 +29,9 @@ import {
   TimerIcon,
   TruckIcon,
 } from "@phosphor-icons/react/dist/ssr";
-import { LIT_FILL, LIT_INK, START_FILL, START_STROKE } from "@/components/ui/chart-tokens";
+import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL, STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
-import { levelAfter, niceStep, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
+import { axisFraction, levelAfter, niceStep, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
@@ -48,6 +48,7 @@ const BRACKET_LABEL_H = 44;
 const BRACKET_LABEL_GAP = 6;
 const MIN_STEP_H = 2;
 const GAP_MARK_H = 10;
+const GAP_HATCH_STROKE_WIDTH = 1;
 const DIM_OPACITY = 0.4;
 const UNIT_LABEL_Y = 12;
 const GRID_OVERHANG = 8;
@@ -63,8 +64,6 @@ const BREAK_H = 6;
 const BREAK_TEETH = 4;
 const BREAK_TOOTH_H = 2;
 const KG_PER_TONNE = 1000;
-const STEP_FILL = "var(--clr-dark-purple-10)";
-const STEP_STROKE = "var(--clr-dark-purple-60)";
 
 /** Value label sizes in px, as the classes below draw them, and the average glyph width as a share of the size. */
 const VALUE_SIZE_TALL = 16;
@@ -192,8 +191,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
   const step = niceStep(axisMax - axisMin);
   const ticks = Array.from({ length: Math.round((axisMax - axisMin) / step) + 1 }, (_, index) => axisMin + index * step);
   const base = TOP_PAD + plotHeight;
-  const scale = plotHeight / Math.max(1, axisMax - axisMin);
-  const y = (kg: number) => base - (Math.max(kg, axisMin) - axisMin) * scale;
+  const y = (kg: number) => base - axisFraction(kg, model) * plotHeight;
   const { unit, scale: unitScale } = axisUnit(model);
   const bracketY = base + LABEL_TOP + LABEL_BLOCK_H;
   const height = bracketY + (brackets.length > 0 ? BRACKET_DROP + BRACKET_LABEL_H : 0);
@@ -203,8 +201,8 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
     <div className="relative" style={{ width, height }} role="group" aria-label={ariaLabel}>
       <svg width={width} height={height} aria-hidden className="absolute inset-0 overflow-visible">
         <defs>
-          <pattern id={gapId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2={6} stroke="var(--clr-dark-purple-40)" strokeWidth={1} />
+          <pattern id={gapId} width={HATCH_CELL} height={HATCH_CELL} patternUnits="userSpaceOnUse" patternTransform={`rotate(${HATCH_ANGLE_DEG})`}>
+            <line x1="0" y1="0" x2="0" y2={HATCH_CELL} stroke={HATCH_STROKE} strokeWidth={GAP_HATCH_STROKE_WIDTH} />
           </pattern>
         </defs>
         <text x={0} y={UNIT_LABEL_Y} className="fill-[var(--color-text-tertiary)] font-mono text-[10px]">{unit}</text>

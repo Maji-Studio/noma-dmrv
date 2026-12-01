@@ -11,7 +11,7 @@ vi.mock("@/components/forms/section-label", () => ({ SectionLabel: ({ children }
 
 import { CreditBatchEmissionsPanel } from "./credit-batch-emissions-panel";
 import { EmissionLinesBlockedError } from "@/lib/certification/emission-lines-blocked-error";
-import { REMOVAL_TEMPLATE_BLOCKERS, removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
+import { removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
 
 const line = (componentId: string, label: string, state: string) => ({ componentId, label, state });
 const render_ = () => render(<CreditBatchEmissionsPanel creditBatchId="cb-1" facilityId="f-1" />);
@@ -49,11 +49,12 @@ describe("CreditBatchEmissionsPanel", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("shows Try again for a template that is still being read", () => {
-    query.error = new Error(REMOVAL_TEMPLATE_BLOCKERS.templateNotFullyRead);
+  it("gives a persistent template read blocker its Settings link", () => {
+    query.error = new EmissionLinesBlockedError(removalTemplateBlocker("templateNotFullyRead"));
     render_();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Set template" })).toBeNull();
+    expect(screen.getByText("Template not fully read. Try again.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Removal templates" }).getAttribute("href")).toBe("/settings/removal-templates?facility=f-1");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("keeps Try again for a real load failure", () => {

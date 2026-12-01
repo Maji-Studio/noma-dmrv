@@ -9,6 +9,7 @@
  * from. The selected row opens its detail right under it.
  */
 import type { ReactNode } from "react";
+import { STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
 import {
   HATCH_BACKGROUND,
@@ -19,7 +20,6 @@ import {
   STAGE_ICONS,
   START_FILL,
   START_STROKE,
-  STEP_STROKE,
   stepFill,
 } from "./waterfall-parts";
 import { chartMaxKg, type WaterfallItem, type WaterfallItemKey, type WaterfallModel } from "./waterfall-model";

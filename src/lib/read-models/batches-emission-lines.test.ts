@@ -140,10 +140,10 @@ it("exposes the factor from each batch's own template enrichment", async () => {
   second.enrichment.electricity.intensity = { unit: "kgCO2e / MWh", fixedValue: 800 };
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([first, second] as never);
   const result = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", removalTemplateId: second.externalTemplateId }]);
-  expect(result.get("ready")).toMatchObject({ status: "ready", lines: [{ timeEmission: null, co2eFactor: {
+  expect(result.get("ready")).toMatchObject({ status: "ready", lines: [{ co2eFactor: {
     magnitude: "500.0", unit: "gCO2e / kWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.5,
   } }] });
-  expect(result.get("sibling")).toMatchObject({ status: "ready", lines: [{ timeEmission: null, co2eFactor: {
+  expect(result.get("sibling")).toMatchObject({ status: "ready", lines: [{ co2eFactor: {
     magnitude: "800", unit: "kgCO2e / MWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.8,
   } }] });
 });
@@ -252,20 +252,20 @@ describe("time-based lines", () => {
   const lineOf = (observation: EntryObservation) =>
     buildBatchEmissionLines(observation, [], new Map(), { automaticFigures: {}, automaticRecordCounts: {}, feedstockTransportCountedOn: [] })[0];
 
-  it("carries the fixed rate in kgCO2e per hour", () => {
-    expect(lineOf(timeObservation({ unit: "kgCO2e / hour", fixedValue: "0.41264" })).timeEmission).toEqual({ ratePerHour: 0.41264 });
-    expect(lineOf(timeObservation({ unit: "kgCO2e / day", fixedValue: 24 })).timeEmission).toEqual({ ratePerHour: 1 });
+  it("carries a single fixed CO₂e factor and the blueprint for the operating-hours label", () => {
+    const hourly = lineOf(timeObservation({ unit: "kgCO2e / hour", fixedValue: "0.41264" }));
+    expect(hourly).toMatchObject({
+      blueprintKey: "time_based_emissions", co2eFactor: { kgPerInputUnit: 0.41264, inputUnit: "h" },
+    });
+    expect(hourly).not.toHaveProperty("timeEmission");
+    expect(lineOf(timeObservation({ unit: "kgCO2e / day", fixedValue: 24 })).co2eFactor).toMatchObject({ kgPerInputUnit: 1, inputUnit: "h" });
   });
 
-  it("flags the line as time-based with no rate when it is missing or its unit unknown", () => {
-    expect(lineOf(timeObservation(undefined)).timeEmission).toEqual({ ratePerHour: null });
-    expect(lineOf(timeObservation({ status: "unknown" })).timeEmission).toEqual({ ratePerHour: null });
-    expect(lineOf(timeObservation({ unit: "kgCO2e / furlong", fixedValue: 1 })).timeEmission).toEqual({ ratePerHour: null });
-  });
-
-  it("leaves other lines unflagged", () => {
-    expect(lineOf(observation).timeEmission).toBeNull();
-  });
+  it.each([undefined, { status: "unknown" }, { unit: "kgCO2e / furlong", fixedValue: 1 }] as const)(
+    "keeps the time blueprint with an unreadable factor (%j)", (rate) => {
+      expect(lineOf(timeObservation(rate))).toMatchObject({ blueprintKey: "time_based_emissions", co2eFactor: null });
+    },
+  );
 });
 
 vi.mock("@/data-access/emission-line-files", () => ({ listEmissionLineFilesForBatches: vi.fn() }));

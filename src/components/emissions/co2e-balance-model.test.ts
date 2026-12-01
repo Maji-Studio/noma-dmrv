@@ -143,6 +143,31 @@ describe("buildCo2eBalance", () => {
 });
 
 describe("netPreviewLine", () => {
+  it("rounds the emissions floor down and the net ceiling up across the preview surfaces", () => {
+    const recorded = makeLine({ ...power, total: { magnitude: "20.12", unit: "kWh" } });
+    const balance = buildCo2eBalance([recorded, direct], { tonnes: 0.1, gap: null });
+    expect(netPreviewLine(balance)).toBe("at most 90 kg after emissions (preview)");
+    expect(netText(balance)).toBe("at most 90 kg CO₂e");
+    expect(balanceSentence(balance)).toContain("less at least 10 kg CO₂e");
+    expect(buildChartModel(balance, { perGroup: true, breakAxis: false }).columns.at(-1)?.value).toBe("≤ 90 kg");
+    expect(netPreviewLine(buildCo2eBalance([recorded], { tonnes: 0.1, gap: null }))).toBe("89.9 kg after emissions (preview)");
+  });
+
+  it.each([
+    [0.04, "0 kg", "0.1 kg"],
+    [999.96, "999.9 kg", "1 t"],
+    [1000.4, "1 t", "1.001 t"],
+    [1001, "1.001 t", "1.001 t"],
+    [-0.04, "-0.1 kg", "0 kg"],
+    [-999.96, "-1 t", "-999.9 kg"],
+    [-1000.4, "-1.001 t", "-1 t"],
+  ])("keeps one comparison and preserves both bounds for %s kg", (kg, floor, ceiling) => {
+    expect(netText({ netKg: kg, netIsUpperBound: true })).toBe(`at most ${ceiling} CO₂e`);
+    const balance = { ...buildCo2eBalance([], { tonnes: null, gap: null }), emissionsKg: kg, hasPreview: true, netIsUpperBound: true };
+    expect(netPreviewLine(balance)).toBe(`at least ${floor} emissions (preview)`);
+    expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.at(-1)?.value).toBe(`≥ ${floor}`);
+  });
+
   it("reads the net after emissions on a full preview", () => {
     expect(netPreviewLine(buildCo2eBalance([diesel, power], { tonnes: 4, gap: null }))).toBe("3.63 t after emissions (preview)");
   });

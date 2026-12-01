@@ -73,7 +73,7 @@ it("exposes unpinnedTemplate as a typed error without retrying", async () => {
   expect(result.current.data).toBeUndefined();
 });
 
-it("retries templateNotFullyRead with the existing message", async () => {
+it("exposes templateNotFullyRead as a typed error after exhausting retries", async () => {
   vi.mocked(getBatchEmissionLinesFn).mockResolvedValue({ success: true, data: {
     status: "blocked", blocker: "templateNotFullyRead",
   } });
@@ -82,7 +82,8 @@ it("retries templateNotFullyRead with the existing message", async () => {
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(getBatchEmissionLinesFn).toHaveBeenCalledTimes(DEFAULT_QUERY_RETRY_LIMIT + 1);
   expect(result.current.error?.message).toBe(REMOVAL_TEMPLATE_BLOCKERS.templateNotFullyRead);
-  expect(isEmissionLinesBlocked(result.current.error)).toBe(false);
+  expect(isEmissionLinesBlocked(result.current.error)).toBe(true);
+  expect(result.current.error).toMatchObject({ blocker: removalTemplateBlocker("templateNotFullyRead") });
 });
 
 it("recovers when a retry finds the observation", async () => {

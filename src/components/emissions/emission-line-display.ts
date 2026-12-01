@@ -80,11 +80,22 @@ export function hasCo2ePreview(lines: readonly Pick<EmissionLine, "co2eFactor">[
   return lines.some((line) => line.co2eFactor !== null);
 }
 
-const FACTOR_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+const FACTOR_PRECISION = 6;
+const FACTOR_DECIMAL_INCREMENT = 10 ** -FACTOR_PRECISION;
+const MIN_PLAIN_DECIMAL_FACTOR = 1e-12;
+const FACTOR_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: FACTOR_PRECISION });
+const SMALL_FACTOR_FORMAT = new Intl.NumberFormat("en-US", { maximumSignificantDigits: FACTOR_PRECISION });
+const SCIENTIFIC_FACTOR_FORMAT = new Intl.NumberFormat("en-US", { notation: "scientific", maximumSignificantDigits: FACTOR_PRECISION });
 
 /** "2.7 kg CO₂e per L": the template's fixed factor in the unit an entry is typed in. */
 export function formatCo2eFactor(factor: { kgPerInputUnit: number; inputUnit: string }): string {
-  return `${FACTOR_FORMAT.format(factor.kgPerInputUnit)} kg CO₂e per ${displayUnit(factor.inputUnit)}`;
+  const magnitude = Math.abs(factor.kgPerInputUnit);
+  let formatter = FACTOR_FORMAT;
+  if (magnitude > 0 && magnitude < FACTOR_DECIMAL_INCREMENT) {
+    formatter = magnitude >= MIN_PLAIN_DECIMAL_FACTOR ? SMALL_FACTOR_FORMAT : SCIENTIFIC_FACTOR_FORMAT;
+  }
+  const amount = magnitude === 0 ? "0" : formatter.format(factor.kgPerInputUnit);
+  return `${amount} kg CO₂e per ${displayUnit(factor.inputUnit)}`;
 }
 
 /** The explanation shared by the component and chart previews. */
@@ -366,6 +377,7 @@ export interface EntryFieldSpec { key: string; label: string; unit: string; inpu
 
 /** The monitored time of a time-based line is the hours the pyrolyzer ran. */
 const OPERATING_HOURS_LABEL = "Operating hours";
+const TIME_BASED_BLUEPRINT_KEY = "time_based_emissions";
 
 const INPUT_LABELS: Partial<Record<QuantityKind, string>> = {
   energy: "Energy used",
@@ -387,7 +399,7 @@ export function entryFields(line: EmissionLine): EntryFieldSpec[] {
       ];
     }
     const label = gas && input.quantityKind === "mass" ? "Total mass flow of gas"
-      : line.timeEmission && input.quantityKind === "time" ? OPERATING_HOURS_LABEL
+      : line.blueprintKey === TIME_BASED_BLUEPRINT_KEY && input.quantityKind === "time" ? OPERATING_HOURS_LABEL
         : (INPUT_LABELS[input.quantityKind] ?? "Value");
     return [{ key: input.key, label, unit: displayUnit(input.unit), inputKey: input.key, part: "value" }];
   });

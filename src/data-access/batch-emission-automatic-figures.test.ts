@@ -66,6 +66,19 @@ it("counts unique records and retains batch delivery shares with a constant numb
   expect(getEmissionAutomaticMasses).toHaveBeenCalledTimes(1);
 });
 
+it("keeps known feedstock transport when another owned feedstock lacks a leg", async () => {
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a", productionEmissionsClaimedByRemovalId: null }, lineageFacts: {
+    runs: [{ id: "a", feedstocks: [{ id: "feedstock", ownsTransport: true }, { id: "missing", ownsTransport: true }] }],
+    applications: [], runForwards: {},
+  } } } as never);
+
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
+
+  expect(facts.a.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0.4", unit: "km * tonne" });
+  expect(facts.a.automaticSourcesWithMissingReadings).toContain("feedstock-transport");
+  expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "missing"], expect.anything());
+});
+
 it("keeps delivery counts when their figure is unknown and leaves other figures readable", async () => {
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a", productionEmissionsClaimedByRemovalId: null }, lineageFacts: {
     runs: [{ id: "a", feedstocks: [] }], applications: [],
@@ -112,6 +125,7 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
     { creditBatchId: "y", code: "CB-26-001" }, { creditBatchId: "x", code: "CB-26-002" },
   ]);
   expect(facts.b.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
+  expect(facts.b.automaticSourcesWithMissingReadings).not.toContain("feedstock-transport");
 });
 
 

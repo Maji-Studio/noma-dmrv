@@ -42,6 +42,11 @@ export interface Co2eChartModel {
   broken: boolean;
 }
 
+/** Position along the visible axis, clamped below the cut. */
+export function axisFraction(kg: number, { axisMin, axisMax }: Pick<Co2eChartModel, "axisMin" | "axisMax">): number {
+  return (Math.max(kg, axisMin) - axisMin) / (axisMax - axisMin || 1);
+}
+
 /** Below the net, the axis keeps this share of the emissions range so the net still reads as a column. */
 const NET_HEADROOM = 0.6;
 const TICK_TARGET = 4;
@@ -118,9 +123,9 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
 
 function closeColumns(balance: Co2eBalance, columns: Co2eColumn[]): Co2eColumn[] {
   if (balance.netKg !== null) {
-    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: `${balance.netIsUpperBound ? "≤ " : ""}${shortCo2e(balance.netKg)}`, lines: [], icon: "net" });
+    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: balance.netIsUpperBound ? `≤ ${shortCo2e(balance.netKg, "upper")}` : shortCo2e(balance.netKg), lines: [], icon: "net" });
   } else if (balance.storedKg === null && balance.hasPreview) {
-    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: `${balance.netIsUpperBound ? "≥ " : ""}${shortCo2e(balance.emissionsKg)}`, lines: [], icon: "total" });
+    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: balance.netIsUpperBound ? `≥ ${shortCo2e(balance.emissionsKg, "lower")}` : shortCo2e(balance.emissionsKg), lines: [], icon: "total" });
   }
   return columns;
 }

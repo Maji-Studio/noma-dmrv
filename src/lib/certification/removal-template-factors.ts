@@ -14,20 +14,25 @@ export interface TemplateFactorGroup {
 
 type Ordered = { templateOrder?: { groupPosition: number; position: number } };
 
-/** Groups in the template's own order, as the Emissions tab lists them (the stored definition is normalised). */
+/** Groups and components in the template's own order, as on the Emissions tab. */
 export function removalTemplateFactors(observation: { definition: TemplateDefinition; enrichment: TemplateEnrichment; lineSources?: Record<string, Ordered> }): TemplateFactorGroup[] {
-  const position = (componentId: string) => observation.lineSources?.[componentId]?.templateOrder?.groupPosition ?? Number.MAX_SAFE_INTEGER;
-  const groupPosition = (group: TemplateDefinition["groups"][number]) => Math.min(...group.components.map((component) => position(component.id)));
+  const templateOrder = (componentId: string) => observation.lineSources?.[componentId]?.templateOrder;
+  const groupPosition = (group: TemplateDefinition["groups"][number]) => Math.min(
+    ...group.components.map((component) => templateOrder(component.id)?.groupPosition ?? Number.MAX_SAFE_INTEGER),
+  );
   return [...observation.definition.groups]
     .filter((group) => group.components.length > 0)
     .sort((a, b) => groupPosition(a) - groupPosition(b))
     .map((group) => ({
       key: group.key,
       name: group.displayName,
-      components: group.components.map((component) => ({
-        id: component.id,
-        name: component.displayName,
-        ...readCo2eFactor(component, observation.enrichment),
-      })),
+      components: group.components
+        .map((component, index) => ({ component, position: templateOrder(component.id)?.position ?? index }))
+        .sort((a, b) => a.position - b.position)
+        .map(({ component }) => ({
+          id: component.id,
+          name: component.displayName,
+          ...readCo2eFactor(component, observation.enrichment),
+        })),
     }));
 }

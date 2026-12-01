@@ -8,9 +8,9 @@
  * cut near their start, as the columns do. Steps sit under their group.
  */
 import type { ReactNode } from "react";
-import { LIT_FILL, LIT_INK, START_FILL, START_STROKE } from "@/components/ui/chart-tokens";
+import { LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL, STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
-import type { Co2eChartModel, Co2eColumn } from "./co2e-chart-model";
+import { axisFraction, type Co2eChartModel, type Co2eColumn } from "./co2e-chart-model";
 import { ColumnIcon } from "./co2e-waterfall-chart";
 
 const MIN_BAR_PCT = 0.6;
@@ -18,12 +18,11 @@ const BREAK_AT_PCT = 3;
 const PERCENT = 100;
 
 function barStyle(column: Co2eColumn, model: Co2eChartModel) {
-  const range = Math.max(1, model.axisMax - model.axisMin);
-  const pct = (kg: number) => ((Math.max(kg, model.axisMin) - model.axisMin) / range) * PERCENT;
+  const pct = (kg: number) => axisFraction(kg, model) * PERCENT;
   const left = pct(column.bottom);
   const width = Math.max(MIN_BAR_PCT, pct(column.top) - left);
   const common = { left: `${left}%`, width: `${width}%` };
-  if (column.kind === "step") return { ...common, background: "var(--clr-dark-purple-10)", border: "1px solid var(--clr-dark-purple-60)" };
+  if (column.kind === "step") return { ...common, background: STEP_FILL, border: `1px solid ${STEP_STROKE}` };
   if (column.kind === "end") return { ...common, background: LIT_FILL };
   return { ...common, background: START_FILL, border: `1px solid ${START_STROKE}` };
 }

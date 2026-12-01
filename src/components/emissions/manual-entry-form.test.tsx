@@ -116,7 +116,7 @@ describe("ManualEntryForm field label", () => {
 
   it("reads Operating hours on a time-based line", () => {
     renderLine(makeLine({
-      timeEmission: { ratePerHour: 0.41264 },
+      blueprintKey: "time_based_emissions",
       unit: "h",
       inputShape: [{ key: "time", type: "monitored", quantityKind: "time", unit: "h" }],
     } as never));

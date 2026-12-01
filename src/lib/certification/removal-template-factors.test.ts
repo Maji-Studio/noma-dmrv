@@ -67,4 +67,16 @@ describe("removalTemplateFactors", () => {
     const reordered = removalTemplateFactors({ definition, enrichment, lineSources });
     expect(reordered[0].key).toBe(last.key);
   });
+
+  it("restores component positions within a group and keeps normalized order without them", () => {
+    const group = definition.groups.find((group) => group.components.length > 1)!;
+    const [first, second] = group.components;
+    const twoComponents = { groups: [{ ...group, components: [first, second] }] };
+    const lineSources = {
+      [first.id]: { templateOrder: { groupPosition: 0, position: 1 } },
+      [second.id]: { templateOrder: { groupPosition: 0, position: 0 } },
+    };
+    expect(removalTemplateFactors({ definition: twoComponents, enrichment, lineSources })[0].components.map(({ id }) => id)).toEqual([second.id, first.id]);
+    expect(removalTemplateFactors({ definition: twoComponents, enrichment })[0].components.map(({ id }) => id)).toEqual([first.id, second.id]);
+  });
 });

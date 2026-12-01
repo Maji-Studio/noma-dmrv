@@ -8,7 +8,6 @@ import { deriveCo2eFactor, factorEmissionKg } from "./factor-emission";
 import { loadTemplateEnrichment } from "./load-enrichment";
 import { normalizeTemplateDefinition } from "./normalize";
 import { timeBasedEmissionsFixture } from "./test-support";
-import { timeEmissionKg, timeEmissionRatePerHour } from "./time-emission";
 import type { GhgEntryTemplate, InputEnrichment, TemplateEnrichment } from "./types";
 import { ATOM_MAGNITUDE_SCALES, canonicalAtoms } from "./units";
 
@@ -114,21 +113,20 @@ describe("factorEmissionKg", () => {
   });
 
   it.each([
-    ["kgCO2e / hour", "0.41264", "12.5", "h"],
-    ["gCO2e / day", "500", "12", "hour"],
-    ["tCO2e / hour", "0.002", "2", "day"],
-    ["kg_co2e / min", "2", "90", "s"],
-  ])("matches the legacy time preview for %s", (unit, fixedValue, magnitude, timeUnit) => {
+    ["kgCO2e / hour", "0.41264", "12.5", "h", 0.41264, 5.158],
+    ["gCO2e / day", "500", "12", "hour", 1 / 48, 0.25],
+    ["tCO2e / hour", "0.002", "2", "day", 2, 96],
+    ["kg_co2e / min", "2", "90", "s", 120, 3],
+  ] as const)("converts operating time using a factor in %s", (unit, fixedValue, magnitude, timeUnit, rate, expectedKg) => {
     const { template } = timeBasedEmissionsFixture();
     const component = normalizeTemplateDefinition(template).groups[0].components[0];
     const factor = deriveCo2eFactor(component, { [component.id]: {
       time: { unit: "hour" },
       emissions_per_unit_time: { unit, fixedValue },
     } });
-    const rate = timeEmissionRatePerHour(unit, fixedValue);
     const figure = { magnitude, unit: timeUnit };
     expect(factor).toMatchObject({ magnitude: fixedValue, unit, inputUnit: "h", inputKind: "time", kgPerInputUnit: rate });
-    expect(factorEmissionKg(figure, factor)).toBe(timeEmissionKg(figure, rate));
+    expect(factorEmissionKg(figure, factor)).toBeCloseTo(expectedKg, 12);
   });
 
   it("returns null for unreadable figures and keeps zero as a preview", () => {

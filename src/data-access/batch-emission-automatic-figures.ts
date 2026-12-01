@@ -6,6 +6,7 @@ import { requireOrgScope } from "@/data-access/utils";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
 import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
+import { missingFeedstockTransportIds } from "@/lib/certification/submission-readiness";
 import type { OrgContext } from "@/lib/auth/server";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
@@ -80,6 +81,9 @@ export async function loadBatchesEmissionAutomaticFacts(
         .sort((a, b) => a.code.localeCompare(b.code))
       : [];
     const automatic = batchAutomaticFigures(batchRuns, legs, masses, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)));
+    if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
+      automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
+    }
     // Unknown load mass makes the whole delivery figure unknown, never a partial sum.
     if (missing) automatic.automaticFigures["delivery-transport"] = null;
     const count = emissionRuns.length;

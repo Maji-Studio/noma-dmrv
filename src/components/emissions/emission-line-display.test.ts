@@ -7,6 +7,7 @@ import {
   draftMassDistanceFigure,
   entryFields,
   entryValues,
+  formatCo2eFactor,
   groupLines,
   lineMatches,
   lineCounts,
@@ -32,6 +33,17 @@ import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 import type { EmissionLine } from "./emission-line-display";
 
 const RUNS = { source: "productionRuns" as const, count: 22, figure: { magnitude: "120", unit: "L" } };
+
+describe("formatCo2eFactor", () => {
+  it.each([
+    [1.475e-7, "0.0000001475"],
+    [Number.MIN_VALUE, "5E-324"],
+    [0, "0"],
+    [2.71234567, "2.712346"],
+  ])("keeps %s kg CO₂e per J readable", (kgPerInputUnit, amount) => {
+    expect(formatCo2eFactor({ kgPerInputUnit, inputUnit: "J" })).toBe(`${amount} kg CO₂e per J`);
+  });
+});
 
 function sequestrationLine(applicationCount: number) {
   const definition = normalizeTemplateDefinition(fixture as GhgEntryTemplate);
@@ -256,7 +268,6 @@ describe("time-based lines", () => {
     makeLine({
       state: "filled",
       blueprintKey: "time_based_emissions",
-      timeEmission: { ratePerHour },
       co2eFactor: ratePerHour === null ? null : { magnitude: String(ratePerHour), unit: "kgCO2e / hour", kgPerInputUnit: ratePerHour, inputUnit: "h", inputKind: "time" },
       unit: "h",
       total: { magnitude: "12.5", unit: "h" },
