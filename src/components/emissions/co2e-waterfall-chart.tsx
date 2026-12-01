@@ -238,8 +238,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           const tall = isTall(column);
           if (column.kind === "gap") {
             return (
-              <g key={column.key} opacity={dim ? DIM_OPACITY : 1}>
-                <rect x={colX(index)} y={top} width={colW} height={GAP_MARK_H} fill={`url(#${gapId})`} stroke={STEP_STROKE} strokeWidth={1} strokeDasharray={GAP_DASH} />
+              <g key={column.key}>
+                {/* Only the mark dims: the label keeps its text colour so the comparison stays readable. */}
+                <rect x={colX(index)} y={top} width={colW} height={GAP_MARK_H} fill={`url(#${gapId})`} stroke={STEP_STROKE} strokeWidth={1} strokeDasharray={GAP_DASH} opacity={dim ? DIM_OPACITY : 1} />
                 <text x={centerX(index)} y={top - VALUE_LIFT} textAnchor="middle" className="text-[11px]" fill="var(--color-text-tertiary)">
                   {valueLines(column, pitch).map((line, lineIndex, all) => (
                     <tspan key={line} x={centerX(index)} dy={lineIndex === 0 ? -(all.length - 1) * GAP_LABEL_LINE_H : GAP_LABEL_LINE_H}>{line}</tspan>
@@ -252,9 +253,11 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           const fill = column.kind === "step" ? STEP_FILL : column.kind === "end" ? LIT_FILL : START_FILL;
           const stroke = column.kind === "step" ? STEP_STROKE : column.kind === "end" ? LIT_FILL : START_STROKE;
           return (
-            <g key={column.key} opacity={dim ? DIM_OPACITY : 1}>
-              <rect x={colX(index)} y={top} width={colW} height={h} fill={fill} stroke={isActive && column.kind !== "end" ? "var(--clr-dark-purple-100)" : stroke} strokeWidth={STROKE_WIDTH} />
-              {broken && tall && h > BREAK_FROM_BOTTOM + BREAK_H ? <BreakMark x={colX(index)} width={colW} y={base - BREAK_FROM_BOTTOM} /> : null}
+            <g key={column.key}>
+              <g opacity={dim ? DIM_OPACITY : 1}>
+                <rect x={colX(index)} y={top} width={colW} height={h} fill={fill} stroke={isActive && column.kind !== "end" ? "var(--clr-dark-purple-100)" : stroke} strokeWidth={STROKE_WIDTH} />
+                {broken && tall && h > BREAK_FROM_BOTTOM + BREAK_H ? <BreakMark x={colX(index)} width={colW} y={base - BREAK_FROM_BOTTOM} /> : null}
+              </g>
               <text
                 x={centerX(index)}
                 y={top - VALUE_LIFT}

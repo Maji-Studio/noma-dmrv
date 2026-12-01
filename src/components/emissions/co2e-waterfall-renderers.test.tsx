@@ -111,3 +111,25 @@ it("draws chart hatches and step colors from the shared waterfall tokens", () =>
   expect(bar?.style.background).toBe(chartTokens.STEP_FILL);
   expect(bar?.style.border).toContain(chartTokens.STEP_STROKE);
 });
+
+it("dims the other steps' bars but keeps their figures and gap labels at full ink", () => {
+  const power = makeLine({
+    componentId: "power", displayName: "Power",
+    total: { magnitude: "20", unit: "kWh" },
+    co2eFactor: { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 },
+  });
+  const unconvertible = makeLine({ componentId: "ch4", displayName: "Methane", total: { magnitude: "1", unit: "kg" }, co2eFactor: null });
+  const model = buildChartModel(buildCo2eBalance([power, unconvertible], { tonnes: 4, gap: null }), { perGroup: false, breakAxis: false });
+  const { container } = render(
+    <Co2eWaterfallChart model={model} width={800} plotHeight={200} descending activeKey="net" pinnedKey={null}
+      onHover={onSelect} onSelect={onSelect} ariaLabel="CO₂e chart" />,
+  );
+  const dimmed = [...container.querySelectorAll("svg [opacity]")].filter((node) => node.getAttribute("opacity") !== "1");
+  expect(dimmed.length).toBeGreaterThan(0);
+  for (const node of dimmed) expect(node.querySelector("text")).toBeNull();
+  for (const label of ["−10 kg", "Not in preview"]) {
+    const text = [...container.querySelectorAll("svg text")].find((node) => node.textContent === label);
+    expect(text).toBeDefined();
+    expect(text?.closest("[opacity]")?.getAttribute("opacity") ?? "1").toBe("1");
+  }
+});
