@@ -15,10 +15,10 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { EmptyState } from "@/components/ui";
 import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
-import { NetHeadline, useCo2eFocus } from "@/components/emissions/co2e-parts";
-import { ColumnIcon, Co2eWaterfallChart } from "@/components/emissions/co2e-waterfall-chart";
+import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
+import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
-import { lineTotalText, recordsSourceText } from "@/components/emissions/emission-line-display";
+import { lineActivityText, recordsSourceText } from "@/components/emissions/emission-line-display";
 import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useCreditBatch } from "@/hooks/use-credit-batches";
@@ -26,12 +26,18 @@ import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
 import { isEmissionLinesBlocked } from "@/lib/certification/emission-lines-blocked-error";
 import { recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
+import { templateSetupLink, templateSetupNoticeText } from "@/components/emissions/template-setup-notice";
 import { RecordRows } from "./records-panel";
 import type { WaterfallItem } from "./waterfall-model";
 import { useMeasuredWidth } from "./waterfall-parts";
 
 const PLOT_HEIGHT_PX = 168;
+const NO_TEMPLATE_TITLE = "No Removal template set";
+/** The chart's column of the 3fr / 9fr grid below, and the gap between its columns. */
+const CHART_GRID_GAP_PX = 48;
+const CHART_GRID_SHARE = 9 / 12;
 const ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-12 px-16 py-8 hover:bg-[var(--clr-dark-purple-1)]";
+const GROUP_ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-12 px-16 py-8";
 
 function lineHref(batchId: string, facilityId: string, componentId: string): string {
   return `${recordHref("creditBatch", batchId, { facilityId, tab: "emissions" })}&line=${encodeURIComponent(componentId)}`;
@@ -43,16 +49,21 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
     return applied ? <RecordRows item={applied} facilityId={facilityId} /> : null;
   }
   if (column.kind === "end" || column.kind === "total") {
+    const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
     return (
       <ul className="flex flex-col">
         {balance.storedKg !== null && (
-          <li className={cn(ROW, "hover:bg-transparent")}><span>CO₂e stored</span><span /><span className="tabular-nums">{co2eText(balance.storedKg)}</span></li>
+          <li className={cn(GROUP_ROW)}><span>CO₂e stored</span><span /><span className="tabular-nums">{co2eText(balance.storedKg)}</span><CaretRightIcon size={14} className="invisible" aria-hidden /></li>
         )}
         {balance.groups.map((group) => (
-          <li key={group.key} className={cn(ROW, "border-t border-[var(--clr-dark-purple-10)] hover:bg-transparent")}>
-            <span>{group.label}</span>
-            <span className="text-[var(--color-text-tertiary)]">{group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
-            <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance) : NOT_IN_PREVIEW_LABEL}</span>
+          <li key={group.key} className="border-t border-[var(--clr-dark-purple-10)]">
+            <Link href={emissionsHref} className={cn(GROUP_ROW, "hover:bg-[var(--clr-dark-purple-1)]")}>
+              <span>{group.label}</span>
+              {/* A group with no previewed line says "not in preview" once, in the figure cell. */}
+              <span className="text-[var(--color-text-tertiary)]">{group.lines.length && group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
+              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
+              <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
+            </Link>
           </li>
         ))}
       </ul>
@@ -66,7 +77,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied }: { colu
             <span className="flex min-w-0 flex-col">
               <span className="truncate font-medium">{step.label}</span>
               <span className="truncate text-[var(--color-text-secondary)]">
-                {[lineTotalText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null].filter(Boolean).join(" · ")}
+                {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, step.line.entries.length ? `${step.line.entries.length} manual ${step.line.entries.length === 1 ? "entry" : "entries"}` : null].filter(Boolean).join(" · ")}
               </span>
             </span>
             <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance)}</span>
@@ -85,7 +96,7 @@ function RecordsHeader({ column }: { column: Co2eColumn }) {
         <ColumnIcon column={column} size={18} />
         {column.label}
       </span>
-      <span className="body-small tabular-nums text-[var(--color-text-tertiary)]">{column.value}</span>
+      {column.kind !== "gap" && <span className="body-small tabular-nums text-[var(--color-text-tertiary)]">{column.value}</span>}
     </header>
   );
 }
@@ -101,25 +112,35 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
-  const empty = (title: string, description: string) => (
+  const empty = (title: string, description: string, action: { href: string; label: string }) => (
     <div className="container-max flex h-full items-center justify-center py-24">
       <div className="w-full max-w-[640px]">
         <EmptyState
           icon={<ChartBarIcon size={48} weight="thin" />}
           title={title}
           description={description}
-          action={<Link href={emissionsHref} className="body-small font-medium underline underline-offset-4">Open Emissions</Link>}
+          action={<Link href={action.href} className="body-small font-medium underline underline-offset-4">{action.label}</Link>}
         />
       </div>
     </div>
   );
-  if (isEmissionLinesBlocked(lines.error)) return empty("No Removal template set", "The CO₂e view reads each component's factor from the credit batch's Removal template. Set the template on the Emissions tab.");
-  if (lines.isError || batch.isError) return empty("CO₂e could not be loaded", "Open Emissions to see the components, or reload this page.");
+  const openEmissions = { href: emissionsHref, label: "Open Emissions" };
+  if (isEmissionLinesBlocked(lines.error)) {
+    // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
+    const { blocker } = lines.error;
+    return empty(
+      blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
+      templateSetupNoticeText(blocker, false),
+      templateSetupLink(blocker, facilityId, batchId),
+    );
+  }
+  if (lines.isError || batch.isError) return empty("CO₂e could not be loaded", "Open Emissions to see the components, or reload this page.", openEmissions);
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.previewedLines === 0) return empty("No CO₂e preview yet", "No component with a fixed template factor has activity on this credit batch yet.");
+  if (balance.countedLines === 0) return empty("No emissions recorded yet", "Record activity or a manual entry on the Emissions tab to see this credit batch's CO₂e.", openEmissions);
 
   const model = buildChartModel(balance, { perGroup: true, breakAxis: true });
-  const rows = width < ROWS_BELOW_PX;
+  // Rows on a phone, and whenever the columns would sit too close for their value labels.
+  const rows = width < ROWS_BELOW_PX || !chartFits(model, (width - CHART_GRID_GAP_PX) * CHART_GRID_SHARE);
   const selected = model.columns.find((column) => column.key === focus.pinned) ?? model.columns[model.columns.length - 1];
   const detail = (column: Co2eColumn) => (
     <div className="border-[1.5px] border-[var(--clr-dark-purple-20)] bg-[var(--paper)]">

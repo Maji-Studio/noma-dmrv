@@ -94,9 +94,11 @@ interface EmissionLineListProps {
   /** Label of the active state chip, for the filtered empty state. */
   filterLabel: string | null;
   onClearFilter: () => void;
+  /** False while the waterfall above already explains the preview with its own (i). */
+  previewInfo?: boolean;
 }
 
-export function EmissionLineList({ lines, grouped, scope, actions, expanded, editingCommentId, undo, filterLabel, onClearFilter }: EmissionLineListProps) {
+export function EmissionLineList({ lines, grouped, scope, actions, expanded, editingCommentId, undo, filterLabel, onClearFilter, previewInfo = true }: EmissionLineListProps) {
   if (!lines.length) {
     return (
       <div className="bg-[var(--paper)] p-16 [border:var(--panel-border)]">
@@ -130,8 +132,8 @@ export function EmissionLineList({ lines, grouped, scope, actions, expanded, edi
         <span aria-hidden="true">Sources</span>
         <span className="inline-flex items-center justify-end gap-2">
           <span aria-hidden="true">Total</span>
-          {/* The CO₂e preview first shows in this column: the (i) says once where it comes from (#1722). */}
-          {hasCo2ePreview(lines) && <ExplanationInfo title="CO₂e preview" hint={CO2E_PREVIEW_HINT} />}
+          {/* The CO₂e preview first shows in this column: the (i) says once where it comes from (#1722), unless the waterfall's headline already does. */}
+          {previewInfo && hasCo2ePreview(lines) && <ExplanationInfo title="CO₂e preview" hint={CO2E_PREVIEW_HINT} />}
         </span>
         <span />
       </div>

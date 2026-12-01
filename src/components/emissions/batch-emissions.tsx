@@ -225,6 +225,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               undo={undo && undoInline ? { componentId: undo.line.componentId, bar: undoBar } : null}
               filterLabel={lineChipLabel(filter)}
               onClearFilter={() => setFilter(null)}
+              previewInfo={!balance?.hasPreview}
               actions={{
                 readOnly,
                 toggle: toggleLine,

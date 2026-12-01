@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { co2eContributionText, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "./co2e-chart-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
-import { ColumnIcon, Co2eWaterfallChart } from "./co2e-waterfall-chart";
+import { ColumnIcon, Co2eWaterfallChart, chartFits } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
 import { lineTotalText } from "./emission-line-display";
 
@@ -29,11 +29,13 @@ export interface Co2eSelection {
   groupKey: string | null;
 }
 
+const CAPTION_ROW = "flex min-h-44 items-center px-16 py-12";
+
 /** What the caption row says about a column. */
 function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string; detail: string } {
   const [step] = column.lines;
   if (column.kind === "start") return { title: "CO₂e stored", detail: "Carbon stored in the biochar this credit batch applied, before emissions." };
-  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.notInPreviewCount > 0 ? ". Some components have no preview, so the net can only be lower" : ""}.` };
+  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or records without a reading, so the net can only be lower" : ""}.` };
   if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
   const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
   const activity = step ? lineTotalText(step.line) ?? "" : "";
@@ -48,10 +50,11 @@ function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string
 }
 
 function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: Co2eBalance }) {
-  if (!column) return null;
+  // At rest the row stays empty but keeps its height, so hovering never moves the page.
+  if (!column) return <div className={CAPTION_ROW} aria-live="polite" />;
   const { title, detail } = captionParts(column, balance);
   return (
-    <div className="flex flex-wrap items-center gap-x-16 gap-y-4 px-16 py-12" aria-live="polite">
+    <div className={cn(CAPTION_ROW, "flex-wrap gap-x-16 gap-y-4")} aria-live="polite">
       <span className="inline-flex items-center gap-8 body-small font-medium" style={{ color: column.kind === "end" ? LIT_INK : undefined }}>
         <ColumnIcon column={column} size={16} />
         {title}
@@ -73,10 +76,11 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
   const [hovered, setHovered] = useState<string | null>(null);
   if (balance.countedLines === 0) return <NoEmissionsYet balance={balance} />;
   const model = buildChartModel(balance, { perGroup: false, breakAxis: true });
-  const rows = width < ROWS_BELOW_PX;
+  // Rows on a phone, and whenever the columns are too close for their value labels.
+  const rows = width < ROWS_BELOW_PX || !chartFits(model, width - CHART_INSET_X);
   const selectedKey = selection?.key ?? null;
-  // At rest the caption reads the lit column.
-  const active = model.columns.find((column) => column.key === (hovered ?? selectedKey ?? (balance.netKg !== null ? "net" : "total"))) ?? null;
+  // The caption names a hovered or selected column only; at rest it stays empty.
+  const active = model.columns.find((column) => column.key === (hovered ?? selectedKey)) ?? null;
   const select = (key: string) => {
     const column = model.columns.find((candidate) => candidate.key === key);
     if (!column || key === selectedKey) return onSelect(null);

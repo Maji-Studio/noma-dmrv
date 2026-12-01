@@ -283,6 +283,11 @@ export function lineTotalText(line: EmissionLine): string | null {
   return recorded ? null : MISSING_VALUE.notRecorded;
 }
 
+/** The row's activity alone ("46 L"), without the CO₂e preview that `lineTotalText` appends. */
+export function lineActivityText(line: EmissionLine): string | null {
+  return line.state !== "needsSetup" && line.total ? formatFigure(line.total) : lineTotalText(line);
+}
+
 /** The Total is a missing token, not a figure: phones drop it, since the state already says so. */
 export function isTotalMissing(line: EmissionLine): boolean {
   return !line.total && !isCalculatedByRegistry(line.records) && line.state !== "confirmedZero" && valueEntries(line).every((entry) => entry.values.length < 2);

@@ -15,6 +15,7 @@ import { CO2E_PREVIEW_HINT } from "./emission-line-display";
 
 export const MUTED = "text-[var(--color-text-secondary)]";
 export const FAINT = "text-[var(--color-text-tertiary)]";
+export const NO_PREVIEW_HEADLINE = "No CO₂e preview yet";
 export const PANEL = "bg-[var(--paper)] [border:var(--panel-border)]";
 
 export function Co2ePreviewInfo({ title = "Net removal (preview)" }: { title?: string }) {
@@ -33,7 +34,21 @@ export function StoredMissingLine({ balance, className }: { balance: Co2eBalance
 
 /** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. */
 export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance; size?: "large" | "medium" }) {
-  if (!balance.hasPreview) return null;
+  if (balance.countedLines === 0) return null;
+  if (!balance.hasPreview) {
+    // Activity is recorded but nothing converts: no figure, and why.
+    return (
+      <div className="flex min-w-0 flex-col">
+        <div className={cn("font-light tracking-[-0.02em]", size === "large" ? "text-[36px]" : "text-[28px]")} style={{ lineHeight: 1.1 }}>
+          {NO_PREVIEW_HEADLINE}
+        </div>
+        <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
+          <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
+          <StoredMissingLine balance={balance} className="mt-4" />
+        </div>
+      </div>
+    );
+  }
   const hasNet = balance.netKg !== null;
   const figure = hasNet ? balance.netKg! : balance.emissionsKg;
   const bound = hasNet ? (balance.netIsUpperBound ? "at most" : null) : (balance.netIsUpperBound ? "at least" : null);

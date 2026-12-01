@@ -66,6 +66,61 @@ const KG_PER_TONNE = 1000;
 const STEP_FILL = "var(--clr-dark-purple-10)";
 const STEP_STROKE = "var(--clr-dark-purple-60)";
 
+/** Value label sizes in px, as the classes below draw them, and the average glyph width as a share of the size. */
+const VALUE_SIZE_TALL = 16;
+const VALUE_SIZE_STEP = 12;
+const VALUE_SIZE_GAP = 11;
+const GLYPH_WIDTH_EM = 0.5;
+const LABEL_SIDE_GAP = 4;
+const GAP_LABEL_LINE_H = 12;
+
+const isTall = (column: Pick<Co2eColumn, "kind">) => column.kind === "start" || column.kind === "end" || column.kind === "total";
+const valueSize = (column: Pick<Co2eColumn, "kind">) => (column.kind === "gap" ? VALUE_SIZE_GAP : isTall(column) ? VALUE_SIZE_TALL : VALUE_SIZE_STEP);
+const textPx = (text: string, size: number) => text.length * size * GLYPH_WIDTH_EM;
+
+/** The words of a value label split in two near the middle ("Not in" / "preview"). */
+function splitInTwo(text: string): [string, string] {
+  const words = text.split(" ");
+  if (words.length < 2) return [text, ""];
+  let best = 1;
+  for (let cut = 1; cut < words.length; cut += 1) {
+    if (Math.abs(words.slice(0, cut).join(" ").length - words.slice(cut).join(" ").length) < Math.abs(words.slice(0, best).join(" ").length - words.slice(best).join(" ").length)) best = cut;
+  }
+  return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
+}
+
+/** The label lines above a column at this pitch: a gap label wraps onto two lines when one would reach its neighbours. */
+export function valueLines(column: Pick<Co2eColumn, "kind" | "value">, pitch: number): string[] {
+  if (column.kind !== "gap" || textPx(column.value, VALUE_SIZE_GAP) + LABEL_SIDE_GAP <= pitch) return [column.value];
+  const [first, second] = splitInTwo(column.value);
+  return second ? [first, second] : [first];
+}
+
+/** Group breaks leave an extra gap between two columns; its size at this chart width. */
+function groupGapFor(width: number): number {
+  return Math.min(MAX_GROUP_GAP, width / GROUP_GAP_DIVISOR);
+}
+
+const startsGroup = (columns: readonly Co2eColumn[], index: number) => index > 0 && columns[index - 1].groupKey !== columns[index].groupKey;
+
+/** Column pitch of a chart this wide: the room each column and its label has. */
+function pitchFor(columns: readonly Co2eColumn[], width: number): number {
+  const breaks = columns.filter((_, index) => startsGroup(columns, index)).length;
+  return Math.max(0, (width - AXIS_W - breaks * groupGapFor(width)) / Math.max(1, columns.length));
+}
+
+/** True when a chart this wide keeps every value label clear of its neighbours; otherwise draw the rows. */
+export function chartFits(model: Pick<Co2eChartModel, "columns">, width: number): boolean {
+  const { columns } = model;
+  const pitch = pitchFor(columns, width);
+  const labelWidth = (column: Co2eColumn) => Math.max(...valueLines(column, pitch).map((line) => textPx(line, valueSize(column))));
+  return columns.every((column, index) => {
+    if (index === 0) return true;
+    const distance = pitch + (startsGroup(columns, index) ? groupGapFor(width) : 0);
+    return (labelWidth(columns[index - 1]) + labelWidth(column)) / 2 + LABEL_SIDE_GAP <= distance;
+  });
+}
+
 export const CO2E_ICONS: Record<IconKind, Icon> = {
   stored: StackSimpleIcon,
   net: PlantIcon,
@@ -127,10 +182,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
   const gapId = `co2e-gap-${useId().replace(/:/g, "")}`;
   const { columns, brackets, axisMin, axisMax, broken } = model;
   const breaksBefore = columns.map((column, index) => index > 0 && columns[index - 1].groupKey !== column.groupKey);
-  const groupGap = Math.min(MAX_GROUP_GAP, width / GROUP_GAP_DIVISOR);
+  const groupGap = groupGapFor(width);
   const gapsBefore = breaksBefore.map((_, index) => breaksBefore.slice(0, index + 1).filter(Boolean).length);
-  const totalGaps = gapsBefore[gapsBefore.length - 1] ?? 0;
-  const pitch = Math.max(0, (width - AXIS_W - totalGaps * groupGap) / Math.max(1, columns.length));
+  const pitch = pitchFor(columns, width);
   const colW = Math.max(MIN_COL_W, Math.min(MAX_COL_W, pitch * COL_SHARE));
   const colX = (index: number) => AXIS_W + index * pitch + gapsBefore[index] * groupGap + (pitch - colW) / 2;
   const centerX = (index: number) => colX(index) + colW / 2;
@@ -179,12 +233,16 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           const dim = activeKey != null && activeKey !== column.key && column.kind !== "end";
           const top = y(column.top);
           const isActive = activeKey === column.key;
-          const tall = column.kind === "start" || column.kind === "end" || column.kind === "total";
+          const tall = isTall(column);
           if (column.kind === "gap") {
             return (
               <g key={column.key} opacity={dim ? DIM_OPACITY : 1}>
                 <rect x={colX(index)} y={top} width={colW} height={GAP_MARK_H} fill={`url(#${gapId})`} stroke={STEP_STROKE} strokeWidth={1} strokeDasharray={GAP_DASH} />
-                <text x={centerX(index)} y={top - VALUE_LIFT} textAnchor="middle" className="text-[11px]" fill="var(--color-text-tertiary)">{column.value}</text>
+                <text x={centerX(index)} y={top - VALUE_LIFT} textAnchor="middle" className="text-[11px]" fill="var(--color-text-tertiary)">
+                  {valueLines(column, pitch).map((line, lineIndex, all) => (
+                    <tspan key={line} x={centerX(index)} dy={lineIndex === 0 ? -(all.length - 1) * GAP_LABEL_LINE_H : GAP_LABEL_LINE_H}>{line}</tspan>
+                  ))}
+                </text>
               </g>
             );
           }

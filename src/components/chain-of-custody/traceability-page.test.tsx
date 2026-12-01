@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_LINEAGE_FOR_SELECTED_RUN } from "@/lib/chain-of-custody/copy";
 import { TraceabilityPage } from "./traceability-page";
 
-const state = vi.hoisted(() => ({ measure: "co2e" }));
+const state = vi.hoisted(() => ({ measure: "co2e", rollForwards: [{ source: { productionRun: { id: "run-1", code: "RUN-1" } } }] as unknown[] }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({}),
@@ -20,7 +20,7 @@ vi.mock("@/hooks/use-chain-of-custody", () => ({
     data: {
       facility: { id: "facility-1" },
       lineages: [],
-      rollForwards: [{ source: { productionRun: { id: "run-1", code: "RUN-1" } } }],
+      rollForwards: state.rollForwards,
     },
   }),
 }));
@@ -46,6 +46,15 @@ describe("TraceabilityPage", () => {
     const html = renderToStaticMarkup(<TraceabilityPage />);
     expect(html).toContain("Batch CO₂e view");
     expect(html).not.toContain(NO_LINEAGE_FOR_SELECTED_RUN);
+  });
+
+  it("opens the CO₂e view for a batch without member runs", () => {
+    state.measure = "co2e";
+    state.rollForwards = [];
+    expect(renderToStaticMarkup(<TraceabilityPage />)).toContain("Batch CO₂e view");
+    state.measure = "mass";
+    expect(renderToStaticMarkup(<TraceabilityPage />)).toContain("no member production runs");
+    state.rollForwards = [{ source: { productionRun: { id: "run-1", code: "RUN-1" } } }];
   });
 
   it("shows the selected-run empty state in the mass view", () => {

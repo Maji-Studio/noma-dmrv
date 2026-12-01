@@ -20,6 +20,18 @@ export function templateSetupNoticeText(blocker: RemovalTemplateBlocker, readOnl
   return blocker.copy?.readOnlyDetail ?? blocker.copy?.detail ?? blocker.message;
 }
 
+/** Where and under what label a blocker is fixed: the same link the notice offers. */
+export function templateSetupLink(blocker: RemovalTemplateBlocker, facilityId: string, creditBatchId: string): { href: string; label: string } {
+  const fixTarget = removalTemplateBlockerDestination(blocker.code);
+  const link = batchHealthFixLinkFor(
+    { key: fixTarget === "templateSetup" ? "templateSet" : "templateLines", fixTarget },
+    facilityId,
+    creditBatchId,
+  );
+  // The Overview tab calls the unpinned state "Set template"; the link helper says "Switch".
+  return { href: link.href, label: blocker.code === "unpinnedTemplate" ? SET_TEMPLATE_LABEL : link.label };
+}
+
 export function TemplateSetupNotice({
   blocker,
   facilityId,
@@ -32,18 +44,11 @@ export function TemplateSetupNotice({
   /** A read-only batch states the problem without its repair step or Settings link. */
   readOnly?: boolean;
 }) {
-  const fixTarget = removalTemplateBlockerDestination(blocker.code);
-  const link = batchHealthFixLinkFor(
-    { key: fixTarget === "templateSetup" ? "templateSet" : "templateLines", fixTarget },
-    facilityId,
-    creditBatchId,
-  );
-  // The Overview tab calls the unpinned state "Set template"; the link helper says "Switch".
-  const label = blocker.code === "unpinnedTemplate" ? SET_TEMPLATE_LABEL : link.label;
+  const link = templateSetupLink(blocker, facilityId, creditBatchId);
   return (
     <Notice
       tone="warning"
-      action={readOnly ? undefined : <Link href={link.href} className={buttonVariants({ variant: "weak", size: "small" })}>{label}</Link>}
+      action={readOnly ? undefined : <Link href={link.href} className={buttonVariants({ variant: "weak", size: "small" })}>{link.label}</Link>}
     >
       {templateSetupNoticeText(blocker, readOnly)}
     </Notice>

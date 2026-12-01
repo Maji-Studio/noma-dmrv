@@ -161,14 +161,23 @@ export function componentCountText(count: number): string {
   return `${count} ${count === 1 ? "component" : "components"}`;
 }
 
+/** "One component has" / "3 components have": the verb agrees with the count; "1 component has" mid-sentence. */
+function componentsHave(count: number, { first = true }: { first?: boolean } = {}): string {
+  if (count === 1) return first ? "One component has" : "1 component has";
+  return `${count} components have`;
+}
+
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
 export function balanceSentence(balance: Co2eBalance): string | null {
   if (balance.countedLines === 0) return "No emissions recorded yet.";
+  if (!balance.hasPreview) return `${componentsHave(balance.notInPreviewCount)} recorded activity that cannot be converted yet.`;
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
-  const missing = balance.notInPreviewCount
-    ? ` ${balance.notInPreviewCount === 1 ? "One component has" : `${balance.notInPreviewCount} components have`} no preview, so the net can only be lower.`
-    : "";
-  if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${missing}`;
-  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${missing}`;
+  const reasons = [
+    balance.notInPreviewCount ? `${componentsHave(balance.notInPreviewCount)} no preview` : null,
+    balance.incompleteCount ? `${componentsHave(balance.incompleteCount, { first: balance.notInPreviewCount === 0 })} records without a reading` : null,
+  ].filter((reason) => reason !== null);
+  const bound = reasons.length ? ` ${reasons.join(" and ")}, so the net can only be lower.` : "";
+  if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;
+  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
 }

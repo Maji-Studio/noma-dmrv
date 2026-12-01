@@ -542,6 +542,14 @@ export function TraceabilityPage() {
       return <LoadingState label="Loading batch roll-up..." />;
     }
     if (!batchData) return null;
+    // Before the no-runs guard: manual entries and the template's blockers exist without member runs.
+    if (co2eView && selectedBatchId && facilityId) {
+      // The applications behind CO₂e stored are the mass view's applied column; without runs there is none.
+      const applied = batchData.rollForwards.length === 0 || batchData.lineages.length === 0
+        ? null
+        : buildWaterfall(batchData.sankey).items.find((item) => item.key === "applied") ?? null;
+      return <Co2eSankey batchId={selectedBatchId} facilityId={facilityId} applied={applied} />;
+    }
     if (batchData.rollForwards.length === 0) {
       return (
         <CenteredMessage>
@@ -589,11 +597,6 @@ export function TraceabilityPage() {
     const sankeyData = filteredSankey ?? batchData.sankey;
     // No application, or nothing but zeros: there is no balance to draw.
     const noLineages = (filteredBatchLineages?.length ?? 0) === 0;
-    if (co2eView && selectedBatchId && facilityId) {
-      // The applications behind CO₂e stored are the mass view's applied column.
-      const applied = batchData.lineages.length === 0 ? null : buildWaterfall(batchData.sankey).items.find((item) => item.key === "applied") ?? null;
-      return <Co2eSankey batchId={selectedBatchId} facilityId={facilityId} applied={applied} />;
-    }
     if (noLineages || sankeyData.columns.every((column) => column.massKg === 0)) {
       return (
         <SankeyEmpty

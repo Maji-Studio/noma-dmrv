@@ -80,6 +80,14 @@ describe("buildCo2eBalance", () => {
     })], { tonnes: 4, gap: null });
     expect(balance).toMatchObject({ hasPreview: true, emissionsKg: 0, incompleteCount: 1, netIsUpperBound: true });
     expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns[1]).toMatchObject({ key: "power", kind: "step", kg: 0 });
+    expect(balanceSentence(balance)).toBe("4 t CO₂e stored, less at least 0 kg CO₂e from 1 component. One component has records without a reading, so the net can only be lower.");
+  });
+
+  it("says both reasons when components have no preview and others have unread records", () => {
+    const figure = { magnitude: "20", unit: "kWh" };
+    const unread = makeLine({ ...power, total: figure, automaticFigure: figure, records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true } });
+    const balance = buildCo2eBalance([unread, direct], { tonnes: 4, gap: null });
+    expect(balanceSentence(balance)).toMatch(/One component has no preview and 1 component has records without a reading, so the net can only be lower\.$/);
   });
 
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
@@ -123,7 +131,7 @@ describe("buildCo2eBalance", () => {
     expect(netText(balance)).toBeNull();
     expect(emissionsText(balance)).toBeNull();
     expect(netPreviewLine(balance)).toBeNull();
-    expect(balanceSentence(balance)).toBeNull();
+    expect(balanceSentence(balance)).toBe("One component has recorded activity that cannot be converted yet.");
     expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.map((column) => column.kind))
       .toEqual(tonnes === null ? ["gap"] : ["start", "gap"]);
   });
