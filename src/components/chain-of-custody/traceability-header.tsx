@@ -58,6 +58,10 @@ export interface TraceabilityHeaderProps {
   showMassToggle: boolean;
   massUnit: "kg" | "pct";
   onMassUnitChange: (unit: "kg" | "pct") => void;
+  /** Mass | CO₂e on the stepped (Sankey) view (#1723). */
+  showMeasureToggle?: boolean;
+  measure?: "mass" | "co2e";
+  onMeasureChange?: (measure: "mass" | "co2e") => void;
   viewModes: Array<{ value: string; label: string }>;
   activeView: string;
   defaultView: string;
@@ -84,6 +88,9 @@ export function TraceabilityHeader({
   showMassToggle,
   massUnit,
   onMassUnitChange,
+  showMeasureToggle = false,
+  measure = "mass",
+  onMeasureChange,
   viewModes,
   activeView,
   defaultView,
@@ -151,6 +158,22 @@ export function TraceabilityHeader({
                 )}
               >
                 {mode.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {showMeasureToggle && onMeasureChange ? (
+          <div className={cn(SEGMENT_GROUP_CLASS, CONTROL_HEIGHT_CLASS)} role="group" aria-label="Measure" data-testid="chain-measure-toggle">
+            {(["mass", "co2e"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={measure === value}
+                onClick={() => onMeasureChange(value)}
+                className={cn(SEGMENT_BUTTON_CLASS, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
+              >
+                {value === "mass" ? "Mass" : "CO₂e"}
               </button>
             ))}
           </div>

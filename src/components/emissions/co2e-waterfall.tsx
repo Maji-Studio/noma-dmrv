@@ -1,0 +1,111 @@
+"use client";
+
+/**
+ * The CO₂e waterfall above the Emissions lines (#1723): the website's chart in
+ * the app's styling. CO₂e stored, one step down per emission line bracketed by
+ * template group, the net lit, and a caption row for the hovered or selected
+ * column. Selecting a step narrows the list below to its template group and
+ * opens its line; selecting the stored or net column, or the step again, shows
+ * every group. Scale: a broken axis below the net (see `chartAxis`).
+ */
+import { useState } from "react";
+import { LIT_INK } from "@/components/ui/chart-tokens";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
+import { cn } from "@/lib/utils";
+import { co2eText, shareOfStored, type Co2eBalance } from "./co2e-balance-model";
+import { buildChartModel, type Co2eColumn } from "./co2e-chart-model";
+import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
+import { ColumnIcon, Co2eWaterfallChart } from "./co2e-waterfall-chart";
+import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
+import { lineTotalText } from "./emission-line-display";
+
+const ROWS_BELOW_PX = 720;
+const PLOT_HEIGHT_PX = 220;
+
+/** The selected column: a step or gap carries its template group, the stored and net columns none. */
+export interface Co2eSelection {
+  key: string;
+  groupKey: string | null;
+}
+
+/** What the caption row says about a column. */
+function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string; detail: string } {
+  const [step] = column.lines;
+  if (column.kind === "start") return { title: "CO₂e stored", detail: "Carbon stored in the biochar this credit batch applied, before emissions." };
+  if (column.kind === "end") return { title: "Net removal (preview)", detail: `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview, so the net can only be lower" : ""}.` };
+  if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
+  const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
+  const activity = step ? lineTotalText(step.line) ?? "" : "";
+  if (column.kind === "gap") return { title: column.label, detail: `${group}. ${activity ? `${activity}. ` : ""}No single fixed factor on the template, so it is not in the preview.` };
+  const share = shareOfStored(column.kg, balance.storedKg);
+  return { title: column.label, detail: `${group}. ${activity}${share ? `. ${share} of CO₂e stored` : ""}.` };
+}
+
+function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: Co2eBalance }) {
+  if (!column) return null;
+  const { title, detail } = captionParts(column, balance);
+  return (
+    <div className="flex flex-wrap items-center gap-x-16 gap-y-4 px-16 py-12" aria-live="polite">
+      <span className="inline-flex items-center gap-8 body-small font-medium" style={{ color: column.kind === "end" ? LIT_INK : undefined }}>
+        <ColumnIcon column={column} size={16} />
+        {title}
+      </span>
+      <span className={cn("body-small min-w-0 flex-1", MUTED)}>{detail}</span>
+      {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? `−${co2eText(column.kg)}` : column.value}</span>}
+    </div>
+  );
+}
+
+interface Co2eWaterfallProps {
+  balance: Co2eBalance;
+  selection: Co2eSelection | null;
+  onSelect: (selection: Co2eSelection | null) => void;
+}
+
+export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallProps) {
+  const [width, measure] = useMeasuredWidth();
+  const [hovered, setHovered] = useState<string | null>(null);
+  if (balance.countedLines === 0) return <NoEmissionsYet balance={balance} />;
+  const model = buildChartModel(balance, { perGroup: false, breakAxis: true });
+  const rows = width < ROWS_BELOW_PX;
+  const selectedKey = selection?.key ?? null;
+  // At rest the caption reads the lit column.
+  const active = model.columns.find((column) => column.key === (hovered ?? selectedKey ?? (balance.netKg !== null ? "net" : "total"))) ?? null;
+  const select = (key: string) => {
+    const column = model.columns.find((candidate) => candidate.key === key);
+    if (!column || key === selectedKey) return onSelect(null);
+    onSelect({ key, groupKey: column.kind === "step" || column.kind === "gap" ? column.groupKey : null });
+  };
+  const groupLabels = new Map(balance.groups.map((group) => [group.key, group.label]));
+  return (
+    <section ref={measure} aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col")}>
+      <div className="px-16 pt-16 pb-8">
+        <NetHeadline balance={balance} size="medium" />
+      </div>
+      {rows ? (
+        <div className="px-8 pb-12">
+          <Co2eWaterfallRows model={model} groupLabels={groupLabels} activeKey={selectedKey} onSelect={select} ariaLabel="CO₂e waterfall" />
+        </div>
+      ) : (
+        <>
+          <div className="px-16 pt-8">
+            <Co2eWaterfallChart
+              model={model}
+              width={Math.max(0, width - 32)}
+              plotHeight={PLOT_HEIGHT_PX}
+              descending={balance.storedKg !== null}
+              activeKey={hovered ?? selectedKey}
+              pinnedKey={selectedKey}
+              onHover={setHovered}
+              onSelect={select}
+              ariaLabel="CO₂e waterfall: CO₂e stored, each component, net removal"
+            />
+          </div>
+          <div className="[border-top:var(--row-divider)]">
+            <CaptionRow column={active} balance={balance} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

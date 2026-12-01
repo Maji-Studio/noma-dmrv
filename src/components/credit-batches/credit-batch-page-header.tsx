@@ -1,6 +1,7 @@
 "use client";
 
 /** The credit batch page header: identity, the state-driven action, progress and key numbers. */
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useFacilityClock } from "@/hooks/use-facility-context";
 import {
@@ -37,7 +38,8 @@ import { useCreditBatchPage } from "./credit-batch-page-context";
 import { creditBatchLabel, creditBatchName } from "@/lib/credit-batch-label";
 import { CountBadge, IdentityChip, MUTED_TEXT } from "./credit-batch-page-parts";
 import { CREDIT_BATCH_PROGRESS_TITLE, CreditBatchProgressCompact } from "./credit-batch-progress-compact";
-import { carbonEstimateGap } from "./credit-batch-view";
+import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
+import { CreditBatchNetPreview } from "./credit-batch-net-preview";
 
 export interface CreditBatchHeaderActions {
   primary: CreditBatchPrimaryAction | null;
@@ -172,6 +174,8 @@ interface KeyNumber {
    */
   value: string | null | { reason: string };
   sub: string | null;
+  /** A second line under `sub`, a link to another tab. */
+  extra?: ReactNode;
 }
 
 function appliedNumber(pageModel: ReturnType<typeof useCreditBatchPage>["pageModel"], failed: boolean): KeyNumber {
@@ -195,9 +199,10 @@ export function CreditBatchKeyNumbers() {
   const cells: KeyNumber[] = [
     appliedNumber(pageModel, !!pageModelError),
     {
-      label: "Carbon estimate",
+      label: "CO₂e stored",
       value: estimate == null ? { reason: MISSING_VALUE.notYetComputed } : `≈ ${formatTonnes(estimate, { unit: "t CO₂e" })}`,
       sub: estimate == null ? carbonEstimateGap(batch.co2eStoredPreview?.missingInputs ?? []) : "Before project emissions",
+      extra: <CreditBatchNetPreview />,
     },
     {
       label: "Samples",
@@ -228,6 +233,7 @@ export function CreditBatchKeyNumbers() {
               <span className={cn("body-small", MUTED_TEXT)}>{cell.value.reason}</span>
             )}
             {cell.sub && <span className={cn("body-caption", MUTED_TEXT)}>{cell.sub}</span>}
+            {cell.extra}
           </dd>
         </div>
       ))}

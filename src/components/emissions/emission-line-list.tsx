@@ -15,6 +15,7 @@ import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { CaretDownIcon, CaretRightIcon, ChatTextIcon, DotsThreeVerticalIcon, FunnelSimpleIcon } from "@phosphor-icons/react/dist/ssr";
 import { Button, DropdownMenu, EmptyState } from "@/components/ui";
+import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { InfoHint } from "@/components/ui/tooltip";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { removalTemplatesSettingsHref, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "@/lib/certification/links";
@@ -24,7 +25,9 @@ import { MENU_PULL, PHONE_COLUMNS, QUIET_REASON, ROW_COLUMNS } from "./emission-
 import { EmissionLineBadge } from "./emission-line-badge";
 import {
   addEntryRefusal,
+  CO2E_PREVIEW_HINT,
   groupLines,
+  hasCo2ePreview,
   lineRecords,
   isCalculatedByRegistry,
   isTotalMissing,
@@ -38,6 +41,9 @@ import {
 import type { EntryFormMode } from "./manual-entry-form";
 import { SourceChips } from "./emission-source-chips";
 import { AddEntryLink } from "./emission-line-body-parts";
+
+/** Where a line row sits in the page, for the waterfall and the `?line=` link that scroll to it. */
+export const lineRowId = (componentId: string) => `emission-line-${componentId}`;
 
 /**
  * Wide: Line | State | Sources | Total | actions. Phones: the name with its ⋯
@@ -118,11 +124,15 @@ export function EmissionLineList({ lines, grouped, scope, actions, expanded, edi
   );
   return (
     <div className="bg-[var(--paper)] [border:var(--panel-border)]">
-      <div aria-hidden="true" className={cn(ROW_GRID, "hidden bg-[var(--sea)] px-16 py-10 body-small font-medium text-[var(--color-text-secondary)] md:grid")}>
-        <span>Component</span>
-        <span>State</span>
-        <span>Sources</span>
-        <span className="text-right">Total</span>
+      <div className={cn(ROW_GRID, "hidden bg-[var(--sea)] px-16 py-10 body-small font-medium text-[var(--color-text-secondary)] md:grid")}>
+        <span aria-hidden="true">Component</span>
+        <span aria-hidden="true">State</span>
+        <span aria-hidden="true">Sources</span>
+        <span className="inline-flex items-center justify-end gap-2">
+          <span aria-hidden="true">Total</span>
+          {/* The CO₂e preview first shows in this column: the (i) says once where it comes from (#1722). */}
+          {hasCo2ePreview(lines) && <ExplanationInfo title="CO₂e preview" hint={CO2E_PREVIEW_HINT} />}
+        </span>
         <span />
       </div>
       <ul aria-label="Components">
@@ -158,7 +168,7 @@ function LineRow({ line, showGroup, scope, actions, expanded, editingComment, un
   const bodyId = `line-body-${line.componentId}`;
   const Caret = expanded ? CaretDownIcon : CaretRightIcon;
   return (
-    <li className="[border-top:var(--row-divider)]">
+    <li id={lineRowId(line.componentId)} className="scroll-mt-24 [border-top:var(--row-divider)]">
       <div
         onClick={() => actions.toggle(line)}
         className={cn(

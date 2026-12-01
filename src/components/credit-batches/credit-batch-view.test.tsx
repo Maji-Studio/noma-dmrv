@@ -84,11 +84,11 @@ function carbonEstimateMarkup(
   return renderToStaticMarkup(<>{content}</>);
 }
 
-/** The carbon estimate with its (i) panel open: the production inputs live there. */
+/** The CO₂e stored block with its (i) panel open: the production inputs live there. */
 async function openedCarbonEstimate(options: Parameters<typeof creditBatchSheetSections>[0]): Promise<HTMLElement> {
   const content = creditBatchSheetSections(options).find((section) => section.title === "Production runs")?.content;
   render(<>{content}</>);
-  fireEvent.click(screen.getByRole("button", { name: /^About Carbon estimate/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^About CO₂e stored/ }));
   return screen.findByRole("dialog");
 }
 
@@ -108,7 +108,7 @@ describe("credit batch CO₂e stored", () => {
         ...baseOptions,
         creditBatch: makeBatch(),
       }),
-    ).not.toContain("t CO₂e");
+    ).not.toContain("≈");
 
     expect(
       carbonEstimateMarkup({
@@ -117,7 +117,7 @@ describe("credit batch CO₂e stored", () => {
           co2eStoredPreview: makePreview(null, ["organicCarbonPercent"]),
         }),
       }),
-    ).not.toContain("t CO₂e");
+    ).not.toContain("≈");
   });
 
   it("renders the figure once the preview resolves", () => {
@@ -253,7 +253,7 @@ it("shows saved fields, the durability result and the carbon estimate figure inl
   expect(shown).toContain("Applied biochar");
   expect(shown).toContain("Durability estimate (capped)95.0%");
   // The estimate closes the Production runs section and shows its figure.
-  expect(shown).toContain("Carbon estimate, before project emissions");
+  expect(shown).toContain("CO₂e stored, before project emissions");
   expect(shown).toContain("≈ 12.50 t CO₂e");
   expect(shown.indexOf("Production runs")).toBeLessThan(shown.indexOf("≈ 12.50 t CO₂e"));
   expect(sections.map(section => section.title)).not.toContain("Carbon ledger");
@@ -277,7 +277,7 @@ it("leads the carbon estimate with the figure and keeps the input quantities beh
   const { container } = render(<>{content}</>);
   const shown = container.textContent ?? "";
   // The caption names the figure, and the one headline figure follows it.
-  expect(shown).toContain("Carbon estimate, before project emissions");
+  expect(shown).toContain("CO₂e stored, before project emissions");
   expect(shown).toContain("≈ 12.50 t CO₂e");
   // The runs are listed right above, so the block repeats no source-run links.
   expect(shown).not.toContain("Source runs");
@@ -285,7 +285,7 @@ it("leads the carbon estimate with the figure and keeps the input quantities beh
   // second list competing with it.
   expect(shown).not.toContain("Feedstock dry mass");
   expect(screen.queryByText("These inputs are not in the estimate.")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /^About Carbon estimate/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^About CO₂e stored/ }));
   expect(await screen.findByText("Feedstock dry mass")).toBeTruthy();
   expect(screen.getByText("Grid electricity")).toBeTruthy();
   expect(screen.getByText(/These inputs are not in the estimate\./)).toBeTruthy();

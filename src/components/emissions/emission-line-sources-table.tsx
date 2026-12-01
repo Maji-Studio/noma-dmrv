@@ -16,7 +16,7 @@ import { Button } from "@/components/ui";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
-import { isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { hasRecordsFigure, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
 import { LateEntryStatus } from "./late-entry-status";
@@ -106,7 +106,7 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   const lineFile = isCountedElsewhere(records) ? null : line.lineFile;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
-      {recordsFigureText(records)}
+      {hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)}
     </span>
   );
   return (
@@ -166,7 +166,7 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
 }) {
   const actions = useEntryActions(onEdit, onDelete);
   const dateText = entryDateText(line, entry);
-  const { figures, detail } = entryAmount(entry);
+  const { figures, detail } = entryAmount(entry, line);
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <EntrySource groupLabel={groupLabel} dateText={dateText} />

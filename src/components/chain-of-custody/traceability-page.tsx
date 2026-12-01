@@ -36,6 +36,8 @@ import { ChainNodeSheet, type ChainNodeSheetNode } from "./chain-node-sheet";
 import { ApplicationTraceMap, TraceMap } from "./map";
 import { type RunPickerOption } from "./run-picker";
 import { BatchSankey, SankeyEmpty } from "./sankey";
+import { Co2eSankey } from "./sankey/co2e-sankey";
+import { buildWaterfall } from "./sankey/waterfall-model";
 import { TraceabilityHeader } from "./traceability-header";
 import { ApplicationTrail } from "./trail";
 import {
@@ -171,6 +173,9 @@ export function TraceabilityPage() {
       : "none";
   const applicationView = parseApplicationView(searchParams.get("view"));
   const batchView = parseBatchView(searchParams.get("view"));
+  // The stepped view in kg or in CO₂e (#1723). CO₂e always reads the whole credit batch.
+  const measure = searchParams.get("measure") === "co2e" ? "co2e" : "mass";
+  const co2eView = anchor === "batch" && batchView === "sankey" && measure === "co2e";
 
   // The Flow selection: the clicked record, whose lineage stays lit.
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -584,6 +589,11 @@ export function TraceabilityPage() {
     const sankeyData = filteredSankey ?? batchData.sankey;
     // No application, or nothing but zeros: there is no balance to draw.
     const noLineages = (filteredBatchLineages?.length ?? 0) === 0;
+    if (co2eView && selectedBatchId && facilityId) {
+      // The applications behind CO₂e stored are the mass view's applied column.
+      const applied = batchData.lineages.length === 0 ? null : buildWaterfall(batchData.sankey).items.find((item) => item.key === "applied") ?? null;
+      return <Co2eSankey batchId={selectedBatchId} facilityId={facilityId} applied={applied} />;
+    }
     if (noLineages || sankeyData.columns.every((column) => column.massKg === 0)) {
       return (
         <SankeyEmpty
@@ -629,7 +639,7 @@ export function TraceabilityPage() {
             onSelectBatch={handleBatchChange}
             anchor={anchor}
             runOptions={runOptions}
-            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW}
+            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW && !co2eView}
             selectedRunId={selectedRunId}
             onRunChange={handleRunChange}
             runFilterDisabled={batchLoading || runOptions.length === 0}
@@ -638,6 +648,12 @@ export function TraceabilityPage() {
             showMassToggle={showMassToggle}
             massUnit={massUnit}
             onMassUnitChange={setMassUnit}
+            showMeasureToggle={anchor === "batch" && batchView === "sankey"}
+            measure={measure}
+            onMeasureChange={(next) => updateParams((params) => {
+              if (next === "co2e") params.set("measure", next);
+              else params.delete("measure");
+            })}
             viewModes={viewModes}
             activeView={activeView}
             defaultView={defaultView}

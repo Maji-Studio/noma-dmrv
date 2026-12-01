@@ -37,6 +37,7 @@ import {
   ENTRY_FILE_ACCEPT,
   SINGLE_LINE_CAPTION,
   defaultEntryDate,
+  draftCo2eText,
   draftFromEntry,
   draftMassDistanceFigure,
   entryDocumentType,
@@ -135,6 +136,8 @@ export function ManualEntryForm({ line, batch, scope, today, mode, onCancel, onS
   const draftOf = (values: Record<string, string | undefined>) =>
     Object.fromEntries(fields.map((field, index) => [field.key, values[entryFieldName(index)] ?? ""]));
   const computed = draftMassDistanceFigure(line, draftOf(watched));
+  // The CO₂e preview at the template's factor, live as the operator types (#1722).
+  const co2e = draftCo2eText(line, draftOf(watched));
   const idPrefix = `entry-${line.componentId}`;
   const refuseSave = useSaveRefusal({ control, setError, resetField, formId, aliases: entryRefusalAliases(line) });
 
@@ -224,7 +227,9 @@ export function ManualEntryForm({ line, batch, scope, today, mode, onCancel, onS
                 label={field.label}
                 unit={field.unit}
                 error={errors[entryFieldName(index)]?.message}
-                cue={field.part === "distance" && computed ? `This entry: ${computed}` : undefined}
+                cue={field.part === "distance" && computed
+                  ? `This entry: ${computed}${co2e ? ` · ${co2e}` : ""}`
+                  : field.part === "value" && co2e ? `This entry: ${co2e}` : undefined}
               >
                 <Input
                   id={`${idPrefix}-${field.key}`}

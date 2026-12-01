@@ -10,7 +10,7 @@
 import type { EmissionEntry, EmissionLine, LineRecords, RecordsSource } from "@/hooks/use-emission-entries";
 import { EMISSION_LINE_STATE_LABELS, type EmissionFigure, type EmissionLineState } from "@/lib/certification/emission-lines";
 import { canonicalDecimal, canonicalUnit } from "@/lib/isometric/template-observations/units";
-import { timeEmissionKg } from "@/lib/isometric/template-observations/time-emission";
+import { lineCo2eKg } from "@/lib/certification/emission-co2e-preview";
 import type { QuantityKind } from "@/lib/isometric/template-observations/types";
 import { MISSING_VALUE, pluralize } from "@/lib/copy-utils";
 import { formatCo2ePreview } from "@/lib/format-utils";
@@ -67,12 +67,32 @@ export function displayUnit(unit: string | null | undefined): string {
     .replace(/ \/ /g, "/");
 }
 
-/** "12.5 h · 5.2 kg CO₂e" on a time-based line with a readable rate (a preview, Isometric calculates the official figure); the figure alone otherwise. */
-export function withTimeEmission(line: Pick<EmissionLine, "timeEmission">, figure: EmissionFigure): string {
-  const hours = formatFigure(figure);
-  const kg = line.timeEmission ? timeEmissionKg(figure, line.timeEmission.ratePerHour) : null;
-  return kg === null ? hours : `${hours} · ${formatCo2ePreview(kg)}`;
+/** The kg CO₂e a figure of this line comes to at the template's fixed factor, or null when the line has none (#1722). */
+export function co2ePreviewKg(line: Pick<EmissionLine, "co2eFactor">, figure: EmissionFigure | null | undefined): number | null {
+  return figure ? lineCo2eKg({ total: figure, co2eFactor: line.co2eFactor }, figure) : null;
 }
+
+/** "46 L · 124.2 kg CO₂e" on a line whose template gives one fixed factor (a preview, Isometric calculates the official figure); the figure alone otherwise. */
+export function withCo2ePreview(line: Pick<EmissionLine, "co2eFactor">, figure: EmissionFigure): string {
+  const text = formatFigure(figure);
+  const kg = co2ePreviewKg(line, figure);
+  return kg === null ? text : `${text} · ${formatCo2ePreview(kg)}`;
+}
+
+/** Whether any line on the page shows a preview, so the page explains it once. */
+export function hasCo2ePreview(lines: readonly Pick<EmissionLine, "co2eFactor">[]): boolean {
+  return lines.some((line) => line.co2eFactor !== null);
+}
+
+const FACTOR_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
+
+/** "2.7 kg CO₂e per L": the template's fixed factor in the unit an entry is typed in. */
+export function formatCo2eFactor(factor: { kgPerInputUnit: number; inputUnit: string }): string {
+  return `${FACTOR_FORMAT.format(factor.kgPerInputUnit)} kg CO₂e per ${displayUnit(factor.inputUnit)}`;
+}
+
+/** The (i) beside the first preview on the Emissions tab. */
+export const CO2E_PREVIEW_HINT = "Preview from the template's factor. Isometric calculates the official figure.";
 
 export function formatFigure(figure: EmissionFigure | null | undefined): string {
   if (!figure) return MISSING_VALUE.notRecorded;
@@ -258,7 +278,7 @@ function entryFigureText(entry: EmissionEntry): string {
  */
 export function lineTotalText(line: EmissionLine): string | null {
   if (line.state === "needsSetup") return EMISSION_LINE_STATE_LABELS.needsSetup;
-  if (line.total) return withTimeEmission(line, line.total);
+  if (line.total) return withCo2ePreview(line, line.total);
   if (isCalculatedByRegistry(line.records)) return CALCULATED_BY_ISOMETRIC;
   const values = valueEntries(line);
   if (values.length === 1 && values[0].values.length > 1) return entryFigureText(values[0]);
@@ -410,15 +430,31 @@ export function draftFromEntry(entry: EmissionEntry, line: EmissionLine): Record
   return draft;
 }
 
-/** The figure a mass-distance draft computes ("55.2 t·km"), or null until both parts are numbers. */
-export function draftMassDistanceFigure(line: EmissionLine, draft: Record<string, string>): string | null {
-  const input = line.inputShape.find((candidate) => candidate.quantityKind === "mass_distance");
-  if (!input) return null;
+function massDistanceDraft(input: EmissionLine["inputShape"][number], draft: Record<string, string>): EmissionFigure | null {
   const mass = draft[`${input.key}:mass`] ?? "";
   const distance = draft[`${input.key}:distance`] ?? "";
   if (!isDecimal(mass) || !isDecimal(distance)) return null;
   const tonnes = massTypedInKg(massDistanceUnits(input.unit)) ? kgToTonnes(mass) : mass.trim();
-  return formatFigure({ magnitude: multiplyDecimals(tonnes, distance.trim()), unit: input.unit ?? "" });
+  return { magnitude: multiplyDecimals(tonnes, distance.trim()), unit: input.unit ?? "" };
+}
+
+/** The figure a mass-distance draft computes ("55.2 t·km"), or null until both parts are numbers. */
+export function draftMassDistanceFigure(line: EmissionLine, draft: Record<string, string>): string | null {
+  const input = line.inputShape.find((candidate) => candidate.quantityKind === "mass_distance");
+  const figure = input ? massDistanceDraft(input, draft) : null;
+  return figure ? formatFigure(figure) : null;
+}
+
+/** The CO₂e preview of a draft entry as it is typed ("24.3 kg CO₂e"), or null until its figure is a number or on a line with no factor. */
+export function draftCo2eText(line: EmissionLine, draft: Record<string, string>): string | null {
+  if (!line.co2eFactor || line.inputShape.length !== 1) return null;
+  const [input] = line.inputShape;
+  const value = draft[input.key] ?? "";
+  const figure = input.quantityKind === "mass_distance"
+    ? massDistanceDraft(input, draft)
+    : isDecimal(value) ? { magnitude: value.trim(), unit: input.unit ?? "" } : null;
+  const kg = co2ePreviewKg(line, figure);
+  return kg === null ? null : formatCo2ePreview(kg);
 }
 
 /** The template units a draft is typed in. A change means the typed numbers no longer mean the same. */
