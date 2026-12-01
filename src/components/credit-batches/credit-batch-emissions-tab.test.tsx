@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ batchRefreshFailed: false, props: vi.fn() }));
+
+vi.mock("./credit-batch-page-context", () => ({
+  useCreditBatchPage: () => ({
+    batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [] } },
+    batchRefreshFailed: state.batchRefreshFailed,
+    canManage: true,
+    readOnly: undefined,
+    facilityTimeZone: undefined,
+  }),
+}));
+vi.mock("@/components/emissions/batch-emissions", () => ({ BatchEmissions: (props: unknown) => { state.props(props); return null; } }));
+vi.mock("@/components/emissions/allocation", () => ({ EmissionAllocationSection: () => null }));
+
+import { CreditBatchEmissionsTab } from "./credit-batch-emissions-tab";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("CreditBatchEmissionsTab", () => {
+  it("hands the stored CO₂e to the chart while the batch is current", () => {
+    state.batchRefreshFailed = false;
+    render(<CreditBatchEmissionsTab />);
+    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: { tonnes: 4, gap: null } }));
+  });
+
+  it("hands over no stored CO₂e, so the chart and its net stay hidden, after a failed batch refresh", () => {
+    state.batchRefreshFailed = true;
+    render(<CreditBatchEmissionsTab />);
+    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: undefined }));
+  });
+});

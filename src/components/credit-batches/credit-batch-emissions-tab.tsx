@@ -12,7 +12,7 @@ import { useCreditBatchPage } from "./credit-batch-page-context";
 import { co2eStoredOf } from "@/components/emissions/co2e-balance-model";
 
 export function CreditBatchEmissionsTab() {
-  const { batch, canManage, readOnly, facilityTimeZone } = useCreditBatchPage();
+  const { batch, batchRefreshFailed, canManage, readOnly, facilityTimeZone } = useCreditBatchPage();
   return (
     // No tab panel frame: the counts and the component table bring their own, as Activities does.
     <div data-testid="credit-batch-emissions-tab" className="min-w-0">
@@ -23,7 +23,8 @@ export function CreditBatchEmissionsTab() {
           readOnly={!!readOnly}
           timeZone={facilityTimeZone}
           batch={{ creditBatchId: batch.id, code: batch.code, startDate: batch.startDate, endDate: batch.endDate }}
-          co2eStored={co2eStoredOf(batch)}
+          // No stored figure to build a net from while the batch failed to refresh: the chart and net stay hidden, as on Traceability.
+          co2eStored={batchRefreshFailed ? undefined : co2eStoredOf(batch)}
         />
       </TemplatePermissionProvider>
       <div className="mt-32"><EmissionAllocationSection creditBatchId={batch.id} /></div>

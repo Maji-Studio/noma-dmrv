@@ -11,6 +11,8 @@ import type { RecordLockStatus, RecordLockView } from "@/lib/record-lock-view";
 
 export interface CreditBatchPageContextValue {
   batch: CreditBatchWithRelations;
+  /** The last refresh of the batch failed: `batch` is the older cached read, so figures derived from its stored CO₂e are out of date. */
+  batchRefreshFailed: boolean;
   /** Removal slices, dry masses and milestones; undefined while loading. */
   pageModel: CreditBatchPageModel | undefined;
   pageModelError: Error | null;
