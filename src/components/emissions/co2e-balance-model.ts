@@ -143,12 +143,16 @@ export function co2eAmount(kg: number, bound?: Co2eBound): string {
   return co2eText(kg, bound).replace(" CO₂e", "");
 }
 
-/** The signed contribution of a component or group in the balance's direction. */
+/**
+ * The signed contribution of a component or group in the balance's direction.
+ * A partial amount (some records have no reading) reads "at least 4.2 kg".
+ */
 export function co2eContributionText(
   kg: number,
   balance: Pick<Co2eBalance, "storedKg">,
-  { short = false }: { short?: boolean } = {},
+  { short = false, partial = false }: { short?: boolean; partial?: boolean } = {},
 ): string {
+  if (partial) return `at least ${(short ? co2eAmount : co2eText)(Math.abs(kg), "lower")}`;
   const contribution = balance.storedKg === null ? kg : -kg;
   const amount = (short ? co2eAmount : co2eText)(Math.abs(contribution));
   return contribution < 0 ? `−${amount}` : amount;
@@ -242,10 +246,13 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
 }
 
-/** Additional detail for a component that sits in "Not in preview". */
+/** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */
 export function notInPreviewReason(line: EmissionLine): string | null {
   if (line.contract?.automaticSource === "safety-margin") {
-    return "The tab shows the produced dry mass, and Isometric applies the factor to the applied mass, so it is not in the preview.";
+    return "The tab shows the produced dry mass, but Isometric applies the factor to the applied mass.";
+  }
+  if (line.contract?.automaticSource === "delivery-transport") {
+    return "The tab shows the delivered load, but Isometric counts the applied load.";
   }
   const gap = previewGap(line);
   if (gap === "missingReading") return "Its records have no reading yet.";

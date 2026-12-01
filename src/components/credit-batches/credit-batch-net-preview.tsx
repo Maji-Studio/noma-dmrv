@@ -11,6 +11,7 @@ import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { buildCo2eBalance, co2eStoredOf, netPreviewLine } from "@/components/emissions/co2e-balance-model";
 import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
+import { INLINE_HIT_AREA_FROM_SM } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { recordHref } from "@/lib/record-links";
 import { useCreditBatchPage } from "./credit-batch-page-context";
@@ -28,7 +29,7 @@ export function CreditBatchNetPreview() {
   return (
     <Link
       href={recordHref("creditBatch", batch.id, { facilityId: batch.facilityId, tab: "emissions" })}
-      className={cn("inline-flex min-h-44 items-center gap-4 text-left body-small font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:underline sm:min-h-0", FOCUS_RING)}
+      className={cn("inline-flex min-h-44 items-center gap-4 text-left body-small font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:underline sm:min-h-0", INLINE_HIT_AREA_FROM_SM, FOCUS_RING)}
     >
       {text}
       <ArrowRightIcon size={14} aria-hidden />

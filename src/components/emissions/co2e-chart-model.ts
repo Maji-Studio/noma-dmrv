@@ -8,7 +8,7 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote } from "./co2e-balance-model";
 import { lineActivityText } from "./emission-line-display";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
@@ -28,6 +28,8 @@ export interface Co2eColumn {
   lines: Co2eLineStep[];
   /** The factor's input kind, for the column icon. */
   icon: IconKind;
+  /** The amount is a floor: a step or group with records that have no reading. */
+  incomplete: boolean;
 }
 
 export type IconKind = "stored" | "net" | "total" | "transport" | "energy" | "fuel" | "mass" | "distance" | "time" | "direct" | "group";
@@ -55,8 +57,14 @@ export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): str
   const activity = step ? lineActivityText(step.line) : null;
   const share = column.kind === "step" ? shareOfStored(column.kg, balance.storedKg) : null;
   const reason = column.kind === "gap" && step ? notInPreviewReason(step.line) : null;
-  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of CO₂e stored.`, reason]
+  const note = column.kind === "step" && step ? stepNote(step) : null;
+  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of CO₂e stored.`, note, reason]
     .filter(Boolean).join(" ");
+}
+
+/** The selected column's amount: signed, or "at least ..." when the step has records without a reading. */
+export function co2eColumnAmount(column: Co2eColumn, balance: Co2eBalance, { short = false }: { short?: boolean } = {}): string {
+  return co2eContributionText(column.kg, balance, { short, partial: column.incomplete });
 }
 
 /** Position along the visible axis, clamped below the cut. */
@@ -104,16 +112,16 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored" });
+    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     for (const step of group.lines) {
       const [top, bottom] = descending ? [level, level - (step.kg ?? 0)] : [level + (step.kg ?? 0), level];
-      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true }), lines: [step], icon: iconOf(step) });
+      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true }), lines: [step], icon: iconOf(step), incomplete: step.incomplete });
       level = descending ? bottom : top;
     }
     for (const step of group.notInPreview) {
-      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: NOT_IN_PREVIEW_LABEL, lines: [step], icon: iconOf(step) });
+      columns.push({ key: step.componentId, kind: "gap", label: step.label, groupKey: group.key, kg: 0, top: level, bottom: level, value: NOT_IN_PREVIEW_LABEL, lines: [step], icon: iconOf(step), incomplete: false });
     }
   }
   return closeColumns(balance, columns);
@@ -125,14 +133,14 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored" });
+    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     const [top, bottom] = descending ? [level, level - group.kg] : [level + group.kg, level];
     const all = [...group.lines, ...group.notInPreview];
     const kind = group.lines.length ? "step" : "gap";
     const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : `${co2eContributionText(group.kg, balance, { short: true })}${group.notInPreview.length ? " +" : ""}`;
-    columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group" });
+    columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group", incomplete: group.incomplete });
     level = descending ? bottom : top;
   }
   return closeColumns(balance, columns);
@@ -140,9 +148,9 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
 
 function closeColumns(balance: Co2eBalance, columns: Co2eColumn[]): Co2eColumn[] {
   if (balance.netKg !== null) {
-    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: balance.netIsUpperBound ? `≤ ${shortCo2e(balance.netKg, "upper")}` : shortCo2e(balance.netKg), lines: [], icon: "net" });
+    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: balance.netIsUpperBound ? `≤ ${shortCo2e(balance.netKg, "upper")}` : shortCo2e(balance.netKg), lines: [], icon: "net", incomplete: false });
   } else if (balance.storedKg === null && balance.hasPreview) {
-    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: balance.netIsUpperBound ? `≥ ${shortCo2e(balance.emissionsKg, "lower")}` : shortCo2e(balance.emissionsKg), lines: [], icon: "total" });
+    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: balance.netIsUpperBound ? `≥ ${shortCo2e(balance.emissionsKg, "lower")}` : shortCo2e(balance.emissionsKg), lines: [], icon: "total", incomplete: false });
   }
   return columns;
 }

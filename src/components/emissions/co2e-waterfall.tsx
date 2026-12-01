@@ -12,8 +12,8 @@ import { useState } from "react";
 import { LIT_INK, ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { cn } from "@/lib/utils";
-import { co2eContributionText, type Co2eBalance } from "./co2e-balance-model";
-import { buildChartModel, co2eCaptionDetail, type Co2eColumn } from "./co2e-chart-model";
+import { type Co2eBalance } from "./co2e-balance-model";
+import { buildChartModel, co2eCaptionDetail, co2eColumnAmount, type Co2eColumn } from "./co2e-chart-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
@@ -42,7 +42,7 @@ function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: C
         {column.label}
       </span>
       <span className={cn("body-small min-w-0 flex-1", MUTED)}>{co2eCaptionDetail(column, balance)}</span>
-      {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? co2eContributionText(column.kg, balance) : column.value}</span>}
+      {column.kind !== "gap" && <span className="body-small font-medium tabular-nums">{column.kind === "step" ? co2eColumnAmount(column, balance) : column.value}</span>}
     </div>
   );
 }
@@ -56,7 +56,7 @@ interface Co2eWaterfallProps {
 export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallProps) {
   const [width, measure] = useMeasuredWidth();
   const [hovered, setHovered] = useState<string | null>(null);
-  if (balance.countedLines === 0) return <NoEmissionsYet balance={balance} />;
+  if (balance.countedLines === 0) return <NoEmissionsYet />;
   const model = buildChartModel(balance, { perGroup: false, breakAxis: true });
   // Rows on a phone, and whenever the columns are too close for their value labels.
   const rows = width < ROWS_BELOW_PX || !chartFits(model, width - CHART_INSET_X);
@@ -72,7 +72,7 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
   return (
     <section ref={measure} aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col")}>
       <div className="px-16 pt-16 pb-8">
-        <NetHeadline balance={balance} size="medium" />
+        <NetHeadline balance={balance} size="medium" withStoredGap={false} />
       </div>
       {rows ? (
         <div className="px-8 pb-12">
@@ -81,7 +81,11 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
             groupLabels={groupLabels}
             activeKey={selectedKey}
             onSelect={select}
-            renderDetail={(column) => <p className={cn("body-small", MUTED)}>{co2eCaptionDetail(column, balance)}</p>}
+            renderDetail={(column) => (
+              <p className={cn("body-small", MUTED)}>
+                {column.incomplete ? `${co2eColumnAmount(column, balance)}. ` : ""}{co2eCaptionDetail(column, balance)}
+              </p>
+            )}
             ariaLabel="CO₂e waterfall"
           />
         </div>

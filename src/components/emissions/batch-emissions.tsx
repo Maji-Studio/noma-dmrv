@@ -207,7 +207,12 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
         <Skeleton className={LIST_SKELETON} />
       ) : (
         <>
-          {balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
+          {/* A failed refetch keeps the cached list but not a net drawn from it: say so, and offer another try. */}
+          {linesQuery.isError ? (
+            <Notice tone="error" action={retryAction}>
+              {linesQuery.error.message || "The components could not be loaded."}
+            </Notice>
+          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
           <div
             className="flex flex-col gap-12"

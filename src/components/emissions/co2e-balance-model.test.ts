@@ -325,9 +325,16 @@ describe("buildChartModel", () => {
 
   it("gives each line without a preview only the reason the line knows", () => {
     const margin = makeLine({ contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" } });
-    expect(notInPreviewReason(margin)).toMatch(/^The tab shows the produced dry mass, and Isometric applies the factor to the applied mass/);
+    const delivery = makeLine({ contract: { scope: "operating", automaticSource: "delivery-transport", entryPolicy: "additive", origin: "reviewed" } });
+    expect(notInPreviewReason(margin)).toBe("The tab shows the produced dry mass, but Isometric applies the factor to the applied mass.");
+    expect(notInPreviewReason(delivery)).toBe("The tab shows the delivered load, but Isometric counts the applied load.");
     expect(notInPreviewReason(missingReading)).toBe("Its records have no reading yet.");
     expect(notInPreviewReason(incompatibleReading)).toBe("The activity could not be converted using the template's factor.");
     expect(notInPreviewReason(direct)).toBeNull();
+  });
+
+  it("marks a partial amount as a floor", () => {
+    expect(co2eContributionText(50, { storedKg: 1000 }, { partial: true })).toBe("at least 50 kg CO₂e");
+    expect(co2eContributionText(50, { storedKg: 1000 }, { partial: true, short: true })).toBe("at least 50 kg");
   });
 });

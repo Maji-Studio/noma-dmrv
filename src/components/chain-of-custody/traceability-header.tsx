@@ -23,7 +23,7 @@ const EYEBROW_CLASS =
 const SEGMENT_GROUP_CLASS =
   "flex items-stretch border-[1.5px] border-[var(--clr-dark-purple-20)]";
 const SEGMENT_BUTTON_CLASS =
-  "flex cursor-pointer items-center border-r-[1.5px] border-[var(--clr-dark-purple-20)] " +
+  INLINE_HIT_AREA + " flex cursor-pointer items-center border-r-[1.5px] border-[var(--clr-dark-purple-20)] " +
   "px-12 text-[11px] font-medium last:border-r-0";
 const SEGMENT_ACTIVE_CLASS =
   "bg-[var(--clr-dark-purple)] text-[var(--color-background-white)]";
@@ -172,7 +172,7 @@ export function TraceabilityHeader({
                 type="button"
                 aria-pressed={measure === value}
                 onClick={() => onMeasureChange(value)}
-                className={cn(SEGMENT_BUTTON_CLASS, INLINE_HIT_AREA, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
+                className={cn(SEGMENT_BUTTON_CLASS, measure === value ? SEGMENT_ACTIVE_CLASS : SEGMENT_IDLE_CLASS)}
               >
                 {value === "mass" ? "Mass" : "CO₂e"}
               </button>

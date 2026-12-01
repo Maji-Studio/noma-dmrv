@@ -30,6 +30,7 @@ import {
   TruckIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL, STEP_STROKE } from "@/components/ui/chart-tokens";
+import { TOUCH_TARGET_PX } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { axisFraction, levelAfter, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
 
@@ -108,10 +109,12 @@ function pitchFor(columns: readonly Co2eColumn[], width: number): number {
   return Math.max(0, (width - AXIS_W - breaks * groupGapFor(width)) / Math.max(1, columns.length));
 }
 
-/** True when a chart this wide keeps every value label clear of its neighbours; otherwise draw the rows. */
+/** True when a chart this wide keeps every value label clear of its neighbours and every column a touch target wide; otherwise draw the rows. */
 export function chartFits(model: Pick<Co2eChartModel, "columns">, width: number): boolean {
   const { columns } = model;
   const pitch = pitchFor(columns, width);
+  // Each column is one button as wide as its pitch: narrower than a touch target, draw the rows.
+  if (pitch < TOUCH_TARGET_PX) return false;
   const labelWidth = (column: Co2eColumn) => Math.max(...valueLines(column, pitch).map((line) => textPx(line, valueSize(column))));
   return columns.every((column, index) => {
     if (index === 0) return true;

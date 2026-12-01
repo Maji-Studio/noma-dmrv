@@ -6,6 +6,8 @@
  * line that says CO₂e stored is missing, and the hover and pin state of a chart.
  */
 import { useState } from "react";
+import { ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
+import { EmptyState } from "@/components/ui";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { MISSING_VALUE } from "@/lib/copy-utils";
 import { cn } from "@/lib/utils";
@@ -13,6 +15,7 @@ import { LIT_INK } from "@/components/ui/chart-tokens";
 import { balanceSentence, co2eText, type Co2eBalance } from "./co2e-balance-model";
 import { CO2E_PREVIEW_HINT } from "./emission-line-display";
 
+const EMPTY_ICON_SIZE = 32;
 export const MUTED = "text-[var(--color-text-secondary)]";
 export const FAINT = "text-[var(--color-text-tertiary)]";
 export const NO_PREVIEW_HEADLINE = "No CO₂e preview yet";
@@ -22,18 +25,23 @@ export function Co2ePreviewInfo({ title = "Net removal (preview)" }: { title?: s
   return <ExplanationInfo title={title} hint={CO2E_PREVIEW_HINT} />;
 }
 
-/** "CO₂e stored: Not yet computed. Missing: ...": the existing missing-value wording. */
-export function StoredMissingLine({ balance, className }: { balance: Co2eBalance; className?: string }) {
+/**
+ * "CO₂e stored: Not yet computed. Missing: ...": the existing missing-value wording.
+ * Where the key numbers above already show the gap, `withGap` is false and the line only says when the net shows.
+ */
+export function StoredMissingLine({ balance, className, withGap = true }: { balance: Co2eBalance; className?: string; withGap?: boolean }) {
   if (balance.storedKg !== null) return null;
   return (
     <p className={cn("body-small", MUTED, className)}>
-      CO₂e stored: {MISSING_VALUE.notYetComputed}.{balance.storedGap ? ` ${balance.storedGap}` : ""} The net shows once it is computed.
+      {withGap
+        ? `CO₂e stored: ${MISSING_VALUE.notYetComputed}.${balance.storedGap ? ` ${balance.storedGap}` : ""} The net shows once it is computed.`
+        : "The net shows once CO₂e stored is computed."}
     </p>
   );
 }
 
 /** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. */
-export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance; size?: "large" | "medium" }) {
+export function NetHeadline({ balance, size = "large", withStoredGap = true }: { balance: Co2eBalance; size?: "large" | "medium"; withStoredGap?: boolean }) {
   if (balance.countedLines === 0) return null;
   if (!balance.hasPreview) {
     // Activity is recorded but nothing converts: no figure, and why.
@@ -44,7 +52,7 @@ export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance;
         </div>
         <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
           <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
-          <StoredMissingLine balance={balance} className="mt-4" />
+          <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
         </div>
       </div>
     );
@@ -69,7 +77,7 @@ export function NetHeadline({ balance, size = "large" }: { balance: Co2eBalance;
       </div>
       <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
         <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
-        <StoredMissingLine balance={balance} className="mt-4" />
+        <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
       </div>
     </div>
   );
@@ -88,18 +96,14 @@ export function useCo2eFocus(initial: string | null = null) {
   };
 }
 
-/** No component holds activity yet: CO₂e stored alone, and why there is no net. */
-export function NoEmissionsYet({ balance }: { balance: Co2eBalance }) {
+/** No component holds activity yet: the key numbers above show CO₂e stored or its gap, so this only says why there is no net. */
+export function NoEmissionsYet() {
   return (
-    <div className={cn(PANEL, "flex flex-col gap-4 px-16 py-12")}>
-      {balance.storedKg !== null ? (
-        <p className="body-medium">
-          CO₂e stored <span className="font-medium tabular-nums">{co2eText(balance.storedKg)}</span>
-        </p>
-      ) : (
-        <StoredMissingLine balance={balance} />
-      )}
-      <p className={cn("body-small", MUTED)}>No emissions recorded yet, so there is no net preview.</p>
-    </div>
+    <EmptyState
+      icon={<ChartBarIcon size={EMPTY_ICON_SIZE} weight="thin" />}
+      title="No emissions recorded yet"
+      description="There is no net preview yet."
+      padding="sm"
+    />
   );
 }
