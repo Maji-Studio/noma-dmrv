@@ -10,7 +10,7 @@
 import type { EmissionEntry, EmissionLine, LineRecords, RecordsSource } from "@/hooks/use-emission-entries";
 import { EMISSION_LINE_STATE_LABELS, type EmissionFigure, type EmissionLineState } from "@/lib/certification/emission-lines";
 import { canonicalDecimal, canonicalUnit } from "@/lib/isometric/template-observations/units";
-import { lineCo2eKg } from "@/lib/certification/emission-co2e-preview";
+import { co2ePreviewKg } from "@/lib/certification/emission-co2e-preview";
 import type { QuantityKind } from "@/lib/isometric/template-observations/types";
 import { MISSING_VALUE, pluralize } from "@/lib/copy-utils";
 import { formatCo2ePreview } from "@/lib/format-utils";
@@ -21,6 +21,7 @@ import { entryFieldName, isDecimal } from "@/schemas/emission-entry-form";
 
 export type { EmissionEntry, EmissionInput, EmissionLine, LineRecords, RecordsSource } from "@/hooks/use-emission-entries";
 export type { EmissionLineState };
+export { co2ePreviewKg };
 
 /** The credit batch facts the page shows and validates dates against. */
 export interface EmissionBatch { creditBatchId: string; code: string; startDate: string; endDate: string | null }
@@ -65,11 +66,6 @@ export function displayUnit(unit: string | null | undefined): string {
     .join(" ")
     .replace(/ \* /g, "·")
     .replace(/ \/ /g, "/");
-}
-
-/** The kg CO₂e a figure of this line comes to at the template's fixed factor, or null when the line has none (#1722). */
-export function co2ePreviewKg(line: Pick<EmissionLine, "co2eFactor">, figure: EmissionFigure | null | undefined): number | null {
-  return figure ? lineCo2eKg({ total: figure, co2eFactor: line.co2eFactor }, figure) : null;
 }
 
 /** "46 L · 124.2 kg CO₂e" on a line whose template gives one fixed factor (a preview, Isometric calculates the official figure); the figure alone otherwise. */

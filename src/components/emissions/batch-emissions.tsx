@@ -108,7 +108,12 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const lines = linesQuery.data ?? [];
   const formLine = form ? (lines.find((line) => line.componentId === form.componentId) ?? null) : null;
   const balance = co2eStored ? buildCo2eBalance(lines, co2eStored) : null;
-  const groupPick = selection?.groupKey ?? null;
+  const selectedGroup = balance?.groups.find((group) => group.key === selection?.groupKey);
+  const selectedStepExists =
+    selectedGroup?.lines.some((step) => step.componentId === selection?.key)
+    || selectedGroup?.notInPreview.some((step) => step.componentId === selection?.key);
+  const activeSelection = selection?.groupKey && !selectedStepExists ? null : selection;
+  const groupPick = activeSelection?.groupKey ?? null;
   const visible = sortLines(lines.filter((line) => lineMatches(line, filter) && (!groupPick || line.groupKey === groupPick)), sort);
   const setExpandedLine = (line: EmissionLine, open: boolean) =>
     setExpanded((current) => {
@@ -197,7 +202,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
         <Skeleton className={LIST_SKELETON} />
       ) : (
         <>
-          {balance && <Co2eWaterfall balance={balance} selection={selection} onSelect={selectStep} />}
+          {balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
           <div
             className="flex flex-col gap-12"

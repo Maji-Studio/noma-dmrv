@@ -158,7 +158,6 @@ export function TraceabilityPage() {
   const { facilityId, selectedFacility } = useFacilityContext();
   const { timeZone } = useFacilityClock(facilityId);
   const selectedApplicationId = searchParams.get("application");
-  const selectedRunId = searchParams.get("run");
   const batchSelection = useCreditBatchCardSelection(facilityId);
   // Only a batch returned by the current facility's layered list query may
   // anchor or appear selected. This prevents a prior facility's URL value
@@ -176,6 +175,7 @@ export function TraceabilityPage() {
   // The stepped view in kg or in CO₂e (#1723). CO₂e always reads the whole credit batch.
   const measure = searchParams.get("measure") === "co2e" ? "co2e" : "mass";
   const co2eView = anchor === "batch" && batchView === "sankey" && measure === "co2e";
+  const selectedRunId = co2eView ? null : searchParams.get("run");
 
   // The Flow selection: the clicked record, whose lineage stays lit.
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);

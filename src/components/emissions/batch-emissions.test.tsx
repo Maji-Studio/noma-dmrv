@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/ui/toast", () => ({ useToast: () => mocks.toast }));
+vi.mock("@/hooks/use-measured-width", () => ({ useMeasuredWidth: () => [0, vi.fn()] }));
 vi.mock("@/hooks/use-facility-context", () => ({
   useFacilityClock: () => ({ timeZone: "UTC", hint: "" }),
 }));
@@ -34,7 +35,8 @@ vi.mock("./batch-emissions-pager", () => ({ BatchEmissionsPager: () => <nav aria
 vi.mock("./batch-emissions-toolbar", () => ({ BatchKpiStrip: () => null, LineToolbar: () => null, lineChipLabel: () => null }));
 vi.mock("./emission-entry-form-panel", () => ({ EmissionEntryFormPanel: () => null }));
 // The list itself is covered by emission-line-list.test.tsx; here each row offers a Delete and shows its Undo bar.
-vi.mock("./emission-line-list", () => ({
+vi.mock("./emission-line-list", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./emission-line-list")>()),
   EmissionLineList: ({ lines, actions, undo }: { lines: EmissionLine[]; actions: LineActions; undo: RowUndo | null }) => (
     <ul aria-label="Components">
       {lines.map((line) => (
@@ -66,6 +68,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("BatchEmissions waterfall selection", () => {
+  it("shows all groups when the selected step disappears after a delete", async () => {
+    const selected = makeLine({ componentId: "selected", displayName: "Metered electricity", state: "filled", entries: [makeEntry()] });
+    const otherInGroup = makeLine({ componentId: "still-previewed", displayName: "Other electricity", state: "filled", entries: [makeEntry()] });
+    const otherGroup = makeLine({ componentId: "another-group", displayName: "Biochar delivery", groupKey: "transport", groupName: "Transport" });
+    mocks.lines = [selected, otherInGroup, otherGroup];
+    mocks.deleteEntry.mockImplementation(async () => {
+      mocks.lines = [{ ...selected, state: "empty", entries: [] }, otherInGroup, otherGroup];
+      return { id: "entry-1", version: 2 };
+    });
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Metered electricity: Not in preview" }));
+    const list = screen.getByRole("list", { name: "Components" });
+    expect(within(list).queryByRole("listitem", { name: otherGroup.displayName })).toBeNull();
+    fireEvent.click(within(within(list).getByRole("listitem", { name: selected.displayName })).getByRole("button", { name: "Delete" }));
+    expect(await within(list).findByRole("listitem", { name: otherGroup.displayName })).toBeTruthy();
+  });
 });
 
 describe("BatchEmissions undo", () => {

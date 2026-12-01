@@ -3,11 +3,11 @@
  * CO₂e stored from the batch's stored preview, less each emission line's
  * CO₂e preview at the template's fixed factor (`lineCo2eKg`,
  * `sumBatchCo2ePreview`), gives the net preview. Nothing is estimated here:
- * a line with recorded activity but no factor is named "not in preview" in
+ * a line with recorded activity that cannot be converted is named "not in preview" in
  * its group, and the net is then an upper bound ("at most"), because the
  * emissions it leaves out can only take more off.
  */
-import { lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { formatCo2ePreview } from "@/lib/format-utils";
 import type { EmissionLine } from "./emission-line-display";
 
@@ -25,7 +25,7 @@ export interface Co2eLineStep {
   componentId: string;
   label: string;
   line: EmissionLine;
-  /** The line's CO₂e preview, or null when the line has activity but no fixed factor (not in preview). */
+  /** The line's CO₂e preview, or null when recorded activity cannot be previewed. */
   kg: number | null;
 }
 
@@ -46,7 +46,7 @@ export interface Co2eBalance {
   groups: Co2eGroupStep[];
   emissionsKg: number;
   previewedLines: number;
-  /** Lines with a total or an entry: previewed plus not in preview. */
+  /** Previewed lines plus lines with activity that could not be previewed. */
   countedLines: number;
   notInPreviewCount: number;
   /** Stored less the previewed emissions; null without a stored figure or without any emission line. */
@@ -55,17 +55,14 @@ export interface Co2eBalance {
   netIsUpperBound: boolean;
 }
 
-/** Lines that hold activity, as `sumBatchCo2ePreview` counts them. */
-function counted(line: EmissionLine): boolean {
-  return line.total !== null || line.entries.length > 0;
-}
-
 export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
   const groups = new Map<string, Co2eGroupStep>();
   for (const line of lines) {
-    if (!counted(line)) continue;
+    if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
+    // Zero contributes to coverage, with no step for the chart to draw.
+    if (kg === 0) continue;
     const group = groups.get(line.groupKey) ?? { key: line.groupKey, label: line.groupName, kg: 0, lines: [], notInPreview: [] };
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg };
     if (kg === null) group.notInPreview.push(step);

@@ -10,12 +10,14 @@ const direct = makeLine({ componentId: "ch4", co2eFactor: null, total: { magnitu
 const state = vi.hoisted(() => ({
   preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[] },
   lines: { data: undefined } as { data?: unknown[]; error?: unknown },
+  removalTemplateId: null as string | null,
+  useLines: vi.fn(),
 }));
 
 vi.mock("next/link", () => ({ default: ({ children }: { children: unknown }) => <a>{children as never}</a> }));
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
-    batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview },
+    batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, removalTemplateId: state.removalTemplateId },
     pageModel: undefined,
     pageModelError: null,
     go: vi.fn(),
@@ -27,11 +29,13 @@ vi.mock("@/hooks/use-certification", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/use-emission-entries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-emission-entries")>()),
-  useBatchEmissionLines: () => state.lines,
+  useBatchEmissionLines: state.useLines,
 }));
 
 describe("CreditBatchKeyNumbers", () => {
   beforeEach(() => {
+    state.removalTemplateId = "template-1";
+    state.useLines.mockReset().mockImplementation((scope) => scope ? state.lines : {});
     state.preview = null;
     state.lines = { data: undefined };
   });
@@ -53,6 +57,14 @@ describe("CreditBatchKeyNumbers", () => {
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("Before project emissions");
     expect(html).toContain("3.73 t after emissions (preview)");
+  });
+
+  it("disables the emissions read when the batch has no Removal template", () => {
+    state.removalTemplateId = null;
+    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.lines = { data: [diesel] };
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
+    expect(state.useLines).toHaveBeenCalledWith(null);
   });
 
   it("says at most when a recorded component has no preview", () => {

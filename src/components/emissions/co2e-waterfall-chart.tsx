@@ -31,7 +31,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import { LIT_FILL, LIT_INK, START_FILL, START_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
-import { levelAfter, niceStep, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
+import { levelAfter, niceStep, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
@@ -89,10 +89,6 @@ export function ColumnIcon({ column, size, className }: { column: Pick<Co2eColum
 /** Axis ticks in tonnes from 1 t, in kg below. */
 export function axisUnit(model: Pick<Co2eChartModel, "axisMax">): { unit: string; scale: number } {
   return model.axisMax >= KG_PER_TONNE ? { unit: "t CO₂e", scale: KG_PER_TONNE } : { unit: "kg CO₂e", scale: 1 };
-}
-
-function tickLabel(kg: number, scale: number): string {
-  return (kg / scale).toLocaleString(undefined, { maximumFractionDigits: scale === 1 ? 0 : 2 });
 }
 
 /** A white band with zigzag edges across a column: the axis is cut here. */
@@ -159,7 +155,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           <g key={tick}>
             <line x1={AXIS_W - GRID_OVERHANG} x2={width} y1={y(tick)} y2={y(tick)} stroke={tick === axisMin ? "var(--clr-dark-purple-40)" : "var(--clr-dark-purple-10)"} strokeWidth={1} />
             <text x={AXIS_W - TICK_LABEL_GAP} y={y(tick) + TICK_TEXT_BASELINE} textAnchor="end" className="fill-[var(--color-text-tertiary)] font-mono text-[10px] tabular-nums">
-              {tickLabel(tick, unitScale)}
+              {tickLabel(tick, unitScale, step)}
             </text>
           </g>
         ))}

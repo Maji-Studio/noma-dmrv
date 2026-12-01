@@ -14,7 +14,7 @@ import { FOCUS_RING } from "./credit-batch-page-parts";
 
 export function CreditBatchNetPreview() {
   const { batch, go } = useCreditBatchPage();
-  const lines = useBatchEmissionLines({ facilityId: batch.facilityId, creditBatchId: batch.id });
+  const lines = useBatchEmissionLines(batch.removalTemplateId === null ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
   if (!lines.data) return null;
   const balance = buildCo2eBalance(lines.data, { tonnes: batch.co2eStoredPreview?.co2eStoredTonnes ?? null, gap: null });
   const text = netPreviewLine(balance);

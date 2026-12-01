@@ -56,6 +56,11 @@ export function niceStep(range: number, target = TICK_TARGET): number {
   return factor * power;
 }
 
+export function tickLabel(kg: number, scale: number, stepKg: number): string {
+  const maximumFractionDigits = Math.max(0, -Math.floor(Math.log10(stepKg / scale)));
+  return (kg / scale).toLocaleString(undefined, { maximumFractionDigits });
+}
+
 function iconOf(step: Co2eLineStep): IconKind {
   const kind = step.line.co2eFactor?.inputKind;
   switch (kind) {

@@ -36,7 +36,12 @@ function captionParts(column: Co2eColumn, balance: Co2eBalance): { title: string
   if (column.kind === "total") return { title: "Emissions (preview)", detail: "Every previewed component added up." };
   const group = balance.groups.find((candidate) => candidate.key === column.groupKey)?.label ?? "";
   const activity = step ? lineTotalText(step.line) ?? "" : "";
-  if (column.kind === "gap") return { title: column.label, detail: `${group}. ${activity ? `${activity}. ` : ""}No single fixed factor on the template, so it is not in the preview.` };
+  if (column.kind === "gap") {
+    const reason = step?.line.co2eFactor
+      ? "The activity could not be converted using the template's factor."
+      : "No single fixed factor on the template, so it is not in the preview.";
+    return { title: column.label, detail: `${group}. ${activity ? `${activity}. ` : ""}${reason}` };
+  }
   const share = shareOfStored(column.kg, balance.storedKg);
   return { title: column.label, detail: `${group}. ${activity}${share ? `. ${share} of CO₂e stored` : ""}.` };
 }
