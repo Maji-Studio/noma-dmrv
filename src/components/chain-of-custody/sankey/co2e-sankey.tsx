@@ -12,8 +12,9 @@
  */
 import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
+import type { ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
@@ -27,6 +28,7 @@ import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
 import { useFacilityContext } from "@/hooks/use-facility-context";
 import { useOrganizationDefaults } from "@/hooks/use-organization-settings";
 import { isEmissionLinesBlocked } from "@/lib/certification/emission-lines-blocked-error";
+import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
 import { templateSetupLink, templateSetupNoticeText } from "@/components/emissions/template-setup-notice";
@@ -125,29 +127,45 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
-  const empty = (title: string, description: string, action: { href: string; label: string } | null) => (
+  const link = (action: { href: string; label: string }) => <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link>;
+  const empty = (title: string, description: string, action: ReactNode) => (
     <div className="container-max flex h-full items-center justify-center py-24">
       <div className="w-full max-w-[640px]">
         <EmptyState
           icon={<ChartBarIcon size={48} weight="thin" />}
           title={title}
           description={description}
-          action={action ? <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link> : undefined}
+          action={action ?? undefined}
         />
       </div>
     </div>
   );
-  const openEmissions = { href: emissionsHref, label: "Open Emissions" };
+  const openEmissions = link({ href: emissionsHref, label: "Open Emissions" });
   if (isEmissionLinesBlocked(lines.error)) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
     const { blocker } = lines.error;
+    // An incomplete read is retried here for everyone; Settings is only for blockers that need a template change.
+    const action = blocker.code === "templateNotFullyRead"
+      ? <Button variant="weak" busy={lines.isFetching} onClick={() => void lines.refetch()}>{TRY_AGAIN_LABEL}</Button>
+      : canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
       templateSetupNoticeText(blocker, !canManageTemplates),
-      canManageTemplates ? templateSetupLink(blocker, facilityId, batchId) : null,
+      action,
     );
   }
-  if (lines.isError || batch.isError) return empty("CO₂e could not be loaded", "Open Emissions to see the components, or reload this page.", openEmissions);
+  if (lines.isError || batch.isError) {
+    const retry = () => {
+      if (batch.isError) void batch.refetch();
+      if (lines.isError) void lines.refetch();
+    };
+    return empty("CO₂e could not be loaded", "Try again, open Emissions to see the components, or reload this page.", (
+      <>
+        <Button variant="weak" busy={lines.isFetching || batch.isFetching} onClick={retry}>{TRY_AGAIN_LABEL}</Button>
+        {openEmissions}
+      </>
+    ));
+  }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
   if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription("on the Emissions tab"), openEmissions);
 
