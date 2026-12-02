@@ -187,11 +187,6 @@ export function TraceabilityPage() {
   // The record sheet: opened by a record click instead of navigating.
   const [sheetNodeId, setSheetNodeId] = useState<string | null>(null);
   const openNodeSheet = (node: Node) => setSheetNodeId(node.id);
-  /**
-   * Split: the map walk's pick, kept from the Flow click that opened the
-   * sheet (a record on no step), so a sheet row on a step moves the walk.
-   */
-  const [splitPick, setSplitPick] = useState<{ pick: (nodeId: string) => boolean } | null>(null);
 
   // The selection is keyed to the plotted source, so any change of source
   // drops it, not just the command bar's own handlers. A facility switch, the
@@ -205,7 +200,6 @@ export function TraceabilityPage() {
     setDetailSource(detailSourceKey);
     setSelectedNodeId(null);
     setSheetNodeId(null);
-    setSplitPick(null);
   }
 
   const {
@@ -412,20 +406,28 @@ export function TraceabilityPage() {
     openNodeSheet(node);
   };
   const activeNodes = anchor === "batch" ? batchNodes : nodes;
-  /**
-   * A sheet's "Came from" / "Went to" row: the focus and the sheet move
-   * there. In Split, a record on a walk step moves the walk instead, as a
-   * Flow click there does, and the sheet closes; a bin or the reactor (no
-   * step) moves only the sheet.
-   */
+  /** A sheet's "Came from" / "Went to" row: the focus and the sheet move there. */
   const focusAndOpenById = (nodeId: string) => {
-    if (anchor === "application" && applicationView === "split" && splitPick?.pick(nodeId)) {
-      setSheetNodeId(null);
-      return;
-    }
     setSelectedNodeId(nodeId);
     setSheetNodeId(nodeId);
   };
+
+  /** The record sheet, with what its neighbour rows do. */
+  const recordSheet = (onOpenNode: (nodeId: string) => void) => (
+    <ChainRecordSheet
+      nodeId={sheetNodeId}
+      nodes={activeNodes}
+      edges={activeEdges}
+      onClose={() => setSheetNodeId(null)}
+      facilityId={facility?.id ?? null}
+      onOpenNode={onOpenNode}
+      onViewRecord={(href) => router.push(href)}
+      // Only the batch roll-up drills an application into its rollback.
+      onTrace={anchor === "batch" ? traceFromSheet : undefined}
+    />
+  );
+  // Split renders the sheet beside its Flow, so a row resolves against the walk as it is now.
+  let sheetInSplit = false;
 
   /** Sheet "Trace rollback" — drill the batch into the application's lineage. */
   const traceFromSheet = (nodeId: string) => {
@@ -497,7 +499,12 @@ export function TraceabilityPage() {
       );
     }
     // Split: the Flow lights the walk's current step, and a Flow pick moves
-    // the walk to that record.
+    // the walk to that record. The sheet sits here too: a neighbour row on a
+    // walk step moves the walk, as a Flow click there does, and the sheet
+    // closes; a bin or the reactor (no step) moves only the sheet. `pick` is
+    // the walk's own, read on every render, so a sheet opened before the map
+    // loaded still moves the walk once it has.
+    sheetInSplit = true;
     return (
       <ApplicationTraceMap
         key={detailSourceKey}
@@ -506,19 +513,24 @@ export function TraceabilityPage() {
         nodes={mapGraph.nodes}
         edges={mapGraph.edges}
         renderFlow={(stepNodeIds, pick) => (
-          <ChainFlowGraph
-            nodes={nodes}
-            edges={edges}
-            warnings={chainData?.warnings ?? []}
-            labelMode={massUnit}
-            focusNodeIds={stepNodeIds}
-            // A record on no step (the reactor, a bin) opens its sheet, as in Flow.
-            onNodeClick={(node) => {
-              if (pick(node.id)) return;
-              setSplitPick({ pick });
-              openNodeSheet(node);
-            }}
-          />
+          <>
+            <ChainFlowGraph
+              nodes={nodes}
+              edges={edges}
+              warnings={chainData?.warnings ?? []}
+              labelMode={massUnit}
+              focusNodeIds={stepNodeIds}
+              // A record on no step (the reactor, a bin) opens its sheet, as in Flow.
+              onNodeClick={(node) => {
+                if (pick(node.id)) return;
+                openNodeSheet(node);
+              }}
+            />
+            {recordSheet((nodeId) => {
+              if (pick(nodeId)) setSheetNodeId(null);
+              else focusAndOpenById(nodeId);
+            })}
+          </>
         )}
       />
     );
@@ -711,17 +723,7 @@ export function TraceabilityPage() {
         </div>
       </div>
 
-      <ChainRecordSheet
-        nodeId={sheetNodeId}
-        nodes={activeNodes}
-        edges={activeEdges}
-        onClose={() => setSheetNodeId(null)}
-        facilityId={facility?.id ?? null}
-        onOpenNode={focusAndOpenById}
-        onViewRecord={(href) => router.push(href)}
-        // Only the batch roll-up drills an application into its rollback.
-        onTrace={anchor === "batch" ? traceFromSheet : undefined}
-      />
+      {sheetInSplit ? null : recordSheet(focusAndOpenById)}
     </div>
   );
 }

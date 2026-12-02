@@ -32,6 +32,15 @@ import { UNCARBONIZED_WORD } from "./chain-constants";
 /** The node type a waypoint renders as (`BinWaypointNode`). */
 export const WAYPOINT_NODE_TYPE = "binWaypoint";
 
+/**
+ * What framing the chart fits: the records and column headers, never the
+ * bin waypoints between them (a bin never widens the chart). The first
+ * framing and the Fit control both use it.
+ */
+export function framedNodes<T extends Pick<Node, "type">>(nodes: readonly T[]): T[] {
+  return nodes.filter((node) => node.type !== WAYPOINT_NODE_TYPE);
+}
+
 /** Mono 10px with 0.04em tracking (chain-node.tsx, chain-edge.tsx): px per character. */
 const MONO_CHAR_WIDTH = 6.4;
 /** A chip's horizontal padding and border (chain-edge.tsx: px-6, 1px border). */

@@ -10,6 +10,7 @@ import type { ChainNodeData } from "./chain-node";
 import { edgePointAtX, type EdgeBend } from "./flow-edge-geometry";
 import { layoutFlow } from "./flow-layout";
 import {
+  framedNodes,
   chipRect,
   layoutFlowWithWaypoints,
   overlaps,
@@ -234,5 +235,16 @@ describe("layoutFlowWithWaypoints", () => {
     const grouped = layout.edges.find((graphEdge) => graphEdge.source === "group:feedstock")!;
     expect((grouped.data as ChainEdgeBuildData).kgLabel).toBe(`${(intakes * 500).toLocaleString()} kg`);
     expect((grouped.data as ChainEdgeBuildData).kgLabel).not.toContain("Dry");
+  });
+});
+
+describe("framing", () => {
+  it("fits the records and headers, never the bin waypoints", () => {
+    const nodes = [
+      { id: "column:run", type: "flowColumn" },
+      { id: "production-run:run-1", type: "chainNode" },
+      { id: "storage-bin:bb-1", type: WAYPOINT_NODE_TYPE },
+    ];
+    expect(framedNodes(nodes).map((node) => node.id)).toEqual(["column:run", "production-run:run-1"]);
   });
 });

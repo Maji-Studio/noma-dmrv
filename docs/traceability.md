@@ -305,8 +305,9 @@ fit controls. Geometry, columns and the group threshold live in
   subtracting order quantity from product creation mass.
 - **Framing**: every Flow node carries its own width and height, so the chart
   frames itself from known bounds (no wait on DOM measurement). Bin waypoints
-  are left out of the bounds, so a lineage frames at the same zoom with or
-  without bins. Below
+  are left out of the bounds (`framedNodes`), on the first framing and on the
+  Fit control alike, so a lineage frames at the same zoom with or without
+  bins. Below
   `FLOW_NARROW_CANVAS_PX` (a phone) it opens at zoom 1 from the top-left
   (first column and its header, below the Missing links box when there is
   one) instead of fitting every column, so every
@@ -366,7 +367,9 @@ fit controls. Geometry, columns and the group threshold live in
   link. A click never navigates. Split opens the same sheet for a record on
   no walk step (the reactor, a bin); a "Came from" / "Went to" row there that
   names a walk step moves the walk, as a Flow click does, and closes the
-  sheet.
+  sheet. The sheet renders beside Split's Flow, so a row asks the walk as it
+  is at the click: a sheet opened before the map loaded still moves the walk
+  once it has.
 - **Column headers**: sentence case title and a "n records" count, shown only
   when the count adds something (not for one record, not over a collapsed
   group, which states its own count).

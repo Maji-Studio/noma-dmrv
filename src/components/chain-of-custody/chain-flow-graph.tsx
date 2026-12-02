@@ -34,7 +34,7 @@ import { isStorageBinNodeId } from "@/lib/chain-of-custody/bin-routes";
 import { BinWaypointNode, ChainNode, FlowColumnNode, FlowGroupNode, type FlowGroupNodeData } from "./chain-node";
 import { placeEdgeLabels } from "./flow-edge-geometry";
 import { flowLighting, layoutFlow, type FlowLayout } from "./flow-layout";
-import { layoutFlowWithWaypoints, placeWaypointChips, WAYPOINT_NODE_TYPE, type WaypointLayout } from "./flow-waypoint-layout";
+import { framedNodes, layoutFlowWithWaypoints, placeWaypointChips, WAYPOINT_NODE_TYPE, type WaypointLayout } from "./flow-waypoint-layout";
 import { reachableNodeIds } from "./use-chain-graph";
 
 const nodeTypes: NodeTypes = {
@@ -65,6 +65,17 @@ const LEGEND_SAMPLE_HEIGHT = 6;
  * a chart frames at the same zoom with or without bins (they sit in the gaps
  * between record columns).
  */
+/** Zoom and Fit: Fit frames the records and headers as the first framing does, never the waypoints. */
+export function FlowControls({ nodes }: { nodes: readonly Node[] }) {
+  return (
+    <Controls
+      showInteractive={false}
+      className={GRAPH_CONTROLS_CLASS}
+      fitViewOptions={{ nodes: framedNodes(nodes).map((node) => ({ id: node.id })), padding: FLOW_FIT_PADDING }}
+    />
+  );
+}
+
 function FrameFlow({ nodeCount, topInsetPx }: { nodeCount: number; topInsetPx: number }) {
   const { fitBounds, getNodes, setViewport } = useReactFlow();
   const canvasWidth = useStore((state) => state.width);
@@ -74,7 +85,7 @@ function FrameFlow({ nodeCount, topInsetPx }: { nodeCount: number; topInsetPx: n
   // Imperative canvas sync with React Flow's viewport.
   useEffect(() => {
     if (nodeCount === 0 || canvasWidth === 0 || canvasHeight === 0) return;
-    const bounds = getNodesBounds(getNodes().filter((node) => node.type !== WAYPOINT_NODE_TYPE));
+    const bounds = getNodesBounds(framedNodes(getNodes()));
     if (!narrow) {
       void fitBounds(bounds, { padding: FLOW_FIT_PADDING });
       return;
@@ -306,7 +317,7 @@ export function ChainFlowGraph({
           size={GRAPH_DOTS.size}
           color={GRAPH_DOTS.color}
         />
-        <Controls showInteractive={false} className={GRAPH_CONTROLS_CLASS} />
+        <FlowControls nodes={displayNodes} />
       </ReactFlow>
     </div>
   );
