@@ -77,14 +77,21 @@ interface BatchEmissionsProps {
   timeZone?: string;
   /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
   co2eStored?: Co2eStored;
+  /** The last refresh of the batch failed, so its stored CO₂e is out of date: the chart gives way to a notice with this retry. */
+  batchRefreshError?: { retry: () => void; busy: boolean };
 }
 
-/** Scrolls to a row once React has drawn the change that reveals it. */
-function scrollToRow(id: string, block: ScrollLogicalPosition = "start") {
-  requestAnimationFrame(() => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block }), 0));
+/** Scrolls to a row once React has drawn the change that reveals it; `focusTrigger` also moves focus to the row's accordion button. */
+function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTrigger = false) {
+  requestAnimationFrame(() => setTimeout(() => {
+    const row = document.getElementById(id);
+    row?.scrollIntoView({ behavior: "smooth", block });
+    // The scroll already runs; focusing must not start a second, instant one.
+    if (focusTrigger) row?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+  }, 0));
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored }: BatchEmissionsProps) {
+export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
@@ -124,17 +131,18 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
       return next;
     });
   /** A chart step opens its line below: clear a filter that hides it, open it, scroll to it. */
-  const openLine = (componentId: string) => {
+  const openLine = (componentId: string, focusTrigger = false) => {
     const line = lines.find((candidate) => candidate.componentId === componentId);
     if (!line) return;
     if (!lineMatches(line, filter)) setFilter(null);
     setExpandedLine(line, true);
-    scrollToRow(lineRowId(componentId));
+    scrollToRow(lineRowId(componentId), "start", focusTrigger);
   };
   /** A step narrows the list to its template group and opens its line; the stored or net column, or the step again, shows every group. */
-  const selectStep = (next: Co2eSelection | null) => {
+  const selectStep = (next: Co2eSelection | null, { viaKeyboard = false }: { viaKeyboard?: boolean } = {}) => {
     setSelection(next);
-    if (next?.groupKey) openLine(next.key);
+    // A keyboard press moves focus with the opened component; a pointer click leaves it where it is.
+    if (next?.groupKey) openLine(next.key, viaKeyboard);
   };
   const toggleLine = (line: EmissionLine) => {
     const open = !expanded.has(line.componentId);
@@ -211,6 +219,10 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
           {linesQuery.isError ? (
             <Notice tone="error" action={retryAction}>
               {linesQuery.error.message || "The components could not be loaded."}
+            </Notice>
+          ) : batchRefreshError ? (
+            <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
+              The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
           ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />

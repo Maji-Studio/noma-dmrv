@@ -50,7 +50,8 @@ function CaptionRow({ column, balance }: { column: Co2eColumn | null; balance: C
 interface Co2eWaterfallProps {
   balance: Co2eBalance;
   selection: Co2eSelection | null;
-  onSelect: (selection: Co2eSelection | null) => void;
+  /** `viaKeyboard`: the step was activated with the keyboard, so focus should follow the opened component. */
+  onSelect: (selection: Co2eSelection | null, options?: { viaKeyboard?: boolean }) => void;
 }
 
 export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallProps) {
@@ -63,10 +64,10 @@ export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallPro
   const selectedKey = selection?.key ?? null;
   // The caption names a hovered or selected column only; at rest it stays empty.
   const active = model.columns.find((column) => column.key === (hovered ?? selectedKey)) ?? null;
-  const select = (key: string) => {
+  const select = (key: string, viaKeyboard = false) => {
     const column = model.columns.find((candidate) => candidate.key === key);
     if (!column || key === selectedKey) return onSelect(null);
-    onSelect({ key, groupKey: column.kind === "step" || column.kind === "gap" ? column.groupKey : null });
+    onSelect({ key, groupKey: column.kind === "step" || column.kind === "gap" ? column.groupKey : null }, { viaKeyboard });
   };
   const groupLabels = new Map(balance.groups.map((group) => [group.key, group.label]));
   return (

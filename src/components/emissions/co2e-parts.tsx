@@ -96,13 +96,23 @@ export function useCo2eFocus(initial: string | null = null) {
   };
 }
 
+/** What fills the empty CO₂e view, in one wording for both surfaces and for read-only batches, which cannot record anything. */
+export function noEmissionsDescription(): string {
+  return "The preview appears once a component has recorded activity or a manual entry.";
+}
+
+/** A click that reports no pointer detail came from the keyboard (Enter or Space on a button). */
+export function isKeyboardClick(event: { detail: number }): boolean {
+  return event.detail === 0;
+}
+
 /** No component holds activity yet: the key numbers above show CO₂e stored or its gap, so this only says why there is no net. */
 export function NoEmissionsYet() {
   return (
     <EmptyState
       icon={<ChartBarIcon size={EMPTY_ICON_SIZE} weight="thin" />}
       title="No emissions recorded yet"
-      description="There is no net preview yet."
+      description={noEmissionsDescription()}
       padding="sm"
     />
   );

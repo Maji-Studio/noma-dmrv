@@ -18,11 +18,12 @@ import { useCreditBatchPage } from "./credit-batch-page-context";
 import { FOCUS_RING } from "./credit-batch-page-parts";
 
 export function CreditBatchNetPreview() {
-  const { batch, tab } = useCreditBatchPage();
+  const { batch, batchRefreshFailed, tab } = useCreditBatchPage();
   // The Emissions tab shows the net in its own headline.
   const onEmissionsTab = tab === "emissions";
   const lines = useBatchEmissionLines(batch.removalTemplateId === null || onEmissionsTab ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
-  if (onEmissionsTab || lines.isError || !lines.data) return null;
+  // After a failed refresh the stored CO₂e is the older read: a net drawn from it would look current.
+  if (onEmissionsTab || batchRefreshFailed || lines.isError || !lines.data) return null;
   const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch));
   const text = netPreviewLine(balance);
   if (!text) return null;

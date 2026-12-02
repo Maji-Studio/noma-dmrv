@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
   tab: "overview" as string,
+  batchRefreshFailed: false,
   useLines: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock("next/link", () => ({ default: ({ children }: { children: unknown }) => 
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
     tab: state.tab,
+    batchRefreshFailed: state.batchRefreshFailed,
     batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, removalTemplateId: state.removalTemplateId },
     pageModel: undefined,
     pageModelError: null,
@@ -38,6 +40,7 @@ describe("CreditBatchKeyNumbers", () => {
   beforeEach(() => {
     state.removalTemplateId = "template-1";
     state.tab = "overview";
+    state.batchRefreshFailed = false;
     state.useLines.mockReset().mockImplementation((scope) => scope ? state.lines : {});
     state.preview = null;
     state.lines = { data: undefined };
@@ -95,6 +98,15 @@ describe("CreditBatchKeyNumbers", () => {
     state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
     state.lines = { data: [diesel], error: new Error("blocked"), isError: true };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
+  });
+
+  it("hides the net when the batch refresh failed and the stored CO₂e is the older read", () => {
+    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.lines = { data: [diesel] };
+    state.batchRefreshFailed = true;
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).toContain("CO₂e stored");
+    expect(html).not.toContain("after emissions (preview)");
   });
 
   it("adds nothing without lines (no template, a failed read, still loading) or without a previewed component", () => {

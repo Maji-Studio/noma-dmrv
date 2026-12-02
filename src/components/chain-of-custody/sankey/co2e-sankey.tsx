@@ -12,11 +12,12 @@
  */
 import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
+import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
-import { buttonVariants } from "@/components/ui/button";
-import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
-import { NetHeadline, NO_PREVIEW_HEADLINE, useCo2eFocus } from "@/components/emissions/co2e-parts";
+import { NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
 import { lineActivityText, recordsSourceText, stepManualEntriesText } from "@/components/emissions/emission-line-display";
@@ -27,6 +28,8 @@ import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
 import { useFacilityContext } from "@/hooks/use-facility-context";
 import { useOrganizationDefaults } from "@/hooks/use-organization-settings";
 import { isEmissionLinesBlocked } from "@/lib/certification/emission-lines-blocked-error";
+import type { RemovalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
+import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
 import { templateSetupLink, templateSetupNoticeText } from "@/components/emissions/template-setup-notice";
@@ -42,6 +45,12 @@ const CHART_GRID_GAP_PX = 48;
 const CHART_GRID_SHARE = 9 / 12;
 const ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-12 px-16 py-8 hover:bg-[var(--clr-dark-purple-1)]";
 const GROUP_ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-12 px-16 py-8";
+
+/** What the panel showed before a retry: a Removal template blocker, or null for a generic load failure. */
+interface Recovery {
+  batchId: string;
+  blocker: RemovalTemplateBlocker | null;
+}
 
 function lineHref(batchId: string, facilityId: string, componentId: string): string {
   return `${recordHref("creditBatch", batchId, { facilityId, tab: "emissions" })}&line=${encodeURIComponent(componentId)}`;
@@ -71,7 +80,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
               <span>{group.label}</span>
               {/* A group with no previewed line says "not in preview" once, in the figure cell. */}
               <span className="text-[var(--color-text-tertiary)]">{group.lines.length && group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
-              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance, { partial: group.incomplete }) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
+              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance, { partial: groupIsPartial(group) }) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
               <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
             </button>
           </li>
@@ -125,31 +134,61 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
-  const empty = (title: string, description: string, action: { href: string; label: string } | null) => (
+  const link = (action: { href: string; label: string }) => <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link>;
+  const empty = (title: string, description: string, action: ReactNode) => (
     <div className="container-max flex h-full items-center justify-center py-24">
       <div className="w-full max-w-[640px]">
         <EmptyState
           icon={<ChartBarIcon size={48} weight="thin" />}
           title={title}
           description={description}
-          action={action ? <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link> : undefined}
+          action={action ?? undefined}
         />
       </div>
     </div>
   );
-  const openEmissions = { href: emissionsHref, label: "Open Emissions" };
-  if (isEmissionLinesBlocked(lines.error)) {
+  const openEmissions = link({ href: emissionsHref, label: "Open Emissions" });
+  // A refetch from an error state clears the error while it runs: keep the panel that was showing, with Try again busy, until the result lands.
+  // Only the recovery state just before this batch's own retry is kept; a success, a different result or another batch drops it.
+  const [retained, setRetained] = useState<Recovery | null>(null);
+  const live: Recovery | null = isEmissionLinesBlocked(lines.error)
+    ? { batchId, blocker: lines.error.blocker }
+    : lines.isError || batch.isError ? { batchId, blocker: null } : null;
+  const retryPending = (lines.isFetching && !lines.data) || (batch.isFetching && !batch.data);
+  if (live && (retained?.batchId !== live.batchId || retained.blocker !== live.blocker)) setRetained(live);
+  else if (!live && retained && (retained.batchId !== batchId || !retryPending)) setRetained(null);
+  const recovery = live ?? (retained?.batchId === batchId && retryPending ? retained : null);
+  const blocker = recovery?.blocker ?? null;
+  if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
-    const { blocker } = lines.error;
+    const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
+    // An incomplete read is retried here for everyone; managers keep the Settings link beside it, as the Emissions tab does.
+    const action = blocker.code === "templateNotFullyRead"
+      ? <>
+          <Button variant="weak" busy={lines.isFetching} onClick={() => void lines.refetch()}>{TRY_AGAIN_LABEL}</Button>
+          {settings}
+        </>
+      : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
       templateSetupNoticeText(blocker, !canManageTemplates),
-      canManageTemplates ? templateSetupLink(blocker, facilityId, batchId) : null,
+      action,
     );
   }
-  if (lines.isError || batch.isError) return empty("CO₂e could not be loaded", "Open Emissions to see the components, or reload this page.", openEmissions);
+  if (recovery) {
+    const retry = () => {
+      if (batch.isError) void batch.refetch();
+      if (lines.isError) void lines.refetch();
+    };
+    return empty("CO₂e could not be loaded", "The balance could not be read for this credit batch.", (
+      <>
+        <Button variant="weak" busy={lines.isFetching || batch.isFetching} onClick={retry}>{TRY_AGAIN_LABEL}</Button>
+        {openEmissions}
+      </>
+    ));
+  }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.countedLines === 0) return empty("No emissions recorded yet", "Record activity or a manual entry on the Emissions tab to see this credit batch's CO₂e.", openEmissions);
+  if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
   if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions);
