@@ -293,3 +293,12 @@ describe("small movements", () => {
     expect(intake.details).toContainEqual({ label: "Wet drawn into runs", value: "0.4 kg" });
   });
 });
+
+describe("an archived bin", () => {
+  it("carries the shared archived status, so its badge looks as it does on Storage bins", () => {
+    const lineage = binLineage(1, undefined, { bins: BINS.map((bin) => (bin.binType === "biochar_bin" ? { ...bin, archived: true } : bin)) });
+    const { nodes } = useChainGraph(lineage, options);
+    expect(nodeData(nodes, BIN_NODE.biochar).status).toBe("archived");
+    expect(nodeData(nodes, BIN_NODE.product).status).toBeNull();
+  });
+});

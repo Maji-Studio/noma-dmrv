@@ -21,7 +21,7 @@ import { formatWetDryMass } from "@/lib/mass-moisture";
 // The Storage bins sheet's own words for the same setting.
 import { FEEDSTOCK_STOCK_MODE_LABELS, OUTPUT_STOCK_MODE_LABELS } from "@/schemas/storage-locations";
 import type { Edge, Node } from "@xyflow/react";
-import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
+import { CODE_ROW_LABEL, LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import { dryLabel, formatKg, formatMovedMass, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
 import type { ChainNodeData } from "./chain-node";
 import type { LineageDetailRow, LineageGraphNode, RowMass } from "./use-chain-graph";
@@ -32,7 +32,8 @@ export const BIN_KIND_BY_TYPE: Record<ChainStorageBinType, LineageNodeKind> = {
   product_bin: "productBin",
 };
 
-const ARCHIVED_STATUS = "Archived";
+/** The shared StatusBadge key, so an archived bin looks as it does on Storage bins. */
+const ARCHIVED_STATUS = "archived";
 
 /**
  * The in and out rows per bin type and basis: what each figure measures. A
@@ -113,7 +114,7 @@ function binDetails(bin: ChainStorageBinLineage): LineageDetailRow[] {
     if (value) rows.push({ label, value });
   };
   const feedstock = bin.binType === "feedstock_bin";
-  push("Code", bin.code);
+  push(CODE_ROW_LABEL, bin.code);
   // A biochar bin's contents are its kind (and its Uncarbonized tag), said in
   // the sheet's header; feedstock and product bins name what they hold.
   if (bin.binType !== "biochar_bin") push("Holds", bin.holds);

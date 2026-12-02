@@ -109,8 +109,8 @@ inside batch context, with a "Batch roll-up" button back.
     driven off hatched, as in the moisture split; the last lit column is what was applied.
     Under the chart, the records behind the selected column (the lit one by
     default), one line each, the whole row a link to the record. An "In
-    storage" row names the product's bin after its blend ("Compost blend ·
-    BCF"; on a phone after the code), from `productBinNames`
+    storage" row names the product's bin as a place after its blend
+    ("Compost blend · In BCF"; on a phone after the code, `binPlace`), from `productBinNames`
     (`sankey/product-bins.ts`); a name only, no figure changes. When the step
     and its rows appear: a lineage whose source carries its saved application
     allocation (every posted application: the batch read takes
@@ -242,8 +242,10 @@ fit controls. Geometry, columns and the group threshold live in
   Map's record rows and the sheet reads bins (`getChainOfCustodyData`); the
   Map's geography and the Trail's evidence take the record-only read
   (`getChainOfCustodyRecords`), so they neither pay for nor fail on the bin
-  and stock read. Archiving or restoring a bin drops cached traces
-  (`chainOfCustodyKeys.all`), so its Archived tag is current. A feedstock-lane edge is wet only and an
+  and stock read. Archiving or restoring a bin, and every stock write
+  (`invalidateStockEntityQueries`), drops cached traces
+  (`chainOfCustodyKeys.all`), so the Archived tag (the shared `archived`
+  status badge) and Stock now are current. A feedstock-lane edge is wet only and an
   applied share out of a biochar bin dry only (`wetOnly` / `dryOnly` on the
   edge), and a merged edge keeps the rule when every member has it, so a
   grouped intakes link reads "6,000 kg", never a missing dry figure.
@@ -358,7 +360,8 @@ fit controls. Geometry, columns and the group threshold live in
   with an (i) saying it is today's stock (and, for an output bin, how the wet
   figure is estimated). A known dry figure with no wet estimate (a layer
   never measured) stands alone, as on the Storage bins sheet; "Could not be
-  read" is only for a stock the planner could not resolve, and only that bin:
+  read", said once, is only for a stock the planner could not resolve, and
+  only that bin:
   the trace reads every output bin's stock in one set-based pass and a bin
   whose own ledger cannot be projected reads as unavailable alone
   (`getOutputBinStocks(..., { isolateUnreadable: true })`). Then "In this lineage" with put in / applied / drawn /

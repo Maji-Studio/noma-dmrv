@@ -100,19 +100,24 @@ export function StockNowBlock({ bin }: { bin: ChainStorageBinLineage }) {
   const feedstock = bin.binType === "feedstock_bin";
   const unresolved = feedstock ? bin.currentWetMassKg == null : bin.currentDryMassKg == null;
   const wet = bin.currentWetMassKg == null
-    ? (unresolved ? STOCK_UNREADABLE : null)
+    ? null
     : feedstock ? formatMassKg(bin.currentWetMassKg) : `${formatWetEstimate(bin.currentWetMassKg)} kg`;
-  const dry = feedstock ? null : bin.currentDryMassKg == null ? STOCK_UNREADABLE : formatMassKg(bin.currentDryMassKg);
+  const dry = feedstock || bin.currentDryMassKg == null ? null : formatMassKg(bin.currentDryMassKg);
   return (
     <div className="flex flex-col gap-8">
       <p className="body-small flex items-center gap-4 text-[var(--color-text-secondary)]">
         {STOCK_NOW_TITLE}
         <ExplanationInfo title={STOCK_NOW_TITLE} hint={feedstock ? STOCK_NOW_HINT : `${STOCK_NOW_HINT} ${WET_STOCK_DEFINITION}`} />
       </p>
-      <dl className={cn("grid gap-12", wet != null && dry != null ? "grid-cols-2" : "grid-cols-1")}>
-        {wet == null ? null : <FigureCell label={feedstock ? "Wet" : ESTIMATED_WET_LABEL} value={wet} />}
-        {dry == null ? null : <FigureCell label={bin.uncarbonized ? UNCARBONIZED_DRY_LABEL : DRY_BIOCHAR_LABEL} value={dry} />}
-      </dl>
+      {unresolved ? (
+        // One failed balance read, said once.
+        <p className={cn("m-0", figureClass(STOCK_UNREADABLE))} data-empty>{STOCK_UNREADABLE}</p>
+      ) : (
+        <dl className={cn("grid gap-12", wet != null && dry != null ? "grid-cols-2" : "grid-cols-1")}>
+          {wet == null ? null : <FigureCell label={feedstock ? "Wet" : ESTIMATED_WET_LABEL} value={wet} />}
+          {dry == null ? null : <FigureCell label={bin.uncarbonized ? UNCARBONIZED_DRY_LABEL : DRY_BIOCHAR_LABEL} value={dry} />}
+        </dl>
+      )}
     </div>
   );
 }

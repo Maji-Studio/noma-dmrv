@@ -73,7 +73,8 @@ describe("a bin's stock now", () => {
 
   it("says the stock could not be read only when the ledger is unresolved", () => {
     const { container } = render(<StockNowBlock bin={{ ...OUTPUT_BIN, currentDryMassKg: null }} />);
-    expect(container.textContent).toContain("Could not be read");
+    // Said once: one failed balance read.
+    expect(container.textContent?.match(/Could not be read/g)).toHaveLength(1);
   });
 });
 

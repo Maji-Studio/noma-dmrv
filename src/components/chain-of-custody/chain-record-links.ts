@@ -7,7 +7,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import { recordHref } from "@/lib/record-links";
 import { formatVisibleMassKg } from "@/lib/format-utils";
-import { recordKindOf, STORAGE_BIN_KINDS, type LineageNodeKind } from "./chain-constants";
+import { CODE_ROW_LABEL, INTAKE_DRAWN_LABEL, recordKindOf, STORAGE_BIN_KINDS, type LineageNodeKind } from "./chain-constants";
 import type { ChainEdgeBuildData, EdgeMassBasis } from "./chain-edge-mass";
 import { BIN_FLOW_ROW_LABELS, BIN_STOCK_ROW_LABEL } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
@@ -16,8 +16,6 @@ import type { LineageDetailRow, RowMass } from "./use-chain-graph";
 
 /** Kinds whose quantity has no dry mass to record (an order asks for wet kg). */
 const WET_ONLY_FIGURE_KINDS: ReadonlySet<LineageNodeKind> = new Set(["order"]);
-/** A feedstock intake's figure: the wet kg its runs drew (dry is never recorded on the lane). */
-const FEEDSTOCK_FIGURE_LABEL = "Wet drawn into runs";
 /** Two figures this close are the same stored mass (`MASS_KG_STORAGE_DECIMALS`). */
 const SAME_MASS_KG = 0.0005;
 /** The reactor's link carries no mass: it names the equipment instead. */
@@ -152,7 +150,7 @@ export function keyFigure(data: Pick<ChainNodeData, "kind" | "details" | "masses
     return { label: row.label, wet: pair.wet, dry, rowIndex: pairIndex, mass: massOf(row.label) };
   }
   if (data.kind === "feedstock") {
-    const index = rows.findIndex((row) => row.label === FEEDSTOCK_FIGURE_LABEL);
+    const index = rows.findIndex((row) => row.label === INTAKE_DRAWN_LABEL);
     if (index >= 0) return { label: rows[index]!.label, wet: rows[index]!.value, dry: null, rowIndex: index, mass: massOf(rows[index]!.label) };
   }
   return null;
@@ -205,7 +203,7 @@ export function detailRows(
     if (!mass && row.value === title) return false;
     if (!data.bin) return true;
     if (row.label === BIN_STOCK_ROW_LABEL || BIN_FLOW_ROW_LABELS.has(row.label)) return false;
-    return row.label !== "Code";
+    return row.label !== CODE_ROW_LABEL;
   });
 }
 

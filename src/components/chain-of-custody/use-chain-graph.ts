@@ -32,7 +32,7 @@ import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/so
 import { isMissingValueCopy, MISSING_VALUE } from "@/lib/copy-utils";
 import { formatCalendarDate, formatDate, formatFacilityDay } from "@/lib/format-utils";
 import type { Edge, Node } from "@xyflow/react";
-import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
+import { CODE_ROW_LABEL, INTAKE_DRAWN_LABEL, LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import {
   computeEdgeShareLabels,
   dryLabel,
@@ -205,8 +205,6 @@ function feedstockInValue(wetKg: number | null, dryKg: number | null): string | 
   return formatMovedMass({ wetKg, dryKg });
 }
 
-/** An intake's lead row: what every run on the graph drew from it, wet (`intakeWetDrawnKg`). */
-const INTAKE_DRAWN_LABEL = "Wet drawn into runs";
 const INTAKE_DRY_LABEL = "Intake dry mass";
 
 /** Reactor, feedstock and production-run records for a set of chain sources. */
@@ -221,7 +219,7 @@ function buildSourceNodes(
     const reactor = source.reactor;
     if (!reactor || seenNodeIds.has(`reactor:${reactor.id}`)) continue;
     const details: LineageDetailRow[] = [];
-    addRow(details, "Code", reactor.code);
+    addRow(details, CODE_ROW_LABEL, reactor.code);
     addRow(details, "Type", reactor.reactorType ?? MISSING_VALUE.notSet);
 
     nodes.push({

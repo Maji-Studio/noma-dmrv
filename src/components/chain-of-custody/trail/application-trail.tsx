@@ -33,6 +33,7 @@ import {
   SealCheckIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import {
+  INTAKE_DRAWN_LABEL,
   LINEAGE_NODE_STYLES,
   type LineageNodeKind,
 } from "../chain-constants";
@@ -77,7 +78,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       calendarDay: true,
       massLine: (() => {
         const drawn = drawnByIntake.get(feedstock.id) ?? null;
-        return drawn == null ? null : `Wet drawn into runs: ${formatVisibleMassKg(drawn)}`;
+        return drawn == null ? null : `${INTAKE_DRAWN_LABEL}: ${formatVisibleMassKg(drawn)}`;
       })(),
       contextLine: [feedstock.supplierName]
         .filter(Boolean)

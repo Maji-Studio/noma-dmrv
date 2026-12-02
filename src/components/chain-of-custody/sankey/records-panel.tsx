@@ -61,6 +61,9 @@ export function RecordFigure({ item, record }: { item: WaterfallItem; record: Wa
   );
 }
 
+/** Where an In storage product waits, named as a place so it never reads as the product's name. */
+export const binPlace = (binName: string) => `In ${binName}`;
+
 export function RecordRows({ item, facilityId, compact = false }: { item: WaterfallItem; facilityId: string | null; compact?: boolean }) {
   const style = LINEAGE_NODE_STYLES[item.recordKind];
   const KindIcon = style.icon;
@@ -86,12 +89,12 @@ export function RecordRows({ item, facilityId, compact = false }: { item: Waterf
               {record.code}
               {/* A phone drops the name column, but an In storage row keeps its bin. */}
               {compact && record.binName ? (
-                <span className="font-normal text-[var(--color-text-secondary)]">{` · ${record.binName}`}</span>
+                <span className="font-normal text-[var(--color-text-secondary)]">{` · ${binPlace(record.binName)}`}</span>
               ) : null}
             </span>
             {compact ? null : (
               <span className="truncate text-[var(--color-text-secondary)]">
-                {[record.name, record.binName].filter(Boolean).join(" · ")}
+                {[record.name, record.binName ? binPlace(record.binName) : null].filter(Boolean).join(" · ")}
               </span>
             )}
             {/* Phone: the figures go under the code so a long pair never squeezes it. */}

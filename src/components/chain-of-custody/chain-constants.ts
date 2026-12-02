@@ -204,3 +204,12 @@ export const FLOW_EQUIPMENT_KINDS: ReadonlySet<LineageNodeKind> = new Set(["reac
 
 /** The word an Uncarbonized bin carries under its name: drawn by chain-node.tsx, sized by the waypoint layout. */
 export const UNCARBONIZED_WORD = "Uncarbonized";
+
+/**
+ * Row labels the graph builders write and the record sheet and Trail read
+ * back: one definition each, so a wording change cannot break the lookup.
+ */
+/** An intake's lead figure: what every run on the graph drew from it, wet. */
+export const INTAKE_DRAWN_LABEL = "Wet drawn into runs";
+/** A reactor's or bin's code row (the sheet shows a bin's code under its name). */
+export const CODE_ROW_LABEL = "Code";
