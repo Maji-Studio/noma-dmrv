@@ -365,7 +365,9 @@ fit controls. Geometry, columns and the group threshold live in
   named. Then "Came from" and "Went to", one row per neighbour on the graph
   with the mass its link moved (a link out of a bin names its basis:
   "Applied 90 kg dry", "Drawn 100 kg wet · 90 kg dry", "Shipped"; a product
-  applied in part reads "Applied 90 kg dry, drawn 300 kg wet · 270 kg dry";
+  applied in part reads "Applied 90 kg dry, drawn 300 kg wet · 270 kg dry",
+  each part built apart, so an unknown applied share leaves "Drawn 300 kg
+  wet · 270 kg dry";
   the feedstock lane is wet only; the reactor reads "Reactor used"; figures
   use the first precision that keeps a movement visible, never "0 kg"); a
   row moves the focus and the sheet to that record, first three then "Show

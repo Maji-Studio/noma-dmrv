@@ -159,6 +159,14 @@ describe("the record sheet says each figure once, and in full", () => {
     expect(restatedLinkIds(intake, keyFigure(intake), links).has(RUN_1)).toBe(true);
   });
 
+  it("shows a product's recorded draw when its applied share is unknown", () => {
+    const lineage = binLineage(1, undefined, { recorded: true });
+    const unknown = { ...lineage, sources: lineage.sources!.map((source) => ({ ...source, allocatedWetMassKg: null, allocatedDryMassKg: null })) };
+    const graph = useChainGraph(unknown, options);
+    const [link] = recordLinks(PRODUCT_1, graph.nodes, graph.edges).from.filter((entry) => entry.nodeId === BIN_NODE.biochar);
+    expect(linkFigure("biocharProduct", link!, "from")).toBe("Drawn 300 kg wet · 270 kg dry");
+  });
+
   it("compares figures as numbers on one basis, never as text", () => {
     const run = dataOf(single.nodes, RUN_1);
     const links = recordLinks(RUN_1, single.nodes, single.edges);

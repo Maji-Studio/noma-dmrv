@@ -111,16 +111,22 @@ export function binOutWord(binKind: LineageNodeKind, basis: EdgeMassBasis | null
 export function linkFigure(recordKind: LineageNodeKind, link: RecordLink, direction: "from" | "to"): string | null {
   if (link.equipment) return REACTOR_LINK_TEXT;
   const mass = linkMassText(link);
-  if (!mass) return null;
   const binKind = direction === "to" && isBinKind(recordKind) ? recordKind
     : direction === "from" && isBinKind(link.data.kind) ? link.data.kind
     : null;
   if (!binKind) return mass;
-  const figure = `${binOutWord(binKind, link.basis)} ${mass}`;
+  // The applied share and the recorded draw or shipment are built apart and
+  // joined as far as each is known: an unknown applied share never hides a
+  // recorded figure.
   const recorded = link.recorded
     ? linkMassText({ wetKg: link.recorded.wetKg, dryKg: link.recorded.dryKg, wetOnly: false, dryOnly: false })
     : null;
-  return recorded ? `${figure}, ${binOutWord(binKind, "recorded").toLowerCase()} ${recorded}` : figure;
+  const parts = [
+    mass ? `${binOutWord(binKind, link.basis)} ${mass}` : null,
+    recorded ? `${binOutWord(binKind, "recorded")} ${recorded}` : null,
+  ].filter((part): part is string => part != null);
+  if (parts.length === 0) return null;
+  return [parts[0], ...parts.slice(1).map((part) => part.charAt(0).toLowerCase() + part.slice(1))].join(", ");
 }
 
 export interface KeyFigure {
