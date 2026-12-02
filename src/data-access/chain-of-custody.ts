@@ -176,6 +176,25 @@ export interface ChainSourceLineage {
    * from (`biochar_product_source_allocations.source_storage_location_id`).
    */
   sourceBinId?: string | null;
+  /**
+   * Product slices only: what the product recorded drawing from this run
+   * (`biochar_product_source_allocations`), the same fact a roll-forward
+   * carries, so a product applied in part keeps its recorded draw beside the
+   * applied share.
+   */
+  recordedDraw?: ChainRecordedMass | null;
+  /**
+   * Product slices only: this run's net share of the chain's delivery of the
+   * product (saved delivery provenance), as a roll-forward carries it. Null
+   * when the provenance cannot be read.
+   */
+  recordedShipment?: ChainRecordedMass | null;
+}
+
+/** A recorded movement, wet and dry kg. */
+export interface ChainRecordedMass {
+  wetKg: number | null;
+  dryKg: number | null;
 }
 
 export interface ChainOfCustodyData {

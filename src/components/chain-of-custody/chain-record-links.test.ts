@@ -138,6 +138,27 @@ describe("the record sheet says each figure once, and in full", () => {
     expect(restatedLinkIds(shared, keyFigure(shared), recordLinks(BIN_NODE.biochar, merged.nodes, merged.edges)).size).toBe(0);
   });
 
+  it("drops a partly applied link's figure only when both its amounts are stated above", () => {
+    const application = useChainGraph(binLineage(1, undefined, { recorded: true }), options);
+    const bin = dataOf(application.nodes, BIN_NODE.biochar);
+    const links = recordLinks(BIN_NODE.biochar, application.nodes, application.edges);
+    expect(links.to.map((link) => link.nodeId)).toEqual([PRODUCT_1]);
+    // "Applied from this bin" and "Drawn into products" already state both amounts.
+    expect(restatedLinkIds(bin, keyFigure(bin), links).has(PRODUCT_1)).toBe(true);
+    // With two products out of the bin each keeps its own figure.
+    const merged = useBatchChainGraph([binLineage(1, undefined, { recorded: true })], [binRollForward()], options);
+    const shared = dataOf(merged.nodes, BIN_NODE.biochar);
+    expect(restatedLinkIds(shared, keyFigure(shared), recordLinks(BIN_NODE.biochar, merged.nodes, merged.edges)).has(PRODUCT_1)).toBe(false);
+  });
+
+  it("drops the figure of an intake's single direct run link that repeats its key figure", () => {
+    const plain = useChainGraph(binLineage(1, undefined, { bins: [] }), options);
+    const intake = dataOf(plain.nodes, "feedstock:feedstock-1");
+    const links = recordLinks("feedstock:feedstock-1", plain.nodes, plain.edges);
+    expect(links.to.map((link) => [link.nodeId, link.inferred])).toEqual([[RUN_1, true]]);
+    expect(restatedLinkIds(intake, keyFigure(intake), links).has(RUN_1)).toBe(true);
+  });
+
   it("compares figures as numbers on one basis, never as text", () => {
     const run = dataOf(single.nodes, RUN_1);
     const links = recordLinks(RUN_1, single.nodes, single.edges);

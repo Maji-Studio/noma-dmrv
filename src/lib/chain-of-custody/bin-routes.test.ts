@@ -113,10 +113,14 @@ describe("rollback bin totals", () => {
     expect(routes.some((route) => route.to === BIN_NODE.product)).toBe(false);
   });
 
-  it("keeps an intake's direct link when its run recorded no draw from the bin", () => {
+  it("keeps an intake's recorded bin but no bin to run hop when its run recorded no draw from the bin", () => {
     const lineage = binLineage(1);
     const noDraw = { ...lineage, sources: lineage.sources!.map((source) => ({ ...source, feedstockDraws: [] })) };
-    expect(rollbackBinRoutes(noDraw).some((route) => route.from === BIN_NODE.feedstock || route.to === BIN_NODE.feedstock)).toBe(false);
+    const touching = rollbackBinRoutes(noDraw).filter((route) => route.from === BIN_NODE.feedstock || route.to === BIN_NODE.feedstock);
+    expect(touching).toEqual([expect.objectContaining({
+      from: "feedstock:feedstock-1", to: BIN_NODE.feedstock, flowKey: "feedstock:feedstock-1>", inferred: false,
+    })]);
+    expect(touching[0]!.mass).toBeUndefined();
   });
 
   it("keeps the direct hop when the bin's record is missing", () => {
@@ -173,5 +177,16 @@ describe("bin edge totals across bases", () => {
     expect(intakeWetDrawnKg([one, one, shared]).get("feedstock-1")).toBe(5_000);
     const unknown = { ...shared, feedstocks: shared.feedstocks.map((feedstock) => ({ ...feedstock, wetMassUsedKg: null })) };
     expect(intakeWetDrawnKg([one, unknown]).get("feedstock-1")).toBeNull();
+  });
+});
+
+describe("bin edge sums", () => {
+  it("reads unknown when one contribution is unknown, never the known part as the total", () => {
+    const route = { from: "feedstock:feedstock-1", to: BIN_NODE.feedstock, inferred: true, basis: "recorded" as const, unit: "kg" as const, wetOnly: true };
+    const total = totalBinRoutes([
+      { ...route, flowKey: `feedstock:feedstock-1>${RUN_1}`, mass: { wet: 30, dry: null }, dedupe: "a" },
+      { ...route, flowKey: "feedstock:feedstock-1>production-run:run-2", mass: { wet: null, dry: null }, dedupe: "b" },
+    ]).get(flowEdgeId("feedstock:feedstock-1", BIN_NODE.feedstock))!;
+    expect(total.wetKg).toBeNull();
   });
 });

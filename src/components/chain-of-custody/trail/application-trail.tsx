@@ -22,7 +22,7 @@ import type {
 import { useApplicationTrail } from "@/hooks/use-chain-of-custody";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/sources";
-import { DATE_ONLY_PATTERN, formatCalendarDate, formatDayString, formatFacilityDay, formatFacilityDateTime, formatLegDistanceKm, formatMassKg } from "@/lib/format-utils";
+import { DATE_ONLY_PATTERN, formatCalendarDate, formatDayString, formatFacilityDay, formatFacilityDateTime, formatLegDistanceKm, formatMassKg, formatVisibleMassKg } from "@/lib/format-utils";
 import { formatWetDryMass } from "@/lib/mass-moisture";
 import { DISTANCE_SOURCE_LABELS } from "@/schemas/distance-source";
 import { humanizeEnum } from "@/lib/copy-utils";
@@ -80,7 +80,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       calendarDay: true,
       massLine: (() => {
         const drawn = drawnByIntake.get(feedstock.id) ?? null;
-        return drawn == null ? null : `Wet drawn into runs: ${formatKg(drawn)}`;
+        return drawn == null ? null : `Wet drawn into runs: ${formatVisibleMassKg(drawn)}`;
       })(),
       contextLine: [feedstock.supplierName]
         .filter(Boolean)

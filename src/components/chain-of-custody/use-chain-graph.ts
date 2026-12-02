@@ -25,6 +25,7 @@ import {
   lineageBinPredicate,
   rollbackBinRoutes,
   rollForwardBinRoutes,
+  throughBin,
   totalBinRoutes,
 } from "@/lib/chain-of-custody/bin-routes";
 import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/sources";
@@ -35,7 +36,10 @@ import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import {
   computeEdgeShareLabels,
+  dryLabel,
   formatKg,
+  laneKg,
+  wetLabel,
   massLabel,
   type ChainEdgeBuildData,
   type EdgeMass,
@@ -189,6 +193,18 @@ function addRow(
   }
 }
 
+/**
+ * A run's "Feedstock in": wet drawn and dry, both worked out from its draws
+ * and intakes. A side that cannot be worked out is left out and the known
+ * side stands alone, named; with neither the row is left out. Never "Not
+ * recorded": nobody records these sums.
+ */
+function feedstockInValue(wetKg: number | null, dryKg: number | null): string | null {
+  if (wetKg == null) return dryLabel(dryKg);
+  if (dryKg == null) return wetLabel(wetKg);
+  return formatWetDryMass({ wetKg, dryKg });
+}
+
 /** An intake's lead row: what every run on the graph drew from it, wet (`intakeWetDrawnKg`). */
 const INTAKE_DRAWN_LABEL = "Wet drawn into runs";
 const INTAKE_DRY_LABEL = "Intake dry mass";
@@ -234,7 +250,8 @@ function buildSourceNodes(
     addRow(details, "Type", feedstock.feedstockTypeName);
     addRow(details, "Supplier", feedstock.supplierName);
     const drawn = drawnByIntake.get(feedstock.id) ?? null;
-    const drawnText = formatKg(drawn);
+    // The precision that keeps a small draw visible, as the intake's link rows show it.
+    const drawnText = laneKg(drawn);
     if (drawnText) addMassRow(details, masses, INTAKE_DRAWN_LABEL, { wetKg: drawn, dryKg: null }, "recorded", drawnText);
     addRow(details, INTAKE_DRY_LABEL, formatKg(feedstock.massDryKg));
 
@@ -266,11 +283,7 @@ function buildSourceNodes(
       wetKg: productionRun.biocharOutputKg ?? null,
       dryKg: productionRun.biocharDryMassKg,
     }, "recorded");
-    addRow(
-      details,
-      "Feedstock in",
-      formatWetDryMass({ wetKg: runFeedstockWetKg(source), dryKg: productionRun.feedstockMassDryKg }),
-    );
+    addRow(details, "Feedstock in", feedstockInValue(runFeedstockWetKg(source), productionRun.feedstockMassDryKg));
     if (
       allocated.wetKg != null ||
       allocated.dryKg != null
@@ -459,6 +472,9 @@ function buildSourceEdges(
         wetOnly: true,
         massFooting: "wet",
         inferred: true,
+        // The intake's share of the run's recorded draws: the basis of its
+        // "Wet drawn into runs" figure, as its link through a bin carries.
+        massBasis: "recorded",
       })
     );
   }
@@ -486,7 +502,8 @@ function buildLineageEdges(data: ChainOfCustodyData, totals: LineageMassTotals):
 
   for (const source of sources) {
     edges.push(...buildSourceEdges(source, hasBin));
-    if (data.biocharProduct && !hasBin(source.sourceBinId)) {
+    // Through the run's own output bin the bin edges draw the hop; otherwise the direct edge stays.
+    if (data.biocharProduct && !throughBin(source.productionRun.biocharStorageBinId, source.sourceBinId, hasBin)) {
       edges.push(massFlowEdge(
         productionRunNodeId(source.productionRun.id),
         productNodeId(data.biocharProduct.id),
@@ -497,7 +514,7 @@ function buildLineageEdges(data: ChainOfCustodyData, totals: LineageMassTotals):
   if (data.order) {
     edges.push(edge(`order:${data.order.id}`, deliveryNodeId(data.delivery.id)));
   }
-  if (data.biocharProduct && !hasBin(data.delivery.sourceBinId)) {
+  if (data.biocharProduct && !throughBin(data.biocharProduct.storageBinId, data.delivery.sourceBinId, hasBin)) {
     edges.push(massFlowEdge(
       productNodeId(data.biocharProduct.id),
       deliveryNodeId(data.delivery.id),
@@ -565,10 +582,12 @@ export function buildRollForwardGraph(
       date: formatDateOrNull(product.productionDate),
       details: [],
     });
-    if (!hasBin(sourceBinId)) edges.push(massFlowEdge(runNodeId, productId, totals, "recorded"));
+    if (!throughBin(source.productionRun.biocharStorageBinId, sourceBinId, hasBin)) {
+      edges.push(massFlowEdge(runNodeId, productId, totals, "recorded"));
+    }
     for (const shipped of deliveries) {
       nodes.push(buildDeliveryNode(shipped.delivery, timeZone));
-      if (!hasBin(shipped.delivery.sourceBinId)) {
+      if (!throughBin(product.storageBinId, shipped.delivery.sourceBinId, hasBin)) {
         edges.push(massFlowEdge(productId, deliveryNodeId(shipped.delivery.id), totals, "recorded"));
       }
     }
@@ -678,7 +697,7 @@ function withIntakeDrawTotals(nodes: LineageGraphNode[], sources: ChainSourceLin
     // The row sits before "Intake dry mass", as `buildSourceNodes` adds it.
     const rest = node.details.filter((row) => row.label !== INTAKE_DRAWN_LABEL);
     const at = rest.findIndex((row) => row.label === INTAKE_DRY_LABEL);
-    const value = formatKg(total);
+    const value = laneKg(total);
     const masses = { ...node.masses };
     delete masses[INTAKE_DRAWN_LABEL];
     if (!value) return { ...node, details: rest, masses };

@@ -38,6 +38,7 @@ import {
 } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { logger, sanitizeErrorMessage } from "@/lib/log";
+import { SafeError } from "@/lib/errors";
 import { recordHref } from "@/lib/record-links";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import {
@@ -48,10 +49,12 @@ import type {
   ChainBiocharProductLineage,
   ChainDeliveryLineage,
   ChainOfCustodyData,
+  ChainRecordedMass,
   ChainSourceLineage,
 } from "./chain-of-custody";
 import type { ChainRunRollForward } from "./chain-of-custody-roll-forward";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
+import { getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
 import { deriveLaneStock } from "./lane-stock-derivation";
 import { getOutputBinStocks, type OutputBinStock } from "./output-stock";
 import { requireOrgScope } from "./utils";
@@ -124,6 +127,17 @@ export interface LineageBinFacts {
   productPlacements: Record<string, ChainProductPlacement>;
   /** Delivery id → the product bin it was drawn from. */
   deliveryBinIds: Record<string, string>;
+  /**
+   * `${productId}:${runId}` → what the product recorded drawing from the run
+   * (`biochar_product_source_allocations`), as a roll-forward reads it.
+   */
+  productRunDraws: Record<string, ChainRecordedMass>;
+  /**
+   * `${deliveryId}:${productId}:${runId}` → the run's net share of the
+   * delivery's product (saved delivery provenance), as a roll-forward reads
+   * it. Empty when the provenance cannot be read.
+   */
+  deliveryRunShipments: Record<string, ChainRecordedMass>;
 }
 
 export interface LineageBinKeys {
@@ -141,6 +155,8 @@ export const EMPTY_LINEAGE_BIN_FACTS: LineageBinFacts = {
   productSourceBinIds: {},
   productPlacements: {},
   deliveryBinIds: {},
+  productRunDraws: {},
+  deliveryRunShipments: {},
 };
 
 /** An Uncarbonized bin's contents never count as biochar (GLOSSARY "Uncarbonized bin"). */
@@ -150,6 +166,7 @@ const UNSET_FEEDSTOCK_LABEL = "No feedstock yet";
 
 const uniqueSorted = (values: Iterable<string>) => [...new Set(values)].sort();
 const sourceBinKey = (productId: string, runId: string) => `${productId}:${runId}`;
+const shipmentKey = (deliveryId: string, productId: string, runId: string) => `${deliveryId}:${productId}:${runId}`;
 
 function holdsLabel(bin: {
   type: ChainStorageBinType;
@@ -251,6 +268,8 @@ export async function loadLineageBinFactsWithExecutor(
             productId: biocharProductSourceAllocations.biocharProductId,
             runId: biocharProductSourceAllocations.productionRunId,
             binId: biocharProductSourceAllocations.sourceStorageLocationId,
+            wetMassKg: biocharProductSourceAllocations.allocatedWetMassKg,
+            dryMassKg: biocharProductSourceAllocations.allocatedDryMassKg,
           })
           .from(biocharProductSourceAllocations)
           .where(and(
@@ -318,10 +337,11 @@ export async function loadLineageBinFactsWithExecutor(
     : [];
   const feedstockBinIds = binRows.filter((bin) => bin.type === "feedstock_bin").map((bin) => bin.id);
   const outputBinIds = binRows.filter((bin) => bin.type !== "feedstock_bin").map((bin) => bin.id);
-  const [laneStocks, outputStocks] = await Promise.all([
+  const [laneStocks, outputStocks, shipments] = await Promise.all([
     // Wet stock only: the sheet never shows a feedstock bin's dry estimate.
     deriveLaneStock(ctx, executor, { storageLocationIds: feedstockBinIds, lanes: "feedstock", wetOnly: true }),
     readOutputStocksForTrace(ctx, outputBinIds, executor),
+    readShipmentsForTrace(ctx, deliveryIds, executor),
   ]);
   const feedstockStockByBin = new Map(laneStocks.map((stock) => [stock.storageLocationId, stock]));
 
@@ -369,7 +389,43 @@ export async function loadLineageBinFactsWithExecutor(
       ? [[row.id, { binId: row.binId, wetMassKg: numberOrNull(row.wetMassKg), dryBiocharKg: numberOrNull(row.dryBiocharKg) }]]
       : [])),
     deliveryBinIds: pick(deliveryRows, (row) => row.id),
+    productRunDraws: Object.fromEntries(sourceRows.map((row) => [
+      sourceBinKey(row.productId, row.runId),
+      { wetKg: numberOrNull(row.wetMassKg), dryKg: numberOrNull(row.dryMassKg) },
+    ])),
+    deliveryRunShipments: Object.fromEntries(shipments
+      // A roll-forward keeps only shares that moved mass; so does this.
+      .filter((share) => share.dryMassKg > 0 || share.wetMassKg > 0)
+      .map((share) => [
+        shipmentKey(share.deliveryId, share.biocharProductId, share.productionRunId),
+        { wetKg: share.wetMassKg, dryKg: share.dryMassKg },
+      ])),
   };
+}
+
+/**
+ * The run shares of the lineage's deliveries, read from saved provenance as
+ * the roll-forward reads them. A delivery whose saved allocations do not
+ * balance (an older shipment) leaves its recorded shares out instead of
+ * failing the trace: the applied share still shows.
+ */
+async function readShipmentsForTrace(
+  ctx: OrgContext,
+  deliveryIds: string[],
+  executor: Executor,
+): Promise<Awaited<ReturnType<typeof getDeliveryAllocationProvenance>>> {
+  requireOrgScope(ctx);
+  if (deliveryIds.length === 0) return [];
+  try {
+    return await getDeliveryAllocationProvenance(ctx, deliveryIds, executor);
+  } catch (error) {
+    if (!(error instanceof SafeError)) throw error;
+    logger.warn(
+      { organizationId: ctx.organizationId, deliveryIds, errorMessage: sanitizeErrorMessage(error) },
+      "delivery provenance could not be read for traceability",
+    );
+    return [];
+  }
 }
 
 /**
@@ -433,8 +489,17 @@ export function applyBinFactsToSource(
   source: ChainSourceLineage,
   facts: LineageBinFacts,
   productId: string | null,
+  deliveryId: string | null = null,
 ): ChainSourceLineage {
   const runId = source.productionRun.id;
+  const recorded = productId
+    ? {
+        recordedDraw: facts.productRunDraws[sourceBinKey(productId, runId)] ?? null,
+        recordedShipment: deliveryId
+          ? (facts.deliveryRunShipments[shipmentKey(deliveryId, productId, runId)] ?? null)
+          : null,
+      }
+    : {};
   return {
     ...source,
     productionRun: { ...source.productionRun, biocharStorageBinId: facts.runOutputBinIds[runId] ?? null },
@@ -444,6 +509,7 @@ export function applyBinFactsToSource(
     })),
     feedstockDraws: facts.runFeedstockDraws[runId] ?? [],
     sourceBinId: productId ? (facts.productSourceBinIds[sourceBinKey(productId, runId)] ?? null) : null,
+    ...recorded,
   };
 }
 
@@ -466,11 +532,11 @@ export function applyBinFactsToChain(chain: ChainOfCustodyData, facts: LineageBi
   const products = chain.products?.map((entry) => ({
     ...entry,
     product: withProductBin(entry.product, facts),
-    sources: entry.sources.map((source) => applyBinFactsToSource(source, facts, entry.product.id)),
+    sources: entry.sources.map((source) => applyBinFactsToSource(source, facts, entry.product.id, chain.delivery.id)),
   }));
   const sources = products
     ? products.flatMap((entry) => entry.sources)
-    : chain.sources?.map((source) => applyBinFactsToSource(source, facts, chain.biocharProduct?.id ?? null));
+    : chain.sources?.map((source) => applyBinFactsToSource(source, facts, chain.biocharProduct?.id ?? null, chain.delivery.id));
   const biocharProduct = chain.biocharProduct ? withProductBin(chain.biocharProduct, facts) : null;
   const single = sources?.length === 1 ? sources[0] : null;
   const delivery = withDeliveryBin(chain.delivery, facts);

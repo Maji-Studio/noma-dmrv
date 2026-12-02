@@ -158,10 +158,17 @@ function runBlockRoutes(source: ChainSourceLineage, hasBin: HasBin): BinRoute[] 
   const routes: BinRoute[] = [];
   const run = runNodeId(source.productionRun.id);
   for (const feedstock of source.feedstocks) {
-    const binId = intakeDrawBin(source, feedstock, hasBin);
-    if (!binId) continue;
-    const bin = storageBinNodeId(binId);
-    const key = flowKey(feedstockNodeId(feedstock.id), run);
+    const intake = feedstockNodeId(feedstock.id);
+    if (!hasBin(feedstock.storageBinId)) continue;
+    const bin = storageBinNodeId(feedstock.storageBinId);
+    if (!intakeDrawBin(source, feedstock, hasBin)) {
+      // The intake's recorded bin stands on its own (a terminal key: the walk
+      // stops in the bin); with no draw from it, the run keeps its inferred
+      // direct link to the intake.
+      routes.push({ from: intake, to: bin, flowKey: flowKey(intake), inferred: false, basis: "recorded", unit: "kg", wetOnly: true });
+      continue;
+    }
+    const key = flowKey(intake, run);
     routes.push(
       { from: feedstockNodeId(feedstock.id), to: bin, flowKey: key, inferred: true, basis: "recorded", unit: "kg",
         mass: { wet: feedstock.wetMassUsedKg, dry: null }, dedupe: key, wetOnly: true },
@@ -185,17 +192,23 @@ function runBlockRoutes(source: ChainSourceLineage, hasBin: HasBin): BinRoute[] 
 }
 
 /**
- * The hop into a bin that a downstream draw names. Normally the upstream
- * record's own bin (key only, its mass is already counted); a different bin
- * would mean material moved between bins, which no record holds, so that
- * edge's mass stays unknown.
+ * Whether a downstream record's draw from a bin runs through it: the bin's
+ * record loaded, and it is the upstream record's own recorded bin (a run's
+ * output bin, a product's placement). Otherwise no record says the upstream
+ * record put anything there: the bin's link to the downstream record is drawn
+ * alone (a draw-only key, `>to`) and the direct record edge stays.
  */
-function intoBinRoute(from: string, ownBinId: string | null | undefined, binId: string, key: string): BinRoute {
-  const bin = storageBinNodeId(binId);
-  return ownBinId === binId
-    ? { from, to: bin, flowKey: key, inferred: false, basis: "recorded", unit: "kg" }
-    : { from, to: bin, flowKey: key, inferred: false, basis: "recorded", unit: "kg",
-        mass: { wet: null, dry: null }, dedupe: edgeIdOf(from, bin) };
+export function throughBin(
+  ownBinId: string | null | undefined,
+  binId: string | null | undefined,
+  hasBin: HasBin,
+): binId is string {
+  return hasBin(binId) && ownBinId === binId;
+}
+
+/** The key-only hop into the upstream record's own bin: its mass is already counted. */
+function intoBinRoute(from: string, binId: string, key: string): BinRoute {
+  return { from, to: storageBinNodeId(binId), flowKey: key, inferred: false, basis: "recorded", unit: "kg" };
 }
 
 function placementRoute(
@@ -215,33 +228,52 @@ export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
   const routes: BinRoute[] = [];
   const sources = resolveChainSources(lineage);
   const product = lineage.biocharProduct;
+  const productNode = product ? productNodeIdOf(product.id) : null;
   for (const source of sources) {
     routes.push(...runBlockRoutes(source, hasBin));
-    if (!product || !hasBin(source.sourceBinId)) continue;
+    if (!productNode || !hasBin(source.sourceBinId)) continue;
     const run = runNodeId(source.productionRun.id);
-    const key = flowKey(run, productNodeIdOf(product.id));
-    routes.push(
-      intoBinRoute(run, source.productionRun.biocharStorageBinId, source.sourceBinId, key),
-      { from: storageBinNodeId(source.sourceBinId), to: productNodeIdOf(product.id), flowKey: key, inferred: false,
-        basis: "applied", unit: "kg", mass: { wet: null, dry: source.allocatedDryMassKg }, dryOnly: true },
-    );
+    const bin = storageBinNodeId(source.sourceBinId);
+    // The draw's identity, shared with the roll-forward so one fact counts once.
+    const id = flowKey(run, productNode);
+    const through = throughBin(source.productionRun.biocharStorageBinId, source.sourceBinId, hasBin);
+    const key = through ? id : flowKey("", productNode);
+    if (through) routes.push(intoBinRoute(run, source.sourceBinId, key));
+    routes.push({ from: bin, to: productNode, flowKey: key, inferred: false, basis: "applied", unit: "kg",
+      mass: { wet: null, dry: source.allocatedDryMassKg }, dryOnly: true });
+    // What the product recorded drawing from the run: the roll-forward's fact.
+    if (source.recordedDraw) {
+      routes.push({ from: bin, to: productNode, flowKey: key, inferred: false, basis: "recorded", unit: "kg",
+        mass: { wet: source.recordedDraw.wetKg, dry: source.recordedDraw.dryKg }, dedupe: id });
+    }
   }
   if (product) routes.push(...placementRoute(product, hasBin));
-  // The delivery's recorded bin stands on its own: with no product allocation
-  // the link out of the bin is still drawn, and only the leg into it waits
-  // for the product.
+  // The delivery's recorded bin stands on its own: with no product allocation,
+  // or a product placed elsewhere, the link out of the bin is still drawn, and
+  // only the leg into it waits for the product's own placement there.
   const binId = lineage.delivery.sourceBinId;
   if (hasBin(binId)) {
-    const from = product ? productNodeIdOf(product.id) : "";
     const to = deliveryNodeIdOf(lineage.delivery.id);
-    const key = flowKey(from, to);
+    const bin = storageBinNodeId(binId);
+    const id = flowKey(productNode ?? "", to);
+    const through = !!productNode && throughBin(product?.storageBinId, binId, hasBin);
+    const key = through ? id : flowKey("", to);
     const appliedWetTonnes = lineage.application.biocharAppliedTons ?? null;
-    if (product) routes.push(intoBinRoute(from, product.storageBinId, binId, key));
-    routes.push({ from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "applied", unit: "tDry",
+    if (through && productNode) routes.push(intoBinRoute(productNode, binId, key));
+    routes.push({ from: bin, to, flowKey: key, inferred: false, basis: "applied", unit: "tDry",
       mass: {
         wet: appliedWetTonnes == null ? null : tonnesToKg(appliedWetTonnes),
         dry: lineage.application.biocharAppliedDryTons,
       } });
+    // Each run's net share of the delivery's product: the roll-forward's fact.
+    for (const source of productNode ? sources : []) {
+      const shipped = source.recordedShipment;
+      if (!shipped) continue;
+      routes.push({ from: bin, to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
+        mass: { wet: shipped.wetKg, dry: shipped.dryKg == null ? null : kgToTonnes(shipped.dryKg) },
+        ...(shipped.dryKg == null ? {} : { recordedDryKg: shipped.dryKg }),
+        dedupe: `${runNodeId(source.productionRun.id)}|${id}` });
+    }
   }
   return routes;
 }
@@ -255,25 +287,25 @@ export function rollForwardBinRoutes(rollForward: ChainRunRollForward): BinRoute
   for (const entry of rollForward.products) {
     const product = productNodeIdOf(entry.product.id);
     if (hasBin(entry.sourceBinId)) {
-      const key = flowKey(run, product);
-      routes.push(
-        intoBinRoute(run, source.productionRun.biocharStorageBinId, entry.sourceBinId, key),
-        { from: storageBinNodeId(entry.sourceBinId), to: product, flowKey: key, inferred: false, basis: "recorded",
-          unit: "kg", mass: { wet: entry.drawnWetMassKg, dry: entry.drawnDryMassKg }, dedupe: key },
-      );
+      const id = flowKey(run, product);
+      const through = throughBin(source.productionRun.biocharStorageBinId, entry.sourceBinId, hasBin);
+      const key = through ? id : flowKey("", product);
+      if (through) routes.push(intoBinRoute(run, entry.sourceBinId, key));
+      routes.push({ from: storageBinNodeId(entry.sourceBinId), to: product, flowKey: key, inferred: false,
+        basis: "recorded", unit: "kg", mass: { wet: entry.drawnWetMassKg, dry: entry.drawnDryMassKg }, dedupe: id });
     }
     routes.push(...placementRoute(entry.product, hasBin));
     for (const shipped of entry.deliveries) {
       const binId = shipped.delivery.sourceBinId;
       if (!hasBin(binId)) continue;
       const to = deliveryNodeIdOf(shipped.delivery.id);
-      const key = flowKey(product, to);
-      routes.push(
-        intoBinRoute(product, entry.product.storageBinId, binId, key),
-        { from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
-          mass: { wet: shipped.wetMassKg, dry: kgToTonnes(shipped.dryMassKg) },
-          recordedDryKg: shipped.dryMassKg, dedupe: `${run}|${key}` },
-      );
+      const id = flowKey(product, to);
+      const through = throughBin(entry.product.storageBinId, binId, hasBin);
+      const key = through ? id : flowKey("", to);
+      if (through) routes.push(intoBinRoute(product, binId, key));
+      routes.push({ from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
+        mass: { wet: shipped.wetMassKg, dry: kgToTonnes(shipped.dryMassKg) },
+        recordedDryKg: shipped.dryMassKg, dedupe: `${run}|${id}` });
     }
   }
   return routes;
@@ -306,8 +338,9 @@ function totalOf(members: readonly BinRoute[]): MemberTotal | null {
   });
   if (counted.length === 0) return null;
   const unit = counted[0]!.unit;
-  const wet = sortedSum(counted.map((route) => route.mass!.wet));
-  const dryInUnit = sortedSum(counted.map((route) => route.mass!.dry));
+  // Unknown plus known is unknown: a partial sum never reads as the total.
+  const wet = strictSum(counted.map((route) => route.mass!.wet));
+  const dryInUnit = strictSum(counted.map((route) => route.mass!.dry));
   const dryKg = unit === "tDry"
     ? (counted.length === 1 && counted[0]!.recordedDryKg != null
         ? counted[0]!.recordedDryKg

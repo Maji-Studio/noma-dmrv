@@ -208,7 +208,8 @@ export function detailRows(
  * link on its side moving exactly the record's key figure, or exactly a bin's
  * "In this lineage" row for that side. The row stays, as a link to the
  * record, without the repeated figure. A link with a recorded figure beside
- * its applied share is never quiet: neither summary holds both.
+ * its applied share is quiet only when both appear above: the applied share
+ * in one summary and the recorded draw or shipment in another.
  */
 export function restatedLinkIds(
   data: Pick<ChainNodeData, "masses">,
@@ -220,12 +221,16 @@ export function restatedLinkIds(
     const sideLinks = links[side];
     if (sideLinks.length !== 1) continue;
     const link = sideLinks[0]!;
-    if (link.equipment || link.recorded) continue;
+    if (link.equipment) continue;
     const summaries = [
       ...(figure?.mass ? [figure.mass] : []),
       ...Object.values(data.masses ?? {}).filter((mass) => mass.side === side),
     ];
-    if (summaries.some((mass) => linksMoved([link], mass))) quiet.add(link.nodeId);
+    const stated = (candidate: RecordLink) => summaries.some((mass) => linksMoved([candidate], mass));
+    const recorded = link.recorded
+      ? { ...link, basis: "recorded" as const, wetKg: link.recorded.wetKg, dryKg: link.recorded.dryKg, dryOnly: false, recorded: null }
+      : null;
+    if (stated(link) && (!recorded || stated(recorded))) quiet.add(link.nodeId);
   }
   return quiet;
 }

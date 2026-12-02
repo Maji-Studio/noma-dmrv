@@ -130,6 +130,24 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     expect(facts.productPlacements[ids.product]).toMatchObject({ binId: ids.productBin, wetMassKg: PRODUCT_WET_KG + WATER_ADDED_KG });
     expect(facts.productPlacements[ids.product].dryBiocharKg).toBeCloseTo(PRODUCT_WET_KG * (1 - PRODUCT_MOISTURE_PERCENT / 100));
     expect(facts.deliveryBinIds).toEqual({ [ids.delivery]: ids.productBin });
+    // The product's recorded draw from the run, as the roll-forward reads it (our tenant's row only).
+    expect(facts.productRunDraws).toEqual({ [`${ids.product}:${ids.run}`]: { wetKg: PRODUCT_WET_KG, dryKg: 540 } });
+    // No saved shipment allocations: the recorded share is left out, the trace still reads.
+    expect(facts.deliveryRunShipments).toEqual({});
+  });
+
+  it("reads each run's share of the delivery from saved provenance, as the roll-forward does", async () => {
+    const [allocation] = await executor.insert(schema.outputStockAllocations).values({
+      ...org, movementId: randomUUID(), sourceStorageLocationId: ids.productBin, biocharProductId: ids.product,
+      deliveryId: ids.delivery, dryMassKg: "380", wetMassKg: "400", basisSnapshot: {},
+    }).returning();
+    await executor.insert(schema.outputStockRunAllocations).values({
+      ...org, allocationId: allocation!.id, productionRunId: ids.run, dryMassKg: "380",
+    });
+    const facts = await loadLineageBinFactsWithExecutor(ctx, keys(), executor);
+    expect(facts.deliveryRunShipments).toEqual({
+      [`${ids.delivery}:${ids.product}:${ids.run}`]: { wetKg: 400, dryKg: 380 },
+    });
   });
 
   it("describes each bin from its own record", async () => {

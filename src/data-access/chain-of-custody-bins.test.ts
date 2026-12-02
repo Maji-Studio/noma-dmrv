@@ -12,6 +12,7 @@ import {
   FEEDSTOCK_BIN,
   PLACED,
   PRODUCT_BIN,
+  RECORDED,
   binLineage,
   binRollForward,
 } from "@/lib/chain-of-custody/bin-test-fixtures";
@@ -29,6 +30,8 @@ const facts: LineageBinFacts = {
     "product-3": { binId: PRODUCT_BIN, wetMassKg: PLACED.wet, dryBiocharKg: PLACED.dry },
   },
   deliveryBinIds: { "delivery-1": PRODUCT_BIN },
+  productRunDraws: { "product-1:run-1": { ...RECORDED.draw }, "product-3:run-1": { wetKg: 100, dryKg: 90 } },
+  deliveryRunShipments: { "delivery-1:product-1:run-1": { ...RECORDED.shipment } },
 };
 
 /** Bins compare as a set: the applier lists them by id. */
@@ -38,8 +41,10 @@ const byId = <T extends { bins?: Array<{ id: string }> }>(record: T) => ({
 
 /** The chain as read before bin facts are applied: every bin field empty. */
 function bare() {
-  const chain = applyBinFactsToChain(binLineage(1), EMPTY_LINEAGE_BIN_FACTS);
+  const chain = applyBinFactsToChain(binLineage(1, undefined, { recorded: true }), EMPTY_LINEAGE_BIN_FACTS);
   expect(chain.bins).toEqual([]);
+  // No recorded draw or shipment read: the slice carries none.
+  expect(chain.sources![0]).toMatchObject({ recordedDraw: null, recordedShipment: null });
   expect(rollbackBinRoutes(chain)).toEqual([]);
   return chain;
 }
@@ -47,7 +52,8 @@ function bare() {
 describe("applying bin facts to a lineage", () => {
   it("stamps every bin link of a rollback and lists the bins it reaches", () => {
     const chain = applyBinFactsToChain(bare(), facts);
-    expect(byId(chain)).toEqual(byId(binLineage(1)));
+    // The product's recorded draw and the run's shipped share ride on the slice.
+    expect(byId(chain)).toEqual(byId(binLineage(1, undefined, { recorded: true })));
     expect(rollbackBinRoutes(chain).map((route) => route.to)).toContain(BIN_NODE.product);
   });
 

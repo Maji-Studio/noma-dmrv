@@ -16,7 +16,7 @@ import { mergeEdgeMass } from "./chain-edge-mass";
 import { collapseStorageBins, mapGraphOf } from "./chain-graph-bins";
 import { flowLighting } from "./flow-layout";
 import { layoutFlowWithWaypoints } from "./flow-waypoint-layout";
-import { reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
+import { buildRollForwardGraph, reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
 const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
 const ids = (edges: Edge[]) => edges.map((edge) => edge.id).sort();
@@ -205,13 +205,50 @@ function sharedIntakeLineage(n: 1 | 2) {
 }
 
 describe("bin links carry only what the records show", () => {
-  it("keeps the inferred intake link when the run recorded no draw from the intake's bin", () => {
+  it("keeps the inferred intake link and the intake's own bin when the run recorded no draw from it", () => {
     const lineage = binLineage(1);
     const noDraw = { ...lineage, sources: lineage.sources!.map((source) => ({ ...source, feedstockDraws: [] })) };
     const { edges } = useChainGraph(noDraw, options);
     const intakeToRun = edgeData(edges, `feedstock:feedstock-1->${RUN_1}`);
     expect(intakeToRun).toMatchObject({ inferred: true });
-    expect(ids(edges).some((id) => id.includes(BIN_NODE.feedstock))).toBe(false);
+    // Where the intake was received is its own record: the link stays, solid, and the walk stops in the bin.
+    expect(edgeData(edges, `feedstock:feedstock-1->${BIN_NODE.feedstock}`)).toMatchObject({
+      inferred: false, flowKeys: ["feedstock:feedstock-1>"],
+    });
+    expect(ids(edges)).not.toContain(`${BIN_NODE.feedstock}->${RUN_1}`);
+    expect(reachableNodeIds(RUN_1, edges)!.has(BIN_NODE.feedstock)).toBe(false);
+  });
+
+  it("never puts a product into a bin it did not record placing it in", () => {
+    const other = { ...BINS[2]!, id: "pb-2", code: "PB-2", name: "Yard store", href: "/storage-bins?bin=pb-2" };
+    const lineage = binLineage(1, undefined, { bins: [...BINS, other] });
+    const mismatched = { ...lineage, delivery: { ...lineage.delivery, sourceBinId: "pb-2" } };
+    const { edges } = useChainGraph(mismatched, options);
+    const yard = "storage-bin:pb-2";
+    // The delivery's recorded draw from the yard store stays; the product keeps its own placement and its direct link.
+    expect(ids(edges)).toContain(`${yard}->${DELIVERY_1}`);
+    expect(ids(edges)).not.toContain(`${PRODUCT_1}->${yard}`);
+    expect(ids(edges)).toContain(`${PRODUCT_1}->${DELIVERY_1}`);
+    expect(ids(edges)).toContain(`${PRODUCT_1}->${BIN_NODE.product}`);
+    expect(edgeData(edges, `${yard}->${DELIVERY_1}`).flowKeys).toEqual([`>${DELIVERY_1}`]);
+  });
+
+  it("shows the same partly applied product the same way from the application and from the batch", () => {
+    const application = useChainGraph(binLineage(1, undefined, { recorded: true }), options);
+    const batch = useBatchChainGraph([binLineage(1, undefined, { recorded: true })], [binRollForward()], options);
+    for (const graph of [application, batch]) {
+      expect(edgeData(graph.edges, `${BIN_NODE.biochar}->${PRODUCT_1}`)).toMatchObject({
+        dryKg: 90, massBasis: "applied", recordedWetKg: 300, recordedDryKg: 270, kgLabel: "Dry: 90 kg",
+      });
+      expect(edgeData(graph.edges, `${BIN_NODE.product}->${DELIVERY_1}`)).toMatchObject({
+        wetKg: 120, dryKg: 90, massBasis: "applied", recordedWetKg: 200, recordedDryKg: 180,
+      });
+    }
+    expect(nodeData(application.nodes, BIN_NODE.biochar).details.slice(-3)).toEqual([
+      { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
+      { label: "Applied from this bin", value: "Dry: 90 kg" },
+      { label: "Drawn into products", value: "Wet: 300 kg · Dry: 270 kg" },
+    ]);
   });
 
   it("sums an intake's draws over a rolled-back run and a run only a roll-forward carries", () => {
@@ -241,5 +278,18 @@ describe("bin links carry only what the records show", () => {
     expect(lit.chipEdgeIds.has(intoBin)).toBe(false);
     // The bin's link to the focused run moves only that run's draw.
     expect(lit.chipEdgeIds.has(`${BIN_NODE.feedstock}->${RUN_1}`)).toBe(true);
+  });
+});
+
+describe("small movements", () => {
+  it("reads a 0.4 kg intake draw as 0.4 kg on the records the map and the batch build", () => {
+    const forward = binRollForward();
+    const source = {
+      ...forward.source,
+      feedstocks: forward.source.feedstocks.map((feedstock) => ({ ...feedstock, wetMassUsedKg: 0.4 })),
+    };
+    const intake = buildRollForwardGraph({ ...forward, source }, UNKNOWN_FACILITY_TIMEZONE).nodes
+      .find((node) => node.id === "feedstock:feedstock-1")!;
+    expect(intake.details).toContainEqual({ label: "Wet drawn into runs", value: "0.4 kg" });
   });
 });

@@ -28,6 +28,8 @@ export const RUN_OUTPUT = {
 } as const;
 export const DRAW_WET = { "run-1": 3_000, "run-2": 2_000 } as const;
 export const PLACED = { wet: 500, dry: 450 } as const;
+/** What product 1 recorded drawing from run 1, and run 1's share of delivery 1: the roll-forward's figures. */
+export const RECORDED = { draw: { wetKg: 300, dryKg: 270 }, shipment: { wetKg: 200, dryKg: 180 } } as const;
 
 function bin(id: string, binType: ChainStorageBinLineage["binType"], name: string): ChainStorageBinLineage {
   return {
@@ -70,10 +72,14 @@ export function binSource(runId: "run-1" | "run-2", allocated: { wet: number; dr
 export function binLineage(
   n: 1 | 2,
   applied: { wet: number; dry: number } = { wet: 120, dry: 90 },
-  options: { applicationId?: string; bins?: ChainStorageBinLineage[] } = {},
+  options: { applicationId?: string; bins?: ChainStorageBinLineage[]; recorded?: boolean } = {},
 ): ChainOfCustodyData {
   const runId = n === 1 ? "run-1" : "run-2";
-  const source = binSource(runId, applied);
+  // `recorded`: the product's recorded draw and the run's shipped share, as the
+  // application loader stamps them (the same figures run 1's roll-forward carries).
+  const source = options.recorded
+    ? { ...binSource(runId, applied), recordedDraw: { ...RECORDED.draw }, recordedShipment: { ...RECORDED.shipment } }
+    : binSource(runId, applied);
   return {
     facility: { id: "facility-1", code: "FAC-1", name: "Fixture facility" },
     application: {
