@@ -143,7 +143,8 @@ export const EMPTY_LINEAGE_BIN_FACTS: LineageBinFacts = {
   deliveryBinIds: {},
 };
 
-const UNCARBONIZED_BIOCHAR_LABEL = "Uncarbonized biochar";
+/** An Uncarbonized bin's contents never count as biochar (GLOSSARY "Uncarbonized bin"). */
+const UNCARBONIZED_MATERIAL_LABEL = "Uncarbonized material";
 const BIOCHAR_LABEL = "Biochar";
 const UNSET_FEEDSTOCK_LABEL = "No feedstock yet";
 
@@ -157,7 +158,7 @@ function holdsLabel(bin: {
   formulationName: string | null;
 }): string {
   if (bin.type === "feedstock_bin") return bin.feedstockTypeName ?? UNSET_FEEDSTOCK_LABEL;
-  if (bin.type === "biochar_bin") return bin.uncarbonized ? UNCARBONIZED_BIOCHAR_LABEL : BIOCHAR_LABEL;
+  if (bin.type === "biochar_bin") return bin.uncarbonized ? UNCARBONIZED_MATERIAL_LABEL : BIOCHAR_LABEL;
   return bin.formulationName ?? PURE_BIOCHAR_LABEL;
 }
 
@@ -318,7 +319,8 @@ export async function loadLineageBinFactsWithExecutor(
   const feedstockBinIds = binRows.filter((bin) => bin.type === "feedstock_bin").map((bin) => bin.id);
   const outputBinIds = binRows.filter((bin) => bin.type !== "feedstock_bin").map((bin) => bin.id);
   const [laneStocks, outputStocks] = await Promise.all([
-    deriveLaneStock(ctx, executor, { storageLocationIds: feedstockBinIds, lanes: "feedstock" }),
+    // Wet stock only: the sheet never shows a feedstock bin's dry estimate.
+    deriveLaneStock(ctx, executor, { storageLocationIds: feedstockBinIds, lanes: "feedstock", wetOnly: true }),
     readOutputStocksForTrace(ctx, outputBinIds, executor),
   ]);
   const feedstockStockByBin = new Map(laneStocks.map((stock) => [stock.storageLocationId, stock]));

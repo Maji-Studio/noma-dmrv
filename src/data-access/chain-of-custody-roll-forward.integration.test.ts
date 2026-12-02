@@ -6,8 +6,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { is, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import * as schema from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
@@ -26,13 +26,10 @@ const org = { organizationId: ctx.organizationId };
 let client: Client;
 let executor: typeof db;
 
-// No persistent DDL and no migrations: shadow just the tables exercised here.
-const tables: PgTable[] = [schema.applications, schema.applicationOutputAllocations, schema.biocharProducts,
-  schema.biocharProductSourceAllocations, schema.deliveries, schema.orders, schema.outputStockAllocations,
-  schema.outputStockRunAllocations, schema.productionRuns, schema.creditBatchApplications,
-  schema.creditBatchProductionRuns, schema.creditBatches, schema.facilities, schema.feedstockTypes,
-  schema.formulations, schema.reactors, schema.storageLocations, schema.productionRunFeedstocks,
-  schema.feedstocks, schema.suppliers];
+// No persistent DDL and no migrations: shadow every table, since the batch
+// read also loads bin facts and stock (chain-of-custody-bins.ts), so no query
+// reaches the shared database.
+const tables = (Object.values(schema) as unknown[]).filter((value): value is PgTable => is(value, PgTable));
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 describe.skipIf(!available)("run roll-forward PostgreSQL queries", () => {
@@ -51,10 +48,10 @@ describe.skipIf(!available)("run roll-forward PostgreSQL queries", () => {
     vi.spyOn(db, "select").mockImplementation(executor.select.bind(executor));
 
     await executor.insert(schema.facilities).values({ ...TEST_SITE_POSITION, timezone: "UTC", ...org, id: ids.facility, code: "F", name: "Fixture" });
-    await executor.insert(schema.storageLocations).values({ ...org, id: ids.bin, facilityId: ids.facility, code: "BIN", name: "Fixture bin", type: "product_bin" });
+    await executor.insert(schema.storageLocations).values({ ...org, id: ids.bin, facilityId: ids.facility, code: "BIN", name: "Fixture bin", type: "product_bin", stockMode: "mix", uncarbonized: false });
     // `outsideRun` is not a batch member but shares the shipped product layer.
     const [outputBin] = await executor.insert(schema.storageLocations).values({
-      ...org, facilityId: ids.facility, code: "OUT", name: "E2E Run output", type: "biochar_bin",
+      ...org, facilityId: ids.facility, code: "OUT", name: "E2E Run output", type: "biochar_bin", stockMode: "mix", uncarbonized: false,
     }).returning();
     await executor.insert(schema.productionRuns).values(["run", "outsideRun"].map(key => ({ ...org, id: ids[key], facilityId: ids.facility, code: key, reactorId: randomUUID(), status: "complete" as const, outputPostedAt: new Date(), startTime: new Date("2026-01-01T08:00:00Z"), biocharStorageLocationId: outputBin.id, biocharMoisturePercent: 0, biocharOutputKg: 1000, biocharDryMassKg: 1000 })));
     await executor.insert(schema.formulations).values({ ...org, id: ids.formulation, code: "FORM", name: "Fixture pure", biocharRatio: 1 });

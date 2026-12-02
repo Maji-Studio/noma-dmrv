@@ -192,6 +192,14 @@ working facility. Still open:
 
 On Traceability the CO₂e view always reads the whole credit batch and hides the run filter (#1723, Kenji's pick, 2026-12-01). His note on the pick: seeing the emissions of a single run "would be nice but not sure whats best". Run-level components (diesel, electricity, feedstock transport) could be narrowed to a run; sampling, staff travel and delivery transport belong to no run and would need a rule (leave out, or share by mass). Decide the rule before building.
 
+## Traceability chain read takes several snapshots (`traceability/chain-read-snapshot`) - **open**
+
+The application chain read (`getChainOfCustodyData`) runs its record queries one by one on `db`, and the bin facts (`loadLineageBinFacts`) then read in their own repeatable-read transaction. A write landing between them can show a bin link and a record from different moments; nothing is stored from the read. One snapshot means threading one executor through every chain loader (the batch read too). Raised by the storage bins review (2026-12-02).
+
+## Uncarbonized bins say "Dry biochar" on /storage-bins (`storage-bins/uncarbonized-dry-label`) - **open**
+
+The Traceability record sheet labels an Uncarbonized bin's dry stock "Dry mass" and its contents "Uncarbonized material" (GLOSSARY: its material never counts as biochar). The Storage bins sheet and sub-bin cards still say "Dry biochar" for every output bin. Align them in one change to the shared output-stock labels.
+
 ## Energy estimates paused (`energy/emission-factors`) - **dormant**
 
 - `src/db/schema/emission-factors.ts:facilityEmissionFactors` has no reader and
