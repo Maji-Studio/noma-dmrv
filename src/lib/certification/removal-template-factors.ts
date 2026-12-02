@@ -9,7 +9,7 @@ import type { TemplateDefinition, TemplateEnrichment } from "@/lib/isometric/tem
 export interface TemplateFactorGroup {
   key: string;
   name: string;
-  components: ({ id: string; name: string } & Co2eFactorRead)[];
+  components: ({ id: string; name: string; /** Set when a fixed factor shows but the preview cannot use it: "severalInputs" when the component has more than one monitored input, otherwise "unusable". */ notUsedInPreview?: "severalInputs" | "unusable" } & Co2eFactorRead)[];
 }
 
 type Ordered = { templateOrder?: { groupPosition: number; position: number } };
@@ -31,10 +31,13 @@ export function removalTemplateFactors(observation: { definition: TemplateDefini
         .sort((a, b) => a.position - b.position)
         .map(({ component }) => {
           const factor = deriveCo2eFactor(component, observation.enrichment);
+          const read = factor ? { factor } : readCo2eFactor(component, observation.enrichment);
+          const severalInputs = component.inputs.filter((input) => input.type === "monitored").length !== 1;
           return {
             id: component.id,
             name: component.displayName,
-            ...(factor ? { factor } : readCo2eFactor(component, observation.enrichment)),
+            ...read,
+            ...(!factor && read.factor ? { notUsedInPreview: severalInputs ? "severalInputs" as const : "unusable" as const } : {}),
           };
         }),
     }));

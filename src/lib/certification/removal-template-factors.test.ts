@@ -71,6 +71,7 @@ describe("removalTemplateFactors", () => {
 
     expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({
       factor: { magnitude: "5.3100e-1", unit: "g_co2e / watt_hour", kgPerInputUnit: 0.000531, inputUnit: "Wh" },
+      notUsedInPreview: "severalInputs",
     });
     expect(deriveCo2eFactor(component, enrichment)).toBeNull();
   });
@@ -93,6 +94,20 @@ describe("removalTemplateFactors", () => {
     expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({
       factor: { magnitude: "0.5", unit: "g_co2e / watt_hour", kgPerInputUnit: 0.5, inputUnit: "kWh" },
     });
+    expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).not.toHaveProperty("notUsedInPreview");
+  });
+
+  it("flags a shown factor the preview cannot use for a mismatched input kind", () => {
+    const component = {
+      id: "grid", displayName: "Grid electricity", description: null, blueprintKey: "grid_electricity_use",
+      inputs: [
+        { key: "activity", type: "monitored", quantityKind: "mass" },
+        { key: "factor", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor-id" },
+      ],
+    } satisfies TemplateDefinition["groups"][number]["components"][number];
+    const definition: TemplateDefinition = { groups: [{ id: "power", key: "power", displayName: "Power", description: "", components: [component] }] };
+    const enrichment: TemplateEnrichment = { grid: { activity: { unit: "kg" }, factor: { unit: "g_co2e / watt_hour", fixedValue: "0.5" } } };
+    expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({ notUsedInPreview: "unusable" });
   });
 
   it("orders groups as the template does", () => {
