@@ -32,8 +32,20 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChainFlowGraph } from "./chain-flow-graph";
 import type { ChainNodeData } from "./chain-node";
-import { ChainNodeSheet, type ChainNodeSheetNode } from "./chain-node-sheet";
-import { collapseStorageBins } from "./chain-graph-bins";
+import { type ChainNodeSheetNode } from "./chain-node-sheet";
+// PROTOTYPE (storage bins round 1): every line marked PROTOTYPE goes with the folder.
+import {
+  applyBatchScenario,
+  applyChainScenario,
+  PrototypeSheets,
+  PrototypeSwitcher,
+  ProtoFlowGraph,
+  prototypeMapGraph,
+  prototypeSankey,
+  usePeekRenderer,
+  usePrototypeParams,
+  useRestGraphs,
+} from "./prototype-bins";
 import { ApplicationTraceMap, TraceMap } from "./map";
 import { type RunPickerOption } from "./run-picker";
 import { BatchSankey, SankeyEmpty } from "./sankey";
@@ -159,6 +171,7 @@ export function TraceabilityPage() {
   const { facilityId, selectedFacility } = useFacilityContext();
   const { timeZone } = useFacilityClock(facilityId);
   const selectedApplicationId = searchParams.get("application");
+  const proto = usePrototypeParams(); // PROTOTYPE
   const batchSelection = useCreditBatchCardSelection(facilityId);
   // Only a batch returned by the current facility's layered list query may
   // anchor or appear selected. This prevents a prior facility's URL value
@@ -181,6 +194,7 @@ export function TraceabilityPage() {
   // The Flow selection: the clicked record, whose lineage stays lit.
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const clearSelection = () => setSelectedNodeId(null);
+  const [peekNodeId, setPeekNodeId] = useState<string | null>(null); // PROTOTYPE
 
   // Edge-label unit toggle (kg ⇄ branch-share %) for the graph views.
   const [massUnit, setMassUnit] = useState<"kg" | "pct">("kg");
@@ -216,20 +230,27 @@ export function TraceabilityPage() {
   if (detailSource !== detailSourceKey) {
     setDetailSource(detailSourceKey);
     setSelectedNodeId(null);
+    setPeekNodeId(null); // PROTOTYPE
   }
 
   const {
-    data: chainData,
-    isLoading: chainLoading,
-    isError: chainIsError,
-    error: chainError,
-  } = useChainOfCustody(selectedApplicationId);
-  const {
-    data: batchData,
+    data: rawBatchData,
     isLoading: batchLoading,
     isError: batchIsError,
     error: batchError,
   } = useCreditBatchChain(selectedBatchId);
+  const batchData = applyBatchScenario(rawBatchData, proto.scenario); // PROTOTYPE
+  // PROTOTYPE: in `many` the drill-down reads the fixture lineage instead of the server.
+  const fixtureChain = proto.scenario === "many";
+  const {
+    data: rawChainData,
+    isLoading: rawChainLoading,
+    isError: rawChainIsError,
+    error: chainError,
+  } = useChainOfCustody(fixtureChain ? null : selectedApplicationId);
+  const chainData = applyChainScenario(rawChainData, proto.scenario, selectedApplicationId, batchData); // PROTOTYPE
+  const chainLoading = fixtureChain ? !chainData && batchLoading : rawChainLoading;
+  const chainIsError = fixtureChain ? false : rawChainIsError;
 
   const { nodes, edges } = useChainGraph(
     anchor === "application" ? chainData : undefined,
@@ -331,8 +352,9 @@ export function TraceabilityPage() {
 
   // The maps keep their record-to-record chains: bins are a Flow column, so
   // the maps read the graph with every bin hop drawn direct again.
-  const mapGraph = collapseStorageBins(nodes, edges);
-  const batchMapGraph = collapseStorageBins(batchNodes, batchEdges);
+  const mapGraph = prototypeMapGraph(proto, nodes, edges); // PROTOTYPE
+  const batchMapGraph = prototypeMapGraph(proto, batchNodes, batchEdges); // PROTOTYPE
+  const restGraphs = useRestGraphs(chainData, batchLineages, batchRollForwards, timeZone); // PROTOTYPE
 
   // The Flow focus: the selected record's reachable sub-chain, computed from
   // the active graph's edges. (Split lights the map walk's step instead.)
@@ -424,8 +446,31 @@ export function TraceabilityPage() {
   /** Flow click: light the record's lineage and open its detail sheet. */
   const focusAndOpenNode = (node: Node) => {
     setSelectedNodeId(node.id);
+    // PROTOTYPE: `?sheet=3` opens the peek beside the node instead.
+    if (proto.sheet === "3") {
+      setPeekNodeId(node.id);
+      return;
+    }
     openNodeSheet(node);
   };
+  // PROTOTYPE: a neighbour row moves the focus and the sheet to that record.
+  const activeGraphNodes = anchor === "batch" ? batchNodes : nodes;
+  const openNodeById = (nodeId: string, sheet = true) => {
+    const node = activeGraphNodes.find((candidate) => candidate.id === nodeId);
+    if (!node) return;
+    setSelectedNodeId(nodeId);
+    setPeekNodeId(null);
+    if (sheet) openNodeSheet(node);
+  };
+  const renderPeek = usePeekRenderer({
+    nodes: activeGraphNodes,
+    edges: anchor === "batch" ? batchEdges : edges,
+    batch: batchData,
+    chain: chainData,
+    onDetails: (nodeId) => openNodeById(nodeId),
+    onTrace: (nodeId) => traceFromSheet(nodeId),
+    onClose: () => setPeekNodeId(null),
+  });
 
 
   /** Sheet "Trace rollback" — drill the batch into the application's lineage. */
@@ -466,15 +511,23 @@ export function TraceabilityPage() {
     }
     if (applicationView === "flow") {
       return (
-        <ChainFlowGraph
+        <ProtoFlowGraph
           key={detailSourceKey}
+          variant={proto.variant}
           nodes={nodes}
           edges={edges}
+          restNodes={restGraphs.application.nodes}
+          restEdges={restGraphs.application.edges}
           warnings={chainData?.warnings ?? []}
           labelMode={massUnit}
           focusNodeIds={focusNodeIds}
           onNodeClick={focusAndOpenNode}
-          onPaneClick={clearSelection}
+          onPaneClick={() => {
+            clearSelection();
+            setPeekNodeId(null);
+          }}
+          peekNodeId={peekNodeId}
+          renderPeek={renderPeek}
         />
       );
     }
@@ -575,15 +628,23 @@ export function TraceabilityPage() {
     }
     if (batchView === "flow") {
       return (
-        <ChainFlowGraph
+        <ProtoFlowGraph
           key={detailSourceKey}
+          variant={proto.variant}
           nodes={batchNodes}
           edges={batchEdges}
+          restNodes={restGraphs.batch.nodes}
+          restEdges={restGraphs.batch.edges}
           warnings={batchWarnings}
           labelMode={massUnit}
           focusNodeIds={focusNodeIds}
           onNodeClick={focusAndOpenNode}
-          onPaneClick={clearSelection}
+          onPaneClick={() => {
+            clearSelection();
+            setPeekNodeId(null);
+          }}
+          peekNodeId={peekNodeId}
+          renderPeek={renderPeek}
         />
       );
     }
@@ -613,7 +674,7 @@ export function TraceabilityPage() {
     }
     return (
       <BatchSankey
-        sankey={sankeyData}
+        sankey={prototypeSankey(proto, sankeyData, batchData) /* PROTOTYPE */}
         batchCode={batchData.batch.code}
       />
     );
@@ -709,22 +770,24 @@ export function TraceabilityPage() {
         </div>
       </div>
 
-      <ChainNodeSheet
-        node={sheetNode}
-        onOpenChange={(open) => {
-          if (!open) setSheetNode(null);
-        }}
-        onViewRecord={
-          sheetNode?.href
-            ? () => {
-                if (sheetNode.href) router.push(sheetNode.href);
-              }
-            : undefined
-        }
-        onTrace={
-          sheetNode?.drillable ? () => traceFromSheet(sheetNode.id) : undefined
-        }
+      {/* PROTOTYPE: the click variants; `?sheet` unset renders today's ChainNodeSheet. */}
+      <PrototypeSheets
+        params={proto}
+        sheetNode={sheetNode}
+        peekNodeId={peekNodeId}
+        nodes={activeGraphNodes}
+        edges={anchor === "batch" ? batchEdges : edges}
+        batch={batchData}
+        chain={chainData}
+        batchId={selectedBatchId}
+        runId={selectedRunId}
+        applicationId={selectedApplicationId}
+        onClose={() => setSheetNode(null)}
+        onOpenNode={(nodeId) => openNodeById(nodeId)}
+        onViewRecord={(href) => router.push(href)}
+        onTrace={traceFromSheet}
       />
+      <PrototypeSwitcher />
     </div>
   );
 }
