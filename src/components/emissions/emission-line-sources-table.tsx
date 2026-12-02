@@ -101,6 +101,19 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
   );
 }
 
+/** "480 t·km · 111.8 kg CO₂e": on phones the CO₂e part drops under the figure, as in the collapsed row; wide screens keep one line. */
+function AmountText({ text }: { text: string }) {
+  const [figure, co2e] = text.split(" · ");
+  if (!co2e) return <span>{text}</span>;
+  return (
+    <span>
+      {figure}
+      <span className="hidden md:inline"> · </span>
+      <span className="block md:inline">{co2e}</span>
+    </span>
+  );
+}
+
 /** A records row. A component with a proof setting of one file per credit batch holds that file here, like an entry holds its own. */
 function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; records: LineRecords; scope: EmissionBatchScope; readOnly: boolean }) {
   // Counted elsewhere: the file belongs to the batch that counts the records.
@@ -108,7 +121,7 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   const note = hasRecordsFigure(records) ? recordsMassNote(line, records) : null;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
-      {hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)}
+      <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} />
     </span>
   );
   return (
@@ -186,7 +199,7 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
         <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} />
       </span>
       <span role="cell" className={AMOUNT_CELL}>
-        {figures.map((figure) => <span key={figure}>{figure}</span>)}
+        {figures.map((figure) => <AmountText key={figure} text={figure} />)}
         {/* How a mass × distance figure was made, under the figure it explains. */}
         {detail && <span className="body-caption text-[var(--color-text-tertiary)]">{detail}</span>}
       </span>

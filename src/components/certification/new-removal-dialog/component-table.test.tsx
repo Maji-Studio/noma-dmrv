@@ -223,6 +223,15 @@ describe("componentRows", () => {
       expect(row.state).toBe("included");
       expect(row.figure).toEqual({ text: "Sent with an earlier Removal", quiet: true });
     });
+
+    it("a delivery-transport component that still sends a positive figure shows the figure, not the sent-earlier label", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" } })]], {
+        review: review([binding("t", 120, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure?.quiet).toBe(false);
+      expect(row.figure?.text).toContain("120");
+    });
   });
 });
 

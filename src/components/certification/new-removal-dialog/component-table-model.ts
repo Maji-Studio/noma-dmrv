@@ -181,7 +181,7 @@ function figureGap(
   return null;
 }
 
-/** Shown in place of a 0 t·km figure when an earlier Removal already sent the trips. */
+/** Shown in place of a 0 t·km figure (never beside a positive one) when an earlier Removal already sent the trips. */
 export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
 
 function transportSentEarlier(
@@ -308,12 +308,14 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
     const figures = shown
       .map(figureText)
       .filter((value): value is string => value !== null);
+    // A manual entry on top of trips an earlier Removal sent still sends a figure: show it, not the label.
+    const positiveFigure = shown.some((binding) => Number(binding.wireMagnitude) > 0);
     const gap = figures.length === 0 ? figureGap(lines, input.ledger.inputs) : null;
     return {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: transportSentEarlier(lines, input.ledger.inputs)
+      figure: !positiveFigure && transportSentEarlier(lines, input.ledger.inputs)
         ? { text: TRANSPORT_SENT_EARLIER, quiet: true }
         : figures.length
         ? { text: figures.join(", "), quiet: false }

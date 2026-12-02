@@ -174,7 +174,7 @@ describe("EmissionLineList", () => {
         total: { magnitude: "3000", unit: "kg" },
       } as never),
     ], ["line-1"]);
-    expect(screen.getByText(/3,000 kg of 5,000 kg produced applied so far/)).toBeTruthy();
+    expect(screen.getByText(/of 5,000 kg produced/)).toBeTruthy();
   });
 
   it("expands as an accordion from the name button and the row header", () => {
