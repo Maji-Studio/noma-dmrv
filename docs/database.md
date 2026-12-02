@@ -421,19 +421,21 @@ The manually confirmed empty-staging and production resets use `db:reset:plain`.
 `pnpm db:seed` creates the September 2026 Mafinga demo through the same server
 actions and Zod schemas as the forms, so every seeded row is one the UI would
 have accepted. Run `pnpm db:ensure-admin` first if the bootstrap admin or
-organization is missing. The entry is `src/db/seed-data.ts`; the steps live in
+organization is missing. The entry is `src/db/seed-data.ts` and the steps live in
 `src/lib/cli/seed/`, because they call server actions and `src/db/` must not
-import `src/fn/`. A repeat run matches the Mafinga facility by its code or its
-seeded name, then checks the completion marker (the delivery the seed creates
-last). A complete dataset exits without adding rows. A failed step aborts with
-its action error and leaves earlier steps in place, and a rerun refuses that
-partial dataset instead of duplicating it: run `pnpm db:reset` before
-reseeding.
+import `src/fn/`. The seed sets the facility code `FAC-MAFINGA` after all steps
+succeed. A rerun skips a facility with that code and any Application linked to
+its deliveries. A match by name without the code, or the legacy code without
+an Application, requires `pnpm db:reset` before reseeding.
 
 The demo covers infrastructure, suppliers, a customer, feedstock deliveries,
-completed production runs with imported CSV readings, a sampled credit batch
-with lab samples, BCF products, an order, and a delivery. It creates no
-application and no registry submission.
+completed production runs with imported CSV readings and in-process
+measurements, a sampled credit batch with lab samples, BCF products, an order,
+a delivery, an Application, and evidence files. When the facility is mapped,
+the seed also sets up the Removal template, records emission entries, and
+creates a draft Removal. It records zeros for the explicit demo list in
+`constants.ts` and for direct gases already accounted for by time-based
+components.
 
 Registry setup is driven by environment variables:
 

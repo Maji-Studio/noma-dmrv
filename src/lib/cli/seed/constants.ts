@@ -62,6 +62,16 @@ export const APPLICATION = {
 } as const;
 /** Template used by the Dark Earth sandbox demo when several fit the facility. */
 export const DEMO_REMOVAL_TEMPLATE_ID = "rvt_1KS4S43VPSBXA26X";
+/** Operating components with no separate activity in the demo. */
+export const DEMO_ZERO_COMPONENTS = new Set([
+  "Laboratory analysis electricity use EU",
+  "Laboratory analysis electricity use India",
+  "Mass-distance-based CI emissions samples to EU",
+  "Mass-distance-based CI emissions samples to India",
+  "Sampling consumables",
+  "Staff travel flights",
+  "Staff travel local",
+]);
 export const STACK_TEST = {
   flueGasKgPerHour: 5250,
   concentrationPpmByComponent: { "Pyrolyzer CH₄ emissions": 2, "Pyrolyzer CO emissions": 8 },

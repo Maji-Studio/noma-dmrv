@@ -154,12 +154,14 @@ import { seedProduction } from "./production";
 import { seedDistribution } from "./distribution";
 import { seedApplications } from "./applications";
 import { seedCertification } from "./certification";
+import { seedEmissions } from "./emissions";
 import { seedEvidence } from "./evidence";
 import { getApplicationDeliveryOptionsFn } from "@/fn/applications";
 import { loadRemovalTemplateSetup } from "@/fn/certification/removal-template-setup";
 import { loadCreditBatchTodosFn } from "@/fn/certification/credit-batch-todos";
 import { getRemovalEmptyLinesFn } from "@/fn/certification/emission-zeros";
 import { getBatchEmissionLinesFn } from "@/fn/emission-entries";
+import { DATE_BEFORE_START_MESSAGE } from "@/schemas/emission-entry-form";
 import { setupPlan } from "@/lib/certification/removal-template-setup-plan";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations/normalize";
 import sandboxTemplate from "../../../../tests/fixtures/isometric/sandbox-template.json";
@@ -212,7 +214,21 @@ describe("Mafinga operator-action seed", () => {
     expect(infra.certificationSkipReason).toBe("no registry credentials");
   });
 
-  function stubCertification(facilityId: string, creditBatchId: string) {
+  const timeBasedEmissionLine = {
+    componentId: "ch4", displayName: "Pyrolyzer CH₄ time emissions", state: "empty",
+    groupKey: "direct-emissions", blueprintKey: "time_based_emissions", contract: { scope: "operating" },
+    entryPolicy: "additive", filePolicy: "entryFiles", inputShape: [{ key: "time", quantityKind: "time", unit: "h" }],
+  };
+
+  function stubEmissionLines(facilityId: string, creditBatchId: string, lines: object[]) {
+    vi.mocked(getBatchEmissionLinesFn).mockImplementationOnce(async (scope) => {
+      expect(scope).toEqual({ facilityId, creditBatchId });
+      calls.sequence.push("load-emissions");
+      return { success: true, data: { status: "ready", lines } } as unknown as Awaited<ReturnType<typeof getBatchEmissionLinesFn>>;
+    });
+  }
+
+  function stubCertification(facilityId: string, creditBatchId: string, zeroComponentNames = ["Sampling consumables"]) {
     const definition = normalizeTemplateDefinition(sandboxTemplate as Parameters<typeof normalizeTemplateDefinition>[0]);
     const plan = setupPlan(definition, {}, []);
     const template = { id: sandboxTemplate.id, name: sandboxTemplate.display_name, blockedReason: null,
@@ -229,22 +245,15 @@ describe("Mafinga operator-action seed", () => {
         batchVersions: [{ id: creditBatchId, expectedVersion: 1, removalTemplateId: null }],
       } };
     });
-    const lines = [
+    stubEmissionLines(facilityId, creditBatchId, [
       { componentId: "electricity", displayName: "Grid electricity", state: "missingEvidence", blocker: { code: "lineMissingEvidence" }, automaticFigure: { magnitude: "72", unit: "kWh" } },
-      { componentId: "ch4", displayName: "Pyrolyzer CH₄ time emissions", state: "empty", groupKey: "direct-emissions", blueprintKey: "time_based_emissions", contract: { scope: "operating" }, entryPolicy: "additive", filePolicy: "entryFiles", inputShape: [{ key: "time", quantityKind: "time", unit: "h" }] },
-      { componentId: "extra", displayName: "Other reported fuel", state: "empty", groupKey: "pyrolysis", contract: { scope: "operating" }, entryPolicy: "additive" },
-    ];
-    vi.mocked(getBatchEmissionLinesFn).mockImplementationOnce(async (scope) => {
-      expect(scope).toEqual({ facilityId, creditBatchId });
-      calls.sequence.push("load-emissions");
-      return { success: true, data: { status: "ready", lines } } as unknown as Awaited<ReturnType<typeof getBatchEmissionLinesFn>>;
-    });
-    vi.mocked(getRemovalEmptyLinesFn).mockImplementationOnce(async () => {
-      calls.sequence.push("load-empty");
-      return { success: true, data: { editable: true, removalVersion: 1000, batches: [{
-        creditBatchId, code: "CB-0001", zeros: [], lines: [{ componentId: "extra", displayName: "Other reported fuel", group: "Pyrolysis", description: null, position: 0 }],
-      }] } };
-    });
+      timeBasedEmissionLine,
+      { ...timeBasedEmissionLine, componentId: "ch4-concentration", displayName: "Pyrolyzer CH₄ emissions", blueprintKey: "ghg_direct_emissions" },
+      ...zeroComponentNames.map((displayName, index) => ({
+        componentId: `extra-${index}`, displayName, state: "empty", groupKey: "pyrolysis",
+        contract: { scope: "operating" }, entryPolicy: "additive",
+      })),
+    ]);
     return { batchId: creditBatchId, runs: RUN_DATES.map((date) => ({ id: randomUUID(), date })), samples: [] };
   }
 
@@ -252,9 +261,19 @@ describe("Mafinga operator-action seed", () => {
     const facilityId = randomUUID();
     const batchId = randomUUID();
     const production = stubCertification(facilityId, batchId);
+    vi.setSystemTime(new Date("2026-09-11T22:00:00Z")); // September 12 at Mafinga.
     vi.mocked(loadCreditBatchTodosFn).mockImplementationOnce(async () => {
       calls.sequence.push("check-todos");
       return { success: true, data: { state: "ready", blocking: [], check: [], linesToDecide: 0, removalInterrupted: false, hasSubmittedRemoval: false } };
+    });
+    vi.mocked(getRemovalEmptyLinesFn).mockImplementationOnce(async () => {
+      calls.sequence.push("load-empty");
+      return { success: true, data: { editable: true, removalVersion: 1000, batches: [{
+        creditBatchId: batchId, code: "CB-0001", zeros: [], lines: [
+          { componentId: "extra-0", displayName: "Sampling consumables", group: "Pyrolysis", description: null, position: 0 },
+          { componentId: "ch4-concentration", displayName: "Pyrolyzer CH₄ emissions", group: "Direct emissions", description: null, position: 1 },
+        ],
+      }] } };
     });
     await seedCertification(facilityId, production, new SeedCounts());
     expect(calls.sequence).toEqual([
@@ -264,8 +283,37 @@ describe("Mafinga operator-action seed", () => {
     expect(calls.inputs.get("apply-template")?.[0]).toMatchObject({ overrides: {}, removalTemplateId: sandboxTemplate.id });
     expect(calls.inputs.get("emission-entry")?.[0]).toMatchObject({ componentId: "ch4", occurredOn: RUN_DATES.at(-1), values: [{ inputKey: "time", magnitude: "24", unit: "h" }] });
     expect(calls.inputs.get("draft-removal")).toEqual([{ facilityId, creditBatchIds: [batchId] }]);
-    expect(calls.inputs.get("record-zeros")?.[0]).toMatchObject({ creditBatchId: batchId, expectedRemovalVersion: 1000, componentIds: ["extra"] });
+    expect(calls.inputs.get("record-zeros")?.[0]).toMatchObject({ creditBatchId: batchId, expectedRemovalVersion: 1000, componentIds: ["extra-0", "ch4-concentration"] });
     expect(getRemovalEmptyLinesFn).toHaveBeenCalledWith({ removalId: expect.any(String) });
+  });
+
+  it("names all unknown empty manual components and stops before creating a draft or recording zeros", async () => {
+    const facilityId = randomUUID();
+    const production = stubCertification(facilityId, randomUUID(), ["Other reported fuel", "Unlisted travel"]);
+    await expect(seedCertification(facilityId, production, new SeedCounts())).rejects.toThrow(
+      "plan recorded emissions zeros: no demo zero defined for Other reported fuel, Unlisted travel.",
+    );
+    expect(calls.inputs.has("draft-removal")).toBe(false);
+    expect(calls.inputs.has("record-zeros")).toBe(false);
+  });
+
+  it("passes no date to the action for a single entry", async () => {
+    const facilityId = randomUUID();
+    const batchId = randomUUID();
+    stubEmissionLines(facilityId, batchId, [{ ...timeBasedEmissionLine, entryPolicy: "single" }]);
+    await seedEmissions(facilityId, { batchId, runs: [{ id: randomUUID(), date: RUN_DATES[0] }], samples: [] }, new SeedCounts());
+    expect(calls.inputs.get("emission-entry")?.[0]).toMatchObject({
+      componentId: "ch4", occurredOn: undefined, values: [{ inputKey: "time", magnitude: "8", unit: "h" }],
+    });
+  });
+
+  it("rejects an entry dated before the credit batch start through the drawer schema", async () => {
+    const facilityId = randomUUID();
+    const batchId = randomUUID();
+    stubEmissionLines(facilityId, batchId, [timeBasedEmissionLine]);
+    const production = { batchId, runs: [{ id: randomUUID(), date: "2026-08-31" }], samples: [] };
+    await expect(seedEmissions(facilityId, production, new SeedCounts())).rejects.toThrow(DATE_BEFORE_START_MESSAGE);
+    expect(calls.inputs.has("emission-entry")).toBe(false);
   });
 
   it("fails the draft step with open todo messages and no internal identifiers", async () => {

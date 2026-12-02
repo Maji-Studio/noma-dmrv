@@ -4,6 +4,7 @@ import { MAFINGA_CODE } from "./constants";
 const state = vi.hoisted(() => ({
   rows: new Map<string, Array<Record<string, unknown>>>(),
   conditions: new Map<string, unknown>(),
+  joinConditions: new Map<string, unknown>(),
 }));
 
 vi.mock("@/db", async () => {
@@ -13,7 +14,10 @@ vi.mock("@/db", async () => {
       from: (table: Parameters<typeof getTableName>[0]) => {
         const name = getTableName(table);
         const query = {
-          innerJoin: () => query,
+          innerJoin: (_table: unknown, condition: unknown) => {
+            state.joinConditions.set(name, condition);
+            return query;
+          },
           where: (condition: unknown) => {
             state.conditions.set(name, condition);
             return { limit: async () => state.rows.get(name) ?? [] };
@@ -71,49 +75,50 @@ describe("Mafinga seed idempotency", () => {
   beforeEach(() => {
     state.rows.clear();
     state.conditions.clear();
+    state.joinConditions.clear();
     vi.clearAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(seedInfrastructure).mockResolvedValue(infrastructure);
   });
 
-  it("matches the seeded facility by code or by name", async () => {
-    state.rows.set("facilities", [{ id: FACILITY_ID }]);
-    await expect(seedMafinga()).rejects.toThrow("partial Mafinga seed");
+  it("refuses a facility found by name without the completion code", async () => {
+    state.rows.set("facilities", [{ id: FACILITY_ID, code: "auto-code" }]);
+    await expect(seedMafinga()).rejects.toThrow("Run pnpm db:reset before reseeding");
     expect(columnNames(state.conditions.get("facilities"))).toEqual(
       expect.arrayContaining(["organization_id", "code", "name"]),
     );
+    expect(state.conditions.has("applications")).toBe(false);
+    expect(seedInfrastructure).not.toHaveBeenCalled();
   });
 
-  it("skips an applications-only completion when the facility was never mapped", async () => {
+  it("skips a facility with the completion code and an Application even after edits", async () => {
     state.rows.set("facilities", [{ id: FACILITY_ID, code: MAFINGA_CODE }]);
-    state.rows.set("applications", [{ id: "application-1" }]);
+    state.rows.set("applications", [{
+      id: "application-1", applicationDate: new Date("2026-09-25"), fieldIdentifier: "Edited field",
+    }]);
     await seedMafinga();
     expect(seedInfrastructure).not.toHaveBeenCalled();
-    expect(columnNames(state.conditions.get("applications"))).toEqual(
-      expect.arrayContaining(["organization_id", "facility_id", "application_date", "field_identifier"]),
-    );
+    expect(console.log).toHaveBeenCalledWith(`Mafinga seed already present (${MAFINGA_CODE}); skipping.`);
+    expect(columnNames(state.conditions.get("applications"))).toEqual(["organization_id", "facility_id"]);
+    expect(columnNames(state.joinConditions.get("applications"))).toEqual(["id", "delivery_id", "organization_id"]);
   });
 
   it("refuses a delivery-only seed even when it has the old facility code", async () => {
     state.rows.set("facilities", [{ id: FACILITY_ID, code: MAFINGA_CODE }]);
     state.rows.set("deliveries", [{ id: "delivery-1" }]);
-    await expect(seedMafinga()).rejects.toThrow("partial Mafinga seed");
+    await expect(seedMafinga()).rejects.toThrow("Run pnpm db:reset before reseeding");
     expect(seedInfrastructure).not.toHaveBeenCalled();
   });
 
-  it("requires the application to belong to a Removal when certification was enabled", async () => {
+  it("still skips when the facility is mapped after seeding without certification", async () => {
     state.rows.set("facilities", [{ id: FACILITY_ID, code: MAFINGA_CODE }]);
     state.rows.set("applications", [{ id: "application-1" }]);
     state.rows.set("certifier_projects", [{ id: "mapping-1" }]);
-    await expect(seedMafinga()).rejects.toThrow("partial Mafinga seed");
-
-    state.rows.set("credit_batch_applications", [{ removalId: "removal-1" }]);
     await seedMafinga();
     expect(seedInfrastructure).not.toHaveBeenCalled();
-    expect(columnNames(state.conditions.get("credit_batch_applications"))).toEqual(
-      expect.arrayContaining(["organization_id", "application_id", "removal_id"]),
-    );
+    expect(seedCertification).not.toHaveBeenCalled();
+    expect([...state.conditions.keys()]).toEqual(["facilities", "applications"]);
   });
 
   it("refuses a run interrupted after creating a draft but before completing the seed", async () => {

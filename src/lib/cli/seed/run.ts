@@ -1,11 +1,11 @@
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, certifierProjects, creditBatchApplications, deliveries, facilities } from "@/db/schema";
+import { applications, deliveries, facilities } from "@/db/schema";
 import { updateFacilityFn } from "@/fn/facilities";
 import { updateFacilitySchema } from "@/schemas/facilities";
 import { CliBootstrapError, resolveCliAdminIdentity, runWithCliOrgContext } from "@/lib/cli/org-context";
 import { DEC_ORG_ID } from "@/db/org-defaults";
-import { APPLICATION, FACILITY, MAFINGA_CODE } from "./constants";
+import { FACILITY, MAFINGA_CODE } from "./constants";
 import { SeedError, SeedCounts, unwrap } from "./actions";
 import { seedApplications } from "./applications";
 import { seedCertification } from "./certification";
@@ -29,31 +29,17 @@ async function findSeededFacility() {
 }
 
 /**
- * The code is assigned only after every step succeeds, including evidence and
- * recorded zeros. Require the final business record too, since older seeds
- * stamped the code as soon as the facility was created.
+ * The code marks completion. Older seeds stamped it at facility creation
+ * and stopped at delivery, before creating any Application.
  */
-async function hasCompletedSeed(facilityId: string): Promise<boolean> {
+async function hasFacilityApplication(facilityId: string): Promise<boolean> {
   const [application] = await db.select({ id: applications.id }).from(applications)
     .innerJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, DEC_ORG_ID)))
     .where(and(
       eq(applications.organizationId, DEC_ORG_ID),
       eq(deliveries.facilityId, facilityId),
-      isNull(deliveries.archivedAt),
-      eq(applications.applicationDate, new Date(APPLICATION.date)),
-      eq(applications.fieldIdentifier, APPLICATION.fieldIdentifier),
     )).limit(1);
-  if (!application) return false;
-
-  const [mapping] = await db.select({ id: certifierProjects.id }).from(certifierProjects)
-    .where(and(eq(certifierProjects.organizationId, DEC_ORG_ID), eq(certifierProjects.facilityId, facilityId),
-      eq(certifierProjects.provider, "isometric"), isNotNull(certifierProjects.externalFacilityId))).limit(1);
-  if (!mapping) return true;
-
-  const [assigned] = await db.select({ removalId: creditBatchApplications.removalId }).from(creditBatchApplications)
-    .where(and(eq(creditBatchApplications.organizationId, DEC_ORG_ID),
-      eq(creditBatchApplications.applicationId, application.id), isNotNull(creditBatchApplications.removalId))).limit(1);
-  return Boolean(assigned);
+  return Boolean(application);
 }
 
 export async function seedMafinga() {
@@ -61,7 +47,7 @@ export async function seedMafinga() {
   // are resolved and verified by the CLI org-context seam.
   const existing = await findSeededFacility();
   if (existing) {
-    if (existing.code === MAFINGA_CODE && await hasCompletedSeed(existing.id)) {
+    if (existing.code === MAFINGA_CODE && await hasFacilityApplication(existing.id)) {
       console.log(`Mafinga seed already present (${MAFINGA_CODE}); skipping.`);
       return;
     }
