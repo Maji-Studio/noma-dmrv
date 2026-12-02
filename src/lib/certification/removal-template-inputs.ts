@@ -1,3 +1,4 @@
+import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { EMPTY_REMOVAL_LINE } from "@/lib/certification/emission-entry-messages";
 import type { RemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
@@ -167,8 +168,9 @@ export function resolveTemplateInputs(args: {
                 })
               : sourceIds,
         });
-        const mapping = lookupInputMapping(group.key, component.blueprint_key, rtcInput.input_key, lineContract);
-        if (mapping?.source === "biocharTransportMassDistanceTonneKm") countsDeliveryTransport = true;
+        if (inputCountsDeliveryTransport(rtcInput.type, group.key, component.blueprint_key, rtcInput.input_key, lineContract)) {
+          countsDeliveryTransport = true;
+        }
         monitored.push({
           removalTemplateComponentId: component.id,
           componentBlueprintKey: component.blueprint_key,

@@ -1,5 +1,6 @@
 import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { DomainError } from "@/lib/domain-errors";
+import { applications } from "@/db/schema/application";
 import { deliveries } from "@/db/schema/logistics";
 import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
@@ -19,6 +20,8 @@ import { nextVersion } from "./row-version";
 import { withCertificationStatusActivity, type CertificationActivityOrigin } from "./certification-status-activity";
 import { rejectDraftSubmission } from "./submission-rejection";
 import type { Tx } from "./certification";
+
+const DELIVERY_CLAIM_CHANGED = "The delivery claim changed. Refresh the Removal review.";
 
 export async function markSubmissionSubmitted(
   ctx: OrgContext,
@@ -86,12 +89,29 @@ export async function markSubmissionSubmitted(
       )).orderBy(emissionEntries.id).for("update");
       const deliveryIds = readTransportDeliveryIds(updated[0].payloadSnapshot);
       const removalId = args.productionEmissionsClaim.removalId;
+      if (deliveryIds) {
+        const slices = await tx.selectDistinct({ id: applications.deliveryId }).from(creditBatchApplications)
+          .innerJoin(applications, and(eq(applications.id, creditBatchApplications.applicationId),
+            eq(applications.organizationId, ctx.organizationId)))
+          .where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, removalId)));
+        const counted = new Set(deliveryIds);
+        // Lock used, counted and previously claimed deliveries together before stamping or releasing any.
+        const locked = await tx.select({ id: deliveries.id, owner: deliveries.transportClaimedByRemovalId }).from(deliveries)
+          .where(and(eq(deliveries.organizationId, ctx.organizationId), or(
+            inArray(deliveries.id, [...new Set([...deliveryIds, ...slices.map(slice => slice.id)])]),
+            eq(deliveries.transportClaimedByRemovalId, removalId),
+          ))).orderBy(deliveries.id).for("update");
+        const claimedElsewhere = new Set(locked.filter(row => row.owner && row.owner !== removalId).map(row => row.id));
+        if (slices.some(slice => !counted.has(slice.id) && !claimedElsewhere.has(slice.id))) {
+          throw new DomainError("conflict", DELIVERY_CLAIM_CHANGED);
+        }
+      }
       if (deliveryIds?.length) {
         const claimed = await updateDeliveryTransportClaims(ctx, tx, and(inArray(deliveries.id, deliveryIds),
           eq(deliveries.transportReservedBySubmissionId, id),
           or(isNull(deliveries.transportClaimedByRemovalId), eq(deliveries.transportClaimedByRemovalId, removalId)),
         )!, { transportClaimedByRemovalId: removalId, transportReservedBySubmissionId: null });
-        if (claimed !== deliveryIds.length) throw new DomainError("conflict", "The delivery claim changed. Refresh the Removal review.");
+        if (claimed !== deliveryIds.length) throw new DomainError("conflict", DELIVERY_CLAIM_CHANGED);
       }
       await updateDeliveryTransportClaims(ctx, tx, and(
         eq(deliveries.transportClaimedByRemovalId, removalId),

@@ -32,7 +32,15 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   }
   const ids = [...new Set([...loads.keys(), ...sliceDeliveryIds])];
   if (!ids.length) return [];
-  const rows = await reader.select({ delivery: deliveries, reservation: certificationSubmissions }).from(deliveries)
+  const rows = await reader.select({ delivery: deliveries, reservation: {
+    provider: certificationSubmissions.provider,
+    submissionType: certificationSubmissions.submissionType,
+    localEntityType: certificationSubmissions.localEntityType,
+    localEntityId: certificationSubmissions.localEntityId,
+    status: certificationSubmissions.status,
+    lockedAt: certificationSubmissions.lockedAt,
+    metadata: certificationSubmissions.metadata,
+  } }).from(deliveries)
     .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
     .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids)));

@@ -206,7 +206,8 @@ export async function reserveProductionEmissionsClaims(
         (owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
           !isReviewedEvidencePredecessor(ownerById.get(owner)));
     })) throw new DomainError("conflict", "Another Removal is claiming this delivery. Refresh the review before submitting.");
-    if (countedDeliveryIds.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, countedDeliveryIds), {
+    const toReserve = deliveryRows.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
+    if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {
       transportReservedBySubmissionId: args.submissionId,
     });
     const blocked = batches.filter((batch) => {

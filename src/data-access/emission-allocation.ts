@@ -1,4 +1,4 @@
-import { lookupInputMapping } from "@/lib/isometric/datapoint-mapping";
+import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
 import { getLatestTemplateObservations } from "./removal-template-observations";
@@ -85,8 +85,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     });
   const transportTemplates = new Set(templates.filter(({ definition, lineSources }) =>
     definition.groups.some(group => group.components.some(component => component.inputs.some(input =>
-      input.type === "monitored" && lookupInputMapping(group.key, component.blueprintKey, input.key,
-        ownValue(lineSources, component.id))?.source === "biocharTransportMassDistanceTonneKm"))))
+      inputCountsDeliveryTransport(input.type, group.key, component.blueprintKey, input.key, ownValue(lineSources, component.id))))))
     .map(template => template.externalTemplateId));
   const transportDrafts = removals.filter(removal => {
     if (!removal.canSendProduction) return false;

@@ -176,6 +176,7 @@ start → latest application).
 
    The submission reserves its counted deliveries before registry writes and
    stamps the claim in the submitted ledger transaction. A submitted replacement releases claims for deliveries it omits.
+   Finalization refuses a follow-up Removal if another Removal no longer claims a delivery the follow-up relies on for zero transport.
    Removal deletion frees its claims. The evidence ledger and Removal review use the same delivery legs.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint

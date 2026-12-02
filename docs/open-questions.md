@@ -731,8 +731,8 @@ When one delivery contains several batches, the Emissions tab previews each
 batch's delivered wet share. The first Removal to send the trip claims the
 whole load, including the other batches' shares. This is an accepted limit for #1724 pending Kenji's confirmation.
 A delivery with no application never enters a Removal. The batch preview uses
-[batch emission automatic figures](../src/data-access/batch-emission-automatic-figures.ts).
-The Removal uses [biochar delivery transport](../src/data-access/biochar-delivery-transport.ts).
+[`src/data-access/batch-emission-automatic-figures.ts:loadBatchesEmissionAutomaticFacts`](../src/data-access/batch-emission-automatic-figures.ts).
+The Removal uses [`src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs`](../src/data-access/biochar-delivery-transport.ts).
 
-Follow-up: confirm the treatment of the mass-based `biochar-transport` binding.
+[Follow-up #1735](https://github.com/Maji-Studio/noma-dmrv/issues/1735) tracks the mass-based `biochar-transport` binding in [`src/lib/isometric/semantic-binding-catalog.ts`](../src/lib/isometric/semantic-binding-catalog.ts).
 It still counts application-scoped `totalBiocharDryMassKg`.
