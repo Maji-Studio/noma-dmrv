@@ -207,7 +207,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         }).where(eq(removalTemplateObservations.id, observation.id));
         const withoutTransport = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
         expect(withoutTransport.records.find(record => record.id === delivery.id)?.removalParts)
-          .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
+          .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "awaitingFirstSend", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
         await tx.update(removalTemplateObservations).set({ definition }).where(eq(removalTemplateObservations.id, observation.id));
         await tx.update(creditBatchApplications).set({ removalId: null }).where(and(
           eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, fixture.batchId)));

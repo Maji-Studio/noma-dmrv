@@ -87,19 +87,28 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     definition.groups.some(group => group.components.some(component => component.inputs.some(input =>
       inputCountsDeliveryTransport(input.type, group.key, component.blueprintKey, input.key, ownValue(lineSources, component.id))))))
     .map(template => template.externalTemplateId));
-  const transportDrafts = removals.filter(removal => {
+  const eligibleDraftIds = new Set(removals.filter(removal => {
     if (!removal.canSendProduction) return false;
     const template = resolveBatchPin(removal.creditBatchIds.map(id => rollups[id].batch));
     return "pin" in template && transportTemplates.has(template.pin);
-  });
+  }).map(removal => removal.id));
+  const removalById = new Map(removals.map(removal => [removal.id, removal]));
+  const membersByDelivery = new Map<string, string[]>();
+  // Membership rows are distinct (delivery, Removal) pairs.
+  for (const { deliveryId, removalId } of deliveryMemberships) {
+    if (!deliveryId || !removalId) continue;
+    const members = membersByDelivery.get(deliveryId);
+    if (members) members.push(removalId);
+    else membersByDelivery.set(deliveryId, [removalId]);
+  }
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
-      const eligible = transportDrafts.filter(removal => deliveryMemberships.some(
-        row => row.deliveryId === delivery.id && row.removalId === removal.id));
-      const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0].id : null);
-      const owner = removals.find(removal => removal.id === ownerId);
-      return { ...delivery, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
+      const members = membersByDelivery.get(delivery.id) ?? [];
+      const eligible = members.filter(id => eligibleDraftIds.has(id));
+      const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0] : null);
+      const owner = ownerId ? removalById.get(ownerId) : undefined;
+      return { ...delivery, awaitingFirstSend: !ownerId && members.length > 0, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
         kg: delivery.wetKg, pending: !delivery.claimedBy }] : [] };
     }), manual,
     runs: runs.map(({ run, reactorCode }) => ({ id: run.id, code: run.code, date: formatFacilityDate(run.startTime, facility.timezone),

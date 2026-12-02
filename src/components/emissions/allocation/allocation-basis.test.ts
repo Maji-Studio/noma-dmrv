@@ -22,6 +22,15 @@ describe("basisSentence", () => {
     expect(basisSentence(byId("dl-1"), batch.notYet)).toBeNull();
   });
 
+  it.each([
+    ["awaitingFirstSend", "Goes with the first Removal sent"],
+    ["notYet", "2,500 kg not in a Removal"],
+  ] as const)("explains an unclaimed delivery (%s)", (kind, expected) => {
+    const delivery = structuredClone(byId("dl-1"));
+    delivery.removalParts = [{ key: removal.notYet.key, fraction: 1, basis: [{ kind, label: delivery.code, kg: 2500 }] }];
+    expect(basisSentence(delivery, removal.notYet)).toBe(expected);
+  });
+
   it("says a draft Removal would send a record", () => {
     const draft = structuredClone(byId("run-1"));
     draft.removalParts = [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "wouldClaim", label: "PR-26-001", kg: null }] }];

@@ -17,7 +17,7 @@ import { updateTransportLeg } from "@/data-access/transport-legs";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import { withLineageFixture } from "./helpers/certification-lineage-fixture";
-import { insertOutputDeliveryFixture, deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, ensureOutputFixtureActor, outputProductFixtureValues, preparePureOutputProductFixture } from "./helpers/output-contract-fixtures";
+import { deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, ensureOutputFixtureActor, outputProductFixtureValues, preparePureOutputProductFixture } from "./helpers/output-contract-fixtures";
 import { createDelivery } from "./helpers/create-delivery";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 
@@ -32,26 +32,26 @@ const MOISTURE_PERCENT = 5;
 const LATER_DISTANCE_KM = 100;
 const EDITED_APPLIED_TONS = 0.05;
 
-async function draftTransport(removalId: string, version: number, countedDeliveryIds?: string[]) {
+async function draftTransport(removalId: string, version: number, countedDeliveryIds: string[]) {
   const [attempt] = await db.insert(certificationSubmissions).values({
     organizationId: TEST_ORG_ID, provider: "isometric", submissionType: "removal", localEntityType: "removal",
     localEntityId: removalId, version, status: "draft", lockedAt: new Date(), payloadHash: crypto.randomUUID(),
-    payloadSnapshot: { semantic: countedDeliveryIds ? { transportDeliveryIds: countedDeliveryIds } : {} },
+    payloadSnapshot: { semantic: { transportDeliveryIds: countedDeliveryIds } },
   }).returning();
   return attempt;
 }
 
 type TransportAttempt = Awaited<ReturnType<typeof draftTransport>>;
 
-function reserveTransport(row: TransportAttempt, usedDeliveryIds?: string[], countedDeliveryIds?: string[]) {
+function reserveTransport(row: TransportAttempt, usedDeliveryIds: string[], countedDeliveryIds: string[]) {
   return reserveProductionEmissionsClaims(ctx, {
     removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [], usedDeliveryIds, countedDeliveryIds,
   });
 }
 
-function finalizeTransport(row: TransportAttempt, supersedePreviousId?: string) {
+function finalizeTransport(row: TransportAttempt) {
   return markSubmissionSubmitted(ctx, row.id, {
-    externalId: `fixture-${row.id}`, expectedLockedAt: row.lockedAt!, supersedePreviousId,
+    externalId: `fixture-${row.id}`, expectedLockedAt: row.lockedAt!,
     productionEmissionsClaim: { removalId: row.localEntityId, creditBatchIds: [] },
   });
 }
@@ -227,16 +227,23 @@ describe("Removal delivery transport", () => {
           const [row] = await db.select({ version: deliveries.version }).from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
           return row.version;
         };
+        await expect(reserveTransport(first, deliveryIds, [])).rejects.toMatchObject({
+          code: "conflict", message: "The deliveries counted for transport have changed. Refresh the Removal review.",
+        });
         await reserve(first);
         const reservedVersion = await deliveryVersion();
         await reserve(first);
         expect(await deliveryVersion()).toBe(reservedVersion);
-        await expect(reserve(rival)).rejects.toMatchObject({ code: "conflict" });
+        await expect(reserve(rival)).rejects.toMatchObject({
+          code: "conflict", message: "Another Removal is claiming this delivery. Refresh the review before submitting.",
+        });
         await expect(finalizeTransport(rival)).rejects.toMatchObject({ code: "conflict" });
         const [rolledBack] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, rival.id));
         expect(rolledBack.status).toBe("draft");
         await finalizeTransport(first);
-        await expect(reserve(rival)).rejects.toMatchObject({ code: "conflict" });
+        await expect(reserve(rival)).rejects.toMatchObject({
+          code: "conflict", message: "The deliveries counted for transport have changed. Refresh the Removal review.",
+        });
         const retry = await draftTransport(fixture.removalId, 2, deliveryIds);
         await reserve(retry);
         await finalizeTransport(retry);
@@ -245,64 +252,6 @@ describe("Removal delivery transport", () => {
       } finally {
         await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, other.id));
         await db.delete(certifierRemovals).where(eq(certifierRemovals.id, other.id));
-      }
-    }, "none");
-  });
-
-  it.each(["releases", "keeps"] as const)("rechecks a follow-up when the owner %s its trip", async action => {
-    await withLineageFixture(async fixture => {
-      const [owner] = await insertRemovalFixture(db, { organizationId: TEST_ORG_ID, facilityId: fixture.facilityId });
-      const used = [fixture.deliveryId];
-      try {
-        const first = await draftTransport(owner.id, 1, used);
-        await reserveTransport(first, used, used);
-        await finalizeTransport(first);
-        const followUp = await draftTransport(fixture.removalId, 1, []);
-        await reserveTransport(followUp, used, []);
-        if (action === "releases") {
-          const replacement = await draftTransport(owner.id, 2);
-          await finalizeTransport(replacement, first.id);
-          await expect(finalizeTransport(followUp)).rejects.toMatchObject({ code: "conflict" });
-          const [saved] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, followUp.id));
-          expect(saved).toMatchObject({ status: "draft", lockedAt: followUp.lockedAt, externalId: null });
-        } else {
-          await finalizeTransport(followUp);
-          const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
-          expect(delivery.transportClaimedByRemovalId).toBe(owner.id);
-        }
-      } finally {
-        await db.update(deliveries).set({ transportClaimedByRemovalId: null, transportReservedBySubmissionId: null })
-          .where(eq(deliveries.id, fixture.deliveryId));
-        await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, owner.id));
-        await db.delete(certifierRemovals).where(eq(certifierRemovals.id, owner.id));
-      }
-    }, "none");
-  });
-
-  it("releases only the delivery claims omitted by a submitted replacement", async () => {
-    await withLineageFixture(async fixture => {
-      const [secondId] = await insertOutputDeliveryFixture(db, {
-        organizationId: TEST_ORG_ID, facilityId: fixture.facilityId, orderId: fixture.orderId,
-        code: `DL-REPLACE-${crypto.randomUUID()}`, biocharProductId: fixture.productId, deliveryDate: new Date(),
-        deliveredWetMassKg: HALF_WET_KG, massDryKg: HALF_DRY_KG,
-      }, row => row.id);
-      const submit = async (version: number, countedDeliveryIds?: string[], supersedePreviousId?: string) => {
-        const attempt = await draftTransport(fixture.removalId, version, countedDeliveryIds);
-        await reserveTransport(attempt, countedDeliveryIds, countedDeliveryIds);
-        await finalizeTransport(attempt, supersedePreviousId);
-        return attempt.id;
-      };
-      const claimed = () => db.select({ id: deliveries.id }).from(deliveries)
-        .where(eq(deliveries.transportClaimedByRemovalId, fixture.removalId));
-      try {
-        const first = await submit(1, [fixture.deliveryId, secondId]);
-        expect(await claimed()).toHaveLength(2);
-        const replacement = await submit(2, [fixture.deliveryId], first);
-        expect(await claimed()).toEqual([{ id: fixture.deliveryId }]);
-        await submit(3, undefined, replacement);
-        expect(await claimed()).toEqual([]);
-      } finally {
-        await deleteOutputDeliveryFixtures(db, eq(deliveries.id, secondId));
       }
     }, "none");
   });

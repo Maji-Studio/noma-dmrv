@@ -71,7 +71,7 @@ export async function reserveProductionEmissionsClaims(
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
   const baseIds = [...new Set([...productionIds, ...(entryClaim?.memberBatchIds ?? [])])].sort();
-  const countedDeliveryIds = [...new Set(args.countedDeliveryIds)].sort();
+  const countedDeliveryIds = new Set(args.countedDeliveryIds);
   const usedDeliveryIds = args.countedDeliveryIds ? [...new Set(args.usedDeliveryIds ?? countedDeliveryIds)].sort() : [];
   if (!usedDeliveryIds.length && baseIds.length === 0 && !entryClaim?.frozenEntrySet.length) return;
 
@@ -200,11 +200,14 @@ export async function reserveProductionEmissionsClaims(
         priorReservationTransferable: canTransferProductionReservation(owner, nowMs) || isReviewedEvidencePredecessor(owner),
       })) throw entryChanged();
     }
-    if (usedDeliveries.length !== usedDeliveryIds.length || deliveryRows.length !== countedDeliveryIds.length || deliveryRows.some(delivery => {
+    if (usedDeliveries.length !== usedDeliveryIds.length || deliveryRows.length !== countedDeliveryIds.size ||
+      deliveryRows.some(delivery => !countedDeliveryIds.has(delivery.id))) {
+      throw new DomainError("conflict", "The deliveries counted for transport have changed. Refresh the Removal review.");
+    }
+    if (deliveryRows.some(delivery => {
       const owner = delivery.transportReservedBySubmissionId;
-      return !countedDeliveryIds.includes(delivery.id) ||
-        (owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
-          !isReviewedEvidencePredecessor(ownerById.get(owner)));
+      return owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
+        !isReviewedEvidencePredecessor(ownerById.get(owner));
     })) throw new DomainError("conflict", "Another Removal is claiming this delivery. Refresh the review before submitting.");
     const toReserve = deliveryRows.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
     if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {

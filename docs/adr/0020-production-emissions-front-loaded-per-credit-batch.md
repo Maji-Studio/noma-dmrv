@@ -174,10 +174,12 @@ start → latest application).
    certain instances, on a case by case basis, in agreement with Isometric.”
    Noma has no agreement to allocate a trip by applied mass.
 
-   The submission reserves its counted deliveries before registry writes and
-   stamps the claim in the submitted ledger transaction. A submitted replacement releases claims for deliveries it omits.
-   Finalization refuses a follow-up Removal if another Removal no longer claims a delivery the follow-up relies on for zero transport.
-   Removal deletion frees its claims. The evidence ledger and Removal review use the same delivery legs.
+   The submission reserves its counted deliveries before registry writes. As with
+   production, finalization stamps the sending Removal on each counted delivery
+   with an unclaimed-or-self guard. Only deletion of that Removal releases its
+   claims. A Removal that already sent zero for the trip keeps that result when
+   the owner is later deleted, just as it does for production inputs.
+   The evidence ledger and Removal review use the same delivery legs.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint
    types have no attribute mechanism, so the classification rides noma's

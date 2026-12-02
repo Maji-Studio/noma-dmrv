@@ -1,13 +1,12 @@
 import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { DomainError } from "@/lib/domain-errors";
-import { applications } from "@/db/schema/application";
 import { deliveries } from "@/db/schema/logistics";
 import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { recordActivityChange } from "./activity-events";
 import { emissionEntries } from "@/db/schema/emission-entries";
 import { readRemovalEntrySnapshot } from "@/lib/certification/removal-entry-snapshot";
-import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { certificationSubmissions } from "@/db/schema/certification";
 import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
@@ -89,23 +88,6 @@ export async function markSubmissionSubmitted(
       )).orderBy(emissionEntries.id).for("update");
       const deliveryIds = readTransportDeliveryIds(updated[0].payloadSnapshot);
       const removalId = args.productionEmissionsClaim.removalId;
-      if (deliveryIds) {
-        const slices = await tx.selectDistinct({ id: applications.deliveryId }).from(creditBatchApplications)
-          .innerJoin(applications, and(eq(applications.id, creditBatchApplications.applicationId),
-            eq(applications.organizationId, ctx.organizationId)))
-          .where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, removalId)));
-        const counted = new Set(deliveryIds);
-        // Lock used, counted and previously claimed deliveries together before stamping or releasing any.
-        const locked = await tx.select({ id: deliveries.id, owner: deliveries.transportClaimedByRemovalId }).from(deliveries)
-          .where(and(eq(deliveries.organizationId, ctx.organizationId), or(
-            inArray(deliveries.id, [...new Set([...deliveryIds, ...slices.map(slice => slice.id)])]),
-            eq(deliveries.transportClaimedByRemovalId, removalId),
-          ))).orderBy(deliveries.id).for("update");
-        const claimedElsewhere = new Set(locked.filter(row => row.owner && row.owner !== removalId).map(row => row.id));
-        if (slices.some(slice => !counted.has(slice.id) && !claimedElsewhere.has(slice.id))) {
-          throw new DomainError("conflict", DELIVERY_CLAIM_CHANGED);
-        }
-      }
       if (deliveryIds?.length) {
         const claimed = await updateDeliveryTransportClaims(ctx, tx, and(inArray(deliveries.id, deliveryIds),
           eq(deliveries.transportReservedBySubmissionId, id),
@@ -113,10 +95,6 @@ export async function markSubmissionSubmitted(
         )!, { transportClaimedByRemovalId: removalId, transportReservedBySubmissionId: null });
         if (claimed !== deliveryIds.length) throw new DomainError("conflict", DELIVERY_CLAIM_CHANGED);
       }
-      await updateDeliveryTransportClaims(ctx, tx, and(
-        eq(deliveries.transportClaimedByRemovalId, removalId),
-        deliveryIds?.length ? notInArray(deliveries.id, deliveryIds) : undefined,
-      )!, { transportClaimedByRemovalId: null });
       const stamped = await tx.update(emissionEntries).set({
         sentByRemovalId: args.productionEmissionsClaim.removalId, sendReservedBySubmissionId: null,
         version: nextVersion(emissionEntries.version), updatedAt: sql`now()`,
