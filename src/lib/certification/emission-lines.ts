@@ -113,7 +113,10 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       source: RECORD_SOURCES[contract.automaticSource],
       count: facts.automaticRecordCounts?.[contract.automaticSource] ?? 0,
       figure: automaticFigure,
-      ...(contract?.automaticSource === "safety-margin" ? { producedDryMass: facts.automaticFigures["biochar-dry-mass"] ?? null } : {}),
+      ...(contract?.automaticSource === "safety-margin" ? {
+        producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
+          ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
+      } : {}),
       ...(facts.automaticSourcesWithMissingReadings?.includes(contract.automaticSource) &&
         !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),

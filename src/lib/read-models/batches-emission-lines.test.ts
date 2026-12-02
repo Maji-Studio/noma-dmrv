@@ -168,7 +168,10 @@ it("keeps the known electricity preview when another production run lacks a read
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 50, previewedLines: 1, missing: [], incomplete: ["electricity"] });
 });
 
-it("previews applied dry mass for the safety margin and exposes produced mass", () => {
+it.each([
+  { secondDryMass: 200, produced: { magnitude: "1200", unit: "kg" } },
+  { secondDryMass: null, produced: null },
+])("previews applied dry mass for the safety margin when the second run produced $secondDryMass kg", ({ secondDryMass, produced }) => {
   const template: EntryObservation = {
     ...observation,
     definition: { groups: [
@@ -197,17 +200,18 @@ it("previews applied dry mass for the safety margin and exposes produced mass", 
     },
   };
   const automatic = batchAutomaticFigures(
-    [{ id: "partially-applied", biocharDryMassKg: 1000, dieselOperationLiters: 10 }] as Parameters<typeof batchAutomaticFigures>[0],
+    [{ id: "partially-applied", biocharDryMassKg: 1000, dieselOperationLiters: 10 },
+      { id: "second", biocharDryMassKg: secondDryMass, dieselOperationLiters: 0 }] as Parameters<typeof batchAutomaticFigures>[0],
     { feedstock: [], biochar: [], sample: [] }, undefined, [], [250, 150],
   );
 
   const lines = buildBatchEmissionLines(template, [], new Map(), {
-    ...automatic, automaticRecordCounts: { "safety-margin": 1, "run-startup-diesel": 1 },
+    ...automatic, automaticRecordCounts: { "safety-margin": 2, "run-startup-diesel": 2 },
   });
 
   const margin = lines.find((line) => line.componentId === "margin");
   assert(margin);
-  expect(margin.records?.producedDryMass).toEqual({ magnitude: "1000", unit: "kg" });
+  expect(margin.records?.producedDryMass).toEqual(produced);
   expect(margin.total).toEqual({ magnitude: "400", unit: "kg" });
   expect(co2ePreviewKg(margin, margin.total)).toBe(40);
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 60, previewedLines: 2, missing: [], incomplete: [] });

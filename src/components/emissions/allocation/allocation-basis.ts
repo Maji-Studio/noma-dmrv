@@ -19,12 +19,16 @@ export function basisSentence(record: AllocationRecord, owner: Owner, pageOwner?
       case "slice":
         return basis.kg === null ? [] : [`${formatKg(basis.kg)} of the load applied in it`];
       case "wouldClaim":
-        return owner.surface === "removal" ? [wouldBeSent(owner, pageOwner)] : [];
+        if (owner.surface !== "removal") return [];
+        if (record.group === "deliveryTransport") {
+          return [owner.key === pageOwner?.key ? "Would send the whole delivery" : `Would be sent with ${owner.label}, whole delivery`];
+        }
+        return [wouldBeSent(owner, pageOwner)];
       case "claim":
         if (record.group === "deliveryTransport") return [pageOwner && owner.key === pageOwner.key ? "Sent the whole delivery" : `Sent with ${owner.label}, whole delivery`];
         return [record.group === "manual" ? (pageOwner && owner.key === pageOwner.key ? "Sent" : `Sent with ${owner.label}`) : "Claims the production of its batch"];
       case "awaitingFirstSend":
-        return ["Goes with the first Removal sent"];
+        return ["Goes with the first Removal that sends its transport"];
       case "notYet":
         if (record.group === "feedstockTransport") return ["No completed run has drawn from it"];
         if (record.group === "deliveryTransport" && basis.kg !== null) return [`${formatKg(basis.kg)} ${owner.surface === "removal" ? "not in a Removal" : "not on a credit batch"}`];

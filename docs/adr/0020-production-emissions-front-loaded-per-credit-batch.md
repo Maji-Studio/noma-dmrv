@@ -179,6 +179,8 @@ start → latest application).
    with an unclaimed-or-self guard. Only deletion of that Removal releases its
    claims. A Removal that already sent zero for the trip keeps that result when
    the owner is later deleted, just as it does for production inputs.
+   Fresh attempts must match current claims, while an attempt with a possible or confirmed registry write reserves only its frozen counted deliveries on resume.
+   A replacement must include every delivery already claimed by its Removal or it is refused before any registry write.
    The evidence ledger and Removal review use the same delivery legs.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint

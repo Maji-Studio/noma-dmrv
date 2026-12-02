@@ -23,7 +23,7 @@ describe("basisSentence", () => {
   });
 
   it.each([
-    ["awaitingFirstSend", "Goes with the first Removal sent"],
+    ["awaitingFirstSend", "Goes with the first Removal that sends its transport"],
     ["notYet", "2,500 kg not in a Removal"],
   ] as const)("explains an unclaimed delivery (%s)", (kind, expected) => {
     const delivery = structuredClone(byId("dl-1"));
@@ -37,6 +37,13 @@ describe("basisSentence", () => {
     expect(basisSentence(draft, removal.owner)).toBe("Would be sent with RM-26-001");
     // On the page's own Removal the code is the sheet title, so it is left out.
     expect(basisSentence(draft, removal.owner, removal.owner)).toBe("Would be sent");
+  });
+
+  it("names the whole delivery while the Removal claim is pending", () => {
+    const delivery = structuredClone(byId("dl-1"));
+    delivery.removalParts = [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "wouldClaim", label: "RM-26-001", kg: null }] }];
+    expect(basisSentence(delivery, removal.owner, removal.owner)).toBe("Would send the whole delivery");
+    expect(basisSentence(delivery, removal.owner, batch.owner)).toBe("Would be sent with RM-26-001, whole delivery");
   });
 
   it("says a Removal sent the whole delivery, in the form a manual entry uses", () => {
