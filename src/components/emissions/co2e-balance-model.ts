@@ -100,7 +100,9 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     const group = groups.get(line.groupKey) ?? {
       key: line.groupKey, label: line.groupName, kg: 0, incomplete: false, ...NO_FLOOR_REASONS, lines: [], notInPreview: [],
     };
-    const reasons = incomplete ? co2eFloorReasons(line) : NO_FLOOR_REASONS;
+    // A component left out of the preview still says when a manual entry waits on the operator; its other reasons are the gap's own.
+    const floor = incomplete || kg === null ? co2eFloorReasons(line) : NO_FLOOR_REASONS;
+    const reasons = incomplete ? floor : { ...NO_FLOOR_REASONS, awaitingConfirmation: floor.awaitingConfirmation, needsReentry: floor.needsReentry };
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
     group.missingReading ||= reasons.missingReading;
@@ -250,6 +252,23 @@ function previewGap(line: EmissionLine): "missingReading" | "conversion" | "unre
   return "noPreview";
 }
 
+const isManualOnlyGap = (step: Co2eLineStep) => (step.awaitingConfirmation || step.needsReentry) && previewGap(step.line) === "noPreview";
+
+/** Lines left out of the preview whose only stated reason is a manual entry awaiting confirmation or re-entry. */
+function manualOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
+  return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isManualOnlyGap).length, 0);
+}
+
+/** The manual-entry reasons, in the sentence's "N components have ..." form; each count adds one phrase. */
+function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "awaitingConfirmationCount" | "needsReentryCount">): void {
+  for (const [count, entry] of [
+    [balance.awaitingConfirmationCount, ["a manual entry", "manual entries", "awaiting confirmation"]],
+    [balance.needsReentryCount, ["a manual entry", "manual entries", "that must be entered again"]],
+  ] as const) {
+    if (count) reasons.push(`${componentsHave(count, { first: reasons.length === 0 })} ${count === 1 ? entry[0] : entry[1]} ${entry[2]}`);
+  }
+}
+
 function noPreviewSentence(balance: Co2eBalance): string {
   let missingReadings = 0;
   let conversionGaps = 0;
@@ -262,7 +281,7 @@ function noPreviewSentence(balance: Co2eBalance): string {
       if (gap === "unresolvedSource") unresolvedSources++;
     }
   }
-  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSources;
+  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSources - manualOnlyGapCount(balance);
   const reasons: string[] = [];
   if (missingReadings) reasons.push(`${componentsHave(missingReadings)} records without a reading`);
   if (conversionGaps) {
@@ -270,6 +289,7 @@ function noPreviewSentence(balance: Co2eBalance): string {
     reasons.push(`${components} cannot be converted`);
   }
   if (otherGaps) reasons.push(`${componentsHave(otherGaps, { first: reasons.length === 0 })} no preview`);
+  pushManualEntryReasons(reasons, balance);
   return [
     reasons.length ? `${reasons.join(" and ")}.` : null,
     unresolvedSources === 1 ? UNRESOLVED_SOURCE_REASON : null,
@@ -283,17 +303,12 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
+  const noPreview = balance.notInPreviewCount - manualOnlyGapCount(balance);
   const reasons = [
-    balance.notInPreviewCount ? `${componentsHave(balance.notInPreviewCount)} no preview` : null,
-    balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: balance.notInPreviewCount === 0 })} records without a reading` : null,
-    balance.awaitingConfirmationCount
-      ? `${componentsHave(balance.awaitingConfirmationCount, { first: balance.notInPreviewCount === 0 && balance.missingReadingCount === 0 })} ${balance.awaitingConfirmationCount === 1 ? "a manual entry" : "manual entries"} awaiting confirmation`
-      : null,
+    noPreview > 0 ? `${componentsHave(noPreview)} no preview` : null,
+    balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: noPreview === 0 })} records without a reading` : null,
   ].filter((reason) => reason !== null);
-  if (balance.needsReentryCount) {
-    const count = balance.needsReentryCount;
-    reasons.push(`${componentsHave(count, { first: reasons.length === 0 })} ${count === 1 ? "a manual entry" : "manual entries"} that must be entered again`);
-  }
+  pushManualEntryReasons(reasons, balance);
   if (balance.unresolvedSourceCount) {
     const count = balance.unresolvedSourceCount;
     reasons.push(count === 1
@@ -308,6 +323,15 @@ export function balanceSentence(balance: Co2eBalance): string | null {
 
 /** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */
 export function notInPreviewReason(line: EmissionLine): string | null {
+  const { awaitingConfirmation, needsReentry } = co2eFloorReasons(line);
+  return [
+    gapReason(line),
+    awaitingConfirmation && "A manual entry awaits confirmation.",
+    needsReentry && "A manual entry must be entered again.",
+  ].filter(Boolean).join(" ") || null;
+}
+
+function gapReason(line: EmissionLine): string | null {
   if (line.contract?.automaticSource === "safety-margin") {
     return "The tab shows the produced dry mass, but Isometric applies the factor to the applied mass.";
   }

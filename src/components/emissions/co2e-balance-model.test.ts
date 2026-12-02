@@ -238,7 +238,13 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(buildCo2eBalance([missingReading, incompatibleReading, direct], stored)))
       .toBe("One component has records without a reading and 2 components cannot be converted.");
     const awaiting = makeLine({ ...empty, state: "needsReview", entries: [makeEntry({ counts: false })] });
-    expect(balanceSentence(buildCo2eBalance([awaiting], stored))).toBe("One component has no preview.");
+    const manualOnly = buildCo2eBalance([awaiting], stored);
+    expect(balanceSentence(manualOnly)).toBe("One component has a manual entry awaiting confirmation.");
+    expect(manualOnly.groups[0].notInPreview[0]).toMatchObject({ awaitingConfirmation: true, kg: null });
+    expect(notInPreviewReason(awaiting)).toBe("A manual entry awaits confirmation.");
+    // With another previewed line the headline names the reason once, in place of "no preview".
+    expect(balanceSentence(buildCo2eBalance([power, awaiting], { tonnes: 4, gap: null })))
+      .toMatch(/\.\ One component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
   });
 
   it("has no net without a stored figure or without activity", () => {
