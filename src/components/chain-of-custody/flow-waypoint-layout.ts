@@ -1,9 +1,10 @@
 /**
  * Flow chart layout with storage bins as waypoints (Kenji's pick B,
  * 2026-12-02). The record columns are laid out exactly as without bins
- * (`layoutFlow` over `collapseStorageBins`), moved apart by
- * `FLOW_WAYPOINT_STRETCH`, and each bin sits in the gap after the records
- * that filled it, at the mean height of its neighbours. Chips are then placed
+ * (`layoutFlow` over `collapseStorageBins`): same pitch, same positions, same
+ * fitted scale. Each bin sits in the middle of the gap after the records that
+ * filled it, at the mean height of its neighbours, moved off any row its
+ * links must cross so they never run through a record. Chips are then placed
  * so none covers a record, a waypoint or another chip. Pure, so it is unit
  * tested without a canvas; a lineage with no bin never comes here
  * (`chain-flow-graph.tsx` keeps `layoutFlow` and `placeEdgeLabels` for it).
@@ -15,17 +16,17 @@ import {
   FLOW_COLUMN_PITCH,
   FLOW_NODE_BOX_WIDTH,
   FLOW_NODE_SIZE,
+  FLOW_ROW_PITCH,
   FLOW_WAYPOINT_BOX_HEIGHT,
   FLOW_WAYPOINT_BOX_WIDTH,
   FLOW_WAYPOINT_PITCH,
   FLOW_WAYPOINT_SIZE,
-  FLOW_WAYPOINT_STRETCH,
   FLOW_WAYPOINT_TAGGED_BOX_HEIGHT,
 } from "./chain-constants";
 import { computeEdgeShareLabels, mergeEdgeMass, type ChainEdgeBuildData } from "./chain-edge-mass";
 import { collapseStorageBins } from "./chain-graph-bins";
 import type { ChainNodeData, FlowGroupNodeData } from "./chain-node";
-import { curvePointAtX, LABEL_PART_SEPARATOR, labelHeight } from "./flow-edge-geometry";
+import { edgePointAtX, LABEL_PART_SEPARATOR, labelHeight, type EdgeBend } from "./flow-edge-geometry";
 import { layoutFlow, type FlowLayout, type FlowLayoutOptions } from "./flow-layout";
 
 /** The node type a waypoint renders as (`BinWaypointNode`). */
@@ -47,6 +48,14 @@ const RECORD_HALF = FLOW_NODE_SIZE / 2;
 const WAYPOINT_HALF = FLOW_WAYPOINT_SIZE / 2;
 /** Column centres closer than this are the same column. */
 const SAME_X_TOLERANCE = 1;
+/** Half the band a link's lane keeps clear of a skipped column's records: half the lit stroke plus spacing. */
+const LANE_CLEARANCE = CHIP_SPACING + 2;
+/**
+ * A chip further than this from its own line reads as another link's: half a
+ * row pitch plus half a mark. Past it, a link into a waypoint whose links out
+ * already carry a chip gives up its chip (one chip per hop in a crowded gap).
+ */
+const MAX_CHIP_SHIFT = FLOW_ROW_PITCH / 2 + FLOW_NODE_SIZE / 2;
 
 export interface Point {
   x: number;
@@ -70,6 +79,12 @@ export interface WaypointLayout extends FlowLayout {
   obstacles: Rect[];
   /** Centres of the record columns, left to right. */
   columnXs: number[];
+}
+
+/** Record columns crossed strictly between two x positions. */
+function crossedColumns(columnXs: number[], fromX: number, toX: number): number[] {
+  const [low, high] = fromX < toX ? [fromX, toX] : [toX, fromX];
+  return columnXs.filter((x) => x > low + SAME_X_TOLERANCE && x < high - SAME_X_TOLERANCE);
 }
 
 /** Whether a bin record carries the Uncarbonized tag. */
@@ -98,9 +113,9 @@ interface WantedWaypoint {
   height: number;
 }
 
-/** Each bin half a stretched pitch after its upstream records (or before its downstream ones). */
+/** Each bin in the middle of the gap after its upstream records (or before its downstream ones). */
 function wantedWaypoints(binNodes: Node[], edges: Edge[], centres: Map<string, Point>): WantedWaypoint[] {
-  const half = (FLOW_COLUMN_PITCH * FLOW_WAYPOINT_STRETCH) / 2;
+  const half = FLOW_COLUMN_PITCH / 2;
   return binNodes.flatMap((bin) => {
     const upstream = edges.filter((graphEdge) => graphEdge.target === bin.id).flatMap((graphEdge) => centres.get(graphEdge.source) ?? []);
     const downstream = edges.filter((graphEdge) => graphEdge.source === bin.id).flatMap((graphEdge) => centres.get(graphEdge.target) ?? []);
@@ -130,6 +145,50 @@ function packGap(gap: WantedWaypoint[]): number[] {
   return ys.map((y) => y + shift);
 }
 
+/**
+ * The height nearest `y` at which a waypoint's lane crosses the given columns
+ * clear of their records and labels, so a link that skips a column (a product
+ * bin's link to a delivery past the orders) never runs through a record.
+ */
+function clearLane(y: number, crossed: number[], columnObstacles: Map<number, Rect[]>): number {
+  const blocking = crossed.flatMap((x) => columnObstacles.get(x) ?? []);
+  const blocks = (candidate: number) =>
+    blocking.some((rect) => candidate + LANE_CLEARANCE > rect.top && candidate - LANE_CLEARANCE < rect.bottom);
+  const candidates = [y, ...blocking.flatMap((rect) => [rect.top - LANE_CLEARANCE, rect.bottom + LANE_CLEARANCE])]
+    .sort((left, right) => Math.abs(left - y) - Math.abs(right - y) || left - right);
+  return candidates.find((candidate) => !blocks(candidate)) ?? y;
+}
+
+/** The columns each waypoint's links skip, to keep its lane clear of. */
+function laneColumns(binId: string, x: number, edges: Edge[], centres: Map<string, Point>, columnXs: number[]): number[] {
+  return edges.flatMap((graphEdge) => {
+    const otherId = graphEdge.source === binId ? graphEdge.target : graphEdge.target === binId ? graphEdge.source : null;
+    const other = otherId ? centres.get(otherId) : undefined;
+    return other ? crossedColumns(columnXs, x, other.x) : [];
+  });
+}
+
+/**
+ * A link between a waypoint and a record that skips a column runs level on
+ * the waypoint's (cleared) lane past the skipped columns and bends in the gap
+ * next to the record.
+ */
+function bendOf(graphEdge: Edge, centres: Map<string, Point>, markHalf: Map<string, number>, columnXs: number[]): EdgeBend | null {
+  const source = centres.get(graphEdge.source);
+  const target = centres.get(graphEdge.target);
+  if (!source || !target) return null;
+  const crossed = crossedColumns(columnXs, source.x, target.x);
+  if (crossed.length === 0) return null;
+  const boxHalf = FLOW_NODE_BOX_WIDTH / 2;
+  if (isStorageBinNodeId(graphEdge.source)) {
+    return { fromX: crossed[crossed.length - 1]! + boxHalf, toX: target.x - (markHalf.get(graphEdge.target) ?? RECORD_HALF) };
+  }
+  if (isStorageBinNodeId(graphEdge.target)) {
+    return { fromX: source.x + (markHalf.get(graphEdge.source) ?? RECORD_HALF), toX: crossed[0]! - boxHalf };
+  }
+  return null;
+}
+
 function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => string): { edges: Edge[]; merged: boolean } {
   const groups = new Map<string, Edge[]>();
   for (const graphEdge of edges) {
@@ -152,8 +211,8 @@ function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => string):
 }
 
 /**
- * Lays out a graph that holds storage bins: record columns as without bins,
- * stretched, and every bin as a waypoint in a gap. Every edge is drawn: hops
+ * Lays out a graph that holds storage bins: record columns exactly as without
+ * bins, and every bin as a waypoint in a gap. Every edge is drawn: hops
  * through a bin run record to waypoint to record.
  */
 export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: FlowLayoutOptions): WaypointLayout {
@@ -164,13 +223,13 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
   const obstacles: Rect[] = [];
   const columnXs: number[] = [];
 
-  const stretched = base.nodes.map((node) => {
+  const columnObstacles = new Map<number, Rect[]>();
+  for (const node of base.nodes) {
     const width = node.width ?? 0;
-    const centreX = (node.position.x + width / 2) * FLOW_WAYPOINT_STRETCH;
-    const moved = { ...node, position: { ...node.position, x: centreX - width / 2 } };
+    const centreX = node.position.x + width / 2;
     if (node.type === "flowColumn") {
       columnXs.push(centreX);
-      return moved;
+      continue;
     }
     const centre = { x: centreX, y: node.position.y + FLOW_NODE_SIZE / 2 };
     centres.set(node.id, centre);
@@ -178,11 +237,16 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
     const text = node.type === "flowGroup"
       ? (node.data as unknown as FlowGroupNodeData).title
       : (node.data as unknown as ChainNodeData).shortCode;
-    obstacles.push(markRect(centre, RECORD_HALF));
-    obstacles.push(labelRect(centreX, node.position.y + FLOW_NODE_SIZE + RECORD_LABEL_GAP, text, FLOW_NODE_BOX_WIDTH));
-    return moved;
-  });
+    const rects = [
+      markRect(centre, RECORD_HALF),
+      labelRect(centreX, node.position.y + FLOW_NODE_SIZE + RECORD_LABEL_GAP, text, FLOW_NODE_BOX_WIDTH),
+    ];
+    obstacles.push(...rects);
+    const key = Math.round(centreX);
+    columnObstacles.set(key, [...(columnObstacles.get(key) ?? []), ...rects]);
+  }
   columnXs.sort((left, right) => left - right);
+  const columnKeyed = columnXs.map((x) => Math.round(x));
 
   const { edges: displayEdges, merged } = mergeParallelEdges(edges, base.displayIdOf);
   if (merged) computeEdgeShareLabels(displayEdges);
@@ -190,6 +254,7 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
   const binNodes = nodes.filter((node) => isStorageBinNodeId(node.id));
   const byGap = new Map<number, WantedWaypoint[]>();
   for (const entry of wantedWaypoints(binNodes, displayEdges, centres)) {
+    entry.y = clearLane(entry.y, laneColumns(entry.node.id, entry.x, displayEdges, centres, columnKeyed), columnObstacles);
     const key = Math.round(entry.x);
     byGap.set(key, [...(byGap.get(key) ?? []), entry]);
   }
@@ -197,7 +262,8 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
   for (const gap of byGap.values()) {
     const ys = packGap(gap);
     gap.forEach((entry, index) => {
-      const centre = { x: entry.x, y: ys[index]! };
+      const y = clearLane(ys[index]!, laneColumns(entry.node.id, entry.x, displayEdges, centres, columnKeyed), columnObstacles);
+      const centre = { x: entry.x, y };
       const data = entry.node.data as unknown as ChainNodeData;
       const tagged = isUncarbonizedBin(data);
       centres.set(entry.node.id, centre);
@@ -220,10 +286,15 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
     });
   }
 
+  const routed = displayEdges.map((graphEdge) => {
+    const bend = bendOf(graphEdge, centres, markHalf, columnXs);
+    return bend ? { ...graphEdge, data: { ...(graphEdge.data as ChainEdgeBuildData), bend } } : graphEdge;
+  });
+
   return {
-    nodes: [...stretched, ...waypoints],
+    nodes: [...base.nodes, ...waypoints],
     // A bin with no placed neighbour (none in practice) draws no dangling edge.
-    edges: displayEdges.filter((graphEdge) => centres.has(graphEdge.source) && centres.has(graphEdge.target)),
+    edges: routed.filter((graphEdge) => centres.has(graphEdge.source) && centres.has(graphEdge.target)),
     displayIdOf: base.displayIdOf,
     centres,
     markHalf,
@@ -260,58 +331,82 @@ function grow(rect: Rect, by: number): Rect {
 }
 
 /**
- * Where a chip's centre wants to be along x. Within one gap it sits in the
- * middle of the free run between its two marks (a waypoint's side counts its
- * label). An edge that crosses a column keeps the column rule of
- * `placeEdgeLabels`: a fan out of one mark labels each branch in the gap
- * before its target, any other edge in the gap after its source, so a chip
- * never sits on a column.
+ * Where a chip's centre wants to be along x. A link bent past a skipped
+ * column carries its chip in the middle of its bend. Within one gap a chip
+ * sits in the middle of the run between its two marks. Any other link that
+ * crosses a column keeps the column rule of `placeEdgeLabels`: a fan out of
+ * one mark labels each branch in the gap before its target, any other link in
+ * the gap after its source, so a chip never sits on a column.
  */
-function chipAnchorX(chip: WaypointChip, layout: WaypointLayout, fanOut: boolean): number {
+function chipAnchorX(chip: WaypointChip, layout: WaypointLayout, fanOut: boolean, bend: EdgeBend | undefined): number {
+  if (bend) return (bend.fromX + bend.toX) / 2;
   const source = layout.centres.get(chip.source)!;
   const target = layout.centres.get(chip.target)!;
-  const side = (id: string) => (isStorageBinNodeId(id) ? FLOW_WAYPOINT_BOX_WIDTH / 2 : layout.markHalf.get(id) ?? RECORD_HALF);
-  const crossed = layout.columnXs.filter(
-    (x) => x > source.x + SAME_X_TOLERANCE && x < target.x - SAME_X_TOLERANCE,
-  );
+  const side = (id: string) => layout.markHalf.get(id) ?? RECORD_HALF;
+  const crossed = crossedColumns(layout.columnXs, source.x, target.x);
   if (crossed.length === 0) return (source.x + side(chip.source) + target.x - side(chip.target)) / 2;
   if (fanOut) return (crossed[crossed.length - 1]! + RECORD_HALF + target.x - side(chip.target)) / 2;
   return (source.x + side(chip.source) + crossed[0]! - RECORD_HALF) / 2;
 }
 
+interface WantedChip {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  /** The waypoint this link runs into, if any. */
+  into: string | null;
+}
+
 /**
  * Chip centres for the lit edges of a waypoint layout. Each chip starts on
- * its own curve at its anchor x; then, top to bottom, it takes the nearest
- * height where it covers no mark, no label and no chip already placed.
+ * its own line at its anchor x and, top to bottom, takes the nearest height
+ * where it covers no mark, no label and no chip already placed. Links into a
+ * waypoint go last: where a gap cannot hold a waypoint, its name and a chip
+ * each side within `MAX_CHIP_SHIFT` of their lines, the link in gives up its
+ * chip and the hop keeps one, on the waypoint's way out. A chip that is the
+ * only one for its waypoint is always placed.
  */
 export function placeWaypointChips(chips: WaypointChip[], layout: WaypointLayout): Map<string, Point> {
   const outDegree = new Map<string, number>();
   for (const chip of chips) outDegree.set(chip.source, (outDegree.get(chip.source) ?? 0) + 1);
-  const wanted = chips.flatMap((chip) => {
+  const bendOfEdge = new Map(layout.edges.map((graphEdge) => [graphEdge.id, (graphEdge.data as { bend?: EdgeBend } | undefined)?.bend]));
+  const wanted: WantedChip[] = chips.flatMap((chip) => {
     const source = layout.centres.get(chip.source);
     const target = layout.centres.get(chip.target);
     if (!source || !target) return [];
-    const x = chipAnchorX(chip, layout, (outDegree.get(chip.source) ?? 0) > 1);
+    const bend = bendOfEdge.get(chip.id);
+    const x = chipAnchorX(chip, layout, (outDegree.get(chip.source) ?? 0) > 1, bend);
     const sourceX = source.x + (layout.markHalf.get(chip.source) ?? RECORD_HALF);
     const targetX = target.x - (layout.markHalf.get(chip.target) ?? RECORD_HALF);
-    const y = curvePointAtX(sourceX, source.y, targetX, target.y, x).y;
-    return [{ id: chip.id, text: chip.text, x, y, width: chipWidth(chip.text), height: labelHeight(chip.text) }];
+    const y = edgePointAtX(sourceX, source.y, targetX, target.y, x, bend).y;
+    return [{ id: chip.id, text: chip.text, x, y, width: chipWidth(chip.text), into: isStorageBinNodeId(chip.target) ? chip.target : null }];
   });
-  wanted.sort((left, right) => left.y - right.y || left.x - right.x || left.id.localeCompare(right.id));
+  const topDown = (left: WantedChip, right: WantedChip) => left.y - right.y || left.x - right.x || left.id.localeCompare(right.id);
+  const ordered = [
+    ...wanted.filter((chip) => chip.into === null).sort(topDown),
+    ...wanted.filter((chip) => chip.into !== null).sort(topDown),
+  ];
 
   const taken = layout.obstacles.map((rect) => grow(rect, CHIP_SPACING));
   const placed = new Map<string, Point>();
-  for (const chip of wanted) {
+  const labelledOut = new Set<string>();
+  for (const chip of ordered) {
     const rectAt = (y: number): Rect => chipRect({ x: chip.x, y }, chip.text);
     const inColumn = taken.filter((rect) => rect.left < chip.x + chip.width / 2 && chip.x - chip.width / 2 < rect.right);
+    const height = labelHeight(chip.text);
     const candidates = [
       chip.y,
-      ...inColumn.flatMap((rect) => [rect.top - chip.height / 2, rect.bottom + chip.height / 2]),
+      ...inColumn.flatMap((rect) => [rect.top - height / 2, rect.bottom + height / 2]),
     ].sort((left, right) => Math.abs(left - chip.y) - Math.abs(right - chip.y) || left - right);
     // The spot under the lowest box is always free, so a candidate always fits.
     const y = candidates.find((candidate) => !inColumn.some((rect) => overlaps(rect, rectAt(candidate))))!;
+    if (chip.into && Math.abs(y - chip.y) > MAX_CHIP_SHIFT && labelledOut.has(chip.into)) continue;
     placed.set(chip.id, { x: chip.x, y });
     taken.push(grow(rectAt(y), CHIP_SPACING));
+    const source = chips.find((candidate) => candidate.id === chip.id)!.source;
+    if (isStorageBinNodeId(source)) labelledOut.add(source);
   }
   return placed;
 }

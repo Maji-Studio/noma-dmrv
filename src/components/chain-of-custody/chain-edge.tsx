@@ -3,7 +3,7 @@
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from "@xyflow/react";
 import { FLOW_INFERRED_DASHARRAY } from "./chain-constants";
 import type { ChainEdgeBuildData } from "./chain-edge-mass";
-import { flowEdgePath, LABEL_PART_SEPARATOR } from "./flow-edge-geometry";
+import { flowEdgePath, LABEL_PART_SEPARATOR, type EdgeBend } from "./flow-edge-geometry";
 
 /** Per-edge flags: build-time flow data + render-time lighting and label mode. */
 export interface ChainEdgeData extends Partial<ChainEdgeBuildData> {
@@ -18,6 +18,8 @@ export interface ChainEdgeData extends Partial<ChainEdgeBuildData> {
   labelText?: string | null;
   labelX?: number;
   labelY?: number;
+  /** An edge from or to a waypoint that skips a column bends in a gap (flow-waypoint-layout.ts). */
+  bend?: EdgeBend;
   [key: string]: unknown;
 }
 
@@ -34,7 +36,6 @@ const DIMMED_OPACITY = 0.12;
  * record's lineage) carries the mass label, in kg or % per the toggle.
  */
 export function ChainEdge({ id, sourceX, sourceY, targetX, targetY, data }: EdgeProps) {
-  const path = flowEdgePath(sourceX, sourceY, targetX, targetY);
   const {
     variant = "flow",
     inferred,
@@ -43,7 +44,9 @@ export function ChainEdge({ id, sourceX, sourceY, targetX, targetY, data }: Edge
     labelText,
     labelX,
     labelY,
+    bend,
   } = (data ?? {}) as ChainEdgeData;
+  const path = flowEdgePath(sourceX, sourceY, targetX, targetY, bend);
   const isEquipment = variant === "equipment";
 
   return (

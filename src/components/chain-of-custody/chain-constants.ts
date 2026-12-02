@@ -53,12 +53,11 @@ export const FLOW_NARROW_INSET_PX = 16;
 
 /**
  * Storage bins on the Flow chart are waypoints on the links, in the column
- * gaps (Kenji's pick B, 2026-12-02). With any bin on the chart the columns
- * move apart by this factor, so a gap holds a waypoint with a chip each side.
+ * gaps (Kenji's pick B, 2026-12-02). Columns keep their pitch: the waypoint's
+ * hit box fills the gap between two record boxes, and 48px tall keeps a 44px
+ * target at the phone's zoom of 1.
  */
-export const FLOW_WAYPOINT_STRETCH = 1.6;
-/** The waypoint's hit box: 48px tall keeps a 44px target at the phone's zoom of 1. */
-export const FLOW_WAYPOINT_BOX_WIDTH = 104;
+export const FLOW_WAYPOINT_BOX_WIDTH = FLOW_COLUMN_PITCH - FLOW_NODE_BOX_WIDTH;
 export const FLOW_WAYPOINT_BOX_HEIGHT = 48;
 /** An Uncarbonized bin carries the word on a second line under its name. */
 export const FLOW_WAYPOINT_TAGGED_BOX_HEIGHT = 60;

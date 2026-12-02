@@ -208,18 +208,23 @@ fit controls. Geometry, columns and the group threshold live in
   edge), and a merged edge keeps the rule when every member has it, so a
   grouped intakes link reads "6,000 kg", never a missing dry figure.
 - **Bins are waypoints, not columns** (Kenji's pick B, 2026-12-02;
-  `flow-waypoint-layout.ts`): with any bin on the chart, the record columns
-  are laid out exactly as without bins (`layoutFlow` over
-  `collapseStorageBins`) and moved apart by `FLOW_WAYPOINT_STRETCH`; each bin
-  is a small open circle in its type's accent and icon (the Storage bins
-  board's `BIN_TYPE_META`) with its name under it, in the gap after the
+  `flow-waypoint-layout.ts`): the record columns keep the pitch, positions and
+  fitted scale of the same lineage without bins (`layoutFlow` over
+  `collapseStorageBins`); bins never widen the chart. Each bin is a small open
+  circle in its type's accent and icon (the Storage bins board's
+  `BIN_TYPE_META`) with its name under it, in the middle of the gap after the
   records that filled it, at the mean height of its neighbours. Waypoints
   sharing a gap stay `FLOW_WAYPOINT_PITCH` apart. Every hop through a bin is
-  drawn record to waypoint to record. An Uncarbonized bin carries the word
-  "Uncarbonized" under its name, so the chart needs no legend for it. The
-  waypoint's node box (104 by 48) is its 44px touch target at the phone's
-  zoom of 1. A lineage with no bin is laid out and labelled exactly as before
-  (`layoutFlow`, `placeEdgeLabels`).
+  drawn record to waypoint to record. A link between a waypoint and a record
+  that skips a column (a product bin's link to a delivery, past the orders)
+  runs level on the waypoint's lane, which is moved clear of the skipped
+  column's records and labels, and bends in the gap next to the record
+  (`bend` on the edge), so it never runs through a record. An Uncarbonized bin
+  carries the word "Uncarbonized" under its name, so the chart needs no legend
+  for it. The waypoint's node box (the 96px gap between two record boxes, 48
+  tall) is its 44px touch target at the phone's zoom of 1. A lineage with no
+  bin is laid out and labelled exactly as before (`layoutFlow`,
+  `placeEdgeLabels`).
 - **Groups**: a column with more than `FLOW_GROUP_THRESHOLD` records collapses
   into one stacked node ("34 feedstocks"); parallel edges into it merge. Wet
   and dry kg sum independently, each only when every member has it; the share
@@ -253,11 +258,15 @@ fit controls. Geometry, columns and the group threshold live in
   branch in the gap before its target, any other edge in the gap after its
   source, and chips left sharing a gap are pushed apart
   (`placeEdgeLabels`, `flow-edge-geometry.ts`). With waypoints,
-  `placeWaypointChips` keeps the same column rule for an edge that crosses a
-  column, puts a chip on an edge within one gap in the middle of the free run
-  between its two marks, then moves each chip, top to bottom, to the nearest
-  height where it covers no record, waypoint, label or other chip. Per-step
-  CO₂e is never shown (ADR 0018).
+  `placeWaypointChips` puts a bent link's chip in the middle of its bend,
+  keeps the same column rule for any other edge that crosses a column, puts a
+  chip on an edge within one gap in the middle of the run between its two
+  marks, then moves each chip, top to bottom, to the nearest height where it
+  covers no record, waypoint, label or other chip. Links into a waypoint go
+  last: where the gap cannot hold a waypoint, its name and a chip each side
+  near their lines (`MAX_CHIP_SHIFT`), the link in drops its chip and the hop
+  keeps one, on the waypoint's way out. Per-step CO₂e is never shown
+  (ADR 0018).
 - Product-to-delivery edges show the selected applications' allocated shares.
   An edge only a roll-forward reaches shows the member runs' net shipped share
   instead. Branch % is computed within one mass basis (applied vs recorded); a
@@ -280,7 +289,7 @@ fit controls. Geometry, columns and the group threshold live in
   the kind, the status (and "Uncarbonized" for such a bin), the record's code
   (a bin's name, its code under it), the date. Body: the key figure first,
   wet then dry (the first wet and dry pair in the record's rows; an intake's
-  wet allocation; an order's wet quantity); for a bin "Stock now", wet then
+  wet drawn into runs; an order's wet quantity); for a bin "Stock now", wet then
   dry biochar, with an (i) saying it is today's stock (an unreadable figure
   takes the missing-value token), then "In this lineage" with put in /
   applied / drawn / shipped as separate rows, never summed. Then "Came from"
@@ -288,7 +297,12 @@ fit controls. Geometry, columns and the group threshold live in
   moved (a link out of a bin names its basis: "Applied 90 kg dry", "Drawn
   100 kg wet · 90 kg dry", "Shipped"; the feedstock lane is wet only; the
   reactor reads "Reactor used"); a row moves the focus and the sheet to that
-  record, first three then "Show all N". Then the rows left as Details.
+  record, first three then "Show all N". Then the rows left as Details, each
+  fact once: a row repeating the title, or a mass that "Came from" or "Went
+  to" already totals, is left out. Masses state their basis, wet first: a
+  run's "Feedstock in" is its recorded wet draws (or its intakes' wet
+  allocations) and its derived dry feedstock; "Applied from this run" and
+  "Applied from this product" are the lineage's applied shares.
   Footer: actions, then Close: "Trace rollback" (primary) for an application
   in the batch roll-up only, "View full record" for every record with a
   routed page, in batch and application context alike (the graph keeps every

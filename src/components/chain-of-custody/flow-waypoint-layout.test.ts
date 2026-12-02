@@ -4,10 +4,10 @@ import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { BIN_NODE, BINS, binLineage, binRollForward } from "@/lib/chain-of-custody/bin-test-fixtures";
 import { flowEdgeId } from "@/lib/chain-of-custody/lineage-mass-totals";
 import type { ChainStorageBinLineage } from "@/data-access/chain-of-custody";
-import { FLOW_GROUP_THRESHOLD, FLOW_WAYPOINT_STRETCH, LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
+import { FLOW_GROUP_THRESHOLD, FLOW_NODE_SIZE, LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import type { ChainEdgeBuildData } from "./chain-edge-mass";
-import { collapseStorageBins } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
+import { edgePointAtX, type EdgeBend } from "./flow-edge-geometry";
 import { layoutFlow } from "./flow-layout";
 import {
   chipRect,
@@ -17,7 +17,7 @@ import {
   WAYPOINT_NODE_TYPE,
   type WaypointChip,
 } from "./flow-waypoint-layout";
-import { useBatchChainGraph } from "./use-chain-graph";
+import { useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
 const options = { expandedKinds: new Set<LineageNodeKind>() };
 const PAIR = "Wet: 1,000 kg · Dry: 900 kg";
@@ -68,12 +68,13 @@ function crowdedGap(tagged: number[] = []) {
   return { nodes, edges };
 }
 
-function allChips(edges: Edge[]): WaypointChip[] {
+/** A chip for every edge: its own label, or a wet and dry pair where the link has none. */
+function allChips(edges: Edge[], fallback = PAIR): WaypointChip[] {
   return edges.map((graphEdge) => ({
     id: graphEdge.id,
     source: graphEdge.source,
     target: graphEdge.target,
-    text: (graphEdge.data as ChainEdgeBuildData).kgLabel!,
+    text: (graphEdge.data as ChainEdgeBuildData).kgLabel ?? fallback,
   }));
 }
 
@@ -87,15 +88,20 @@ describe("layoutFlowWithWaypoints", () => {
     timeZone: UNKNOWN_FACILITY_TIMEZONE,
   });
 
-  it("keeps the record columns of the bin-free chart, moved apart, and gives bins no column", () => {
+  it("places every record exactly where the same lineage without bins puts it, and gives bins no column", () => {
     const layout = layoutFlowWithWaypoints(batch.nodes, batch.edges, options);
-    const records = collapseStorageBins(batch.nodes, batch.edges);
-    const plain = layoutFlow(records.nodes, records.edges, options);
+    const withoutBins = useBatchChainGraph(
+      [binLineage(1, undefined, { bins: [] }), binLineage(2, { wet: 80, dry: 60 }, { bins: [] })],
+      [{ ...binRollForward(), bins: [] }],
+      { timeZone: UNKNOWN_FACILITY_TIMEZONE },
+    );
+    expect(withoutBins.nodes.some((node) => node.id.startsWith("storage-bin:"))).toBe(false);
+    const plain = layoutFlow(withoutBins.nodes, withoutBins.edges, options);
+    expect(plain.nodes.length).toBeGreaterThan(0);
     for (const node of plain.nodes) {
       const placed = layout.nodes.find((candidate) => candidate.id === node.id)!;
-      const width = node.width ?? 0;
-      expect(placed.position.x + width / 2).toBeCloseTo((node.position.x + width / 2) * FLOW_WAYPOINT_STRETCH);
-      expect(placed.position.y).toBe(node.position.y);
+      expect(placed.position).toEqual(node.position);
+      expect([placed.width, placed.height]).toEqual([node.width, node.height]);
     }
     expect(layout.nodes.some((node) => node.id.startsWith("column:") && node.id.endsWith("Bin"))).toBe(false);
   });
@@ -113,8 +119,8 @@ describe("layoutFlowWithWaypoints", () => {
     for (const [bin, before, after] of gaps) {
       expect(x(bin)).toBeGreaterThan(columnX(layout.nodes, before));
       expect(x(bin)).toBeLessThan(columnX(layout.nodes, after));
-      // In a gap, never on a column.
-      for (const column of layout.columnXs) expect(Math.abs(x(bin) - column)).toBeGreaterThan(100);
+      // In the middle of a gap, never on a column.
+      for (const column of layout.columnXs) expect(Math.abs(x(bin) - column)).toBeGreaterThanOrEqual(104);
     }
     // Every edge through a bin is drawn: record to waypoint to record.
     expect(layout.edges.map((graphEdge) => graphEdge.id)).toContain(`${BIN_NODE.biochar}->biochar-product:product-3`);
@@ -140,14 +146,16 @@ describe("layoutFlowWithWaypoints", () => {
 
     const chips = allChips(layout.edges);
     const placed = placeWaypointChips(chips, layout);
-    expect(placed.size).toBe(chips.length);
-    const rects = chips.map((chip) => chipRect(placed.get(chip.id)!, chip.text));
+    // A gap too tight for a chip each side keeps one per hop: every link out of a bin.
+    for (const chip of chips.filter((candidate) => candidate.source.startsWith("storage-bin:"))) expect(placed.has(chip.id)).toBe(true);
+    const shown = chips.filter((chip) => placed.has(chip.id));
+    const rects = shown.map((chip) => chipRect(placed.get(chip.id)!, chip.text));
     for (const rect of rects) {
       for (const obstacle of layout.obstacles) expect(overlaps(rect, obstacle)).toBe(false);
     }
     rects.forEach((rect, index) => rects.slice(index + 1).forEach((other) => expect(overlaps(rect, other)).toBe(false)));
     // Chips stay in the gap, never on the run or product column.
-    for (const chip of chips) {
+    for (const chip of shown) {
       const { x } = placed.get(chip.id)!;
       expect(x).toBeGreaterThan(columnX(layout.nodes, "productionRun"));
       expect(x).toBeLessThan(columnX(layout.nodes, "biocharProduct"));
@@ -162,9 +170,51 @@ describe("layoutFlowWithWaypoints", () => {
     expect(tagged.ariaLabel).toBe("Biochar bin Curing pad 3 north, uncarbonized");
     expect(tagged.height).toBeGreaterThan(plain.height!);
     const placed = placeWaypointChips(allChips(layout.edges), layout);
-    for (const chip of allChips(layout.edges)) {
+    for (const chip of allChips(layout.edges).filter((candidate) => placed.has(candidate.id))) {
       for (const obstacle of layout.obstacles) expect(overlaps(chipRect(placed.get(chip.id)!, chip.text), obstacle)).toBe(false);
     }
+  });
+
+  it("keeps both chips of a hop when the gap holds them near their lines, one when it cannot", () => {
+    const { nodes, edges } = crowdedGap();
+    const one = { nodes: nodes.filter((node) => node.id.endsWith("-1")), edges: edges.filter((graphEdge) => graphEdge.id.includes("-1")) };
+    const layout = layoutFlowWithWaypoints(one.nodes, one.edges, options);
+    const short = layout.edges.map((graphEdge) => ({ id: graphEdge.id, source: graphEdge.source, target: graphEdge.target, text: "Wet: 300 kg · Dry: 270 kg" }));
+    expect(placeWaypointChips(short, layout).size).toBe(2);
+    // Wider pairs collide over the waypoint: the hop keeps the chip on its way out.
+    const wide = placeWaypointChips(allChips(layout.edges, "Wet: 10,000 kg · Dry: 9,000 kg"), layout);
+    expect([...wide.keys()]).toEqual(["storage-bin:bin-1->biochar-product:product-1"]);
+  });
+
+  it("routes a product bin's link to a delivery past the orders clear of every order, chip in the gap", () => {
+    const order = { id: "order-1", code: "OR-1", orderDate: new Date("2026-05-18T00:00:00Z"), quantityKg: 400, href: "/orders" };
+    const graph = useChainGraph({ ...binLineage(1), order }, { timeZone: UNKNOWN_FACILITY_TIMEZONE });
+    const layout = layoutFlowWithWaypoints(graph.nodes, graph.edges, options);
+    const binLink = layout.edges.find((graphEdge) => graphEdge.source === BIN_NODE.product && graphEdge.target.startsWith("delivery:"))!;
+    const bend = (binLink.data as { bend?: EdgeBend }).bend!;
+    expect(bend).toBeDefined();
+    const orderX = columnX(layout.nodes, "order");
+    const deliveryX = columnX(layout.nodes, "delivery");
+    expect(bend.fromX).toBeGreaterThan(orderX);
+    expect(bend.toX).toBeLessThan(deliveryX);
+    // The drawn line never enters an order's mark or label, at any x across the order column.
+    const source = layout.centres.get(binLink.source)!;
+    const target = layout.centres.get(binLink.target)!;
+    const orderRects = layout.obstacles.filter((rect) => rect.left < orderX && orderX < rect.right);
+    expect(orderRects.length).toBeGreaterThan(0);
+    for (let x = orderX - 56; x <= orderX + 56; x += 4) {
+      const { y } = edgePointAtX(source.x + 10, source.y, target.x - FLOW_NODE_SIZE / 2, target.y, x, bend);
+      for (const rect of orderRects.filter((candidate) => candidate.left <= x && x <= candidate.right)) {
+        expect(y < rect.top || y > rect.bottom).toBe(true);
+      }
+    }
+    const chips = allChips(layout.edges);
+    const placed = placeWaypointChips(chips, layout);
+    const chip = placed.get(binLink.id)!;
+    expect(chip.x).toBeGreaterThan(orderX + FLOW_NODE_SIZE);
+    expect(chip.x).toBeLessThan(deliveryX - FLOW_NODE_SIZE);
+    const text = chips.find((candidate) => candidate.id === binLink.id)!.text;
+    for (const rect of orderRects) expect(overlaps(chipRect(chip, text), rect)).toBe(false);
   });
 
   it("labels a grouped intakes link to a feedstock bin in wet kg only", () => {
