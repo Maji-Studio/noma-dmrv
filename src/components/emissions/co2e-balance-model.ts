@@ -9,7 +9,7 @@
  */
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
-import { activityUsesUnappliedMass, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { activityUsesUnappliedMass, countsInBatchCo2ePreview, hasValuesToReview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { CO2E_PREVIEW_KG_FRACTION_DIGITS, CO2E_TONNES_MAX_FRACTION_DIGITS, formatCo2ePreview } from "@/lib/format-utils";
 import { countingValueEntryCount, type EmissionLine } from "./emission-line-display";
 
@@ -83,10 +83,10 @@ export interface Co2eBalance {
   netIsUpperBound: boolean;
 }
 
-/** Why a previewed line's amount is only a floor; mirrors the floor rule in `sumBatchCo2ePreview`. */
+/** Why a previewed line's amount is only a floor. */
 function floorReasons(line: EmissionLine, incomplete: boolean): { missingReading: boolean; awaitingConfirmation: boolean } {
   if (!incomplete) return { missingReading: false, awaitingConfirmation: false };
-  const awaitingConfirmation = line.state === "needsReview" && line.entries.some((entry) => entry.kind === "value" && !entry.counts);
+  const awaitingConfirmation = hasValuesToReview(line);
   const unread = !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count));
   // A floor with no other reason still comes from its records.
   return { missingReading: unread || !awaitingConfirmation, awaitingConfirmation };
@@ -236,6 +236,7 @@ function componentsHave(count: number, { first = true }: { first?: boolean } = {
 }
 
 function previewGap(line: EmissionLine): "missingReading" | "conversion" | "noPreview" {
+  if (line.hasUnresolvedAutomaticSource) return "noPreview";
   const { records } = line;
   if (records && !records.figure && (records.count > 0 || records.hasMissingReadings)) return "missingReading";
   if (!activityUsesUnappliedMass(line) && (line.total || line.automaticFigure || countingValueEntryCount(line) > 0)) {

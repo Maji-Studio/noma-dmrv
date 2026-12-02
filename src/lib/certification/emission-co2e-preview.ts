@@ -9,6 +9,7 @@ interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "
   entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts" | "total">[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
+  hasUnresolvedAutomaticSource?: boolean;
 }
 
 export function activityUsesUnappliedMass(line: LineWithCo2eFactor): boolean {
@@ -24,7 +25,7 @@ export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure |
 
 /** When the activity has no single total, every counting source must convert. */
 export function lineCo2eKg(line: BatchPreviewLine): number | null {
-  if (activityUsesUnappliedMass(line)) return null;
+  if (line.hasUnresolvedAutomaticSource || activityUsesUnappliedMass(line)) return null;
   if (line.state === "confirmedZero") return 0;
   if (line.total) return co2ePreviewKg(line, line.total);
 
@@ -42,7 +43,7 @@ export function lineCo2eKg(line: BatchPreviewLine): number | null {
   return Number.isFinite(kg) ? kg : null;
 }
 
-function hasValuesToReview(line: BatchPreviewLine): boolean {
+export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts">[] }): boolean {
   return line.state === "needsReview" && line.entries.some((entry) => entry.kind === "value" && !entry.counts);
 }
 
@@ -51,7 +52,7 @@ export function countsInBatchCo2ePreview(line: BatchPreviewLine): boolean {
   return !line.removedFromTemplate && line.records?.calculatedBy !== "isometric" && (
     line.state === "confirmedZero" || line.total !== null || line.automaticFigure !== null
     || line.records?.hasMissingReadings || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0
-    || hasValuesToReview(line)
+    || line.hasUnresolvedAutomaticSource || hasValuesToReview(line)
   );
 }
 

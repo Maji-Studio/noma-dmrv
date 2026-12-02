@@ -1,5 +1,6 @@
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
 import { co2ePreviewKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { buildCo2eBalance, netPreviewLine } from "@/components/emissions/co2e-balance-model";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
 vi.mock("@/data-access/emission-entry-contenders", () => ({ listEmissionEntryDraftContenders: vi.fn() }));
 import { loadComponentFileReservations } from "@/data-access/component-file-reservations";
@@ -166,6 +167,61 @@ it("keeps the known electricity preview when another production run lacks a read
   });
 
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 50, previewedLines: 1, missing: [], incomplete: ["electricity"] });
+});
+
+it.each(["proposed", "unassigned"] as const)("bounds the net while a recorded automatic source is %s", (binding) => {
+  const template = structuredClone(observation);
+  const [group] = template.definition.groups;
+  group.components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "electricity-factor",
+  });
+  group.components.push({
+    id: "diesel", displayName: "Startup diesel", description: null, blueprintKey: "liquid_fuel_use",
+    inputs: [
+      { key: "volume", type: "monitored", quantityKind: "volume" },
+      { key: "intensity", type: "fixed", quantityKind: "volume_carbon_emission_factor", fixedDatapointId: "diesel-factor" },
+    ],
+  });
+  template.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+  template.enrichment.diesel = { volume: { unit: "L" }, intensity: { unit: "kgCO2e / L", fixedValue: "2" } };
+  template.lineSources.diesel = { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "run-startup-diesel" };
+  const reviewed = { ...template.lineSources.electricity, automaticSource: "run-electricity" } as const;
+  template.lineSources.electricity = binding === "proposed" ? { ...reviewed, origin: "proposed" }
+    : { scope: "unassigned", entryPolicy: "none", origin: "proposed" };
+  const automatic = {
+    automaticFigures: { "run-startup-diesel": { magnitude: "10", unit: "L" }, "run-electricity": { magnitude: "100", unit: "kWh" } },
+    automaticRecordCounts: { "run-startup-diesel": 1, "run-electricity": 1 },
+  };
+  const stored = { tonnes: 1, gap: null };
+
+  const pending = buildBatchEmissionLines(template, [], new Map(), automatic);
+  expect(pending.find((line) => line.componentId === "electricity")).toMatchObject({
+    state: "needsReview", records: null, automaticFigure: null, total: null,
+  });
+  expect(sumBatchCo2ePreview(pending)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["electricity"] });
+  const balance = buildCo2eBalance(pending, stored);
+  expect(balance.groups[0].notInPreview).toMatchObject([{ componentId: "electricity", kg: null }]);
+  expect(netPreviewLine(balance)).toBe("at most 980 kg after emissions (preview)");
+
+  const countedWithoutFigure = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic, automaticFigures: { ...automatic.automaticFigures, "run-electricity": null },
+  });
+  expect(sumBatchCo2ePreview(countedWithoutFigure).missing).toEqual(["electricity"]);
+
+  const empty = buildBatchEmissionLines(template, [], new Map(), {
+    automaticFigures: { "run-startup-diesel": automatic.automaticFigures["run-startup-diesel"] },
+  });
+  expect(netPreviewLine(buildCo2eBalance(empty, stored))).toBe("980 kg after emissions (preview)");
+
+  template.lineSources.electricity = reviewed;
+  const accepted = buildBatchEmissionLines(template, [], new Map(), automatic);
+  expect(netPreviewLine(buildCo2eBalance(accepted, stored))).toBe("930 kg after emissions (preview)");
+
+  group.components.push({ ...group.components[0], id: "alternate" });
+  template.enrichment.alternate = template.enrichment.electricity;
+  template.lineSources.alternate = { scope: "unassigned", entryPolicy: "none", origin: "proposed" };
+  const alreadyCovered = buildBatchEmissionLines(template, [], new Map(), automatic);
+  expect(sumBatchCo2ePreview(alreadyCovered).missing).toEqual([]);
 });
 
 it("keeps produced mass as safety-margin activity without previewing it as applied mass", () => {

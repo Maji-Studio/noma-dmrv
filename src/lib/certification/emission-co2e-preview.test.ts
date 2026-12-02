@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
-import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "./emission-co2e-preview";
+import { co2ePreviewKg, hasValuesToReview, lineCo2eKg, sumBatchCo2ePreview } from "./emission-co2e-preview";
 
 const factor: Co2eFactor = { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 };
 const automaticFigure = { magnitude: "3", unit: "kWh" };
@@ -9,6 +9,15 @@ const noSources = { automaticFigure: null, records: null, entries: [], state: "e
 const electricity = {
   ...noSources, componentId: "electricity", total: { magnitude: "5", unit: "kWh" }, co2eFactor: factor, automaticFigure, entries: [entry],
 };
+
+describe("hasValuesToReview", () => {
+  it("requires a line under review with a non-counting value entry", () => {
+    const pending = { ...entry, counts: false };
+    expect(hasValuesToReview({ state: "needsReview", entries: [pending] })).toBe(true);
+    expect(hasValuesToReview({ state: "filled", entries: [pending] })).toBe(false);
+    expect(hasValuesToReview({ state: "needsReview", entries: [entry, { kind: "zero", counts: false }] })).toBe(false);
+  });
+});
 
 describe("lineCo2eKg", () => {
   it("previews the line total and can convert each source figure on its own", () => {
@@ -38,6 +47,13 @@ describe("lineCo2eKg", () => {
 });
 
 describe("sumBatchCo2ePreview", () => {
+  it("keeps a convertible amount out of the sum while its automatic source is unresolved", () => {
+    const unresolved = { ...electricity, hasUnresolvedAutomaticSource: true };
+    expect(sumBatchCo2ePreview([unresolved])).toEqual({
+      kg: 0, previewedLines: 0, countedLines: 1, missing: ["electricity"], incomplete: [],
+    });
+  });
+
   it("covers entries awaiting confirmation without adding their values", () => {
     const awaiting = { ...entry, counts: false };
     const manualOnly = {

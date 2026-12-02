@@ -16,6 +16,8 @@ import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { deriveCo2eFactor } from "@/lib/isometric/template-observations/factor-emission";
+import { catalogCandidates, type AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
+import { lineNeedsReview } from "@/lib/isometric/template-observations/line-sources";
 import { canonicalUnit } from "@/lib/isometric/template-observations/units";
 import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { withRemovedEntryComponents } from "@/lib/certification/emission-line-definition";
@@ -104,10 +106,18 @@ export function buildBatchEmissionLines(
   const currentComponents = new Set(observation.definition.groups.flatMap((group) => group.components.map((component) => component.id)));
   const commentsByComponent = new Map(comments.map((comment) => [comment.componentId, comment]));
   const definition = withRemovedEntryComponents(observation.definition, entries, previousObservations);
+  const problems = validateLineSources(observation.definition, observation.lineSources);
+  const reviewedSources = new Set<AutomaticSourceId>();
+  for (const componentId of currentComponents) {
+    const contract = observation.lineSources[componentId];
+    if (contract?.scope === "operating" && contract.automaticSource && !lineNeedsReview(componentId, contract, problems)) {
+      reviewedSources.add(contract.automaticSource);
+    }
+  }
   return deriveBatchEmissionLines({
     definition,
     lineSources: observation.lineSources,
-    problems: validateLineSources(observation.definition, observation.lineSources),
+    problems,
     enrichmentComplete: isEnrichmentComplete(observation.definition, observation.enrichment),
     ...automaticFacts,
     lineFiles,
@@ -130,6 +140,13 @@ export function buildBatchEmissionLines(
       });
     // Retired entry components remain visible for re-entry, but their comments do not.
     const removedFromTemplate = !currentComponents.has(line.componentId);
+    // Pending assignments with batch activity are coverage gaps. The effective contract still controls recorded amounts.
+    const hasUnresolvedAutomaticSource = !removedFromTemplate &&
+      lineNeedsReview(line.componentId, observation.lineSources[line.componentId], problems) &&
+      catalogCandidates(component, line.groupKey).some((source) =>
+        source !== "sequestration" && !reviewedSources.has(source) &&
+        (automaticFacts.automaticFigures[source] != null || (automaticFacts.automaticRecordCounts?.[source] ?? 0) > 0 ||
+          automaticFacts.automaticSourcesWithMissingReadings?.includes(source)));
     const comment = removedFromTemplate ? undefined : commentsByComponent.get(line.componentId);
     const file = lineFiles.find(row => row.anchor.componentId === line.componentId);
     return {
@@ -146,6 +163,7 @@ export function buildBatchEmissionLines(
       description: component.description,
       inputShape,
       co2eFactor: removedFromTemplate ? null : deriveCo2eFactor(component, observation.enrichment),
+      ...(hasUnresolvedAutomaticSource ? { hasUnresolvedAutomaticSource } : {}),
       unit: inputShape.length === 1 ? inputShape[0].unit : null,
       entryPolicy: line.contract?.entryPolicy ?? "none",
       entries: entries.filter((entry) => entry.componentId === line.componentId),
