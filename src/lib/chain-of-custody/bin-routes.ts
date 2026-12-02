@@ -333,10 +333,14 @@ export function totalBinRoutes(routes: readonly BinRoute[]): Map<string, BinEdge
   }
   const totals = new Map<string, BinEdgeTotal>();
   for (const [id, members] of grouped) {
-    const applied = totalOf(members.filter((route) => route.basis === "applied"));
-    const recorded = totalOf(members.filter((route) => route.basis === "recorded"));
+    const appliedMembers = members.filter((route) => route.basis === "applied");
+    const recordedMembers = members.filter((route) => route.basis === "recorded");
+    const applied = totalOf(appliedMembers);
+    const recorded = totalOf(recordedMembers);
     const first = members[0]!;
     const shown = applied ?? recorded;
+    // The lane rule (wet only, dry only) follows the figures shown.
+    const shownMembers = applied ? appliedMembers : recorded ? recordedMembers : members;
     totals.set(id, {
       from: first.from,
       to: first.to,
@@ -348,8 +352,8 @@ export function totalBinRoutes(routes: readonly BinRoute[]): Map<string, BinEdge
       mass: shown?.mass ?? null,
       footing: shown?.footing ?? null,
       flowKeys: [...new Set(members.map((route) => route.flowKey))].sort(),
-      wetOnly: members.every((route) => route.wetOnly === true),
-      dryOnly: members.every((route) => route.dryOnly === true),
+      wetOnly: shownMembers.every((route) => route.wetOnly === true),
+      dryOnly: shownMembers.every((route) => route.dryOnly === true),
       recorded: applied && recorded ? { wetKg: recorded.wetKg, dryKg: recorded.dryKg } : null,
     });
   }

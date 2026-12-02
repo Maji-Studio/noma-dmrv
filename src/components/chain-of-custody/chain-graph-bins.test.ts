@@ -113,6 +113,8 @@ describe("storage bins on the Flow graph", () => {
     // the applied share is shown and the recorded draw stays on the same link.
     expect(edgeData(merged.edges, `${BIN_NODE.biochar}->${PRODUCT_1}`)).toMatchObject({
       dryKg: 90, massBasis: "applied", recordedWetKg: 300, recordedDryKg: 270,
+      // The chip reads the applied share, dry biochar only.
+      dryOnly: true, kgLabel: "Dry: 90 kg",
     });
     expect(nodeData(merged.nodes, BIN_NODE.biochar).details.slice(-3)).toEqual([
       { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },

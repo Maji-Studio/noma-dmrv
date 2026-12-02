@@ -163,7 +163,7 @@ describe("bin edge totals across bases", () => {
       { ...route, basis: "recorded", mass: { wet: 300, dry: 270 }, dedupe: flowEdgeId(BIN_NODE.biochar, PRODUCT_1) },
       { ...route, basis: "recorded", mass: { wet: 300, dry: 270 }, dedupe: flowEdgeId(BIN_NODE.biochar, PRODUCT_1) },
     ]).get(flowEdgeId(BIN_NODE.biochar, PRODUCT_1))!;
-    expect(total).toMatchObject({ basis: "applied", wetKg: null, dryKg: 90, recorded: { wetKg: 300, dryKg: 270 } });
+    expect(total).toMatchObject({ basis: "applied", wetKg: null, dryKg: 90, dryOnly: true, recorded: { wetKg: 300, dryKg: 270 } });
   });
 
   it("sums each intake's draws over every run that drew it, counting each run once", () => {
