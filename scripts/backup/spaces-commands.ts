@@ -69,9 +69,13 @@ async function put(store: Store, key: string, body: Readable, size: number, head
       ...location, ...headers, Body: body, ContentLength: size,
     }));
     const head = await store.client.send(new HeadObjectCommand(location));
-    if (head.ContentLength !== size) throw new BackupError("Uploaded object size mismatch");
-    if (headers.ContentType && head.ContentType !== headers.ContentType) {
-      throw new BackupError("Uploaded object content type mismatch");
+    const problem = head.ContentLength !== size ? "size" :
+      headers.ContentType && head.ContentType !== headers.ContentType ? "content type" : null;
+    if (problem) {
+      // Remove the rejected object so latest and prune never treat it as a
+      // restore point. If removal fails too, the run still fails loudly.
+      await store.client.send(new DeleteObjectCommand(location)).catch(() => undefined);
+      throw new BackupError(`Uploaded object ${problem} mismatch`);
     }
   } finally {
     body.destroy();
@@ -118,8 +122,17 @@ async function mirror(destination: Store, env: string) {
   }
   const planned = planMirror(from, to);
   let bytes = 0;
+  let vanished = 0;
   for (const { key, size } of planned) {
-    const { body, size: actual, headers } = await get(source, prefix + "/" + key);
+    let object: Awaited<ReturnType<typeof get>>;
+    try {
+      object = await get(source, prefix + "/" + key);
+    } catch (error) {
+      // Deleted in the app between listing and copying: nothing to back up.
+      if (error instanceof Error && error.name === "NoSuchKey") { vanished++; continue; }
+      throw error;
+    }
+    const { body, size: actual, headers } = object;
     if (actual !== size) {
       body.destroy();
       throw new BackupError("Source object size changed");
@@ -127,7 +140,8 @@ async function mirror(destination: Store, env: string) {
     await put(destination, target + key, body, size, headers);
     bytes += size;
   }
-  console.log(`Listed ${from.length} source objects. Copied ${planned.length} objects, ${bytes} bytes.`);
+  console.log(`Listed ${from.length} source objects. Copied ${planned.length - vanished} objects, ${bytes} bytes.` +
+    (vanished ? ` ${vanished} were deleted before they could be copied.` : ""));
 }
 
 export async function runSpaces([command, first, second, ...extra]: string[]) {

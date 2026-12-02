@@ -22,9 +22,12 @@ trap 'rm -rf "$work"' EXIT
 client=native
 configure_pg "$target" "$client"
 pg18 pg_dump && pg18 pg_restore || die "PostgreSQL 18 clients required"
+# Name format is parsed by parseDumpTimestamp in retention-core.ts.
 file="noma-$target-$(date -u +%Y%m%d-%H%M%S).dump"
 pg pg_dump --format=custom --no-owner --no-privileges > "$work/$file" || die "Database dump failed"
-verify_archive "$work/$file"
+# A nightly dump must be a complete backup. A pre-reset dump only has to be
+# readable: an empty database still gets reset (nothing to lose).
+if [[ $kind == nightly ]]; then verify_archive "$work/$file"; else verify_archive "$work/$file" readable; fi
 prefix="noma-dmrv/postgres/$target"
 [[ $kind != pre-reset ]] || prefix="$prefix/pre-reset"
 pnpm exec tsx "$backup_tools/spaces.ts" upload "$work/$file" "$prefix/$file"

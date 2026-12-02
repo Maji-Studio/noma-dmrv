@@ -394,10 +394,11 @@ the wipe if that fails; pre-reset dumps are never pruned. DigitalOcean's own
 
 The same run copies new uploaded files from each environment's storage prefix
 to `noma-dmrv/uploads/<env>/<logical key>`, with their content type and
-metadata. It never deletes. Stored objects are never rewritten in place (keys
-carry a ULID or content hash, see [storage.md](./storage.md)), so this copy
-holds every file any retained dump points to: restoring a dump from any date
-plus this copy gives that date's state. To bring files back, copy the needed
+metadata. It never deletes. Stored objects are not rewritten in place (keys
+carry a ULID or content hash, see [storage.md](./storage.md)), so a dump from
+any date plus this copy restores that date's state. Two limits: a file uploaded
+after the night's copy reaches it the next night, and a file uploaded and
+deleted within one day is never copied. To bring files back, copy the needed
 keys under the environment's storage prefix.
 
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault

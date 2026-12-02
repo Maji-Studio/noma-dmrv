@@ -37,6 +37,9 @@ case $target in
   local)
     db=${db:-noma_restore}
     [[ $db =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "Invalid local database name"
+    # A loopback URL can still be a tunnel to the cluster: shared names go
+    # through --target so the safety dump and typed confirmation apply.
+    [[ $db != *prod* && $db != *staging* ]] || die "Use --target for production or staging database names"
     case $db in postgres|template0|template1) die "Reserved database name" ;; esac
     export DATABASE_URL="${RESTORE_LOCAL_URL:-postgresql://postgres:postgres@localhost:5433/postgres}"
     ;;
@@ -70,8 +73,9 @@ sql() {
 print_counts() {
   sql -qAt -F $'\t' <<'SQL'
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SELECT format('SELECT %L, count(*) FROM %I.%I', tablename, schemaname, tablename)
-FROM pg_catalog.pg_tables WHERE schemaname = 'public' ORDER BY tablename COLLATE "C"
+SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || tablename, schemaname, tablename)
+FROM pg_catalog.pg_tables WHERE schemaname IN ('public', 'drizzle')
+ORDER BY schemaname COLLATE "C", tablename COLLATE "C"
 \gexec
 COMMIT;
 SQL
@@ -119,8 +123,11 @@ if [[ $target == local ]]; then
   fi
   swap=''
   if [[ $exists == t ]]; then swap="ALTER DATABASE \"$db\" RENAME TO \"$previous\";"; fi
-  PGDATABASE=postgres sql -qc "BEGIN; $swap ALTER DATABASE \"$scratch\" RENAME TO \"$db\"; COMMIT;" ||
-    die "Could not publish restored database $scratch"
+  if ! PGDATABASE=postgres pg psql -X --no-password --set=ON_ERROR_STOP=1 -qc \
+      "BEGIN; $swap ALTER DATABASE \"$scratch\" RENAME TO \"$db\"; COMMIT;"; then
+    PGDATABASE=postgres pg psql -X --no-password -qc "DROP DATABASE IF EXISTS \"$scratch\"" || true
+    die "Could not replace $db (is something still connected to it?). Removed the restored copy."
+  fi
   if [[ $exists == t ]]; then PGDATABASE=postgres sql -qc "DROP DATABASE \"$previous\""; fi
 else
   echo "Restore archive into $PGDATABASE on $target, replacing public and drizzle." >&2
@@ -131,7 +138,7 @@ else
   safety_dir=$(mktemp -d "$backup_dir/safety.XXXXXXXX")
   saved="$safety_dir/noma-$target-$(date -u +%Y%m%d-%H%M%S).dump"
   pg pg_dump --format=custom --no-owner --no-privileges > "$saved.partial" || die "Safety dump failed"
-  verify_archive "$saved.partial"
+  verify_archive "$saved.partial" readable
   mv "$saved.partial" "$saved"
   echo "Verified safety dump at $saved" >&2
   printf 'Type %s to restore: ' "$PGDATABASE" >&2

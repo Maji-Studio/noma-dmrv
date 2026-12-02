@@ -48,10 +48,19 @@ pg() (
   fi
 )
 
+# verify_archive FILE [full|readable]
+# full (default): a complete application backup, with the Drizzle migration
+# history and public table data. readable: any archive pg_restore can read in
+# full, for copies of a database that may hold no tables yet (pre-reset and
+# safety dumps), so an empty target never blocks a reset or a recovery.
 verify_archive() {
-  local file=$1
+  local file=$1 mode=${2:-full}
   [[ -s $file ]] || die "Empty dump"
   pg pg_restore --list < "$file" > "$work/toc" || die "Unreadable archive"
-  grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$work/toc" || die "Archive has no TABLE DATA"
+  if [[ $mode == full ]]; then
+    grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA drizzle __drizzle_migrations ' "$work/toc" ||
+      die "Archive has no Drizzle migration history"
+    grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA public ' "$work/toc" || die "Archive has no public table data"
+  fi
   pg pg_restore --file=/dev/null < "$file" || die "Archive data verification failed"
 }

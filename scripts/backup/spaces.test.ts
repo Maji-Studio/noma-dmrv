@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runSpaces } from "./spaces-commands";
 
@@ -26,11 +26,16 @@ it("rejects the upload when the destination length differs", async () => {
       return {};
     }
     if (command instanceof HeadObjectCommand) return { ContentLength: 1 };
+    if (command instanceof DeleteObjectCommand) {
+      expect(command.input.Key).toBe(prefix + "archive.dump");
+      return {};
+    }
     throw new Error("Unexpected operation");
   });
   try {
     await expect(runSpaces(["upload", file, prefix + "archive.dump"])).rejects.toThrow("size mismatch");
-    expect(send).toHaveBeenCalledTimes(2);
+    // The rejected object is removed so latest and prune never pick it.
+    expect(send).toHaveBeenCalledTimes(3);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -90,4 +95,34 @@ it("mirrors only missing uploads and keeps their content type and metadata", asy
   expect(puts[0]).toMatchObject({
     Key: "noma-dmrv/uploads/staging/org/o/report.pdf", ContentType: "application/pdf", Metadata: { sha256: "abc" },
   });
+});
+
+it("skips an upload deleted between listing and copying and copies the rest", async () => {
+  for (const [key, value] of Object.entries({
+    STORAGE_REGION: "fra1", STORAGE_ENDPOINT: "https://fra1.digitaloceanspaces.com", STORAGE_BUCKET: "app",
+    STORAGE_PREFIX: "noma-dmrv/staging", STORAGE_ACCESS_KEY_ID: "id", STORAGE_SECRET_ACCESS_KEY: "secret",
+  })) vi.stubEnv(key, value);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const puts: string[] = [];
+  vi.spyOn(S3Client.prototype, "send").mockImplementation(async command => {
+    if (command instanceof ListObjectsV2Command) {
+      const source = command.input.Bucket === "app";
+      return { Contents: source ? ["org/o/gone.pdf", "org/o/kept.pdf"].map(key => ({ Key: "noma-dmrv/staging/" + key, Size: 3 })) : [],
+        IsTruncated: false };
+    }
+    if (command instanceof GetObjectCommand) {
+      if (command.input.Key?.endsWith("gone.pdf")) throw Object.assign(new Error("missing"), { name: "NoSuchKey" });
+      return { Body: Readable.from([Buffer.from("pdf")]), ContentLength: 3, ContentType: "application/pdf" };
+    }
+    if (command instanceof PutObjectCommand) {
+      puts.push(command.input.Key!);
+      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      return {};
+    }
+    if (command instanceof HeadObjectCommand) return { ContentLength: 3, ContentType: "application/pdf" };
+    throw new Error("Unexpected operation");
+  });
+  await runSpaces(["mirror", "--env", "staging"]);
+  expect(puts).toEqual(["noma-dmrv/uploads/staging/org/o/kept.pdf"]);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("1 were deleted before they could be copied"));
 });
