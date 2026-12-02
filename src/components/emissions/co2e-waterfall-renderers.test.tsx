@@ -7,7 +7,7 @@ import { START_FILL } from "@/components/ui/chart-tokens";
 import { buildBatchSankey } from "@/lib/chain-of-custody/sankey";
 import { buildCo2eBalance } from "./co2e-balance-model";
 import { buildChartModel } from "./co2e-chart-model";
-import { Co2eWaterfallChart } from "./co2e-waterfall-chart";
+import { Co2eWaterfallChart, chartFits, valueLines } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
 import { makeLine } from "./emission-line-test-fixtures";
 
@@ -132,4 +132,34 @@ it("dims the other steps' bars but keeps their figures and gap labels at full in
     expect(text).toBeDefined();
     expect(text?.closest("[opacity]")?.getAttribute("opacity") ?? "1").toBe("1");
   }
+});
+
+const FIT_COLUMNS = 13;
+const FIT_WIDTH_STEP = 1;
+const PARTIAL_PREFIX = "at least ";
+
+function powerLine(index: number, partial: boolean) {
+  return makeLine({
+    componentId: `line-${index}`,
+    displayName: `Power ${index}`,
+    label: `Power ${index}`,
+    groupKey: "pyrolysis",
+    total: { magnitude: "10", unit: "kWh" },
+    automaticFigure: { magnitude: "10", unit: "kWh" },
+    records: partial ? { source: "productionRuns", count: 2, figure: { magnitude: "10", unit: "kWh" }, hasMissingReadings: true } : null,
+    co2eFactor: { magnitude: "0.1", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.1 },
+  });
+}
+
+it("keeps a chart of 13 columns with one partial step at the width it fits with that step's plain label", () => {
+  const lines = Array.from({ length: FIT_COLUMNS - 2 }, (_, index) => powerLine(index, index === 0));
+  const partial = buildChartModel(buildCo2eBalance(lines, { tonnes: 4, gap: null }), { perGroup: false, breakAxis: true });
+  const partialColumn = partial.columns.find((column) => column.incomplete);
+  expect(partialColumn?.value).toMatch(/^at least /);
+  expect(valueLines(partialColumn!, 0)).toEqual([PARTIAL_PREFIX.trim(), partialColumn!.value.slice(PARTIAL_PREFIX.length)]);
+  // Same chart with the step's label as the plain figure the other steps show.
+  const plain = { columns: partial.columns.map((column) => (column.incomplete ? { ...column, value: partialColumn!.value.slice(PARTIAL_PREFIX.length) } : column)) };
+  let width = FIT_WIDTH_STEP;
+  while (!chartFits(plain, width)) width += FIT_WIDTH_STEP;
+  expect(chartFits(partial, width)).toBe(true);
 });

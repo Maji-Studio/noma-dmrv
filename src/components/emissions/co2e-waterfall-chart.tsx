@@ -90,8 +90,11 @@ function splitInTwo(text: string): [string, string] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-/** The label lines above a column at this pitch: a gap label wraps onto two lines when one would reach its neighbours. */
+const PARTIAL_PREFIX = "at least ";
+
+/** The label lines above a column at this pitch: a partial step always puts "at least" above its figure; a gap label wraps onto two lines when one would reach its neighbours. */
 export function valueLines(column: Pick<Co2eColumn, "kind" | "value">, pitch: number): string[] {
+  if (column.kind === "step" && column.value.startsWith(PARTIAL_PREFIX)) return [PARTIAL_PREFIX.trim(), column.value.slice(PARTIAL_PREFIX.length)];
   if (column.kind !== "gap" || textPx(column.value, VALUE_SIZE_GAP) + LABEL_SIDE_GAP <= pitch) return [column.value];
   const [first, second] = splitInTwo(column.value);
   return second ? [first, second] : [first];
@@ -267,7 +270,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
                 className={cn("font-light tabular-nums", tall ? "text-[16px]" : "text-[12px]")}
                 fill={column.kind === "end" ? LIT_INK : column.kind === "step" ? "var(--color-text-secondary)" : "var(--color-text-primary)"}
               >
-                {column.value}
+                {valueLines(column, pitch).map((line, lineIndex, all) => (
+                  <tspan key={line} x={centerX(index)} dy={lineIndex === 0 ? -(all.length - 1) * GAP_LABEL_LINE_H : GAP_LABEL_LINE_H}>{line}</tspan>
+                ))}
               </text>
             </g>
           );
