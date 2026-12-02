@@ -192,6 +192,18 @@ working facility. Still open:
 
 On Traceability the CO₂e view always reads the whole credit batch and hides the run filter (#1723, Kenji's pick, 2026-12-01). His note on the pick: seeing the emissions of a single run "would be nice but not sure whats best". Run-level components (diesel, electricity, feedstock transport) could be narrowed to a run; sampling, staff travel and delivery transport belong to no run and would need a rule (leave out, or share by mass). Decide the rule before building.
 
+## Blend ingredient bins on the trace (`traceability/ingredient-bins`) - **open**
+
+A blended product records which bin each ingredient came from (`product_ingredient_snapshots.source_storage_location_id`, with the ingredient's dry solids), but ingredients are not lineage records: the trace draws the biochar's path only, so the product's Came from rows and the Map leave the ingredient bin and its draw out. Showing it needs ingredients as lineage records (a record kind, a column or an extra Came from row), a recorded bin to product link per ingredient draw, counted once across applications and roll-forwards, and kept apart from the Sankey and biochar accounting, which follow dry biochar only. Raised by the storage bins review (2026-12-02).
+
+## Naming stored biochar by bin in the Sankey (`traceability/sankey-stored-biochar-by-bin`) - **open**
+
+The Sankey's In storage step appears only for a lineage with no saved source allocation (docs/traceability.md): a posted application counts its product as the applied share, so a product drawn in full but applied in part shows no stored remainder and no bin name. Showing what still waits, and where, needs per-bin stock per member run (which layers of each run sit in which bin today), not the application slices the batch read takes, and a decision to change the Sankey's product column, which is out of scope for the storage bins work. Raised by the storage bins review (2026-12-02).
+
+## Bin chips on a focused lineage with mixed contributions (`traceability/bin-chip-mixed-keys`) - **open**
+
+A bin edge's chip shows on a focused lineage when any of its flow keys is on the lineage (`hopsOnLineage`). When one edge carries both a through key (`run>product`) and a draw-only key (`>product`, biochar another run moved into the bin, or a product placed elsewhere), focusing the first run shows the edge's total, which includes the other contribution. Fixing it needs the draw-only key to name its upstream record for lighting, or the chip to leave such an edge out; neither changes a figure. Raised by the storage bins review (2026-12-02).
+
 ## Traceability chain read takes several snapshots (`traceability/chain-read-snapshot`) - **open**
 
 The application chain read (`getChainOfCustodyData`, records through `getChainOfCustodyRecords`) runs its record queries one by one on `db`, and the bin facts (`loadLineageBinFacts`) then read in their own repeatable-read transaction. A write landing between them can show a bin link and a record from different moments; nothing is stored from the read. One snapshot means threading one executor through every application chain loader, as the batch read already does (`credit-batch-accounting.ts` loads the facts and bins in one repeatable-read transaction). Raised by the storage bins review (2026-12-02).
