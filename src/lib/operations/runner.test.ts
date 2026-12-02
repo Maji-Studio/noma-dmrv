@@ -1,7 +1,13 @@
 import { recordPartyLocationActivity } from "./party-activity";
-import { OPERATION_MAX_ATTEMPTS, OPERATION_RETRY_MAX_DELAY_MS } from "@/config/operations";
+import {
+  CLI_OPERATION_DEADLINE_MS,
+  OPERATION_DEADLINE_MS,
+  OPERATION_MAX_ATTEMPTS,
+  OPERATION_RETRY_MAX_DELAY_MS,
+} from "@/config/operations";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { cliOrgContextStore } from "@/lib/auth/cli-org-context-store";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import { withAction } from "@/fn/with-action";
@@ -375,6 +381,28 @@ describe("shared operation runner", () => {
     expect(events).toEqual(["hook"]);
     await expect(runOperationInProcess(op, ctx, { amount: -1 })).rejects.toMatchObject({ code: "validation_failed", issues: [{ path: ["amount"] }] });
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the CLI default deadline inside the CLI org context", async () => {
+    const start = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(start);
+    await cliOrgContextStore.run(ctx, () => runOperationInProcess(operation, ctx, { amount: 1 }));
+    expect(owned.mock.calls[0][1]).toBe(start + CLI_OPERATION_DEADLINE_MS);
+  });
+
+  it("uses the request default deadline outside the CLI org context", async () => {
+    const start = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(start);
+    await runOperationInProcess(operation, ctx, { amount: 1 });
+    expect(owned.mock.calls[0][1]).toBe(start + OPERATION_DEADLINE_MS);
+  });
+
+  it("honors an explicit deadline inside the CLI org context", async () => {
+    const start = Date.now();
+    const deadlineMs = 1_000;
+    vi.spyOn(Date, "now").mockReturnValue(start);
+    await cliOrgContextStore.run(ctx, () => runOperationInProcess(operation, ctx, { amount: 1 }, { deadlineMs }));
+    expect(owned.mock.calls[0][1]).toBe(start + deadlineMs);
   });
 
   it("keeps undefined native for void actions", async () => {

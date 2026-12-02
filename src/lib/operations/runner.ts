@@ -25,7 +25,7 @@ import { z } from "zod";
 import type { Pool } from "pg";
 import type { DbTransaction } from "@/db";
 import { pgErrorCode, PG_LOCK_NOT_AVAILABLE, PG_QUERY_CANCELED } from "@/db/errors";
-import { APP_FORM_CREDENTIAL_PREFIX, OPERATION_DEADLINE_MS, OPERATION_MAX_ATTEMPTS } from "@/config/operations";
+import { APP_FORM_CREDENTIAL_PREFIX, OPERATION_MAX_ATTEMPTS } from "@/config/operations";
 import { isRetryableTransactionError, nextRetryDelayOrThrow } from "@/lib/db/transaction-retry";
 import {
   assertIdempotencyKeyUnused,
@@ -42,6 +42,7 @@ import { recordActivity, type ActivityEventInput } from "@/data-access/activity-
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { createOperationActivity, type OperationActivity } from "./activity-links";
 import type { OperationEffect } from "@/lib/operation-effect";
+import { defaultOperationDeadlineMs } from "./operation-deadline";
 
 export type { OperationEffect } from "@/lib/operation-effect";
 
@@ -93,7 +94,7 @@ export interface RunOptions {
   audit?: { transport: "rest" | "mcp"; requestId: string; credentialId: string; oauthClientId?: string | null };
   dryRun?: boolean;
   idempotency?: IdempotencyOptions;
-  /** Whole-operation budget in ms; defaults to `OPERATION_DEADLINE_MS`. */
+  /** Whole-operation budget in ms. The default depends on whether a CLI org context is active. */
   deadlineMs?: number;
   /** The pool to run on; tests pass a pool of their own size. */
   pool?: Pool;
@@ -269,7 +270,7 @@ async function runOperationCore<Input extends z.ZodType, Output, Result>(
   options: RunOptions,
   represent: (data: Output) => Result,
 ): Promise<{ data: Result; effect?: OperationEffect; stockEffects?: StockEffects; dryRun: boolean; replayed: boolean }> {
-  const deadlineAt = Date.now() + (options.deadlineMs ?? OPERATION_DEADLINE_MS);
+  const deadlineAt = Date.now() + (options.deadlineMs ?? defaultOperationDeadlineMs());
   const dryRun = options.dryRun ?? false;
   const source: ActivityEventInput["source"] = options.audit?.transport ?? options.activitySource ?? "form";
   const { idempotency } = options;
