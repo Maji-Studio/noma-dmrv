@@ -108,7 +108,10 @@ inside batch context, with a "Batch roll-up" button back.
     these applications, in storage) drawn as a plain stepped box, with only water
     driven off hatched, as in the moisture split; the last lit column is what was applied.
     Under the chart, the records behind the selected column (the lit one by
-    default), one line each, the whole row a link to the record. The run filter
+    default), one line each, the whole row a link to the record. An "In
+    storage" row names the product's bin after its blend ("Compost blend ·
+    BCF"; on a phone after the code), from `productBinNames`
+    (`sankey/product-bins.ts`); a name only, no figure changes. The run filter
     narrows every figure; with nothing applied the view is an `EmptyState`. A
     Mass | CO₂e switch (`?measure=co2e`, `sankey/co2e-sankey.tsx`) redraws the
     stepped view in CO₂e: CO₂e stored, one step per Removal template group, the
@@ -163,7 +166,7 @@ inside batch context, with a "Batch roll-up" button back.
 | Server Action | `src/fn/chain-of-custody.ts` | Validates ids; application, batch, batch-geo, trail actions |
 | React Query Hook | `src/hooks/use-chain-of-custody.ts` | Caches by application / batch id |
 | Batch List | `src/hooks/use-credit-batches.ts` | Facility-scoped, newest-first cards query |
-| Components | `src/components/chain-of-custody/` | Page, command-bar header, batch/run pickers, Flow chart (`chain-flow-graph.tsx`, `flow-layout.ts`), `sankey/`, `trail/`, `map/` |
+| Components | `src/components/chain-of-custody/` | Page, command-bar header, batch/run pickers, Flow chart (`chain-flow-graph.tsx`, `flow-layout.ts`, `flow-waypoint-layout.ts`), record sheet (`chain-record-sheet.tsx`), `sankey/`, `trail/`, `map/` |
 | Route | `src/app/(app)/traceability/page.tsx` | Canonical entry with query-based deep links |
 
 ## Graph behavior (Flow chart)
@@ -175,9 +178,9 @@ fit controls. Geometry, columns and the group threshold live in
 `chain-constants.ts`; token and contrast rules are owned by
 [docs/design-system.md](design-system.md). The graph uses the app's light theme.
 
-- **Columns by kind, in chain order** (`FLOW_COLUMNS`): feedstock, feedstock
-  bin, reactor, production run, biochar bin, biochar product, product bin,
-  order, delivery, application. Empty kinds drop out. Each column has a header with its kind and record count. Rows are
+- **Columns by kind, in chain order** (`FLOW_COLUMNS`): feedstock, reactor,
+  production run, biochar product, order, delivery, application. Empty kinds
+  drop out. Each column has a header with its kind and record count. Rows are
   deterministic: the first column in code order, every later node at the mean
   height of its already placed neighbours, pushed one row apart. The reactor is
   equipment, so it sits one row above the runs it served, out of the flow.
@@ -185,8 +188,7 @@ fit controls. Geometry, columns and the group threshold live in
   record's own code underneath (`shortCode`: run, product, order and delivery
   codes; an application's field identifier). The sheet keeps the longer
   heading (`code`). The reactor is the exception: its node shows the reactor's
-  name (`identifier`), as every list does, with its code in the details. Bins
-  show their name too.
+  name (`identifier`), as every list does, with its code in the details.
 - **Storage bins** are records between the records that fill and draw them
   (`chain-graph-bins.ts`; routes and masses in
   `lib/chain-of-custody/bin-routes.ts`). Each link is a recorded column:
@@ -195,14 +197,29 @@ fit controls. Geometry, columns and the group threshold live in
   `biochar_product_source_allocations.source_storage_location_id`,
   `biochar_products.storage_location_id` and `deliveries.storage_location_id`.
   One bin record type, three kinds (feedstock, biochar, product bin), because
-  the bin type fixes the column. A hop goes through its bin only when the bin
+  the bin type fixes where material passes. A hop goes through its bin only when the bin
   record loaded; otherwise the direct edge stays. Edges into a bin carry what
   was put in (run output, product placement, or the intake's derived share of
   the draws, dashed); edges out carry the hop's own basis (a run's draw, the
   applied share in a rollback, the recorded draw or shipped share in a
   roll-forward). Bins add records and edges only: record totals, the Sankey
-  and Removal figures are unchanged. The maps read `collapseStorageBins`, so
-  their stages and chains stay record to record.
+  and Removal figures are unchanged. A feedstock-lane edge is wet only and an
+  applied share out of a biochar bin dry only (`wetOnly` / `dryOnly` on the
+  edge), and a merged edge keeps the rule when every member has it, so a
+  grouped intakes link reads "6,000 kg", never a missing dry figure.
+- **Bins are waypoints, not columns** (Kenji's pick B, 2026-12-02;
+  `flow-waypoint-layout.ts`): with any bin on the chart, the record columns
+  are laid out exactly as without bins (`layoutFlow` over
+  `collapseStorageBins`) and moved apart by `FLOW_WAYPOINT_STRETCH`; each bin
+  is a small open circle in its type's accent and icon (the Storage bins
+  board's `BIN_TYPE_META`) with its name under it, in the gap after the
+  records that filled it, at the mean height of its neighbours. Waypoints
+  sharing a gap stay `FLOW_WAYPOINT_PITCH` apart. Every hop through a bin is
+  drawn record to waypoint to record. An Uncarbonized bin carries the word
+  "Uncarbonized" under its name, so the chart needs no legend for it. The
+  waypoint's node box (104 by 48) is its 44px touch target at the phone's
+  zoom of 1. A lineage with no bin is laid out and labelled exactly as before
+  (`layoutFlow`, `placeEdgeLabels`).
 - **Groups**: a column with more than `FLOW_GROUP_THRESHOLD` records collapses
   into one stacked node ("34 feedstocks"); parallel edges into it merge. Wet
   and dry kg sum independently, each only when every member has it; the share
@@ -235,8 +252,12 @@ fit controls. Geometry, columns and the group threshold live in
   skips a column never covers its records: a fan out of one record labels each
   branch in the gap before its target, any other edge in the gap after its
   source, and chips left sharing a gap are pushed apart
-  (`placeEdgeLabels`, `flow-edge-geometry.ts`). Per-step CO₂e is never
-  shown (ADR 0018).
+  (`placeEdgeLabels`, `flow-edge-geometry.ts`). With waypoints,
+  `placeWaypointChips` keeps the same column rule for an edge that crosses a
+  column, puts a chip on an edge within one gap in the middle of the free run
+  between its two marks, then moves each chip, top to bottom, to the nearest
+  height where it covers no record, waypoint, label or other chip. Per-step
+  CO₂e is never shown (ADR 0018).
 - Product-to-delivery edges show the selected applications' allocated shares.
   An edge only a roll-forward reaches shows the member runs' net shipped share
   instead. Branch % is computed within one mass basis (applied vs recorded); a
@@ -250,9 +271,29 @@ fit controls. Geometry, columns and the group threshold live in
   (first column and its header, below the Missing links box when there is
   one) instead of fitting every column, so every
   node's 48px hit box and the 44px "Collapse" button stay touch-sized.
-- **Keyboard**: Enter or Space on a focused record opens it like a click; on
-  a group it expands the column (`elementsSelectable` is off, so React Flow
-  would otherwise ignore the keys).
+- **Keyboard**: Enter or Space on a focused record or waypoint opens it like
+  a click; on a group it expands the column (`elementsSelectable` is off, so
+  React Flow would otherwise ignore the keys).
+- **Record sheet** (`chain-record-sheet.tsx`, content in the pure
+  `chain-record-links.ts`; Kenji's pick 1, 2026-12-02): a click on a record or
+  a waypoint lights its lineage and opens one sheet for every kind. Header:
+  the kind, the status (and "Uncarbonized" for such a bin), the record's code
+  (a bin's name, its code under it), the date. Body: the key figure first,
+  wet then dry (the first wet and dry pair in the record's rows; an intake's
+  wet allocation; an order's wet quantity); for a bin "Stock now", wet then
+  dry biochar, with an (i) saying it is today's stock (an unreadable figure
+  takes the missing-value token), then "In this lineage" with put in /
+  applied / drawn / shipped as separate rows, never summed. Then "Came from"
+  and "Went to", one row per neighbour on the graph with the mass its link
+  moved (a link out of a bin names its basis: "Applied 90 kg dry", "Drawn
+  100 kg wet · 90 kg dry", "Shipped"; the feedstock lane is wet only; the
+  reactor reads "Reactor used"); a row moves the focus and the sheet to that
+  record, first three then "Show all N". Then the rows left as Details.
+  Footer: actions, then Close: "Trace rollback" (primary) for an application
+  in the batch roll-up only, "View full record" for every record with a
+  routed page, in batch and application context alike (the graph keeps every
+  record's `href`; a click never navigates). Split opens the same sheet for a
+  record on no walk step (the reactor, a bin).
 - **Column headers**: sentence case title and a "n records" count, shown only
   when the count adds something (not for one record, not over a collapsed
   group, which states its own count).
@@ -265,6 +306,11 @@ and Split; its walk is controlled (`walk`, `onWalkChange`, pure `walkTo` /
 `resolveWalk` in `trace-chains.ts`), and the geo payload's helpers live in
 `viewer-utils.ts`:
 
+- **Bins on the maps**: no bin stage, step or marker. The maps read
+  `mapGraphOf` (`chain-graph-bins.ts`): the records-only graph of
+  `collapseStorageBins`, where each record next to a bin gains one value row
+  naming it ("Feedstock bin: Forestry waste" on an intake and a run, "Biochar
+  bin" on a run and a product, "Product bin" on a product and a delivery).
 - **Batch Map** (`TraceMap`, `trace-map*.tsx`): the map takes the full width and
   one panel on the right (below the map on a phone) holds two states. At rest it
   is the **stage list**: stages in chain order (feedstock intake, production run,
@@ -335,7 +381,11 @@ See [docs/testing.md](testing.md) for fixtures and E2E conventions. Suites:
   `tests/credit-batch-context-set.test.ts`
 - `src/lib/chain-of-custody/sankey.test.ts`, `lineage-facts.test.ts`
 - `src/lib/chain-of-custody/lineage-mass-totals.test.ts` (shares `lineage-mass-totals-test-fixtures.ts` with the graph suite)
-- `src/components/chain-of-custody/use-chain-graph.test.ts`, `flow-layout.test.ts`, `flow-edge-geometry.test.ts`
+- `src/components/chain-of-custody/use-chain-graph.test.ts`, `flow-layout.test.ts`, `flow-edge-geometry.test.ts`,
+  `chain-graph-bins.test.ts` (bin records, walk, map rows), `flow-waypoint-layout.test.ts`
+  (waypoints, chips clear of marks and labels with several bins in one gap),
+  `chain-record-links.test.ts` (the sheet's Came from / Went to and key figure),
+  `sankey/product-bins.test.ts` (In storage rows name the product bin)
 - `src/components/chain-of-custody/use-credit-batch-card-selection.test.ts`
 - `src/components/chain-of-custody/map/viewer-utils.test.ts`,
   `trace-model.test.ts`, `trace-chains.test.ts` (chains, steps, `walkTo`),

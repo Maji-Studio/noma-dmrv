@@ -19,8 +19,9 @@ import { flowEdgeId, type LineageMassTotals } from "@/lib/chain-of-custody/linea
 
 import { formatWetDryMass } from "@/lib/mass-moisture";
 import type { Edge, Node } from "@xyflow/react";
-import type { LineageNodeKind } from "./chain-constants";
-import { formatKg, massLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
+import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
+import { dryLabel, formatKg, wetDryKgLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
+import type { ChainNodeData } from "./chain-node";
 import type { LineageDetailRow, LineageGraphNode } from "./use-chain-graph";
 
 export const BIN_KIND_BY_TYPE: Record<ChainStorageBinType, LineageNodeKind> = {
@@ -68,7 +69,14 @@ const FLOW_LABELS: Record<ChainStorageBinType, {
   },
 };
 
-const dryLabel = (dryKg: number | null) => `Dry: ${formatKg(dryKg)}`;
+/** Every flow row label a bin's details can carry: the record sheet lists them apart. */
+export const BIN_FLOW_ROW_LABELS: ReadonlySet<string> = new Set(
+  Object.values(FLOW_LABELS).flatMap((labels) => [labels.in, ...Object.values(labels.out), labels.notApplied]).filter(
+    (label): label is string => label != null,
+  ),
+);
+/** The bin's own stock row: the record sheet shows it as its key figure. */
+export const BIN_STOCK_ROW_LABEL = "Stock now";
 
 function flowValue(side: BinFlowSide, wetOnly: boolean): string | null {
   if (!side.known) return null;
@@ -101,7 +109,7 @@ function binDetails(bin: ChainStorageBinLineage): LineageDetailRow[] {
   push("Holds", bin.holds);
   push(feedstock ? "Draw method" : "Stock mode", (feedstock ? FEEDSTOCK_DRAW_METHOD : OUTPUT_STOCK_MODE)[bin.stockMode]);
   push(
-    "Stock now",
+    BIN_STOCK_ROW_LABEL,
     feedstock
       ? formatKg(bin.currentWetMassKg)
       : formatWetDryMass({ wetKg: bin.currentWetMassKg, dryKg: bin.currentDryMassKg }),
@@ -157,13 +165,8 @@ export function withBinFlowDetails(nodes: LineageGraphNode[], edges: readonly Ed
 }
 
 function binEdge(total: BinEdgeTotal): Edge {
-  const hasFigure = total.wetKg != null || total.dryKg != null;
   // Feedstock-lane edges are wet only: dry is never recorded there.
-  const kgLabel = total.wetOnly
-    ? massLabel({ value: total.wetKg, unit: "kg" })
-    : total.dryOnly
-      ? (total.dryKg == null ? null : dryLabel(total.dryKg))
-      : hasFigure ? formatWetDryMass({ wetKg: total.wetKg, dryKg: total.dryKg }) : null;
+  const kgLabel = wetDryKgLabel(total.wetKg, total.dryKg, total);
   return {
     id: flowEdgeId(total.from, total.to),
     source: total.from,
@@ -180,6 +183,8 @@ function binEdge(total: BinEdgeTotal): Edge {
       kgLabel,
       pctLabel: null,
       massBasis: total.basis,
+      wetOnly: total.wetOnly,
+      dryOnly: total.dryOnly,
       flowKeys: total.flowKeys,
     } satisfies ChainEdgeBuildData,
   };
@@ -248,4 +253,41 @@ export function collapseStorageBins(nodes: Node[], edges: Edge[]): { nodes: Node
     }
   }
   return { nodes: kept, edges: [...byId.values()] };
+}
+
+/**
+ * The graph the maps read: records only, as `collapseStorageBins` draws it,
+ * and each record next to a bin gains one row naming it ("Feedstock bin:
+ * Forestry waste"), so a map walk says where the material waited without a
+ * bin stage or step.
+ */
+export function mapGraphOf(nodes: Node[], edges: Edge[]): { nodes: Node[]; edges: Edge[] } {
+  const binOf = new Map(
+    nodes.filter((node) => isStorageBinNodeId(node.id)).map((node) => [node.id, node.data as unknown as ChainNodeData]),
+  );
+  const names = new Map<string, Map<string, string[]>>();
+  const add = (recordId: string, binId: string) => {
+    const bin = binOf.get(binId);
+    if (!bin) return;
+    const label = LINEAGE_NODE_STYLES[bin.kind].label;
+    const rows = names.get(recordId) ?? new Map<string, string[]>();
+    const list = rows.get(label) ?? [];
+    if (!list.includes(bin.shortCode)) list.push(bin.shortCode);
+    rows.set(label, list);
+    names.set(recordId, rows);
+  };
+  for (const graphEdge of edges) {
+    const fromBin = isStorageBinNodeId(graphEdge.source);
+    const toBin = isStorageBinNodeId(graphEdge.target);
+    if (toBin && !fromBin) add(graphEdge.source, graphEdge.target);
+    if (fromBin && !toBin) add(graphEdge.target, graphEdge.source);
+  }
+  const withRows = nodes.map((node) => {
+    const rows = names.get(node.id);
+    if (!rows) return node;
+    const data = node.data as unknown as ChainNodeData;
+    const binRows = [...rows].map(([label, list]) => ({ label, value: list.join(", ") }));
+    return { ...node, data: { ...data, details: [...data.details, ...binRows] } };
+  });
+  return collapseStorageBins(withRows, edges);
 }

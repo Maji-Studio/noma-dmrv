@@ -348,8 +348,7 @@ export function recordLegs(model: TraceModel, recordId: string): ChainGeoLeg[] {
 }
 
 /** Kinds whose records happen at the facility: no position of their own is expected. */
-// Storage bins sit at the facility too (prototype round: the Flow sheet shows a bin through the map's record values).
-const FACILITY_KINDS: readonly LineageNodeKind[] = ["productionRun", "biocharProduct", "order", "feedstockBin", "biocharBin", "productBin"];
+const FACILITY_KINDS: readonly LineageNodeKind[] = ["productionRun", "biocharProduct", "order"];
 
 /** Whether a kind's records happen at the facility (no position of their own expected). */
 export function happensAtFacility(kind: LineageNodeKind): boolean {

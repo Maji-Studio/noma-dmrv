@@ -82,8 +82,18 @@ export function RecordRows({ item, facilityId, compact = false }: { item: Waterf
             <span className={cn("flex size-24 items-center justify-center", compact && "row-span-2")} style={{ background: style.accent }} aria-hidden>
               <KindIcon size={14} className="text-[var(--paper)]" />
             </span>
-            <span className="truncate font-medium text-[var(--color-text-primary)]">{record.code}</span>
-            {compact ? null : <span className="truncate text-[var(--color-text-secondary)]">{record.name ?? ""}</span>}
+            <span className="truncate font-medium text-[var(--color-text-primary)]">
+              {record.code}
+              {/* A phone drops the name column, but an In storage row keeps its bin. */}
+              {compact && record.binName ? (
+                <span className="font-normal text-[var(--color-text-secondary)]">{` · ${record.binName}`}</span>
+              ) : null}
+            </span>
+            {compact ? null : (
+              <span className="truncate text-[var(--color-text-secondary)]">
+                {[record.name, record.binName].filter(Boolean).join(" · ")}
+              </span>
+            )}
             {/* Phone: the figures go under the code so a long pair never squeezes it. */}
             <span
               className={cn(

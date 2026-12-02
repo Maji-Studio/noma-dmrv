@@ -11,8 +11,8 @@ import { buildTraceModel } from "./map/trace-model";
 import { buildChains } from "./map/trace-chains";
 import type { ChainNodeData } from "./chain-node";
 import type { ChainEdgeBuildData } from "./chain-edge-mass";
-import { collapseStorageBins } from "./chain-graph-bins";
-import { layoutFlow } from "./flow-layout";
+import { mergeEdgeMass } from "./chain-edge-mass";
+import { collapseStorageBins, mapGraphOf } from "./chain-graph-bins";
 import { reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
 const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
@@ -130,12 +130,32 @@ describe("storage bins on the Flow graph", () => {
     ].sort());
   });
 
-  it("lays the bins out in chain order", () => {
-    const layout = layoutFlow(batch.nodes, batch.edges, { expandedKinds: new Set() });
-    const x = (kind: string) => layout.nodes.find((node) => node.id === `column:${kind}`)!.position.x;
-    const order = ["feedstock", "feedstockBin", "productionRun", "biocharBin", "biocharProduct", "productBin", "delivery", "application"];
-    expect(order.map(x)).toEqual([...order.map(x)].sort((left, right) => left - right));
-    expect(new Set(order.map(x)).size).toBe(order.length);
+  it("keeps a merged feedstock-lane edge wet only, and a merged applied share dry only", () => {
+    const intakes = [`feedstock:feedstock-1->${BIN_NODE.feedstock}`, `feedstock:feedstock-2->${BIN_NODE.feedstock}`];
+    const merged = mergeEdgeMass(intakes.map((id) => edgeData(batch.edges, id)));
+    expect(merged).toMatchObject({ wetKg: 5_000, dryKg: null, kgLabel: "5,000 kg", wetOnly: true });
+    const applied = [`${BIN_NODE.biochar}->${PRODUCT_1}`, `${BIN_NODE.biochar}->biochar-product:product-2`];
+    expect(mergeEdgeMass(applied.map((id) => edgeData(batch.edges, id)))).toMatchObject({ dryKg: 150, kgLabel: "Dry: 150 kg", dryOnly: true });
+  });
+});
+
+describe("mapGraphOf", () => {
+  it("names the bin on the records next to it, with no bin stage or step", () => {
+    const batch = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], undefined, options);
+    const { nodes } = mapGraphOf(batch.nodes, batch.edges);
+    expect(nodes.some((node) => node.id.startsWith("storage-bin:"))).toBe(false);
+    const rows = (id: string) => nodeData(nodes, id).details.filter((row) => row.label.endsWith(" bin"));
+    expect(rows(RUN_1)).toEqual([
+      { label: "Feedstock bin", value: "Cob pile" },
+      { label: "Biochar bin", value: "Curing pad" },
+    ]);
+    expect(rows("feedstock:feedstock-1")).toEqual([{ label: "Feedstock bin", value: "Cob pile" }]);
+    expect(rows(PRODUCT_1)).toEqual([
+      { label: "Biochar bin", value: "Curing pad" },
+      { label: "Product bin", value: "Bag store" },
+    ]);
+    expect(rows(DELIVERY_1)).toEqual([{ label: "Product bin", value: "Bag store" }]);
+    expect(rows("application:application-1")).toEqual([]);
   });
 });
 

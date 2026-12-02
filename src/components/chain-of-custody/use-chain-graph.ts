@@ -361,6 +361,7 @@ function edge(
     inferred?: boolean;
     massBasis?: EdgeMassBasis;
     massFooting?: EdgeMassFooting | null;
+    wetOnly?: boolean;
   },
 ): Edge {
   const mass = opts?.mass ?? null;
@@ -380,6 +381,7 @@ function edge(
       kgLabel: opts?.massLabel ?? massLabel(mass),
       pctLabel: null,
       massBasis: opts?.massBasis ?? "applied",
+      ...(opts?.wetOnly ? { wetOnly: true } : {}),
     } satisfies ChainEdgeBuildData,
   };
 }
@@ -401,6 +403,9 @@ function buildSourceEdges(
     edges.push(
       edge(`feedstock:${feedstock.id}`, productionRunNodeId(productionRun.id), {
         mass: { value: feedstock.wetMassUsedKg, unit: "kg" },
+        // The feedstock lane is wet only: dry is never recorded there.
+        wetKg: feedstock.wetMassUsedKg,
+        wetOnly: true,
         massFooting: "wet",
         inferred: true,
       })
@@ -547,11 +552,6 @@ export function buildRollForwardNodes(
 export interface ChainGraphOptions {
   /** Facility zone for delivery instants; other node dates are calendar days. */
   timeZone: string;
-  /**
-   * Split/map cross-linking: record clicks highlight the map marker instead
-   * of navigating, so the records drop their links.
-   */
-  disableLinks?: boolean;
   /** Node to ring-highlight (selected via map marker / rail / chip). */
   highlightedNodeId?: string | null;
   /** Batch Flow: application records drill into the rollback. */
@@ -585,13 +585,15 @@ function toGraph(
         icon: style.icon,
         accent: style.accent,
         accentInk: style.accentInk,
-        href: options.disableLinks ? null : node.href,
+        // The record sheet's "View full record"; a click never navigates.
+        href: node.href,
         status: node.status,
         date: node.date,
         details: node.details,
         highlighted: node.id === options.highlightedNodeId,
         drillable:
           options.drillApplications === true && node.kind === "application",
+        bin: node.bin,
       } satisfies ChainNodeData,
     };
   });

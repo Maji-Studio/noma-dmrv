@@ -50,12 +50,36 @@ export interface ChainEdgeBuildData {
    * (roll-forward draws and shipments). Branch shares never mix the two.
    */
   massBasis: EdgeMassBasis;
+  /** Feedstock lane: wet kg only, dry is never recorded there (bin-routes.ts). */
+  wetOnly?: boolean;
+  /** Dry biochar only: an applied share out of a biochar bin (bin-routes.ts). */
+  dryOnly?: boolean;
   [key: string]: unknown;
 }
 
 export function formatKg(value: number | null | undefined): string | null {
   if (value == null) return null;
   return `${Math.round(value).toLocaleString()} kg`;
+}
+
+/** "Dry: 90 kg": a dry-only figure names its basis, as the wet and dry pair does. */
+export function dryLabel(dryKg: number | null): string | null {
+  return dryKg == null ? null : `Dry: ${formatKg(dryKg)}`;
+}
+
+/**
+ * The chip text for an edge's wet and dry kg. A wet-only edge (the feedstock
+ * lane) reads its wet kg alone and a dry-only one its dry kg alone, so neither
+ * claims a missing figure the lane never records.
+ */
+export function wetDryKgLabel(
+  wetKg: number | null,
+  dryKg: number | null,
+  lane: { wetOnly?: boolean; dryOnly?: boolean } = {},
+): string | null {
+  if (lane.wetOnly) return formatKg(wetKg);
+  if (lane.dryOnly) return dryLabel(dryKg);
+  return wetKg != null || dryKg != null ? formatWetDryMass({ wetKg, dryKg }) : null;
 }
 
 function formatDryTons(value: number | null | undefined): string | null {
@@ -179,12 +203,12 @@ export function mergeEdgeMass(members: ChainEdgeBuildData[]): ChainEdgeBuildData
   const sameBasis = members.every((member) => member.massBasis === first.massBasis);
   const wetKg = sameBasis ? sumOrNull(members.map((member) => member.wetKg)) : null;
   const dryKg = sameBasis ? sumOrNull(members.map((member) => member.dryKg)) : null;
+  // A lane rule holds for the merge only when every member follows it.
+  const wetOnly = members.every((member) => member.wetOnly === true);
+  const dryOnly = members.every((member) => member.dryOnly === true);
   const kgLabel =
-    wetKg != null || dryKg != null
-      ? formatWetDryMass({ wetKg, dryKg })
-      : mass != null
-        ? massLabel({ value: mass, unit: first.unit ?? "kg" })
-        : null;
+    wetDryKgLabel(wetKg, dryKg, { wetOnly, dryOnly }) ??
+    (mass != null ? massLabel({ value: mass, unit: first.unit ?? "kg" }) : null);
   return {
     ...first,
     inferred: members.some((member) => member.inferred),
@@ -196,5 +220,7 @@ export function mergeEdgeMass(members: ChainEdgeBuildData[]): ChainEdgeBuildData
     dryKg,
     kgLabel,
     pctLabel: null,
+    wetOnly,
+    dryOnly,
   };
 }

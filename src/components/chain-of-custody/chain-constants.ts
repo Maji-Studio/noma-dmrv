@@ -1,4 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
+import { BIN_TYPE_META } from "@/components/storage-locations/bin-display";
 import type { RecordKind } from "@/lib/record-links";
 import {
   CubeIcon,
@@ -6,7 +7,6 @@ import {
   FlaskIcon,
   LeafIcon,
   MapPinIcon,
-  PackageIcon,
   ShoppingCartIcon,
   TruckIcon,
 } from "@phosphor-icons/react/dist/ssr";
@@ -52,6 +52,22 @@ export const FLOW_NARROW_ZOOM = 1;
 export const FLOW_NARROW_INSET_PX = 16;
 
 /**
+ * Storage bins on the Flow chart are waypoints on the links, in the column
+ * gaps (Kenji's pick B, 2026-12-02). With any bin on the chart the columns
+ * move apart by this factor, so a gap holds a waypoint with a chip each side.
+ */
+export const FLOW_WAYPOINT_STRETCH = 1.6;
+/** The waypoint's hit box: 48px tall keeps a 44px target at the phone's zoom of 1. */
+export const FLOW_WAYPOINT_BOX_WIDTH = 104;
+export const FLOW_WAYPOINT_BOX_HEIGHT = 48;
+/** An Uncarbonized bin carries the word on a second line under its name. */
+export const FLOW_WAYPOINT_TAGGED_BOX_HEIGHT = 60;
+/** The open circle drawn on the link. */
+export const FLOW_WAYPOINT_SIZE = 20;
+/** Waypoints sharing a gap stay at least one record row apart. */
+export const FLOW_WAYPOINT_PITCH = 64;
+
+/**
  * Shared graph-canvas chrome (figure/ground per the concept screens): the
  * canvas sits on the --sea plum wash with a quiet dotted grid; the white
  * records lift off it. Controls are paper boxes with ink hairlines
@@ -83,9 +99,10 @@ export type LineageNodeKind =
 
 /**
  * Storage bins are one record type (`ChainStorageBinLineage`, with its bin
- * type) but three kinds on the chart: the bin type fixes where material
- * passes through it (intakes into feedstock bins, run output into biochar
- * bins, products into product bins), so each type gets its own column.
+ * type) but three kinds: the bin type fixes where material passes through it
+ * (intakes into feedstock bins, run output into biochar bins, products into
+ * product bins). They are not columns: the Flow chart draws them as
+ * waypoints in the gap after the records that fill them.
  */
 export const STORAGE_BIN_KINDS: ReadonlySet<LineageNodeKind> = new Set(["feedstockBin", "biocharBin", "productBin"]);
 
@@ -103,6 +120,11 @@ export interface LineageNodeStyle {
   accent: string;
   /** Ink variant of the accent — text-on-light always passes contrast. */
   accentInk: string;
+}
+
+function binStyle(type: keyof typeof BIN_TYPE_META, label: string, plural: string): LineageNodeStyle {
+  const meta = BIN_TYPE_META[type];
+  return { label, plural, icon: meta.Icon, accent: meta.accent, accentInk: meta.ink };
 }
 
 /**
@@ -159,43 +181,22 @@ export const LINEAGE_NODE_STYLES: Record<LineageNodeKind, LineageNodeStyle> = {
     accent: "var(--acc-prod)",
     accentInk: "var(--acc-prod-ink)",
   },
-  // Bins are infrastructure, like the reactor; the icon is the Storage bins nav icon.
-  feedstockBin: {
-    plural: "feedstock bins",
-    label: "Feedstock bin",
-    icon: PackageIcon,
-    accent: "var(--acc-infra)",
-    accentInk: "var(--acc-infra-ink)",
-  },
-  biocharBin: {
-    plural: "biochar bins",
-    label: "Biochar bin",
-    icon: PackageIcon,
-    accent: "var(--acc-infra)",
-    accentInk: "var(--acc-infra-ink)",
-  },
-  productBin: {
-    plural: "product bins",
-    label: "Product bin",
-    icon: PackageIcon,
-    accent: "var(--acc-infra)",
-    accentInk: "var(--acc-infra-ink)",
-  },
+  // A bin looks as it does on the Storage bins board: its type's icon and accent.
+  feedstockBin: binStyle("feedstock_bin", "Feedstock bin", "feedstock bins"),
+  biocharBin: binStyle("biochar_bin", "Biochar bin", "biochar bins"),
+  productBin: binStyle("product_bin", "Product bin", "product bins"),
 };
 
 /**
  * Flow chart columns, in chain order. The reactor is equipment, not a mass
  * step, so it sits above the runs it served instead of in the flow's path.
- * Each bin column sits between the records that fill and draw it.
+ * Storage bins have no column: they are waypoints in the gaps.
  */
 export const FLOW_COLUMNS: readonly LineageNodeKind[] = [
   "feedstock",
-  "feedstockBin",
   "reactor",
   "productionRun",
-  "biocharBin",
   "biocharProduct",
-  "productBin",
   "order",
   "delivery",
   "application",
