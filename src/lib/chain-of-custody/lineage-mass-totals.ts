@@ -4,12 +4,10 @@ import { kgToTonnes, tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { sumNullable } from "@/lib/nullable-sum";
 import { splitWetMass } from "@/lib/mass-moisture";
 import {
-  binFlows,
   rollbackBinRoutes,
   rollForwardBinRoutes,
   totalBinRoutes,
   type BinEdgeTotal,
-  type BinFlow,
 } from "./bin-routes";
 import { resolveChainSources } from "./sources";
 
@@ -40,15 +38,13 @@ export interface LineageMassTotals {
   edges: ReadonlyMap<string, LineageEdgeMass>;
   /** Edges into and out of storage bins (bin-routes.ts), by edge id. */
   binEdges?: ReadonlyMap<string, BinEdgeTotal>;
-  /** What this lineage set put into and took out of each bin, by bin node id. */
-  binFlows?: ReadonlyMap<string, BinFlow>;
 }
 
 function withBinTotals(
   totals: { nodes: ReadonlyMap<string, LineageNodeMass>; edges: ReadonlyMap<string, LineageEdgeMass> },
   binEdges: Map<string, BinEdgeTotal>,
 ): LineageMassTotals {
-  return { ...totals, binEdges, binFlows: binFlows(binEdges) };
+  return { ...totals, binEdges };
 }
 
 const UNKNOWN: LineageMass = { wetKg: null, dryKg: null };

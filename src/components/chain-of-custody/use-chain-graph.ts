@@ -3,6 +3,7 @@ import type {
   ChainDeliveryLineage,
   ChainOfCustodyData,
   ChainSourceLineage,
+  ChainStorageBinLineage,
 } from "@/data-access/chain-of-custody";
 import type { ChainRunRollForward } from "@/data-access/chain-of-custody-roll-forward";
 import {
@@ -39,7 +40,7 @@ import {
   type EdgeMassBasis,
   type EdgeMassFooting,
 } from "./chain-edge-mass";
-import { buildBinEdges, buildBinNodes, flowKeysOf, mergeFlowKeys } from "./chain-graph-bins";
+import { buildBinEdges, buildBinNodes, flowKeysOf, mergeFlowKeys, withBinFlowDetails } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
 import { expandProductLineages } from "./expand-product-lineages";
 
@@ -120,6 +121,8 @@ export interface LineageGraphNode {
   date: string | null;
   /** Label/value rows below the primary line (masses, parties, identifiers). */
   details: LineageDetailRow[];
+  /** A storage bin's record, for the flow rows added once edges are merged. */
+  bin?: ChainStorageBinLineage;
 }
 
 // Stroke and the mass label chip live in ChainEdge (chain-edge.tsx).
@@ -342,7 +345,7 @@ export function buildLineageNodes(
     });
   }
 
-  nodes.push(...buildBinNodes(data.bins, rollbackBinRoutes(data), totals, "applied"));
+  nodes.push(...buildBinNodes(data.bins, rollbackBinRoutes(data)));
   return nodes;
 }
 
@@ -515,7 +518,7 @@ export function buildRollForwardGraph(
     }
   }
   const routes = rollForwardBinRoutes(rollForward);
-  nodes.push(...buildBinNodes(rollForward.bins, routes, totals, "recorded"));
+  nodes.push(...buildBinNodes(rollForward.bins, routes));
   edges.push(...buildBinEdges(routes, totals));
   return { nodes, edges };
 }
@@ -651,9 +654,10 @@ function buildMergedChainGraph(
     }
   }
 
+  const edges = Array.from(edgeById.values());
   return toGraph(
-    Array.from(nodeById.values()),
-    Array.from(edgeById.values()),
+    withBinFlowDetails(Array.from(nodeById.values()), edges),
+    edges,
     { ...options, drillApplications: true }
   );
 }

@@ -175,9 +175,9 @@ fit controls. Geometry, columns and the group threshold live in
 `chain-constants.ts`; token and contrast rules are owned by
 [docs/design-system.md](design-system.md). The graph uses the app's light theme.
 
-- **Columns by kind, in chain order** (`FLOW_COLUMNS`): feedstock, reactor,
-  production run, biochar product, order, delivery, application. Empty kinds
-  drop out. Each column has a header with its kind and record count. Rows are
+- **Columns by kind, in chain order** (`FLOW_COLUMNS`): feedstock, feedstock
+  bin, reactor, production run, biochar bin, biochar product, product bin,
+  order, delivery, application. Empty kinds drop out. Each column has a header with its kind and record count. Rows are
   deterministic: the first column in code order, every later node at the mean
   height of its already placed neighbours, pushed one row apart. The reactor is
   equipment, so it sits one row above the runs it served, out of the flow.
@@ -185,7 +185,24 @@ fit controls. Geometry, columns and the group threshold live in
   record's own code underneath (`shortCode`: run, product, order and delivery
   codes; an application's field identifier). The sheet keeps the longer
   heading (`code`). The reactor is the exception: its node shows the reactor's
-  name (`identifier`), as every list does, with its code in the details.
+  name (`identifier`), as every list does, with its code in the details. Bins
+  show their name too.
+- **Storage bins** are records between the records that fill and draw them
+  (`chain-graph-bins.ts`; routes and masses in
+  `lib/chain-of-custody/bin-routes.ts`). Each link is a recorded column:
+  `feedstocks.storage_location_id`, `production_run_feedstock_draws`,
+  `production_runs.biochar_storage_location_id`,
+  `biochar_product_source_allocations.source_storage_location_id`,
+  `biochar_products.storage_location_id` and `deliveries.storage_location_id`.
+  One bin record type, three kinds (feedstock, biochar, product bin), because
+  the bin type fixes the column. A hop goes through its bin only when the bin
+  record loaded; otherwise the direct edge stays. Edges into a bin carry what
+  was put in (run output, product placement, or the intake's derived share of
+  the draws, dashed); edges out carry the hop's own basis (a run's draw, the
+  applied share in a rollback, the recorded draw or shipped share in a
+  roll-forward). Bins add records and edges only: record totals, the Sankey
+  and Removal figures are unchanged. The maps read `collapseStorageBins`, so
+  their stages and chains stay record to record.
 - **Groups**: a column with more than `FLOW_GROUP_THRESHOLD` records collapses
   into one stacked node ("34 feedstocks"); parallel edges into it merge. Wet
   and dry kg sum independently, each only when every member has it; the share
@@ -200,7 +217,10 @@ fit controls. Geometry, columns and the group threshold live in
   equipment link is a quieter solid line.
 - **Focus** is cross-surface (bar ⇄ map ⇄ Flow selection *and* Flow hover).
   `reachableNodeIds` walks the focused record's ancestors and descendants
-  along the edge direction (not its siblings), always on the record edges;
+  along the edge direction (not its siblings), always on the record edges.
+  A bin is shared, so the walk crosses it only along the record hops it
+  entered with (each bin edge's `flowKeys`, `from>to`); focusing the bin
+  itself lights everything that passed through it;
   `flowLighting` then maps the result onto groups, so a group never joins two
   lineages that only meet inside it, and hovering a group lights the union of
   its members' lineages. That lineage stays lit, lit edges draw on top,

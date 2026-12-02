@@ -61,6 +61,12 @@ export interface BinRoute {
   recordedDryKg?: number;
   /** Feedstock lane: wet kg only, dry is never recorded there. */
   wetOnly?: boolean;
+  /**
+   * Dry biochar only: an applied share's wet figure is the product's wet
+   * (blend ingredients and added water included), which never sat in the
+   * biochar bin.
+   */
+  dryOnly?: boolean;
 }
 
 export interface BinEdgeTotal {
@@ -76,13 +82,28 @@ export interface BinEdgeTotal {
   footing: "dry" | "wet" | null;
   flowKeys: string[];
   wetOnly: boolean;
+  dryOnly: boolean;
 }
 
+export type BinFlowSide = MassPair & { known: boolean };
+
 export interface BinFlow {
-  /** What this lineage's records put into the bin. */
-  in: MassPair & { known: boolean };
-  /** What this lineage's records took out of it. */
-  out: MassPair & { known: boolean };
+  /** What the drawn records put into the bin: always recorded facts. */
+  in: BinFlowSide;
+  /**
+   * What they took out, per basis: applied shares and recorded draws or
+   * shipments never sum into one figure.
+   */
+  out: Partial<Record<BinRouteBasis, BinFlowSide>>;
+}
+
+/** The edge figures a bin's flow reads: a bin edge total, or a drawn edge's data. */
+export interface BinFlowEdge {
+  from: string;
+  to: string;
+  wetKg: number | null;
+  dryKg: number | null;
+  basis: BinRouteBasis;
 }
 
 type HasBin = (binId: string | null | undefined) => binId is string;
@@ -170,7 +191,7 @@ export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
     routes.push(
       intoBinRoute(run, source.productionRun.biocharStorageBinId, source.sourceBinId, key),
       { from: storageBinNodeId(source.sourceBinId), to: productNodeIdOf(product.id), flowKey: key, inferred: false,
-        basis: "applied", unit: "kg", mass: { wet: source.allocatedWetMassKg, dry: source.allocatedDryMassKg } },
+        basis: "applied", unit: "kg", mass: { wet: null, dry: source.allocatedDryMassKg }, dryOnly: true },
     );
   }
   if (!product) return routes;
@@ -271,6 +292,7 @@ export function totalBinRoutes(routes: readonly BinRoute[]): Map<string, BinEdge
       footing: mass == null ? null : dryInUnit != null ? "dry" : "wet",
       flowKeys: [...new Set(members.map((route) => route.flowKey))].sort(),
       wetOnly: members.every((route) => route.wetOnly === true),
+      dryOnly: members.every((route) => route.dryOnly === true),
     });
   }
   return totals;
@@ -281,18 +303,28 @@ function strictSum(values: Array<number | null>): number | null {
   return sortedSum(values);
 }
 
-/** Each bin's in and out over its edges; a figure is null when any edge lacks it. */
-export function binFlows(edges: ReadonlyMap<string, BinEdgeTotal>): Map<string, BinFlow> {
-  const flows = new Map<string, { in: BinEdgeTotal[]; out: BinEdgeTotal[] }>();
+/**
+ * Each bin's in and out over a set of edges, each edge counted once (pass the
+ * deduped edge set); a figure is null when any edge lacks it.
+ */
+export function binFlows(edges: Iterable<BinFlowEdge>): Map<string, BinFlow> {
+  const flows = new Map<string, { in: BinFlowEdge[]; out: BinFlowEdge[] }>();
   const entry = (id: string) => flows.get(id) ?? flows.set(id, { in: [], out: [] }).get(id)!;
-  for (const edge of edges.values()) {
+  for (const edge of edges) {
     if (isStorageBinNodeId(edge.to)) entry(edge.to).in.push(edge);
     if (isStorageBinNodeId(edge.from)) entry(edge.from).out.push(edge);
   }
-  const side = (members: BinEdgeTotal[]) => ({
+  const side = (members: BinFlowEdge[]): BinFlowSide => ({
     wet: strictSum(members.map((edge) => edge.wetKg)),
     dry: strictSum(members.map((edge) => edge.dryKg)),
     known: members.length > 0,
   });
-  return new Map([...flows].map(([id, { in: into, out }]) => [id, { in: side(into), out: side(out) }]));
+  return new Map([...flows].map(([id, { in: into, out }]) => {
+    const byBasis: BinFlow["out"] = {};
+    for (const basis of ["applied", "recorded"] as const) {
+      const members = out.filter((edge) => edge.basis === basis);
+      if (members.length > 0) byBasis[basis] = side(members);
+    }
+    return [id, { in: side(into), out: byBasis }];
+  }));
 }

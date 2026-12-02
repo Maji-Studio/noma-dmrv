@@ -20,5 +20,5 @@ beforeEach(() => {
 
 it("reads the lineage of one Removal's slice when given a removalId", async () => {
   await getCreditBatchChainData(ctx, "cb-1", { removalId: "rem-a" }).catch(() => undefined);
-  expect(loadCreditBatchRollups).toHaveBeenCalledWith(ctx, ["cb-1"], { includeRunForwards: true, removalId: "rem-a" });
+  expect(loadCreditBatchRollups).toHaveBeenCalledWith(ctx, ["cb-1"], { includeRunForwards: true, includeStorageBins: true, removalId: "rem-a" });
 });

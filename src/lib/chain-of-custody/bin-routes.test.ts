@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { buildBatchSankey } from "./sankey";
+import { extractLineageFacts } from "./lineage-facts";
+import {
+  BIN_NODE,
+  BINS,
+  DRAW_WET,
+  PLACED,
+  RUN_OUTPUT,
+  binLineage,
+  binRollForward,
+} from "./bin-test-fixtures";
+import {
+  buildRollbackMassTotals,
+  buildRollForwardMassTotals,
+  flowEdgeId,
+} from "./lineage-mass-totals";
+import { binFlows, rollbackBinRoutes } from "./bin-routes";
+
+const RUN_1 = "production-run:run-1";
+const PRODUCT_1 = "biochar-product:product-1";
+const DELIVERY_1 = "delivery:delivery-1";
+
+/** The payload as it was before bins: no bin ids, no bin records. */
+function withoutBins(lineage: ReturnType<typeof binLineage>) {
+  const strip = <T extends object>(record: T, keys: string[]) =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key))) as T;
+  const sources = lineage.sources!.map((source) => ({
+    ...strip(source, ["feedstockDraws", "sourceBinId"]),
+    productionRun: strip(source.productionRun, ["biocharStorageBinId"]),
+    feedstocks: source.feedstocks.map((feedstock) => strip(feedstock, ["storageBinId"])),
+  }));
+  return {
+    ...strip(lineage, ["bins"]),
+    sources,
+    productionRun: sources[0].productionRun,
+    feedstocks: sources[0].feedstocks,
+    biocharProduct: strip(lineage.biocharProduct!, ["storageBinId", "placedWetMassKg", "placedDryBiocharKg"]),
+    delivery: strip(lineage.delivery, ["sourceBinId"]),
+  };
+}
+
+describe("rollback bin totals", () => {
+  const lineages = [binLineage(1), binLineage(2, { wet: 80, dry: 60 })];
+  const totals = buildRollbackMassTotals(lineages);
+  const binEdge = (from: string, to: string) => totals.binEdges!.get(flowEdgeId(from, to))!;
+
+  it("routes every hop through the bin that recorded it", () => {
+    expect([...totals.binEdges!.keys()].sort()).toEqual([
+      `biochar-product:product-1->${BIN_NODE.product}`,
+      `biochar-product:product-2->${BIN_NODE.product}`,
+      `feedstock:feedstock-1->${BIN_NODE.feedstock}`,
+      `feedstock:feedstock-2->${BIN_NODE.feedstock}`,
+      `production-run:run-1->${BIN_NODE.biochar}`,
+      `production-run:run-2->${BIN_NODE.biochar}`,
+      `${BIN_NODE.biochar}->biochar-product:product-1`,
+      `${BIN_NODE.biochar}->biochar-product:product-2`,
+      `${BIN_NODE.feedstock}->production-run:run-1`,
+      `${BIN_NODE.feedstock}->production-run:run-2`,
+      `${BIN_NODE.product}->delivery:delivery-1`,
+      `${BIN_NODE.product}->delivery:delivery-2`,
+    ]);
+  });
+
+  it("puts recorded placements in and the hop's own mass out", () => {
+    expect(binEdge(`feedstock:feedstock-1`, BIN_NODE.feedstock)).toMatchObject({
+      wetKg: DRAW_WET["run-1"], dryKg: null, inferred: true, wetOnly: true, basis: "recorded",
+    });
+    expect(binEdge(BIN_NODE.feedstock, RUN_1)).toMatchObject({ wetKg: DRAW_WET["run-1"], inferred: false });
+    expect(binEdge(RUN_1, BIN_NODE.biochar)).toMatchObject({
+      wetKg: RUN_OUTPUT["run-1"].wet, dryKg: RUN_OUTPUT["run-1"].dry, basis: "recorded", footing: "dry",
+    });
+    // The applied wet is the product's, ingredients included, so a biochar bin carries dry only.
+    expect(binEdge(BIN_NODE.biochar, PRODUCT_1)).toMatchObject({ wetKg: null, dryKg: 90, basis: "applied", dryOnly: true });
+    expect(binEdge(PRODUCT_1, BIN_NODE.product)).toMatchObject({ wetKg: PLACED.wet, dryKg: PLACED.dry });
+    expect(binEdge(BIN_NODE.product, DELIVERY_1)).toMatchObject({ wetKg: 120, dryKg: 90, unit: "tDry", basis: "applied" });
+  });
+
+  it("names the record hop each bin edge carries", () => {
+    expect(binEdge(BIN_NODE.feedstock, RUN_1).flowKeys).toEqual([">production-run:run-1", `feedstock:feedstock-1>${RUN_1}`]);
+    expect(binEdge(RUN_1, BIN_NODE.biochar).flowKeys).toEqual([`${RUN_1}>`, `${RUN_1}>${PRODUCT_1}`]);
+    expect(binEdge(BIN_NODE.product, DELIVERY_1).flowKeys).toEqual([`${PRODUCT_1}>${DELIVERY_1}`]);
+  });
+
+  it("counts a run's output once however many applications it fed, and sums their applied shares", () => {
+    const twice = buildRollbackMassTotals([binLineage(1), binLineage(1, { wet: 30, dry: 20 }, { applicationId: "application-3" })]);
+    const edge = (from: string, to: string) => twice.binEdges!.get(flowEdgeId(from, to))!;
+    expect(edge(RUN_1, BIN_NODE.biochar)).toMatchObject({ wetKg: RUN_OUTPUT["run-1"].wet, dryKg: RUN_OUTPUT["run-1"].dry });
+    expect(edge(BIN_NODE.feedstock, RUN_1).wetKg).toBe(DRAW_WET["run-1"]);
+    expect(edge(PRODUCT_1, BIN_NODE.product).wetKg).toBe(PLACED.wet);
+    expect(edge(BIN_NODE.biochar, PRODUCT_1)).toMatchObject({ wetKg: null, dryKg: 110 });
+    expect(edge(BIN_NODE.product, DELIVERY_1)).toMatchObject({ wetKg: 150, dryKg: 110 });
+  });
+
+  it("totals what went into and out of each bin, each out basis apart", () => {
+    const flows = binFlows(totals.binEdges!.values());
+    expect(flows.get(BIN_NODE.feedstock)).toEqual({
+      in: { wet: 5_000, dry: null, known: true },
+      out: { recorded: { wet: 5_000, dry: null, known: true } },
+    });
+    expect(flows.get(BIN_NODE.biochar)).toEqual({
+      in: { wet: 1_800, dry: 1_600, known: true },
+      out: { applied: { wet: null, dry: 150, known: true } },
+    });
+  });
+
+  it("keeps the direct hop when the bin's record is missing", () => {
+    expect(rollbackBinRoutes(binLineage(1, undefined, { bins: [] }))).toEqual([]);
+    const partial = buildRollbackMassTotals([binLineage(1, undefined, { bins: BINS.filter((bin) => bin.binType !== "product_bin") })]);
+    expect([...partial.binEdges!.keys()].some((id) => id.includes(BIN_NODE.product))).toBe(false);
+  });
+
+  it("leaves the record totals, the Sankey and the lineage facts exactly as before", () => {
+    const bare = lineages.map(withoutBins);
+    const before = buildRollbackMassTotals(bare);
+    expect(totals.nodes).toEqual(before.nodes);
+    expect(totals.edges).toEqual(before.edges);
+    expect(buildBatchSankey(lineages)).toEqual(buildBatchSankey(bare));
+    expect(extractLineageFacts(lineages)).toEqual(extractLineageFacts(bare));
+  });
+});
+
+describe("roll-forward bin totals", () => {
+  const totals = buildRollForwardMassTotals([binRollForward()]);
+  const binEdge = (from: string, to: string) => totals.binEdges!.get(flowEdgeId(from, to))!;
+
+  it("carries recorded draws and the run's shipped share", () => {
+    expect(binEdge(BIN_NODE.biochar, PRODUCT_1)).toMatchObject({ wetKg: 300, dryKg: 270, basis: "recorded" });
+    expect(binEdge(BIN_NODE.biochar, "biochar-product:product-3")).toMatchObject({ wetKg: 100, dryKg: 90 });
+    // A single recorded share keeps its exact kg.
+    expect(binEdge(BIN_NODE.product, DELIVERY_1)).toMatchObject({ wetKg: 200, dryKg: 180, unit: "tDry", basis: "recorded" });
+    expect(binEdge("biochar-product:product-3", BIN_NODE.product).flowKeys).toEqual(["biochar-product:product-3>"]);
+  });
+
+  it("totals the run's output against what its products drew", () => {
+    expect(binFlows(totals.binEdges!.values()).get(BIN_NODE.biochar)).toEqual({
+      in: { wet: RUN_OUTPUT["run-1"].wet, dry: RUN_OUTPUT["run-1"].dry, known: true },
+      out: { recorded: { wet: 400, dry: 360, known: true } },
+    });
+  });
+});

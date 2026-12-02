@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import type { Edge, Node } from "@xyflow/react";
+import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
+import {
+  BIN_NODE,
+  BINS,
+  binLineage,
+  binRollForward,
+} from "@/lib/chain-of-custody/bin-test-fixtures";
+import { buildTraceModel } from "./map/trace-model";
+import { buildChains } from "./map/trace-chains";
+import type { ChainNodeData } from "./chain-node";
+import type { ChainEdgeBuildData } from "./chain-edge-mass";
+import { collapseStorageBins } from "./chain-graph-bins";
+import { layoutFlow } from "./flow-layout";
+import { reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
+
+const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
+const ids = (edges: Edge[]) => edges.map((edge) => edge.id).sort();
+const nodeData = (nodes: Node[], id: string) => nodes.find((node) => node.id === id)?.data as unknown as ChainNodeData;
+const edgeData = (edges: Edge[], id: string) => edges.find((edge) => edge.id === id)?.data as ChainEdgeBuildData;
+
+const RUN_1 = "production-run:run-1";
+const PRODUCT_1 = "biochar-product:product-1";
+const DELIVERY_1 = "delivery:delivery-1";
+
+describe("storage bins on the Flow graph", () => {
+  const batch = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], undefined, options);
+
+  it("draws each bin once, as its own kind, between the records that filled and drew it", () => {
+    const bins = batch.nodes.filter((node) => node.id.startsWith("storage-bin:"));
+    expect(bins.map((node) => [node.id, nodeData(batch.nodes, node.id).kind])).toEqual([
+      [BIN_NODE.feedstock, "feedstockBin"],
+      [BIN_NODE.biochar, "biocharBin"],
+      [BIN_NODE.product, "productBin"],
+    ]);
+    expect(ids(batch.edges)).toEqual([
+      "biochar-product:product-1->storage-bin:pb-1",
+      "biochar-product:product-2->storage-bin:pb-1",
+      "delivery:delivery-1->application:application-1",
+      "delivery:delivery-2->application:application-2",
+      "feedstock:feedstock-1->storage-bin:fb-1",
+      "feedstock:feedstock-2->storage-bin:fb-1",
+      "production-run:run-1->storage-bin:bb-1",
+      "production-run:run-2->storage-bin:bb-1",
+      "storage-bin:bb-1->biochar-product:product-1",
+      "storage-bin:bb-1->biochar-product:product-2",
+      "storage-bin:fb-1->production-run:run-1",
+      "storage-bin:fb-1->production-run:run-2",
+      "storage-bin:pb-1->delivery:delivery-1",
+      "storage-bin:pb-1->delivery:delivery-2",
+    ]);
+  });
+
+  it("keeps only the intake link inferred and labels wet-only feedstock edges in kg", () => {
+    expect(edgeData(batch.edges, `feedstock:feedstock-1->${BIN_NODE.feedstock}`)).toMatchObject({ inferred: true, kgLabel: "3,000 kg" });
+    expect(edgeData(batch.edges, `${BIN_NODE.feedstock}->${RUN_1}`)).toMatchObject({ inferred: false, kgLabel: "3,000 kg" });
+    expect(edgeData(batch.edges, `${RUN_1}->${BIN_NODE.biochar}`)).toMatchObject({ wetKg: 1_000, dryKg: 900, massBasis: "recorded" });
+    expect(edgeData(batch.edges, `${BIN_NODE.biochar}->${PRODUCT_1}`)).toMatchObject({ wetKg: null, dryKg: 90, kgLabel: "Dry: 90 kg", massBasis: "applied" });
+  });
+
+  it("shows the bin's name, its record link and what this trace moved through it", () => {
+    const biochar = nodeData(batch.nodes, BIN_NODE.biochar);
+    expect(biochar).toMatchObject({ label: "Biochar bin", code: "Curing pad", shortCode: "Curing pad", href: "/storage-bins?bin=bb-1" });
+    expect(biochar.details).toEqual([
+      { label: "Code", value: "BB-1" },
+      { label: "Holds", value: "Biochar" },
+      { label: "Stock mode", value: "Mix bin" },
+      { label: "Stock now", value: "Wet: 1,234 kg · Dry: 1,000 kg" },
+      { label: "Run output put in", value: "Wet: 1,800 kg · Dry: 1,600 kg" },
+      { label: "Applied from this bin", value: "Dry: 150 kg" },
+    ]);
+    expect(nodeData(batch.nodes, BIN_NODE.feedstock).details).toEqual([
+      { label: "Code", value: "FB-1" },
+      { label: "Holds", value: "Maize cobs" },
+      { label: "Draw method", value: "Mass weighted" },
+      { label: "Stock now", value: "1,234 kg" },
+      { label: "Drawn by these runs", value: "5,000 kg" },
+    ]);
+  });
+
+  it("walks through a shared bin without joining the other run's lineage", () => {
+    const fromRun = reachableNodeIds(RUN_1, batch.edges)!;
+    expect([...fromRun].sort()).toEqual([
+      "application:application-1", DELIVERY_1, PRODUCT_1, "feedstock:feedstock-1", RUN_1,
+      BIN_NODE.biochar, BIN_NODE.feedstock, BIN_NODE.product,
+    ].sort());
+    const fromField = reachableNodeIds("application:application-2", batch.edges)!;
+    expect(fromField.has("feedstock:feedstock-2")).toBe(true);
+    expect(fromField.has("feedstock:feedstock-1")).toBe(false);
+    expect(fromField.has(RUN_1)).toBe(false);
+  });
+
+  it("lights everything that passed through a bin when the bin itself is focused", () => {
+    expect(reachableNodeIds(BIN_NODE.biochar, batch.edges)!.size).toBe(batch.nodes.length);
+  });
+
+  it("joins a roll-forward's hops through a bin the rollback already drew", () => {
+    const merged = useBatchChainGraph([binLineage(1)], [binRollForward()], options);
+    const runToBin = edgeData(merged.edges, `${RUN_1}->${BIN_NODE.biochar}`);
+    expect(runToBin.flowKeys).toEqual([`${RUN_1}>`, `${RUN_1}>${PRODUCT_1}`, `${RUN_1}>biochar-product:product-3`]);
+    // The rollback's applied share wins the shared edge; the roll-forward adds what it lacks.
+    expect(edgeData(merged.edges, `${BIN_NODE.biochar}->${PRODUCT_1}`)).toMatchObject({ dryKg: 90, massBasis: "applied" });
+    expect(edgeData(merged.edges, `${BIN_NODE.biochar}->biochar-product:product-3`)).toMatchObject({ wetKg: 100, massBasis: "recorded" });
+    expect(reachableNodeIds(RUN_1, merged.edges)!.has("biochar-product:product-3")).toBe(true);
+  });
+
+  it("totals a bin over every drawn edge, keeping applied and not yet applied apart", () => {
+    const merged = useBatchChainGraph([binLineage(1)], [binRollForward()], options);
+    expect(nodeData(merged.nodes, BIN_NODE.biochar).details.slice(-3)).toEqual([
+      { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
+      { label: "Applied from this bin", value: "Dry: 90 kg" },
+      { label: "Drawn, not applied yet", value: "Wet: 100 kg · Dry: 90 kg" },
+    ]);
+    const forwardOnly = useBatchChainGraph([], [binRollForward()], options);
+    expect(nodeData(forwardOnly.nodes, BIN_NODE.product).details.slice(-2)).toEqual([
+      { label: "Products put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
+      { label: "Shipped from this bin", value: "Wet: 200 kg · Dry: 180 kg" },
+    ]);
+  });
+
+  it("keeps the direct hops when the payload has no bins", () => {
+    const { nodes, edges } = useChainGraph(binLineage(1, undefined, { bins: [] }), options);
+    expect(nodes.some((node) => node.id.startsWith("storage-bin:"))).toBe(false);
+    expect(ids(edges)).toEqual([
+      `${PRODUCT_1}->${DELIVERY_1}`,
+      `${DELIVERY_1}->application:application-1`,
+      `feedstock:feedstock-1->${RUN_1}`,
+      `${RUN_1}->${PRODUCT_1}`,
+    ].sort());
+  });
+
+  it("lays the bins out in chain order", () => {
+    const layout = layoutFlow(batch.nodes, batch.edges, { expandedKinds: new Set() });
+    const x = (kind: string) => layout.nodes.find((node) => node.id === `column:${kind}`)!.position.x;
+    const order = ["feedstock", "feedstockBin", "productionRun", "biocharBin", "biocharProduct", "productBin", "delivery", "application"];
+    expect(order.map(x)).toEqual([...order.map(x)].sort((left, right) => left - right));
+    expect(new Set(order.map(x)).size).toBe(order.length);
+  });
+});
+
+describe("collapseStorageBins", () => {
+  it("gives the maps the record-to-record graph they had before bins", () => {
+    const withBins = useBatchChainGraph([binLineage(1)], [binRollForward()], options);
+    const before = useBatchChainGraph(
+      [binLineage(1, undefined, { bins: [] })],
+      [{ ...binRollForward(), bins: [] }],
+      options,
+    );
+    const collapsed = collapseStorageBins(withBins.nodes, withBins.edges);
+    expect(collapsed.nodes.map((node) => node.id).sort()).toEqual(before.nodes.map((node) => node.id).sort());
+    expect(ids(collapsed.edges)).toEqual(ids(before.edges));
+  });
+
+  it("keeps the map's chain ends: a product still in its bin ends a chain", () => {
+    const withBins = useBatchChainGraph([], [binRollForward()], options);
+    const { nodes, edges } = collapseStorageBins(withBins.nodes, withBins.edges);
+    const geo = { facility: { id: "facility-1", code: "FAC-1", name: "Fixture", lat: null, lng: null }, nodes: [], legs: [], warnings: [] };
+    const ends = buildChains(buildTraceModel(nodes, edges, geo)).map((chain) => chain.end.id);
+    expect(ends).toContain("biochar-product:product-3");
+  });
+
+  it("drops no bin that carried a hop when bins are kept for the Flow", () => {
+    const withBins = useBatchChainGraph([binLineage(1)], undefined, options);
+    expect(withBins.nodes.filter((node) => node.id.startsWith("storage-bin:")).map((node) => node.id).sort())
+      .toEqual(BINS.map((bin) => `storage-bin:${bin.id}`).sort());
+  });
+});
