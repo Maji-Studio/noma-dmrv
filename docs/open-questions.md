@@ -194,7 +194,7 @@ On Traceability the CO₂e view always reads the whole credit batch and hides th
 
 ## Traceability chain read takes several snapshots (`traceability/chain-read-snapshot`) - **open**
 
-The application chain read (`getChainOfCustodyData`) runs its record queries one by one on `db`, and the bin facts (`loadLineageBinFacts`) then read in their own repeatable-read transaction. A write landing between them can show a bin link and a record from different moments; nothing is stored from the read. One snapshot means threading one executor through every application chain loader, as the batch read already does (`credit-batch-accounting.ts` loads the facts and bins in one repeatable-read transaction). Raised by the storage bins review (2026-12-02).
+The application chain read (`getChainOfCustodyData`, records through `getChainOfCustodyRecords`) runs its record queries one by one on `db`, and the bin facts (`loadLineageBinFacts`) then read in their own repeatable-read transaction. A write landing between them can show a bin link and a record from different moments; nothing is stored from the read. One snapshot means threading one executor through every application chain loader, as the batch read already does (`credit-batch-accounting.ts` loads the facts and bins in one repeatable-read transaction). Raised by the storage bins review (2026-12-02).
 
 ## Uncarbonized bins say "Dry biochar" on /storage-bins (`storage-bins/uncarbonized-dry-label`) - **open**
 

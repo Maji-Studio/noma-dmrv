@@ -238,7 +238,11 @@ fit controls. Geometry, columns and the group threshold live in
   share still shows. Sums are strict: an edge whose contributions include an
   unknown figure reads unknown on that side, never the known part as a total.
   Bins add records and edges only: record totals, the Sankey and Removal
-  figures are unchanged. Archiving or restoring a bin drops cached traces
+  figures are unchanged. Only the chain endpoint that feeds the Flow, the
+  Map's record rows and the sheet reads bins (`getChainOfCustodyData`); the
+  Map's geography and the Trail's evidence take the record-only read
+  (`getChainOfCustodyRecords`), so they neither pay for nor fail on the bin
+  and stock read. Archiving or restoring a bin drops cached traces
   (`chainOfCustodyKeys.all`), so its Archived tag is current. A feedstock-lane edge is wet only and an
   applied share out of a biochar bin dry only (`wetOnly` / `dryOnly` on the
   edge), and a merged edge keeps the rule when every member has it, so a

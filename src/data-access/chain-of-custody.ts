@@ -287,7 +287,26 @@ export function sourceLineageFromRunFact(
   };
 }
 
+/**
+ * The application's chain with its storage bins: the records, then their bin
+ * links, flows and stock (`loadLineageBinFacts`). Feeds the Flow chart, the
+ * Map's record rows and the record sheet.
+ */
 export async function getChainOfCustodyData(
+  ctx: OrgContext,
+  applicationId: string
+): Promise<ChainOfCustodyData> {
+  requireOrgScope(ctx);
+  const chain = await getChainOfCustodyRecords(ctx, applicationId);
+  return applyBinFactsToChain(chain, await loadLineageBinFacts(ctx, lineageBinKeysFromChain(chain)));
+}
+
+/**
+ * The application's chain of records only, no bins: for readers that never
+ * show a bin (the Map's geography, the Trail's evidence), so they neither pay
+ * for nor fail on the bin and stock read.
+ */
+export async function getChainOfCustodyRecords(
   ctx: OrgContext,
   applicationId: string
 ): Promise<ChainOfCustodyData> {
@@ -424,7 +443,7 @@ export async function getChainOfCustodyData(
     sources,
     warnings,
   };
-  return applyBinFactsToChain(chain, await loadLineageBinFacts(ctx, lineageBinKeysFromChain(chain)));
+  return chain;
 }
 
 async function getBiocharProductLineage(
