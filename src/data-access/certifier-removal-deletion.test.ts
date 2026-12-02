@@ -17,6 +17,7 @@ vi.mock("./emission-entry-deletion", () => ({ releaseDeletedRemovalEntries: vi.f
 vi.mock("@/lib/certification/submission-lock", () => ({ acquireCertificationArtifactLocksSorted: mocks.locks }));
 import { certifierBiocharApplications } from "@/db/schema/certifier-biochar-applications";
 import { certifierRemovals, certificationSubmissions } from "@/db/schema/certification";
+import { deliveries } from "@/db/schema/logistics";
 import { finalizeRemovalDeletion, removalDeletionOpensRegistryBoundary, type RemovalDeletionClaim } from "./certifier-removal-deletion";
 const ctx: OrgContext = { organizationId: "org-1", userId: "user-1", orgRole: "admin", isPlatformAdmin: false };
 const lockedAt = new Date("2026-09-08T00:00:00Z");
@@ -45,7 +46,9 @@ beforeEach(() => {
     .mockReturnValueOnce(query([{ id: "sub-1", status: "draft", lockedAt }]))
     // No batches retain a submission reservation or a Removal claim in this fixture.
     .mockReturnValueOnce(query([]))
-    .mockReturnValueOnce(query([]));
+    .mockReturnValueOnce(query([]))
+    .mockReturnValueOnce(query([{ id: "delivery-1" }]))
+    .mockReturnValueOnce(query([{ id: "delivery-2" }]));
   mocks.delete.mockImplementation((table) => {
     if (table === certifierBiocharApplications) order.push("applications");
     if (table === certifierRemovals) order.push("removal");
@@ -60,6 +63,10 @@ it("removes child journal rows before production journal cleanup and retains led
   await finalizeRemovalDeletion(ctx, claim, registry);
   expect(order).toEqual(["applications", "production batches", "removal"]);
   expect(mocks.clear).toHaveBeenCalledWith(ctx, claim, registry.productionBatches, mocks);
+  expect(patches).toEqual(expect.arrayContaining([
+    { table: deliveries, value: expect.objectContaining({ transportClaimedByRemovalId: null }) },
+    { table: deliveries, value: expect.objectContaining({ transportReservedBySubmissionId: null }) },
+  ]));
   const metadata = patches.find((patch) => patch.table === certificationSubmissions)!.value.metadata as SQL;
   const compiled = new PgDialect().sqlToQuery(metadata);
   expect(compiled.params).toContainEqual(expect.stringContaining('"measurementSamples":[{"submissionId":"sub-1"'));
