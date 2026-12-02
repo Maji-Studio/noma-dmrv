@@ -75,8 +75,11 @@ async function put(store: Store, key: string, body: Readable, size: number, head
       // Remove the rejected object so latest and prune never treat it as a
       // restore point. If removal fails too, the run still fails loudly.
       const removed = await store.client.send(new DeleteObjectCommand(location)).then(() => true, () => false);
+      // Dump keys are generated names, safe to print; file keys may name people.
+      const where = key.startsWith("noma-dmrv/postgres/") ? `delete ${key} by hand`
+        : "find the rejected copy in the backup Space before deleting anything";
       throw new BackupError(removed ? `Uploaded object ${problem} mismatch; the rejected object was removed`
-        : `Uploaded object ${problem} mismatch and removing it failed: delete the newest object under this prefix by hand`);
+        : `Uploaded object ${problem} mismatch and removing it failed: ${where}`);
     }
   } finally {
     body.destroy();

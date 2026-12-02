@@ -114,6 +114,13 @@ archive_file="$pgwork/input.dump"
 # new local database risks nothing, so any readable archive (pre-reset and
 # safety dumps of a half-initialized database included) can be inspected there.
 if [[ $target == local ]]; then verify_archive "$work/input.dump" readable; else verify_archive "$work/input.dump"; fi
+if [[ $target != local ]]; then
+  # The file name can be changed; the archive header records the database it
+  # was dumped from. A remote target only takes its own data back.
+  archive_db=$(sed -n 's/^;[[:space:]]*dbname: //p' "$work/toc" | head -1)
+  [[ $archive_db == "$PGDATABASE" ]] ||
+    die "The archive was dumped from ${archive_db:-an unknown database}, not $PGDATABASE. Restore it locally instead."
+fi
 
 if [[ $target == local ]]; then
   exists=$(PGDATABASE=postgres sql -Atqc "SELECT EXISTS (SELECT FROM pg_database WHERE datname = '$db')")
