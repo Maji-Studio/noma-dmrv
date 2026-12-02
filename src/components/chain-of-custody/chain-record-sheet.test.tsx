@@ -4,10 +4,11 @@
  * said each fact once (pure parts in chain-record-links.test.ts).
  */
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { binLineage, BIN_NODE } from "@/lib/chain-of-custody/bin-test-fixtures";
 import { ChainRecordSheet } from "./chain-record-sheet";
+import { StockNowBlock } from "./chain-record-sheet-parts";
 import { useChainGraph } from "./use-chain-graph";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -55,4 +56,24 @@ it("keeps a 0.4 kg intake draw visible once its single link drops the repeated f
 it("shows the bin's draw at the same precision", () => {
   const sheet = renderSheet(BIN_NODE.feedstock);
   expect(sheet.textContent).toMatch(/0\.4\s*kg/);
+});
+
+describe("a bin's stock now", () => {
+  const OUTPUT_BIN = {
+    id: "bb-1", code: "BB-1", name: "Curing pad", binType: "biochar_bin" as const, uncarbonized: false, stockMode: "mix" as const,
+    feedstockTypeName: null, formulationName: null, holds: "Biochar", archived: false, href: "/storage-bins?bin=bb-1",
+    currentWetMassKg: null, currentDryMassKg: 540,
+  };
+
+  it("leaves the wet estimate out when only it is missing, as the Storage bins sheet does", () => {
+    const { container } = render(<StockNowBlock bin={OUTPUT_BIN} />);
+    expect(container.textContent).toContain("540 kg");
+    expect(container.textContent).not.toContain("Could not be read");
+    expect(container.querySelectorAll("dt")).toHaveLength(1);
+  });
+
+  it("says the stock could not be read only when the ledger is unresolved", () => {
+    const { container } = render(<StockNowBlock bin={{ ...OUTPUT_BIN, currentDryMassKg: null }} />);
+    expect(container.textContent).toContain("Could not be read");
+  });
 });

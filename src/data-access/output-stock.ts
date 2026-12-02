@@ -159,8 +159,16 @@ const UNRESOLVED_STOCK: OutputBinStock = { allLayersDryKg: null, availableDryKg:
  * Stock of many output bins in one pass: a fixed number of queries whatever
  * the bin count. An unresolved bin reads as unavailable and never fails the
  * others. Ids that are not output bins in scope are left out.
+ * `isolateUnreadable`: a bin whose own ledger cannot be projected (a
+ * `RangeError`) also reads as unavailable instead of failing the read; for
+ * read-only views that show many bins at once, such as Traceability.
  */
-export async function getOutputBinStocks(ctx: OrgContext, storageLocationIds: readonly string[], reader: Reader = db): Promise<Map<string, OutputBinStock>> {
+export async function getOutputBinStocks(
+  ctx: OrgContext,
+  storageLocationIds: readonly string[],
+  reader: Reader = db,
+  options: { isolateUnreadable?: boolean } = {},
+): Promise<Map<string, OutputBinStock>> {
   requireOrgScope(ctx);
   if (!storageLocationIds.length) return new Map();
   const found = await reader.select({ id: storageLocations.id, type: storageLocations.type, facilityId: storageLocations.facilityId, archivedAt: storageLocations.archivedAt })
@@ -170,17 +178,17 @@ export async function getOutputBinStocks(ctx: OrgContext, storageLocationIds: re
   const at = new Date().toISOString();
   const [rows, moisture] = await Promise.all([readLayerRows(ctx, bins, reader), readMoistureRows(ctx, bins, reader)]);
   return new Map(bins.map(bin => {
-    let layers: OutputStockLayer[];
     try {
-      layers = projectBinLayers(bin, rows, {});
+      const layers: OutputStockLayer[] = projectBinLayers(bin, rows, {});
+      const balance = outputStockBalance(layers, at);
+      const estimate = estimateStock(projectMoistureBases(layers, moistureRowsFor(bin, moisture)), at);
+      return [bin.id, { allLayersDryKg: Number(balance.allLayersDryKg), availableDryKg: Number(balance.availableDryKg),
+        estimatedWetMassKg: estimate.wetKg, estimatedMoisturePercent: estimate.moisturePercent }] as const;
     } catch (error) {
-      if (!(error instanceof UnresolvedOutputStockError)) throw error;
+      const unreadable = options.isolateUnreadable && error instanceof RangeError;
+      if (!(error instanceof UnresolvedOutputStockError) && !unreadable) throw error;
       return [bin.id, UNRESOLVED_STOCK] as const;
     }
-    const balance = outputStockBalance(layers, at);
-    const estimate = estimateStock(projectMoistureBases(layers, moistureRowsFor(bin, moisture)), at);
-    return [bin.id, { allLayersDryKg: Number(balance.allLayersDryKg), availableDryKg: Number(balance.availableDryKg),
-      estimatedWetMassKg: estimate.wetKg, estimatedMoisturePercent: estimate.moisturePercent }] as const;
   }));
 }
 

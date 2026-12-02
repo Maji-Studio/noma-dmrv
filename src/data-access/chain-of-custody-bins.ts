@@ -440,8 +440,10 @@ async function readOutputStocksForTrace(
 ): Promise<Map<string, OutputBinStock>> {
   requireOrgScope(ctx);
   try {
-    return await getOutputBinStocks(ctx, binIds, executor);
+    // One bin whose ledger cannot be projected reads as unavailable alone.
+    return await getOutputBinStocks(ctx, binIds, executor, { isolateUnreadable: true });
   } catch (error) {
+    // Left: a shared read that cannot be parsed, which no one bin owns.
     if (!(error instanceof RangeError)) throw error;
     logger.warn(
       { organizationId: ctx.organizationId, binIds, errorMessage: sanitizeErrorMessage(error) },

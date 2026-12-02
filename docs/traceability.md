@@ -326,8 +326,12 @@ fit controls. Geometry, columns and the group threshold live in
   estimated" in whole kg and its dry biochar ("Dry mass" in an Uncarbonized
   bin, whose material is never biochar), in the Storage bins sheet's words,
   with an (i) saying it is today's stock (and, for an output bin, how the wet
-  figure is estimated). A figure the planner could not balance reads "Could
-  not be read". Then "In this lineage" with put in / applied / drawn /
+  figure is estimated). A known dry figure with no wet estimate (a layer
+  never measured) stands alone, as on the Storage bins sheet; "Could not be
+  read" is only for a stock the planner could not resolve, and only that bin:
+  the trace reads every output bin's stock in one set-based pass and a bin
+  whose own ledger cannot be projected reads as unavailable alone
+  (`getOutputBinStocks(..., { isolateUnreadable: true })`). Then "In this lineage" with put in / applied / drawn /
   shipped as separate rows, never summed: "Drawn into products" (or "Shipped
   from this bin") covers every link out when each carries a recorded figure,
   otherwise "Drawn, not applied yet" holds only the links with no applied

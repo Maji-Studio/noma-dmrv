@@ -26,7 +26,7 @@ const OTHER_ORG = "other-org";
 const org = { organizationId: ctx.organizationId };
 const ids = Object.fromEntries([
   "facility", "foreignFacility", "feedstockType", "formulation", "feedstockBin", "biocharBin", "productBin", "foreignBin",
-  "intake", "foreignIntake", "run", "product", "delivery", "order",
+  "intake", "foreignIntake", "run", "product", "delivery", "order", "badBin", "badRunA", "badRunB",
 ].map((key) => [key, randomUUID()]));
 
 const INTAKE_WET_KG = 5_000;
@@ -161,6 +161,32 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     expect(bins[ids.feedstockBin].href).toContain(`bin=${ids.feedstockBin}`);
     expect(bins[ids.biocharBin]).toMatchObject({ binType: "biochar_bin", holds: "Biochar" });
     expect(bins[ids.productBin]).toMatchObject({ binType: "product_bin", formulationName: "Pure" });
+  });
+
+  it("keeps each output bin's stock when another bin on the trace cannot be read", async () => {
+    const before = (await loadLineageBinFactsWithExecutor(ctx, keys(), executor)).bins;
+    expect(before[ids.productBin]).toMatchObject({ currentWetMassKg: 640, currentDryMassKg: 540 });
+    // A second biochar bin whose two runs share one posting sequence: its ledger cannot be ordered.
+    await executor.insert(schema.storageLocations).values({
+      ...org, id: ids.badBin, facilityId: ids.facility, code: "BB2", name: "Broken pad", type: "biochar_bin",
+      stockMode: "mix", uncarbonized: false,
+    });
+    const run = (id: string, code: string) => ({
+      ...org, id, facilityId: ids.facility, code, reactorId: randomUUID(), status: "complete" as const,
+      startTime: new Date("2026-01-01T08:00:00Z"), endTime: new Date("2026-01-01T10:00:00Z"),
+      biocharStorageLocationId: ids.badBin, biocharMoisturePercent: 0, biocharOutputKg: 10, biocharDryMassKg: 10,
+      stockPostingSequence: BigInt(1), ...RECORDED,
+    });
+    await executor.insert(schema.productionRuns).values([run(ids.badRunA, "PR-A"), run(ids.badRunB, "PR-B")]);
+
+    const { bins } = await loadLineageBinFactsWithExecutor(ctx, { ...keys(), runIds: [ids.run, ids.badRunA, ids.badRunB] }, executor);
+    expect(bins[ids.badBin]).toMatchObject({ currentDryMassKg: null, currentWetMassKg: null });
+    for (const binId of [ids.feedstockBin, ids.biocharBin, ids.productBin]) {
+      expect(bins[binId]).toMatchObject({
+        currentDryMassKg: before[binId]!.currentDryMassKg,
+        currentWetMassKg: before[binId]!.currentWetMassKg,
+      });
+    }
   });
 
   it("never reads another organization's bins, draws or allocations", async () => {

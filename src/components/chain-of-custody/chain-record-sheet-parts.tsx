@@ -76,24 +76,27 @@ export function KeyFigureBlock({ figure }: { figure: KeyFigure }) {
  * A bin's stock today, labelled as now: wet first, then for an output bin its
  * dry biochar ("Dry mass" in an Uncarbonized bin, whose material is never
  * biochar). An output bin's wet stock is an estimate, labelled and explained
- * in the words the Storage bins sheet uses, in whole kg. A figure that could
- * not be read says so.
+ * in the words the Storage bins sheet uses, in whole kg. A known dry figure
+ * with no wet estimate (a layer never measured) stands alone, as on the
+ * Storage bins sheet; "Could not be read" only when the stock itself is
+ * unresolved (an output bin's dry, a feedstock bin's wet).
  */
 export function StockNowBlock({ bin }: { bin: ChainStorageBinLineage }) {
   const feedstock = bin.binType === "feedstock_bin";
+  const unresolved = feedstock ? bin.currentWetMassKg == null : bin.currentDryMassKg == null;
   const wet = bin.currentWetMassKg == null
-    ? STOCK_UNREADABLE
+    ? (unresolved ? STOCK_UNREADABLE : null)
     : feedstock ? formatMassKg(bin.currentWetMassKg) : `${formatWetEstimate(bin.currentWetMassKg)} kg`;
-  const dry = bin.currentDryMassKg == null ? STOCK_UNREADABLE : formatMassKg(bin.currentDryMassKg);
+  const dry = feedstock ? null : bin.currentDryMassKg == null ? STOCK_UNREADABLE : formatMassKg(bin.currentDryMassKg);
   return (
     <div className="flex flex-col gap-8">
       <p className="body-small flex items-center gap-4 text-[var(--color-text-secondary)]">
         {STOCK_NOW_TITLE}
         <ExplanationInfo title={STOCK_NOW_TITLE} hint={feedstock ? STOCK_NOW_HINT : `${STOCK_NOW_HINT} ${WET_STOCK_DEFINITION}`} />
       </p>
-      <dl className={cn("grid gap-12", feedstock ? "grid-cols-1" : "grid-cols-2")}>
-        <FigureCell label={feedstock ? "Wet" : ESTIMATED_WET_LABEL} value={wet} />
-        {feedstock ? null : <FigureCell label={bin.uncarbonized ? UNCARBONIZED_DRY_LABEL : DRY_BIOCHAR_LABEL} value={dry} />}
+      <dl className={cn("grid gap-12", wet != null && dry != null ? "grid-cols-2" : "grid-cols-1")}>
+        {wet == null ? null : <FigureCell label={feedstock ? "Wet" : ESTIMATED_WET_LABEL} value={wet} />}
+        {dry == null ? null : <FigureCell label={bin.uncarbonized ? UNCARBONIZED_DRY_LABEL : DRY_BIOCHAR_LABEL} value={dry} />}
       </dl>
     </div>
   );
