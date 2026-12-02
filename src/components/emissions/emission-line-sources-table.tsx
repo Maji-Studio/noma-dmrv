@@ -114,11 +114,13 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <span role="cell" className={SOURCE_CELL}>
-        <RecordsSourceLink records={records} scope={scope} className="self-start" />
-        {note && (
-          <span className="inline-flex flex-wrap items-center gap-x-4 body-caption text-[var(--color-text-tertiary)]">
-            {note.inline}
-            <ExplanationInfo title={line.displayName} hint={note.hint} />
+        <span className="flex flex-wrap items-center gap-x-4">
+          <RecordsSourceLink records={records} scope={scope} className="self-start" />
+          {note && !note.inline && <ExplanationInfo title={line.displayName} hint={note.hint} />}
+        </span>
+        {note?.inline && (
+          <span className="body-caption text-[var(--color-text-tertiary)]">
+            {note.inline} <ExplanationInfo title={line.displayName} hint={note.hint} />
           </span>
         )}
         <span className="body-small text-[var(--color-text-secondary)] md:hidden">{RECORDS_DATE}</span>
