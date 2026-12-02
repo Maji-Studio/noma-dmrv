@@ -1,5 +1,8 @@
+import { insertRemovalFixture } from "./helpers/removal-fixture";
+import { markSubmissionSubmitted } from "@/data-access/submission-ledger-transitions";
+import { reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
 import { updateCustomerLocation } from "./helpers/customer-location-operations";
-import { customerLocations, customerLocationFacilityDistances, certificationSubmissions } from "@/db/schema";
+import { customerLocations, customerLocationFacilityDistances, certificationSubmissions, certifierRemovals } from "@/db/schema";
 import { createTestApplication } from "./helpers/application-writers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -22,7 +25,7 @@ const ctx = makeTestOrgContext();
 const HALF_WET_KG = 100;
 const HALF_DRY_KG = 95;
 const DISTANCE_KM = 10;
-const EXPECTED_TONNE_KM = 4;
+const EXPECTED_TONNE_KM = 6;
 const PRODUCT_WET_KG = 600;
 const PRODUCT_DRY_KG = 570;
 const MOISTURE_PERCENT = 5;
@@ -48,7 +51,7 @@ describe("Removal delivery transport", () => {
       await db.update(deliveries).set({ distanceKmOverride: null, recordedDistanceKm: DISTANCE_KM, recordedDistanceSource: "manual" }).where(eq(deliveries.id, fixture.deliveryId));
       const readTransport = async () => {
         const scope = await resolveScopeForRemoval(ctx, fixture.removalId);
-        return loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [fixture.productId], sampleIds: [] }, scope.lineages, ["biochar"]);
+        return loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [fixture.productId], sampleIds: [] }, scope.lineages, ["biochar"], fixture.removalId);
       };
       const before = await readTransport();
       const edited = await updateCustomerLocation(ctx, location.id, { expectedVersion: location.version, name: "E2E renamed locked route" });
@@ -103,9 +106,9 @@ describe("Removal delivery transport", () => {
         ));
         const legs = await loadTransportLegsByCategory(ctx, {
           feedstockIds: [], biocharProductIds: [fixture.productId, product.id], sampleIds: [],
-        }, scope.lineages, ["biochar"]);
+        }, scope.lineages, ["biochar"], fixture.removalId);
         expect(legs.biochar).toHaveLength(1);
-        expect(legs.biochar[0].loadMassKg).toBe(HALF_WET_KG * 2);
+        expect(legs.biochar[0].loadMassKg).toBe(300);
         expect(aggregateBiocharTransportMassDistance(legs.biochar).massDistanceTonneKm)
           .toBe(EXPECTED_TONNE_KM);
       } finally {
@@ -135,7 +138,7 @@ describe("Removal delivery transport", () => {
         expect(scope.lineages.map(lineage => lineage.application.id)).toEqual([fixture.applicationId]);
         const legs = await loadTransportLegsByCategory(ctx, {
           feedstockIds: [], biocharProductIds: [fixture.productId], sampleIds: [],
-        }, scope.lineages, ["biochar"]);
+        }, scope.lineages, ["biochar"], fixture.removalId);
         return aggregateBiocharTransportMassDistance(legs.biochar).massDistanceTonneKm;
       };
       const before = await removalTransport();
@@ -184,6 +187,48 @@ describe("Removal delivery transport", () => {
         }
       } finally {
         await db.delete(transportLegs).where(eq(transportLegs.entityId, fixture.productId));
+      }
+    }, "none");
+  });
+
+  it("reserves a shared trip before POST and stamps only the exact attempt", async () => {
+    await withLineageFixture(async fixture => {
+      const [other] = await insertRemovalFixture(db, { organizationId: TEST_ORG_ID, facilityId: fixture.facilityId });
+      const deliveryIds = [fixture.deliveryId];
+      const lockedAt = new Date();
+      const draft = async (removalId: string, version: number) => {
+        const [row] = await db.insert(certificationSubmissions).values({
+          organizationId: TEST_ORG_ID, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+          localEntityId: removalId, version, status: "draft", lockedAt, payloadHash: crypto.randomUUID(),
+          payloadSnapshot: { semantic: { transportDeliveryIds: deliveryIds } },
+        }).returning();
+        return row;
+      };
+      const reserve = (row: Awaited<ReturnType<typeof draft>>) => reserveProductionEmissionsClaims(ctx, {
+        removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [], usedDeliveryIds: deliveryIds, deliveryIds,
+      });
+      const finalize = (row: Awaited<ReturnType<typeof draft>>) => markSubmissionSubmitted(ctx, row.id, {
+        externalId: `fixture-${row.id}`, expectedLockedAt: lockedAt,
+        productionEmissionsClaim: { removalId: row.localEntityId, creditBatchIds: [] },
+      });
+      try {
+        const first = await draft(fixture.removalId, 1);
+        const rival = await draft(other.id, 1);
+        await reserve(first);
+        await expect(reserve(rival)).rejects.toMatchObject({ code: "conflict" });
+        await expect(finalize(rival)).rejects.toMatchObject({ code: "conflict" });
+        const [rolledBack] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, rival.id));
+        expect(rolledBack.status).toBe("draft");
+        await finalize(first);
+        await expect(reserve(rival)).rejects.toMatchObject({ code: "conflict" });
+        const retry = await draft(fixture.removalId, 2);
+        await reserve(retry);
+        await finalize(retry);
+        const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+        expect(delivery).toMatchObject({ transportClaimedByRemovalId: fixture.removalId, transportReservedBySubmissionId: null });
+      } finally {
+        await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, other.id));
+        await db.delete(certifierRemovals).where(eq(certifierRemovals.id, other.id));
       }
     }, "none");
   });

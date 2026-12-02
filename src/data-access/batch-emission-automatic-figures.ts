@@ -80,7 +80,8 @@ export async function loadBatchesEmissionAutomaticFacts(
         .filter((owner) => owner.creditBatchId !== id).map((owner) => [owner.creditBatchId, owner] as const)).values()]
         .sort((a, b) => a.code.localeCompare(b.code))
       : [];
-    const automatic = batchAutomaticFigures(batchRuns, legs, masses, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)));
+    const automatic = batchAutomaticFigures(batchRuns, legs, masses, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)),
+      (lineage.applications ?? []).map(application => application.sourceAllocation?.allocatedDryMassKg ?? null));
     if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
       automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
     }

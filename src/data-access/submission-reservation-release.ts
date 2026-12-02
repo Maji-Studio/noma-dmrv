@@ -1,6 +1,7 @@
+import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { and, eq, sql } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { creditBatches, emissionEntries } from "@/db/schema";
+import { creditBatches, deliveries, emissionEntries } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { recordActivityChange } from "./activity-events";
@@ -32,6 +33,9 @@ export async function releaseSubmissionReservations(ctx: OrgContext, tx: DbTrans
       ),
     )
     .returning();
+  await updateDeliveryTransportClaims(ctx, tx, eq(deliveries.transportReservedBySubmissionId, submissionId), {
+    transportReservedBySubmissionId: null,
+  });
   const releasedEntries = await tx.update(emissionEntries).set({
     sendReservedBySubmissionId: null, version: nextVersion(emissionEntries.version), updatedAt: sql`now()`,
   }).where(and(eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.sendReservedBySubmissionId, submissionId))).returning();

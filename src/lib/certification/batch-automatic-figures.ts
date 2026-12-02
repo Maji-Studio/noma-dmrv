@@ -18,7 +18,6 @@ const RUN_SOURCE_FIELDS = {
   "run-genset-diesel": ["dieselGensetLiters", "preprocessingFuelLiters"],
   "run-startup-diesel": ["dieselOperationLiters"], "run-electricity": ["electricityKwh"],
   "feedstock-dry-mass": ["feedstockMassDryKg"], "biochar-dry-mass": ["biocharDryMassKg"],
-  "safety-margin": ["biocharDryMassKg"],
 } as const;
 export interface ExactEmissionMasses {
   runs: Record<string, { feedstockMassDryKg: string | null; biocharDryMassKg: string | null }>;
@@ -27,12 +26,12 @@ export interface ExactEmissionMasses {
 /** Same presence and transport guards as submission. Sum decimal text, never floats.
  * Energy and distances originate in real columns; stringify those once at the boundary.
  */
-export function batchAutomaticFigures(runs: ProductionRunForCertification[], legs: TransportLegsByCategory, exact?: ExactEmissionMasses, failedContributors: ProductionRunForCertification[] = []) {
+export function batchAutomaticFigures(runs: ProductionRunForCertification[], legs: TransportLegsByCategory, exact?: ExactEmissionMasses, failedContributors: ProductionRunForCertification[] = [], appliedDryMassKg: readonly (number | null)[] = []) {
   const figures: BatchEmissionLineFacts["automaticFigures"] = { sequestration: null, "sample-transport": null };
   const automaticSourcesWithMissingReadings: AutomaticSourceId[] = [];
   for (const [source, fields] of Object.entries(RUN_SOURCE_FIELDS)) {
     const unit = SOURCE_UNITS[source as keyof typeof RUN_SOURCE_FIELDS];
-    const sourceRuns = source === "biochar-dry-mass" || source === "safety-margin" ? runs : [...runs, ...failedContributors];
+    const sourceRuns = source === "biochar-dry-mass" ? runs : [...runs, ...failedContributors];
     const values = sourceRuns.flatMap((run) => fields.flatMap((field) => {
       const mass = field === "feedstockMassDryKg" || field === "biocharDryMassKg";
       const value = mass && exact ? exact.runs[run.id]?.[field] : run[field];
@@ -43,6 +42,9 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
     }
     figures[source as keyof typeof RUN_SOURCE_FIELDS] = sumFigures(values);
   }
+  const missingAppliedMass = appliedDryMassKg.some(mass => mass == null);
+  if (missingAppliedMass) automaticSourcesWithMissingReadings.push("safety-margin");
+  figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" })));
   for (const category of ["feedstock", "biochar"] as const) {
     const categoryLegs = legs[category];
     const ownedElsewhereZero = category === "feedstock" && categoryLegs.length === 0 && legs.feedstockTransportOwnedElsewhere === true;

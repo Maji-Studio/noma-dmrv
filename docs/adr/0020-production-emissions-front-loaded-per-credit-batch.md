@@ -128,7 +128,7 @@ start → latest application).
      electricity, feedstock transport, sample transport. Submit **full run
      totals**, no applied-mass weighting.
    - **delivery** — biochar transport (mass·distance and its mass input).
-     Uses the per-delivery applied wet load.
+     Uses the whole wet load of each delivery counted by this Removal.
    - **stored** — sequestered product mass and carbon content. Ex-post
      applied-scoped, unchanged from ADR 0003.
 2. **Front-load on the claiming entry.** The removal that first submits a
@@ -146,7 +146,7 @@ start → latest application).
    `credit_batch_applications`. When a member batch was claimed by a different
    Removal, compilation excludes its production runs from production-bucket
    totals and omits production-only template components when the whole Removal
-   is delivery-only. Delivery and stored inputs remain application-scoped.
+   is delivery-only. Stored inputs follow the application slices. Each delivery has its own transport claim.
    Immediately after the submission draft is claimed, a fresh database read
    verifies that membership, run lineage, and claim ownership still match the
    reviewed snapshot. Contenders are ordered by their effective reporting
@@ -157,17 +157,20 @@ start → latest application).
    shared lock TTL and has no possible external mutation. Successful submission
    converts the reservation to the permanent Removal claim in the ledger
    transaction.
-4. **Per-delivery application loads (#1021).** Biochar transport sums each
-   contributing delivery's immutable application wet mass multiplied by its
-   current one-way distance and the mandatory round-trip factor. The accounting
-   loader resolves application × product × source-run allocations within the
-   Removal's captured application-by-credit-batch membership. It does not
-   divide by production output or include other deliveries of the product.
-   Submission, previews and the evidence ledger use the same calculation;
-   the ledger shows one attributed wet-load row per delivery. Missing distance
-   or mass blocks the figure instead of silently dropping a delivery. Customer
-   location distance edits affect every later transport read, including submitted
-   Removals. The submitted payload snapshot itself remains immutable.
+4. **Whole delivery transport (amended 2026-12-02, #1724, replacing #1021).**
+   Application slices identify the deliveries a Removal uses. The first Removal
+   to send transport for a delivery counts its whole delivered wet mass times
+   its recorded one-way distance times two. A later Removal counts zero.
+   Resubmission by the owner counts the same whole load. Missing mass or
+   distance blocks a counted delivery. A delivery with no application is never sent.
+   [Biochar Protocol 1.1](https://registry.isometric.com/protocol/biochar/1.1) requires that operational emissions “must be attributed
+   to the Reporting Period in which they occur. Allocation may be permitted in
+   certain instances, on a case by case basis, in agreement with Isometric.”
+   Noma has no agreement to allocate a trip by applied mass.
+
+   The submission reserves its counted deliveries before registry writes and
+   stamps the claim in the submitted ledger transaction. Removal deletion frees
+   the claim. The evidence ledger and Removal review use the same delivery legs.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint
    types have no attribute mechanism, so the classification rides noma's
@@ -180,10 +183,8 @@ applied-scoped, untouched.
 
 ## Consequences
 
-- The datapoint magnitudes submitted to Isometric change for
-  partially-applied removals (production inputs grow to full totals; biochar
-  transport shrinks to the applied share). noma computes no emission CO₂e
-  locally (ADR 0018), so previews and readiness are unaffected.
+- A partial application can trigger the whole production batch and delivery trip.
+  The safety margin uses the dry biochar mass actually applied.
 - The semantic payload hash changes for partially-applied removals, so a
   resubmit supersedes the prior version — correct, and inert while nothing
   is live in production.

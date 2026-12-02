@@ -724,3 +724,10 @@ keeps unmatched runs visible; `loadRunEmissionContributors` in
 facility, type and end-day batch match. A matched batch still needs real applied
 biochar before a Removal can claim it; existing batch readiness remains in force.
 A later reporting destination needs a separate product decision.
+
+## Delivery transport across credit batches
+
+When one delivery contains several batches, the Emissions tab previews each
+batch's delivered wet share. The first Removal to send the trip claims the
+whole load, including the other batches' shares. This difference is accepted
+for #1724. A delivery with no application never enters a Removal.

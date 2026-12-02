@@ -30,7 +30,6 @@ const FEEDSTOCK_KG = 1_000;
 const FIRST_DRAW_KG = 600;
 const SECOND_DRAW_KG = 400;
 const HALF_LOAD_WET_KG = 150;
-const DRAFT_APPLIED_KG = 200;
 const DRAFT_DELIVERY_KG = 300;
 const HALF_LOAD_DRY_KG = 142.5;
 const EXPECTED_FEEDSTOCK_TONNE_KM = 20;
@@ -173,7 +172,7 @@ describe("manual allocation names (real database)", () => {
 
 
 describe("Removal allocation parity with submission (real database)", () => {
-  it("previews an unclaimed draft's production and its assigned delivery slice", async () => {
+  it("previews an unclaimed draft's production and the whole delivery it would claim", async () => {
     await withLineageFixture(async fixture => {
       await expect(db.transaction(async tx => {
         const [batch] = await tx.select().from(creditBatches).where(and(
@@ -192,7 +191,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         }
         const delivery = allocation.records.find(record => record.id === fixture.deliveryId)!;
         expect(delivery.removalParts.find(part => part.key === fixture.removalId)).toMatchObject({
-          fraction: DRAFT_APPLIED_KG / DRAFT_DELIVERY_KG, basis: [{ kind: "wouldClaim", kg: DRAFT_APPLIED_KG }],
+          fraction: 1, basis: [{ kind: "wouldClaim", kg: DRAFT_DELIVERY_KG }],
         });
         for (const record of allocation.records) expect(record.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
         await tx.update(creditBatchApplications).set({ removalId: null }).where(and(
@@ -222,7 +221,7 @@ describe("Removal allocation parity with submission (real database)", () => {
           allocatedWetMassKg: tonnesToKg(FOLLOWUP_TONS), allocatedDryMassKg: tonnesToKg(FOLLOWUP_DRY_TONS) });
         await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: fixture.removalId })
           .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, fixture.batchId)));
-        await tx.update(deliveries).set({ recordedDistanceKm: DISTANCE_KM, recordedDistanceSource: "manual" })
+        await tx.update(deliveries).set({ transportClaimedByRemovalId: fixture.removalId, recordedDistanceKm: DISTANCE_KM, recordedDistanceSource: "manual" })
           .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, fixture.deliveryId)));
         await tx.insert(transportLegs).values({ ...org, entityType: "feedstock", entityId: fixture.feedstockId,
           distanceKm: DISTANCE_KM, loadMassKg: FEEDSTOCK_KG, transportMethodType: "road" });
@@ -234,20 +233,14 @@ describe("Removal allocation parity with submission (real database)", () => {
         expect(allocation.removals).toEqual(expect.arrayContaining([fixture.removalId, followup.id].map(id =>
           expect.objectContaining({ id, creditBatchIds: [fixture.batchId] }))));
         for (const removalId of [fixture.removalId, followup.id]) {
-          // Exact submission path: Removal-filtered accounting application lineage ->
-          // applied wet transport legs -> the production compiler's biochar aggregator.
           const rollups = await loadCreditBatchRollups(ctx, [fixture.batchId], { removalId }, tx);
-          const slices = Object.values(rollups).flatMap(rollup => rollup.lineageFacts.applications.map(application => ({
-            deliveryId: application.delivery.id, loadMassKg: tonnesToKg(application.biocharAppliedTons),
-          })));
-          const legs = await loadBiocharDeliveryTransportLegs(ctx, slices, tx);
-          const submitted = aggregateBiocharTransportMassDistance(legs).massDistanceTonneKm;
-          expect(submitted).not.toBeNull();
-          const fraction = record.removalParts.find(part => part.key === removalId)!.fraction;
-          expect(fraction * record.quantities[0].value!).toBeCloseTo(submitted!);
-          expect(submitted).toBe(removalId === fixture.removalId ? 4 : 1);
+          const deliveryIds = Object.values(rollups).flatMap(rollup => rollup.lineageFacts.applications.map(application => application.delivery.id));
+          const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds, removalId }, tx);
+          const submitted = aggregateBiocharTransportMassDistance(legs, legs.length === 0 && deliveryIds.length > 0).massDistanceTonneKm;
+          const fraction = record.removalParts.find(part => part.key === removalId)?.fraction ?? 0;
+          expect(fraction * record.quantities[0].value!).toBe(submitted);
+          expect(submitted).toBe(removalId === fixture.removalId ? 6 : 0);
         }
-        expect(record.removalParts.find(part => part.key === NOT_YET)!.fraction * record.quantities[0].value!).toBeCloseTo(1);
         for (const source of allocation.records) {
           expect(source.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
         }
@@ -256,6 +249,7 @@ describe("Removal allocation parity with submission (real database)", () => {
             .toEqual([{ key: fixture.removalId, fraction: 1, basis: [{ kind: "claim",
               label: allocation.records.find(record => record.id === id)!.code, kg: null }] }]);
         }
+        await tx.update(deliveries).set({ transportClaimedByRemovalId: null }).where(eq(deliveries.id, fixture.deliveryId));
         // Already-applied mass becomes unassigned when no Removal owns its slice.
         await tx.update(creditBatchApplications).set({ removalId: null }).where(and(
           eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, fixture.batchId)));

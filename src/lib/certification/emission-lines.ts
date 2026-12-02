@@ -26,6 +26,7 @@ export interface EmissionLineRecords {
   source: EmissionRecordSource;
   count: number;
   figure: EmissionFigure | null;
+  producedDryMass?: EmissionFigure | null;
   hasMissingReadings?: boolean;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
@@ -112,6 +113,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       source: RECORD_SOURCES[contract.automaticSource],
       count: facts.automaticRecordCounts?.[contract.automaticSource] ?? 0,
       figure: automaticFigure,
+      ...(contract?.automaticSource === "safety-margin" ? { producedDryMass: facts.automaticFigures["biochar-dry-mass"] ?? null } : {}),
       ...(facts.automaticSourcesWithMissingReadings?.includes(contract.automaticSource) &&
         !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),

@@ -157,7 +157,7 @@ it("keeps the known electricity preview when another production run lacks a read
   template.lineSources.electricity.automaticSource = "run-electricity";
   const automatic = batchAutomaticFigures(
     [{ id: "measured", electricityKwh: 100 }, { id: "missing", electricityKwh: null }] as Parameters<typeof batchAutomaticFigures>[0],
-    { feedstock: [], biochar: [], sample: [] },
+    { feedstock: [], biochar: [], sample: [] }, undefined, [], [250, 150],
   );
 
   const lines = buildBatchEmissionLines(template, [], new Map(), {
@@ -168,7 +168,7 @@ it("keeps the known electricity preview when another production run lacks a read
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 50, previewedLines: 1, missing: [], incomplete: ["electricity"] });
 });
 
-it("keeps produced mass as safety-margin activity without previewing it as applied mass", () => {
+it("previews applied dry mass for the safety margin and exposes produced mass", () => {
   const template: EntryObservation = {
     ...observation,
     definition: { groups: [
@@ -198,7 +198,7 @@ it("keeps produced mass as safety-margin activity without previewing it as appli
   };
   const automatic = batchAutomaticFigures(
     [{ id: "partially-applied", biocharDryMassKg: 1000, dieselOperationLiters: 10 }] as Parameters<typeof batchAutomaticFigures>[0],
-    { feedstock: [], biochar: [], sample: [] },
+    { feedstock: [], biochar: [], sample: [] }, undefined, [], [250, 150],
   );
 
   const lines = buildBatchEmissionLines(template, [], new Map(), {
@@ -207,9 +207,10 @@ it("keeps produced mass as safety-margin activity without previewing it as appli
 
   const margin = lines.find((line) => line.componentId === "margin");
   assert(margin);
-  expect(margin.total).toEqual({ magnitude: "1000", unit: "kg" });
-  expect(co2ePreviewKg(margin, margin.total)).toBeNull();
-  expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["margin"], incomplete: [] });
+  expect(margin.records?.producedDryMass).toEqual({ magnitude: "1000", unit: "kg" });
+  expect(margin.total).toEqual({ magnitude: "400", unit: "kg" });
+  expect(co2ePreviewKg(margin, margin.total)).toBe(40);
+  expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 60, previewedLines: 2, missing: [], incomplete: [] });
 });
 
 it("avoids all reads for an empty set", async () => {

@@ -334,7 +334,7 @@ export async function buildRemovalContext(
   // Recorded facts must survive template drift for the dropped-source advisory.
   // Compilation still receives only required delivery transport, so an omitted
   // line cannot introduce unrelated route-completeness blockers.
-  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES);
+  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES, scope.removalId);
   const transportLegs = {
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
@@ -345,6 +345,7 @@ export async function buildRemovalContext(
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
+    new Set(transportLegs.biochar.map(leg => leg.id)),
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),

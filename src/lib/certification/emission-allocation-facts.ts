@@ -36,8 +36,8 @@ export interface AllocationDeliveryFact {
   oneWayKm: number | null;
   /** Existing emissionDeliveryShares, grouped once per batch and delivery. */
   loads: { creditBatchId: string; code: string; kg: number | null }[];
-  /** Each Removal's applied wet load on this delivery, from its frozen application slices. */
-  removalLoads?: { removalId: string; code: string; kg: number; pending?: boolean }[];
+  /** Whole delivery held by its claiming Removal or the sole eligible draft. */
+  removalLoads?: { removalId: string; code: string; kg: number | null; pending?: boolean }[];
 }
 
 export interface AllocationManualFact {

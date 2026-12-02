@@ -1,3 +1,4 @@
+import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { lockFacilityReferences } from "./facility-reference-guards";
 import { assertProductionSourceManifestFresh } from "./production-source-manifest";
 import type { ProductionSourceManifest } from "@/lib/certification/production-source-manifest";
@@ -16,6 +17,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   certificationSubmissions,
+  deliveries,
   creditBatches,
   emissionEntries,
   creditBatchApplications,
@@ -57,6 +59,8 @@ export async function reserveProductionEmissionsClaims(
     removalId: string;
     submissionId: string;
     creditBatchIds: string[];
+    deliveryIds?: string[];
+    usedDeliveryIds?: string[];
     now?: Date;
     frozenProductionSourceManifest?: ProductionSourceManifest | null;
     frozenLineFileSet?: { anchorId: string; version: number }[];
@@ -67,7 +71,9 @@ export async function reserveProductionEmissionsClaims(
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
   const baseIds = [...new Set([...productionIds, ...(entryClaim?.memberBatchIds ?? [])])].sort();
-  if (baseIds.length === 0 && !entryClaim?.frozenEntrySet.length) return;
+  const deliveryIds = [...new Set(args.deliveryIds)].sort();
+  const usedDeliveryIds = args.deliveryIds ? [...new Set(args.usedDeliveryIds ?? deliveryIds)].sort() : [];
+  if (!usedDeliveryIds.length && baseIds.length === 0 && !entryClaim?.frozenEntrySet.length) return;
 
   await db.transaction(async (tx) => {
     const frozenIds = entryClaim?.frozenEntrySet.map(entry => entry.entryId) ?? [];
@@ -113,10 +119,15 @@ export async function reserveProductionEmissionsClaims(
       ? await loadFacilityEmissionEntryCarry(ctx, facilityId, tx, { removalId: args.removalId, submissionId: args.submissionId }, { entryIds: originEntries.map(entry => entry.id) }) : null;
     const entryChanged = () => new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
     if (new Set(entryIds).size !== entryIds.length || entries.length !== frozen.length || entries.some(entry => !ids.includes(entry.creditBatchId))) throw entryChanged();
+    const usedDeliveries = usedDeliveryIds.length ? await tx.select().from(deliveries)
+      .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, usedDeliveryIds)))
+      .orderBy(deliveries.id).for("update") : [];
+    const deliveryRows = usedDeliveries.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);
     const submissionIds = [
       ...new Set(
         [
           args.submissionId,
+          ...deliveryRows.flatMap(row => row.transportReservedBySubmissionId ?? []),
           ...entries.flatMap((entry) => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []),
           ...batches.flatMap((batch) =>
             batch.productionEmissionsClaimReservedBySubmissionId
@@ -189,6 +200,15 @@ export async function reserveProductionEmissionsClaims(
         priorReservationTransferable: canTransferProductionReservation(owner, nowMs) || isReviewedEvidencePredecessor(owner),
       })) throw entryChanged();
     }
+    if (usedDeliveries.length !== usedDeliveryIds.length || deliveryRows.length !== deliveryIds.length || deliveryRows.some(delivery => {
+      const owner = delivery.transportReservedBySubmissionId;
+      return !deliveryIds.includes(delivery.id) ||
+        (owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
+          !isReviewedEvidencePredecessor(ownerById.get(owner)));
+    })) throw new DomainError("conflict", "Another Removal is claiming this delivery. Refresh the review before submitting.");
+    if (deliveryIds.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, deliveryIds), {
+      transportReservedBySubmissionId: args.submissionId,
+    });
     const blocked = batches.filter((batch) => {
       if (!productionIds.includes(batch.id)) return false;
       if (

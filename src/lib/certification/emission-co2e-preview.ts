@@ -11,20 +11,16 @@ interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "
   removedFromTemplate?: boolean;
 }
 
-export function activityUsesUnappliedMass(line: LineWithCo2eFactor): boolean {
-  const source = line.contract?.automaticSource;
-  // The tab shows produced or delivered mass. Isometric uses the applied share (ADR 0020).
-  return source === "safety-margin" || source === "delivery-transport";
-}
+/** The balance model also uses this predicate when explaining a missing factor. */
+export const activityUsesUnappliedMass: (line: LineWithCo2eFactor) => boolean = () => false;
 
 /** Convert a records, entry, or total figure at the line's fixed factor. */
 export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure | null | undefined): number | null {
-  return figure && !activityUsesUnappliedMass(line) ? factorEmissionKg(figure, line.co2eFactor) : null;
+  return figure ? factorEmissionKg(figure, line.co2eFactor) : null;
 }
 
 /** When the activity has no single total, every counting source must convert. */
 export function lineCo2eKg(line: BatchPreviewLine): number | null {
-  if (activityUsesUnappliedMass(line)) return null;
   if (line.state === "confirmedZero") return 0;
   if (line.total) return co2ePreviewKg(line, line.total);
 

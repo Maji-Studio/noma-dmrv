@@ -37,6 +37,7 @@ export interface ResolvedMonitoredInput {
 }
 
 export interface ResolvedTemplateInputs {
+  countsDeliveryTransport: boolean;
   monitored: ResolvedMonitoredInput[];
   fixed: ResolvedFixedInput[];
   datapointBodyByKey: Map<string, CreateDatapointRequest>;
@@ -78,6 +79,7 @@ export function resolveTemplateInputs(args: {
   const monitored: ResolvedMonitoredInput[] = [];
   const fixed: ResolvedFixedInput[] = [];
   const datapointBodyByKey = new Map<string, CreateDatapointRequest>();
+  let countsDeliveryTransport = false;
   const omittedTemplateComponentIds: string[] = [];
   const unboundFixedInputs: { component: string; inputKey: string }[] = [];
 
@@ -165,6 +167,8 @@ export function resolveTemplateInputs(args: {
                 })
               : sourceIds,
         });
+        const mapping = lookupInputMapping(group.key, component.blueprint_key, rtcInput.input_key, lineContract);
+        if (mapping?.source === "biocharTransportMassDistanceTonneKm") countsDeliveryTransport = true;
         monitored.push({
           removalTemplateComponentId: component.id,
           componentBlueprintKey: component.blueprint_key,
@@ -191,6 +195,7 @@ export function resolveTemplateInputs(args: {
   }
 
   return {
+    countsDeliveryTransport,
     monitored,
     fixed,
     datapointBodyByKey,

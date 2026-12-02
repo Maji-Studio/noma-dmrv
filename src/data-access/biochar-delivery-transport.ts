@@ -9,20 +9,23 @@ import { transportEvidenceDocumentCount } from "./transport-evidence-projections
 import { requireOrgScope, type Executor } from "./utils";
 
 /**
- * Project frozen application loads onto recorded delivery distances. These rows are
+ * Project batch load shares or whole Removal-owned loads onto delivery distances. These rows are
  * read-model legs, identified by delivery, not persisted product transport legs.
  */
 export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
-  slices: readonly { deliveryId: string; loadMassKg: number }[],
+  scope: readonly { deliveryId: string; loadMassKg: number }[] | { deliveryIds: readonly string[]; removalId: string | null },
   executor: Executor = db,
 ): Promise<TransportLegWithEvidence[]> {
   requireOrgScope(ctx);
   const massByDelivery = new Map<string, number>();
-  for (const slice of slices) {
-    massByDelivery.set(slice.deliveryId, (massByDelivery.get(slice.deliveryId) ?? 0) + slice.loadMassKg);
+  const removal = "deliveryIds" in scope ? scope : null;
+  if (!("deliveryIds" in scope)) {
+    for (const slice of scope) {
+      massByDelivery.set(slice.deliveryId, (massByDelivery.get(slice.deliveryId) ?? 0) + slice.loadMassKg);
+    }
   }
-  const ids = [...massByDelivery.keys()].sort();
+  const ids = [...new Set(removal?.deliveryIds ?? massByDelivery.keys())].sort();
   if (!ids.length) return [];
   const rows = await executor.select({ delivery: deliveries, facility: {
       name: facilities.name,
@@ -41,7 +44,9 @@ export async function loadBiocharDeliveryTransportLegs(
     inArray(customerLocations.id, locationIds), eq(customerLocations.organizationId, ctx.organizationId),
   )) : [];
   const locationsById = new Map(locations.map(location => [location.id, location]));
-  return rows.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, orderLocationId, transportEvidenceDocumentCount }) => {
+  const counted = removal ? rows.filter(({ delivery }) => delivery.transportClaimedByRemovalId == null ||
+    delivery.transportClaimedByRemovalId === removal.removalId) : rows;
+  return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, orderLocationId, transportEvidenceDocumentCount }) => {
     const location = locationsById.get(orderLocationId ?? "");
     const route = resolveDeliveryTransportRoute({ ...delivery, location: location ? { ...location, distanceKm: delivery.recordedDistanceKm, distanceSource: delivery.recordedDistanceSource } : null });
     const derived = deriveTransportLeg({
@@ -50,7 +55,7 @@ export async function loadBiocharDeliveryTransportLegs(
         gpsLatitude: route.locationGpsLatitude,
         gpsLongitude: route.locationGpsLongitude,
       }, vehicle: null,
-      loadMassKg: massByDelivery.get(delivery.id),
+      loadMassKg: removal ? delivery.deliveredWetMassKg : massByDelivery.get(delivery.id),
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });

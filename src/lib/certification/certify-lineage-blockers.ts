@@ -14,6 +14,7 @@ export function buildSubmissionLineageBlockers(
   missingFeedstockIds: readonly string[],
   feedstockCodes: Readonly<Record<string, string>>,
   requiredTransportCategories: readonly TransportCategory[],
+  countedDeliveryIds?: ReadonlySet<string>,
 ): SubmissionLineageBlocker[] {
   const blockers: SubmissionLineageBlocker[] = [];
   for (const id of requiredTransportCategories.includes("feedstock") ? missingFeedstockIds : []) {
@@ -48,7 +49,7 @@ export function buildSubmissionLineageBlockers(
       fixTarget: order ? "orders" : "deliveries",
       record: { id: (order ?? delivery).id, code: (order ?? delivery).code },
     });
-    const distance = requiredTransportCategories.includes("biochar") ? deliveryDistanceBlockerMessage({
+    const distance = requiredTransportCategories.includes("biochar") && (!countedDeliveryIds || countedDeliveryIds.has(delivery.id)) ? deliveryDistanceBlockerMessage({
       deliveryCode: delivery.code,
       deliveryStatus: delivery.status,
       distanceKmOverride: delivery.distanceKmOverride ?? null,

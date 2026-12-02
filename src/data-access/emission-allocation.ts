@@ -9,12 +9,11 @@ import { formatFacilityDate } from "@/lib/date-utils";
 import { COMPLETED_PRODUCTION_RUN_STATUS, FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { SafeError } from "@/lib/errors";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
-import { isSubmittedAttempt } from "@/lib/record-lock";
 import type { EmissionAllocation, EmissionAllocationInput } from "@/types/emission-allocation";
 import { loadCreditBatchRollups } from "./credit-batch-accounting";
 import { loadAllocationFeedstocks } from "./emission-allocation-feedstocks";
 import { loadAllocationDeliveries, loadAllocationManualEntries } from "./emission-allocation-sources";
-import { loadAllocationRemovalLoads, loadAppliedDeliveryIds } from "./emission-allocation-removals";
+import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { requireOrgScope } from "./utils";
 
 /** Facility-wide preview, read consistently with the same saved lineage as Emissions. */
@@ -57,8 +56,8 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   // Members follow the exact lineage selection, including incomplete member runs.
   const runs = runRows.filter(({ run }) => batchByRun.has(run.id) || ((run.status === COMPLETED_PRODUCTION_RUN_STATUS || run.status === FAILED_PRODUCTION_RUN_STATUS) && !run.archivedAt));
   const removalIds = removalRows.map(row => row.id);
-  const [removalLoads, appliedDeliveryIds, production] = await Promise.all([
-    loadAllocationRemovalLoads(ctx, batchIds, removalRows, executor), loadAppliedDeliveryIds(ctx, batchIds, executor),
+  const [deliveryMemberships, production] = await Promise.all([
+    loadAppliedDeliveryMemberships(ctx, batchIds, executor),
     loadAllocationProductionClaims(ctx, Object.values(rollups).map(rollup => rollup.batch), executor),
   ]);
   const [memberships, submissions, feedstocks, deliveries, manual] = await Promise.all([
@@ -70,21 +69,25 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
         inArray(certificationSubmissions.localEntityId, removalIds))).orderBy(desc(certificationSubmissions.version)) : [],
     loadAllocationFeedstocks(ctx, facilityId, [...new Set([...memberIds, ...runs.map(({ run }) => run.id)])], facility.timezone, executor),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
-      [...removalLoads.keys(), ...appliedDeliveryIds]),
+      deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
     loadAllocationManualEntries(ctx, batchIds, facilityId, executor),
   ]);
-  return buildEmissionAllocation({ facilityId, batches, ...production,
-    removals: removalRows.map(removal => {
+  const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { ...removal, status: latest?.status ?? "draft",
         canSendProduction: !latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
-    }),
+    });
+  return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
-    feedstocks, deliveries: deliveries.map(delivery => ({ ...delivery, removalLoads: (removalLoads.get(delivery.id) ?? []).map(load => ({ ...load,
-      pending: !submissions.some(row => row.removalId === load.removalId &&
-        isSubmittedAttempt({ status: row.status, submittedAt: row.submittedAt?.toISOString() ?? null })),
-    })) })), manual,
+    feedstocks, deliveries: deliveries.map(delivery => {
+      const eligible = removals.filter(removal => removal.canSendProduction && deliveryMemberships.some(
+        row => row.deliveryId === delivery.id && row.removalId === removal.id));
+      const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0].id : null);
+      const owner = removals.find(removal => removal.id === ownerId);
+      return { ...delivery, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
+        kg: delivery.wetKg, pending: !delivery.claimedBy }] : [] };
+    }), manual,
     runs: runs.map(({ run, reactorCode }) => ({ id: run.id, code: run.code, date: formatFacilityDate(run.startTime, facility.timezone),
       creditBatchId: batchByRun.get(run.id) ?? null, reactorId: run.reactorId, reactorCode,
       dieselOperationLiters: run.dieselOperationLiters, dieselGensetLiters: run.dieselGensetLiters,

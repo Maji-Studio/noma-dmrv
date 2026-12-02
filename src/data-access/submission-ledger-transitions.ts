@@ -1,3 +1,7 @@
+import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
+import { DomainError } from "@/lib/domain-errors";
+import { deliveries } from "@/db/schema/logistics";
+import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { recordActivityChange } from "./activity-events";
 import { emissionEntries } from "@/db/schema/emission-entries";
@@ -80,6 +84,15 @@ export async function markSubmissionSubmitted(
       const beforeEntries = await tx.select().from(emissionEntries).where(and(
         eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.sendReservedBySubmissionId, id),
       )).orderBy(emissionEntries.id).for("update");
+      const deliveryIds = readTransportDeliveryIds(updated[0].payloadSnapshot);
+      if (deliveryIds?.length) {
+        const removalId = args.productionEmissionsClaim.removalId;
+        const claimed = await updateDeliveryTransportClaims(ctx, tx, and(inArray(deliveries.id, deliveryIds),
+          eq(deliveries.transportReservedBySubmissionId, id),
+          or(isNull(deliveries.transportClaimedByRemovalId), eq(deliveries.transportClaimedByRemovalId, removalId)),
+        )!, { transportClaimedByRemovalId: removalId, transportReservedBySubmissionId: null });
+        if (claimed !== deliveryIds.length) throw new DomainError("conflict", "The delivery claim changed. Refresh the Removal review.");
+      }
       const stamped = await tx.update(emissionEntries).set({
         sentByRemovalId: args.productionEmissionsClaim.removalId, sendReservedBySubmissionId: null,
         version: nextVersion(emissionEntries.version), updatedAt: sql`now()`,
