@@ -1,6 +1,7 @@
 import type { Edge } from "@xyflow/react";
 import { formatVisibleMassKg } from "@/lib/format-utils";
-import { formatWetDryMass } from "@/lib/mass-moisture";
+import { isRecordedMass } from "@/lib/mass-moisture";
+import { MISSING_VALUE } from "@/lib/copy-utils";
 
 /** Below this share, round-to-percent would read as a misleading "0%". */
 const SUB_ONE_PERCENT = 0.01;
@@ -65,9 +66,24 @@ export interface ChainEdgeBuildData {
   [key: string]: unknown;
 }
 
+/**
+ * Every mass Traceability shows for a movement (a record's own mass, an
+ * applied share, a recorded draw or shipment) goes through these: the first
+ * precision that keeps a positive movement visible (`formatVisibleMassKg`),
+ * never "0 kg". Stock balances and the Sankey keep their own precision.
+ */
 export function formatKg(value: number | null | undefined): string | null {
-  if (value == null) return null;
-  return `${Math.round(value).toLocaleString()} kg`;
+  return value == null ? null : formatVisibleMassKg(value);
+}
+
+/** One side of a moved wet and dry pair: visible, or "Not recorded" when unknown. */
+function movedSide(kg: number | null | undefined): string {
+  return isRecordedMass(kg) ? formatVisibleMassKg(kg) : MISSING_VALUE.notRecorded;
+}
+
+/** "Wet: 0.04 kg · Dry: 0.03 kg": `formatWetDryMass`'s pair, each side kept visible. */
+export function formatMovedMass({ wetKg, dryKg }: { wetKg: number | null | undefined; dryKg: number | null | undefined }): string {
+  return `Wet: ${movedSide(wetKg)} · Dry: ${movedSide(dryKg)}`;
 }
 
 /** "Dry: 90 kg": a dry-only figure names its basis, as the wet and dry pair does. */
@@ -97,7 +113,7 @@ export function wetDryKgLabel(
 ): string | null {
   if (lane.wetOnly) return laneKg(wetKg);
   if (lane.dryOnly) return dryLabel(dryKg);
-  return wetKg != null || dryKg != null ? formatWetDryMass({ wetKg, dryKg }) : null;
+  return wetKg != null || dryKg != null ? formatMovedMass({ wetKg, dryKg }) : null;
 }
 
 function formatDryTons(value: number | null | undefined): string | null {

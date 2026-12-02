@@ -31,13 +31,13 @@ import {
 import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/sources";
 import { isMissingValueCopy, MISSING_VALUE } from "@/lib/copy-utils";
 import { formatCalendarDate, formatDate, formatFacilityDay } from "@/lib/format-utils";
-import { formatWetDryMass } from "@/lib/mass-moisture";
 import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import {
   computeEdgeShareLabels,
   dryLabel,
   formatKg,
+  formatMovedMass,
   laneKg,
   wetLabel,
   massLabel,
@@ -176,7 +176,7 @@ function addMassRow(
   label: string,
   mass: { wetKg: number | null; dryKg: number | null },
   basis: EdgeMassBasis,
-  value: string = formatWetDryMass(mass),
+  value: string = formatMovedMass(mass),
 ) {
   if (!value) return;
   rows.push({ label, value });
@@ -202,7 +202,7 @@ function addRow(
 function feedstockInValue(wetKg: number | null, dryKg: number | null): string | null {
   if (wetKg == null) return dryLabel(dryKg);
   if (dryKg == null) return wetLabel(wetKg);
-  return formatWetDryMass({ wetKg, dryKg });
+  return formatMovedMass({ wetKg, dryKg });
 }
 
 /** An intake's lead row: what every run on the graph drew from it, wet (`intakeWetDrawnKg`). */
@@ -370,7 +370,7 @@ export function buildLineageNodes(
     addRow(
       details,
       "Quantity",
-      formatWetDryMass({
+      formatMovedMass({
         wetKg: data.order.quantityKg,
         dryKg: null,
       }),
@@ -547,7 +547,7 @@ function massFlowEdge(
     dryKg: mass.dryKg,
     // finishEdges: the share mass is dry kg, or wet kg when dry is unknown.
     massFooting: mass.dryKg != null ? "dry" : "wet",
-    massLabel: formatWetDryMass(mass),
+    massLabel: formatMovedMass(mass),
     massBasis,
   });
 }
@@ -612,7 +612,7 @@ export function buildRollForwardNodes(
     for (const node of buildRollForwardGraph(rollForward, timeZone, totals).nodes) {
       if (nodeById.has(node.id)) continue;
       const drawn = totals.nodes.get(node.id);
-      if (drawn) node.details = [{ label: "Drawn from runs", value: formatWetDryMass(drawn) }];
+      if (drawn) node.details = [{ label: "Drawn from runs", value: formatMovedMass(drawn) }];
       nodeById.set(node.id, node);
     }
   }

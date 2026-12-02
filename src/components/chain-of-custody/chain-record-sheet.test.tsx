@@ -6,10 +6,10 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
-import { binLineage, BIN_NODE } from "@/lib/chain-of-custody/bin-test-fixtures";
+import { binLineage, binRollForward, BIN_NODE } from "@/lib/chain-of-custody/bin-test-fixtures";
 import { ChainRecordSheet } from "./chain-record-sheet";
 import { KeyFigureBlock, StockNowBlock } from "./chain-record-sheet-parts";
-import { useChainGraph } from "./use-chain-graph";
+import { useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
@@ -82,4 +82,33 @@ it("says wet once when the key figure's label already names it", () => {
     <KeyFigureBlock figure={{ label: "Wet drawn into runs", wet: "0.4 kg", dry: null, rowIndex: 0, mass: null }} />,
   );
   expect(container.textContent).toBe("Wet drawn into runs0.4 kg");
+});
+
+/** Run 1 rolled forward with one tiny product: 0.04 kg wet, 0.03 kg dry drawn, placed and shipped. */
+function tinyRollForward() {
+  const forward = binRollForward();
+  const [entry] = forward.products;
+  const tiny = { wet: 0.04, dry: 0.03 };
+  return {
+    ...forward,
+    products: [{
+      ...entry!,
+      product: { ...entry!.product, placedWetMassKg: tiny.wet, placedDryBiocharKg: tiny.dry },
+      drawnWetMassKg: tiny.wet,
+      drawnDryMassKg: tiny.dry,
+      deliveries: entry!.deliveries.map((shipped) => ({ ...shipped, wetMassKg: tiny.wet, dryMassKg: tiny.dry })),
+    }],
+  };
+}
+
+it.each([
+  ["biochar bin", BIN_NODE.biochar, "BP-1"],
+  ["product bin", BIN_NODE.product, "DL-1"],
+])("keeps a paired movement under 0.05 kg visible on a %s with one link out", (_kind, nodeId, neighbour) => {
+  const sheet = renderSheet(nodeId, useBatchChainGraph([], [tinyRollForward()], { timeZone: UNKNOWN_FACILITY_TIMEZONE }));
+  // The summary that replaces the single link's caption still shows both figures...
+  expect(sheet.textContent).toMatch(/Wet: 0\.04\s*kg · Dry: 0\.03\s*kg/);
+  expect(sheet.textContent).not.toMatch(/Wet: 0\s*kg|Dry: 0\s*kg/);
+  // ...and the one Went to row stays a link to its record.
+  expect(within(sheet).getByRole("button", { name: new RegExp(neighbour) })).toBeTruthy();
 });

@@ -317,6 +317,16 @@ fit controls. Geometry, columns and the group threshold live in
   Orders describe requested wet mass; they do not reserve stock or identify a
   product layer. Stock balances come from the output ledger, never from
   subtracting order quantity from product creation mass.
+- **Movement figures**: every mass Traceability shows for a movement (a
+  record's own mass, an applied share, a recorded draw or shipment) in the
+  sheet's rows and key figures, its In this lineage rows, its Came from /
+  Went to captions, the Flow chips, the Map's record rows and the Trail goes
+  through `chain-edge-mass.ts` (`formatKg`, `formatMovedMass`, `wetLabel`,
+  `dryLabel`, `laneKg`), all on `formatVisibleMassKg`: the first precision
+  that keeps a positive movement visible, so 0.04 kg wet and 0.03 kg dry
+  never read "0 kg". A bin's Stock now is a balance and keeps the Storage
+  bins sheet's precision; the Sankey keeps its displayed-difference rounding
+  so its steps add up.
 - **Framing**: every Flow node carries its own width and height, so the chart
   frames itself from known bounds (no wait on DOM measurement). Bin waypoints
   are left out of the bounds (`framedNodes`), on the first framing and on the
@@ -357,8 +367,7 @@ fit controls. Geometry, columns and the group threshold live in
   "Applied 90 kg dry", "Drawn 100 kg wet · 90 kg dry", "Shipped"; a product
   applied in part reads "Applied 90 kg dry, drawn 300 kg wet · 270 kg dry";
   the feedstock lane is wet only; the reactor reads "Reactor used"; figures
-  use the first precision that keeps a movement visible, never "0 kg", and so
-  does an intake's "Wet drawn into runs" key figure); a
+  use the first precision that keeps a movement visible, never "0 kg"); a
   row moves the focus and the sheet to that record, first three then "Show
   all N". When a side has one link and it moves exactly the key figure or
   that side's "In this lineage" row, the row stays as a link without the

@@ -22,7 +22,7 @@ import { formatWetDryMass } from "@/lib/mass-moisture";
 import { FEEDSTOCK_STOCK_MODE_LABELS, OUTPUT_STOCK_MODE_LABELS } from "@/schemas/storage-locations";
 import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
-import { dryLabel, formatKg, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
+import { dryLabel, formatKg, formatMovedMass, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
 import type { ChainNodeData } from "./chain-node";
 import type { LineageDetailRow, LineageGraphNode, RowMass } from "./use-chain-graph";
 
@@ -84,7 +84,7 @@ function flowValue(side: BinFlowSide, wetOnly: boolean): string | null {
   // Applied shares out of a biochar bin carry dry biochar only.
   if (side.wet == null) return dryLabel(side.dry);
   if (side.dry == null) return wetLabel(side.wet);
-  return formatWetDryMass({ wetKg: side.wet, dryKg: side.dry });
+  return formatMovedMass({ wetKg: side.wet, dryKg: side.dry });
 }
 
 /** Which side of the bin a flow row sums: what came in, or what went out. */
