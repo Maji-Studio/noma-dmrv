@@ -17,7 +17,7 @@ import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
-import { hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
 import { LateEntryStatus } from "./late-entry-status";
@@ -101,15 +101,29 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
   );
 }
 
-/** "480 t·km · 111.8 kg CO₂e": on phones the CO₂e part drops under the figure, as in the collapsed row; wide screens keep one line. */
-function AmountText({ text }: { text: string }) {
+/**
+ * "480 t·km · 111.8 kg CO₂e": on phones the CO₂e part drops under the figure, as in the collapsed row; wide screens keep one line.
+ * `figureNote` is what the figure is of: it sits right under the figure, before the CO₂e on phones so it never reads as qualifying the CO₂e,
+ * and beneath the one-line amount on wide screens.
+ */
+function AmountText({ text, figureNote }: { text: string; figureNote?: string | null }) {
   const { figure, co2e } = splitCo2ePreview(text);
-  if (!co2e) return <span>{text}</span>;
+  if (!figureNote) {
+    if (!co2e) return <span>{text}</span>;
+    return (
+      <span>
+        {figure}
+        <span className="hidden md:inline">{CO2E_SEPARATOR}</span>
+        <span className="block md:inline">{co2e}</span>
+      </span>
+    );
+  }
   return (
-    <span>
-      {figure}
-      <span className="hidden md:inline"> · </span>
-      <span className="block md:inline">{co2e}</span>
+    <span className="flex flex-col items-end md:flex-row md:flex-wrap md:justify-end">
+      <span className="order-1">{figure}</span>
+      {co2e && <span className="order-3 hidden md:inline">{CO2E_SEPARATOR}</span>}
+      <span className="body-caption order-2 text-[var(--color-text-tertiary)] md:order-4 md:basis-full">{figureNote}</span>
+      {co2e && <span className="order-3">{co2e}</span>}
     </span>
   );
 }
@@ -121,9 +135,7 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   const note = hasRecordsFigure(records) ? recordsMassNote(line, records) : null;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
-      <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} />
-      {/* What the figure is of, under the figure it explains, as an entry shows its detail. */}
-      {note?.inline && <span className="body-caption text-[var(--color-text-tertiary)]">{note.inline}</span>}
+      <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} figureNote={note?.inline} />
     </span>
   );
   return (

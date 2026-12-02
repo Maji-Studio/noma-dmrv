@@ -180,6 +180,28 @@ describe("EmissionLineList", () => {
     expect(caption.closest('[role="cell"]')?.querySelector("a")).toBeNull();
   });
 
+  it("puts the safety margin caption between the figure and the CO₂e so it never reads as qualifying the CO₂e", () => {
+    renderList([
+      makeLine({
+        state: "filled",
+        contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+        co2eFactor: { magnitude: "0.01", unit: "kgCO2e / kilogram", kgPerInputUnit: 0.01, inputUnit: "kg", inputKind: "mass" },
+        records: { source: "applications", count: 1, figure: { magnitude: "3000", unit: "kg" }, producedDryMass: { magnitude: "5000", unit: "kg" } },
+        automaticFigure: { magnitude: "3000", unit: "kg" },
+        total: { magnitude: "3000", unit: "kg" },
+      } as never),
+    ], ["line-1"]);
+    const cell = screen.getByText("of 5,000 kg produced").closest('[role="cell"]') as HTMLElement;
+    const text = cell.textContent ?? "";
+    expect(text).toContain("30 kg CO₂e");
+    const figure = text.indexOf("3,000 kg");
+    const caption = text.indexOf("of 5,000 kg produced");
+    const co2e = text.indexOf("30 kg CO₂e");
+    expect(figure).toBeGreaterThan(-1);
+    expect(figure).toBeLessThan(caption);
+    expect(caption).toBeLessThan(co2e);
+  });
+
   it("expands as an accordion from the name button and the row header", () => {
     const line = makeLine();
     const actions = renderList([line]);
