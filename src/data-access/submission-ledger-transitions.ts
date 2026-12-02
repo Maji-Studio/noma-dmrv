@@ -6,7 +6,7 @@ import { releaseSubmissionReservations } from "./submission-reservation-release"
 import { recordActivityChange } from "./activity-events";
 import { emissionEntries } from "@/db/schema/emission-entries";
 import { readRemovalEntrySnapshot } from "@/lib/certification/removal-entry-snapshot";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { certificationSubmissions } from "@/db/schema/certification";
 import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
@@ -85,14 +85,18 @@ export async function markSubmissionSubmitted(
         eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.sendReservedBySubmissionId, id),
       )).orderBy(emissionEntries.id).for("update");
       const deliveryIds = readTransportDeliveryIds(updated[0].payloadSnapshot);
+      const removalId = args.productionEmissionsClaim.removalId;
       if (deliveryIds?.length) {
-        const removalId = args.productionEmissionsClaim.removalId;
         const claimed = await updateDeliveryTransportClaims(ctx, tx, and(inArray(deliveries.id, deliveryIds),
           eq(deliveries.transportReservedBySubmissionId, id),
           or(isNull(deliveries.transportClaimedByRemovalId), eq(deliveries.transportClaimedByRemovalId, removalId)),
         )!, { transportClaimedByRemovalId: removalId, transportReservedBySubmissionId: null });
         if (claimed !== deliveryIds.length) throw new DomainError("conflict", "The delivery claim changed. Refresh the Removal review.");
       }
+      await updateDeliveryTransportClaims(ctx, tx, and(
+        eq(deliveries.transportClaimedByRemovalId, removalId),
+        deliveryIds?.length ? notInArray(deliveries.id, deliveryIds) : undefined,
+      )!, { transportClaimedByRemovalId: null });
       const stamped = await tx.update(emissionEntries).set({
         sentByRemovalId: args.productionEmissionsClaim.removalId, sendReservedBySubmissionId: null,
         version: nextVersion(emissionEntries.version), updatedAt: sql`now()`,

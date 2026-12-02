@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { DbTransaction } from "@/db";
-import { certificationSubmissions, creditBatchApplications, creditBatches, emissionEntries } from "@/db/schema";
+import { certificationSubmissions, creditBatchApplications, creditBatches, deliveries, emissionEntries } from "@/db/schema";
 import { makeTestOrgContext } from "../../tests/helpers/test-org";
 vi.mock("./activity-events", () => ({ recordActivityChange: vi.fn() }));
 vi.mock("@/db", () => ({ db: {} }));
@@ -12,13 +12,13 @@ it.each(["entry", "wrong-entry"])("locks member batches before stamping and chec
   vi.mocked(recordActivityChange).mockClear();
   const events: unknown[] = [];
   const query = (rows: unknown[], table?: unknown) => {
-    const q = { where: () => q, orderBy: (column: unknown) => { expect([creditBatches.id, emissionEntries.id]).toContain(column); return q; },
+    const q = { where: () => q, orderBy: (column: unknown) => { expect(column).toBe(table === deliveries ? deliveries.id : table === creditBatches ? creditBatches.id : emissionEntries.id); return q; },
       for: (mode: string) => { events.push([table, mode]); return q; }, returning: () => q,
       then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(rows).then(resolve) };
     return q;
   };
   const tx = {
-    select: () => ({ from: (table: unknown) => query(table === creditBatchApplications || table === emissionEntries
+    select: () => ({ from: (table: unknown) => query(table === deliveries ? [] : table === creditBatchApplications || table === emissionEntries
       ? [{ id: "entry", creditBatchId: "entry-batch", sendReservedBySubmissionId: "submission", sentByRemovalId: null }] : [{ id: "entry-batch" }, { id: "production-batch" }], table) }),
     update: (table: unknown) => ({ set: () => {
       events.push(table);
@@ -35,5 +35,5 @@ it.each(["entry", "wrong-entry"])("locks member batches before stamping and chec
     expect.objectContaining({ sendReservedBySubmissionId: "submission", sentByRemovalId: null }),
     expect.objectContaining({ sendReservedBySubmissionId: null, sentByRemovalId: "removal" }), { skipEmpty: true });
   else expect(recordActivityChange).not.toHaveBeenCalled();
-  expect(events.slice(0, 4)).toEqual([certificationSubmissions, [creditBatches, "update"], [emissionEntries, "update"], emissionEntries]);
+  expect(events.slice(0, 5)).toEqual([certificationSubmissions, [creditBatches, "update"], [emissionEntries, "update"], [deliveries, "update"], emissionEntries]);
 });

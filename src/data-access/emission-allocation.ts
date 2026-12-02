@@ -1,3 +1,7 @@
+import { lookupInputMapping } from "@/lib/isometric/datapoint-mapping";
+import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
+import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
+import { getLatestTemplateObservations } from "./removal-template-observations";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadAllocationProductionClaims } from "./emission-allocation-production";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
@@ -60,7 +64,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     loadAppliedDeliveryMemberships(ctx, batchIds, executor),
     loadAllocationProductionClaims(ctx, Object.values(rollups).map(rollup => rollup.batch), executor),
   ]);
-  const [memberships, submissions, feedstocks, deliveries, manual] = await Promise.all([
+  const [memberships, submissions, feedstocks, deliveries, manual, templates] = await Promise.all([
     removalIds.length ? executor.select({ removalId: creditBatchApplications.removalId, creditBatchId: creditBatchApplications.creditBatchId })
       .from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.removalId, removalIds))) : [],
     removalIds.length ? executor.select({ removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status, submittedAt: certificationSubmissions.submittedAt, externalId: certificationSubmissions.externalId })
@@ -71,6 +75,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
     loadAllocationManualEntries(ctx, batchIds, facilityId, executor),
+    getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, Object.values(rollups).flatMap(({ batch }) => batch.removalTemplateId ?? []), executor),
   ]);
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
@@ -78,10 +83,20 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
         canSendProduction: !latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
+  const transportTemplates = new Set(templates.filter(({ definition, lineSources }) =>
+    definition.groups.some(group => group.components.some(component => component.inputs.some(input =>
+      input.type === "monitored" && lookupInputMapping(group.key, component.blueprintKey, input.key,
+        ownValue(lineSources, component.id))?.source === "biocharTransportMassDistanceTonneKm"))))
+    .map(template => template.externalTemplateId));
+  const transportDrafts = removals.filter(removal => {
+    if (!removal.canSendProduction) return false;
+    const template = resolveBatchPin(removal.creditBatchIds.map(id => rollups[id].batch));
+    return "pin" in template && transportTemplates.has(template.pin);
+  });
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
-      const eligible = removals.filter(removal => removal.canSendProduction && deliveryMemberships.some(
+      const eligible = transportDrafts.filter(removal => deliveryMemberships.some(
         row => row.deliveryId === delivery.id && row.removalId === removal.id));
       const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0].id : null);
       const owner = removals.find(removal => removal.id === ownerId);

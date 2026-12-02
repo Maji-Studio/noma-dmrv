@@ -8904,19 +8904,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "deliveries_transport_claimed_by_removal_id_certifier_removals_id_fk": {
-          "name": "deliveries_transport_claimed_by_removal_id_certifier_removals_id_fk",
-          "tableFrom": "deliveries",
-          "tableTo": "certifier_removals",
-          "columnsFrom": [
-            "transport_claimed_by_removal_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "deliveries_driver_id_drivers_id_fk": {
           "name": "deliveries_driver_id_drivers_id_fk",
           "tableFrom": "deliveries",
@@ -8964,6 +8951,36 @@
           "tableTo": "orders",
           "columnsFrom": [
             "order_id",
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organization_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "deliveries_transport_claim_org_fk": {
+          "name": "deliveries_transport_claim_org_fk",
+          "tableFrom": "deliveries",
+          "tableTo": "certifier_removals",
+          "columnsFrom": [
+            "transport_claimed_by_removal_id",
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id",
+            "organization_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "deliveries_transport_reservation_org_fk": {
+          "name": "deliveries_transport_reservation_org_fk",
+          "tableFrom": "deliveries",
+          "tableTo": "certification_submissions",
+          "columnsFrom": [
+            "transport_reserved_by_submission_id",
             "organization_id"
           ],
           "columnsTo": [

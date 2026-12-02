@@ -59,7 +59,7 @@ export async function reserveProductionEmissionsClaims(
     removalId: string;
     submissionId: string;
     creditBatchIds: string[];
-    deliveryIds?: string[];
+    countedDeliveryIds?: string[];
     usedDeliveryIds?: string[];
     now?: Date;
     frozenProductionSourceManifest?: ProductionSourceManifest | null;
@@ -71,8 +71,8 @@ export async function reserveProductionEmissionsClaims(
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
   const baseIds = [...new Set([...productionIds, ...(entryClaim?.memberBatchIds ?? [])])].sort();
-  const deliveryIds = [...new Set(args.deliveryIds)].sort();
-  const usedDeliveryIds = args.deliveryIds ? [...new Set(args.usedDeliveryIds ?? deliveryIds)].sort() : [];
+  const countedDeliveryIds = [...new Set(args.countedDeliveryIds)].sort();
+  const usedDeliveryIds = args.countedDeliveryIds ? [...new Set(args.usedDeliveryIds ?? countedDeliveryIds)].sort() : [];
   if (!usedDeliveryIds.length && baseIds.length === 0 && !entryClaim?.frozenEntrySet.length) return;
 
   await db.transaction(async (tx) => {
@@ -200,13 +200,13 @@ export async function reserveProductionEmissionsClaims(
         priorReservationTransferable: canTransferProductionReservation(owner, nowMs) || isReviewedEvidencePredecessor(owner),
       })) throw entryChanged();
     }
-    if (usedDeliveries.length !== usedDeliveryIds.length || deliveryRows.length !== deliveryIds.length || deliveryRows.some(delivery => {
+    if (usedDeliveries.length !== usedDeliveryIds.length || deliveryRows.length !== countedDeliveryIds.length || deliveryRows.some(delivery => {
       const owner = delivery.transportReservedBySubmissionId;
-      return !deliveryIds.includes(delivery.id) ||
+      return !countedDeliveryIds.includes(delivery.id) ||
         (owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
           !isReviewedEvidencePredecessor(ownerById.get(owner)));
     })) throw new DomainError("conflict", "Another Removal is claiming this delivery. Refresh the review before submitting.");
-    if (deliveryIds.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, deliveryIds), {
+    if (countedDeliveryIds.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, countedDeliveryIds), {
       transportReservedBySubmissionId: args.submissionId,
     });
     const blocked = batches.filter((batch) => {

@@ -14,7 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { certifierRemovals } from './certification';
+import { certificationSubmissions, certifierRemovals } from './certification';
 import { organizations } from './auth';
 import {
   deliveryStatus,
@@ -148,7 +148,7 @@ export const deliveries = pgTable(
       () => biocharStorageInventory.id
     ),
     moistureContentPercent: percent('moisture_content_percent'),
-    transportClaimedByRemovalId: uuid('transport_claimed_by_removal_id').references(() => certifierRemovals.id),
+    transportClaimedByRemovalId: uuid('transport_claimed_by_removal_id'),
     transportReservedBySubmissionId: uuid('transport_reserved_by_submission_id'),
     deliveredWetMassKg: massKg('delivered_wet_mass_kg').notNull(),
     // Server-authoritative dry biochar allocated from the linked product.
@@ -165,6 +165,16 @@ export const deliveries = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
+    foreignKey({
+      name: 'deliveries_transport_claim_org_fk',
+      columns: [table.transportClaimedByRemovalId, table.organizationId],
+      foreignColumns: [certifierRemovals.id, certifierRemovals.organizationId],
+    }),
+    foreignKey({
+      name: 'deliveries_transport_reservation_org_fk',
+      columns: [table.transportReservedBySubmissionId, table.organizationId],
+      foreignColumns: [certificationSubmissions.id, certificationSubmissions.organizationId],
+    }),
     index('deliveries_transport_claim_idx').on(table.transportClaimedByRemovalId),
     index('deliveries_transport_reservation_idx').on(table.transportReservedBySubmissionId),
     unique('deliveries_organization_id_code_unique').on(table.organizationId, table.code),

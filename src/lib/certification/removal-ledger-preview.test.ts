@@ -204,7 +204,8 @@ describe("buildRemovalLedgerPreview", () => {
     });
 
     const byId = new Map(preview.inputs.map((entry) => [entry.id, entry]));
-    expect(byId.get("feedstock-transport")).toEqual(expect.objectContaining({ magnitude: 0, sentEarlier: true }));
+    expect(byId.get("feedstock-transport")?.magnitude).toBe(0);
+    expect(byId.get("feedstock-transport")?.sentEarlier).toBeUndefined();
     expect(byId.get("biochar-transport")).toEqual(expect.objectContaining({ magnitude: 0, sentEarlier: true }));
     expect(byId.get("diesel")?.sentEarlier).toBeUndefined();
   });

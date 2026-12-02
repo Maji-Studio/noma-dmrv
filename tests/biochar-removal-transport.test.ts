@@ -17,7 +17,7 @@ import { updateTransportLeg } from "@/data-access/transport-legs";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import { withLineageFixture } from "./helpers/certification-lineage-fixture";
-import { deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, ensureOutputFixtureActor, outputProductFixtureValues, preparePureOutputProductFixture } from "./helpers/output-contract-fixtures";
+import { insertOutputDeliveryFixture, deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, ensureOutputFixtureActor, outputProductFixtureValues, preparePureOutputProductFixture } from "./helpers/output-contract-fixtures";
 import { createDelivery } from "./helpers/create-delivery";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 
@@ -205,7 +205,7 @@ describe("Removal delivery transport", () => {
         return row;
       };
       const reserve = (row: Awaited<ReturnType<typeof draft>>) => reserveProductionEmissionsClaims(ctx, {
-        removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [], usedDeliveryIds: deliveryIds, deliveryIds,
+        removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [], usedDeliveryIds: deliveryIds, countedDeliveryIds: deliveryIds,
       });
       const finalize = (row: Awaited<ReturnType<typeof draft>>) => markSubmissionSubmitted(ctx, row.id, {
         externalId: `fixture-${row.id}`, expectedLockedAt: lockedAt,
@@ -229,6 +229,40 @@ describe("Removal delivery transport", () => {
       } finally {
         await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, other.id));
         await db.delete(certifierRemovals).where(eq(certifierRemovals.id, other.id));
+      }
+    }, "none");
+  });
+
+  it("releases only the delivery claims omitted by a submitted replacement", async () => {
+    await withLineageFixture(async fixture => {
+      const [secondId] = await insertOutputDeliveryFixture(db, {
+        organizationId: TEST_ORG_ID, facilityId: fixture.facilityId, orderId: fixture.orderId,
+        code: `DL-REPLACE-${crypto.randomUUID()}`, biocharProductId: fixture.productId, deliveryDate: new Date(),
+        deliveredWetMassKg: HALF_WET_KG, massDryKg: HALF_DRY_KG,
+      }, row => row.id);
+      const submit = async (version: number, countedDeliveryIds?: string[], supersedePreviousId?: string) => {
+        const [attempt] = await db.insert(certificationSubmissions).values({
+          organizationId: TEST_ORG_ID, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+          localEntityId: fixture.removalId, version, status: "draft", lockedAt: new Date(), payloadHash: crypto.randomUUID(),
+          payloadSnapshot: { semantic: countedDeliveryIds ? { transportDeliveryIds: countedDeliveryIds } : {} },
+        }).returning();
+        await reserveProductionEmissionsClaims(ctx, { removalId: fixture.removalId, submissionId: attempt.id,
+          creditBatchIds: [], usedDeliveryIds: countedDeliveryIds, countedDeliveryIds });
+        await markSubmissionSubmitted(ctx, attempt.id, { externalId: `fixture-${attempt.id}`, expectedLockedAt: attempt.lockedAt!,
+          supersedePreviousId, productionEmissionsClaim: { removalId: fixture.removalId, creditBatchIds: [] } });
+        return attempt.id;
+      };
+      const claimed = () => db.select({ id: deliveries.id }).from(deliveries)
+        .where(eq(deliveries.transportClaimedByRemovalId, fixture.removalId));
+      try {
+        const first = await submit(1, [fixture.deliveryId, secondId]);
+        expect(await claimed()).toHaveLength(2);
+        const replacement = await submit(2, [secondId], first);
+        expect(await claimed()).toEqual([{ id: secondId }]);
+        await submit(3, undefined, replacement);
+        expect(await claimed()).toEqual([]);
+      } finally {
+        await deleteOutputDeliveryFixtures(db, eq(deliveries.id, secondId));
       }
     }, "none");
   });

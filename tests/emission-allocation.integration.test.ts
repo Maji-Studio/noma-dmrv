@@ -183,6 +183,14 @@ describe("Removal allocation parity with submission (real database)", () => {
           entityId: fixture.feedstockId, distanceKm: DISTANCE_KM, loadMassKg: FEEDSTOCK_KG, transportMethodType: "road" });
         await tx.update(productionRuns).set({ status: "complete", outputPostedAt: new Date("2026-06-13T12:00:00Z"), endTime: new Date("2026-06-13T12:00:00Z") })
           .where(and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.id, fixture.productionRunId)));
+        const templateId = crypto.randomUUID();
+        const definition = normalizeTemplateDefinition(sandbox as GhgEntryTemplate);
+        const [observation] = await tx.insert(removalTemplateObservations).values({
+          organizationId: ctx.organizationId, provider: "isometric", externalProjectId: "allocation-project",
+          externalTemplateId: templateId, semanticFingerprint: "template", fullFingerprint: "template",
+          definition, enrichment: {}, lineSources: {},
+        }).returning();
+        await tx.update(creditBatches).set({ removalTemplateId: templateId }).where(eq(creditBatches.id, fixture.batchId));
         const allocation = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
         for (const id of [fixture.productionRunId, fixture.feedstockId]) {
           const record = allocation.records.find(record => record.id === id)!;
@@ -194,6 +202,13 @@ describe("Removal allocation parity with submission (real database)", () => {
           fraction: 1, basis: [{ kind: "wouldClaim", kg: DRAFT_DELIVERY_KG }],
         });
         for (const record of allocation.records) expect(record.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
+        await tx.update(removalTemplateObservations).set({
+          definition: { groups: definition.groups.filter(group => group.key !== "biochar-transport") },
+        }).where(eq(removalTemplateObservations.id, observation.id));
+        const withoutTransport = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
+        expect(withoutTransport.records.find(record => record.id === delivery.id)?.removalParts)
+          .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
+        await tx.update(removalTemplateObservations).set({ definition }).where(eq(removalTemplateObservations.id, observation.id));
         await tx.update(creditBatchApplications).set({ removalId: null }).where(and(
           eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, fixture.batchId)));
         const unassigned = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);

@@ -570,7 +570,7 @@ async function submitRemovalCore(
           submissionId: claimed.row.id,
           creditBatchIds: productionClaimBatchIds,
           usedDeliveryIds: ctx.lineages.map(lineage => lineage.delivery.id),
-          deliveryIds: readTransportDeliveryIds(claimed.row.payloadSnapshot),
+          countedDeliveryIds: readTransportDeliveryIds(claimed.row.payloadSnapshot),
           frozenProductionSourceManifest: readProductionSourceManifest(claimed.row.payloadSnapshot),
           // The saved plan contains exactly the lineFileEvidence used by this payload,
           // including on resume. Several documents can share the same anchor revision.

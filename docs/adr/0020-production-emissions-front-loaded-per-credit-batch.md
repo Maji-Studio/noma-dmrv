@@ -127,8 +127,10 @@ start → latest application).
    - **production** — feedstock dry mass, startup + genset diesel, grid
      electricity, feedstock transport, sample transport. Submit **full run
      totals**, no applied-mass weighting.
-   - **delivery** — biochar transport (mass·distance and its mass input).
-     Uses the whole wet load of each delivery counted by this Removal.
+   - **delivery** — biochar transport. The mass-distance input
+     (`biocharTransportMassDistanceTonneKm`) uses the whole wet load of each
+     counted delivery. The mass-based `biochar-transport` binding
+     (`totalBiocharDryMassKg`) stays application-scoped.
    - **stored** — sequestered product mass and carbon content. Ex-post
      applied-scoped, unchanged from ADR 0003.
 2. **Front-load on the claiming entry.** The removal that first submits a
@@ -158,6 +160,10 @@ start → latest application).
    converts the reservation to the permanent Removal claim in the ledger
    transaction.
 4. **Whole delivery transport (amended 2026-12-02, #1724, replacing #1021).**
+   The whole-delivery rule applies to `biocharTransportMassDistanceTonneKm`.
+   The mass-based `biochar-transport` binding in
+   `src/lib/isometric/semantic-binding-catalog.ts` still uses application-scoped
+   `totalBiocharDryMassKg`. Its treatment is a [follow-up](../open-questions.md#delivery-transport-across-credit-batches).
    Application slices identify the deliveries a Removal uses. The first Removal
    to send transport for a delivery counts its whole delivered wet mass times
    its recorded one-way distance times two. A later Removal counts zero.
@@ -169,8 +175,8 @@ start → latest application).
    Noma has no agreement to allocate a trip by applied mass.
 
    The submission reserves its counted deliveries before registry writes and
-   stamps the claim in the submitted ledger transaction. Removal deletion frees
-   the claim. The evidence ledger and Removal review use the same delivery legs.
+   stamps the claim in the submitted ledger transaction. A submitted replacement releases claims for deliveries it omits.
+   Removal deletion frees its claims. The evidence ledger and Removal review use the same delivery legs.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint
    types have no attribute mechanism, so the classification rides noma's
