@@ -380,6 +380,39 @@ These scripts share the rule, with explicit overrides for remote targets:
 - `pnpm feedstock:recalculate --include-sent`: `--allow-remote-include-sent`.
 - `pnpm db:ensure-admin` development bootstrap: `ALLOW_DEV_BOOTSTRAP=1`.
 
+## Backups and restore
+
+At 01:17 UTC, `backups.yml` dumps production and staging to
+`noma-dmrv/postgres/<env>/` in the backup Space. It retains every dump for
+7 days, then the earliest per UTC ISO week through day 35 and the earliest
+per UTC calendar month through day 365. The newest dump always survives.
+Manual dispatch with `apply_retention` unchecked previews deletions.
+Every reset in `migrate.yml` requires a verified upload under `pre-reset/`.
+These copies are never pruned. DigitalOcean's 7-day cluster restore provides
+a second recovery option.
+
+The nightly uploads job copies missing or size-changed files from each
+environment's storage prefix to `noma-dmrv/uploads/<env>/<logical key>`.
+Deleted source files stay in the mirror. For file recovery, copy the needed
+logical keys back under the environment's storage prefix.
+
+The `noma-dmrv backups` item in the `Environment Variables` vault supplies
+`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`
+and `DO_BACKUP_SPACE_REGION`. Export those four fields for Spaces downloads.
+Restore a trusted archive into a fresh local database and compare public
+table counts using PostgreSQL 18 clients or Docker:
+
+```sh
+scripts/restore-db.sh --from latest:staging --db noma_restore
+scripts/restore-db.sh --counts-only --db noma_restore
+pnpm env:run --1p-env=staging -- scripts/restore-db.sh --counts-only --target staging
+```
+
+A local archive needs only `--from path/to/file.dump`. Remote restores require
+`--target staging` or `--target production --allow-production`. They save a
+verified safety dump in `.backups/` and prompt for the database name.
+Compare counts during a quiet period. Writes since the dump can change them.
+
 ## Local Setup & Commands
 
 | Command | Use | Safety |

@@ -203,6 +203,10 @@ jobs:
           DATABASE_URL: op://Environment Variables/noma-dmrv env staging/DATABASE_URL
           # Provider CA so the pg pool verifies the managed database's TLS.
           DATABASE_CA_CERT: op://Environment Variables/noma-dmrv env staging/DATABASE_CA_CERT
+          DO_BACKUP_SPACE_KEY: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_KEY
+          DO_BACKUP_SPACE_SECRET: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_SECRET
+          DO_BACKUP_SPACE_NAME: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_NAME
+          DO_BACKUP_SPACE_REGION: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_REGION
           DB_RESET_ALLOW_REMOTE: op://Environment Variables/noma-dmrv env staging/DB_RESET_ALLOW_REMOTE
           ADMIN_EMAIL: op://Environment Variables/noma-dmrv env staging/ADMIN_EMAIL
           ADMIN_PASSWORD: op://Environment Variables/noma-dmrv env staging/ADMIN_PASSWORD
@@ -234,6 +238,13 @@ jobs:
       - name: Log staging database target
         run: |
           node -e "const url = new URL(process.env.DATABASE_URL); console.log(`Database target: host=${url.hostname} port=${url.port || '5432'} user=${decodeURIComponent(url.username)} db=${url.pathname.slice(1)} sslmode=${url.searchParams.get('sslmode') ?? 'not set'}`)"
+
+      - name: Set up PostgreSQL 18
+        uses: ./.github/actions/setup-postgres-client
+
+      # A failed dump or upload verification stops the job before the wipe.
+      - name: Back up staging before the reset
+        run: scripts/backup/dump-db.sh --env staging --kind pre-reset
 
       - name: Reset and seed staging database
         env:
@@ -284,6 +295,10 @@ jobs:
           DATABASE_URL: op://Environment Variables/noma-dmrv env staging/DATABASE_URL
           # Provider CA so the pg pool verifies the managed database's TLS.
           DATABASE_CA_CERT: op://Environment Variables/noma-dmrv env staging/DATABASE_CA_CERT
+          DO_BACKUP_SPACE_KEY: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_KEY
+          DO_BACKUP_SPACE_SECRET: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_SECRET
+          DO_BACKUP_SPACE_NAME: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_NAME
+          DO_BACKUP_SPACE_REGION: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_REGION
           DB_RESET_ALLOW_REMOTE: op://Environment Variables/noma-dmrv env staging/DB_RESET_ALLOW_REMOTE
 
       - name: Setup pnpm
@@ -302,6 +317,13 @@ jobs:
       - name: Log staging database target
         run: |
           node -e "const url = new URL(process.env.DATABASE_URL); console.log(`Database target: host=${url.hostname} port=${url.port || '5432'} user=${decodeURIComponent(url.username)} db=${url.pathname.slice(1)} sslmode=${url.searchParams.get('sslmode') ?? 'not set'}`)"
+
+      - name: Set up PostgreSQL 18
+        uses: ./.github/actions/setup-postgres-client
+
+      # A failed dump or upload verification stops the job before the wipe.
+      - name: Back up staging before the reset
+        run: scripts/backup/dump-db.sh --env staging --kind pre-reset
 
       # No seed or bootstrap: the first visitor chooses the Platform Admin.
       - name: Reset staging database (empty, no demo data)
@@ -334,6 +356,10 @@ jobs:
           DATABASE_URL: op://Environment Variables/noma-dmrv env production/DATABASE_URL
           # Provider CA keeps managed database TLS verification enabled.
           DATABASE_CA_CERT: op://Environment Variables/noma-dmrv env production/DATABASE_CA_CERT
+          DO_BACKUP_SPACE_KEY: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_KEY
+          DO_BACKUP_SPACE_SECRET: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_SECRET
+          DO_BACKUP_SPACE_NAME: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_NAME
+          DO_BACKUP_SPACE_REGION: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_REGION
           DB_RESET_ALLOW_REMOTE: op://Environment Variables/noma-dmrv env production/DB_RESET_ALLOW_REMOTE
 
       - name: Setup pnpm
@@ -352,6 +378,13 @@ jobs:
       - name: Log production database target
         run: |
           node -e "const url = new URL(process.env.DATABASE_URL); console.log(`Database target: host=${url.hostname} port=${url.port || '5432'} user=${decodeURIComponent(url.username)} db=${url.pathname.slice(1)} sslmode=${url.searchParams.get('sslmode') ?? 'not set'}`)"
+
+      - name: Set up PostgreSQL 18
+        uses: ./.github/actions/setup-postgres-client
+
+      # A failed dump or upload verification stops the job before the wipe.
+      - name: Back up production before the reset
+        run: scripts/backup/dump-db.sh --env production --kind pre-reset
 
       - name: Reset production database from tracked migrations
         env:

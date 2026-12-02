@@ -1,0 +1,55 @@
+# Shared by dump-db.sh and restore-db.sh. Callers provide a private temp directory.
+die() { echo "$*" >&2; exit 1; }
+
+configure_pg() {
+  local target=$1 client=$2
+  unset PGHOSTADDR
+  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$backup_tools/connection.mjs" "$target" "$client" > "$work/connection"
+  # shellcheck disable=SC1091
+  source "$work/connection"
+  rm "$work/connection"
+  if [[ $target != local ]]; then
+    printf '%b\n' "${DATABASE_CA_CERT:?Missing DATABASE_CA_CERT}" > "$work/ca.pem"
+    chmod 600 "$work/ca.pem"
+    PGSSLROOTCERT="$work/ca.pem"
+    [[ $client != docker ]] || PGSSLROOTCERT=/work/ca.pem
+    export PGSSLROOTCERT
+  fi
+}
+
+pg18() {
+  local version
+  version=$("$1" --version 2>/dev/null) && [[ $version =~ PostgreSQL\)\ 18\. ]]
+}
+
+pg() (
+  local tool=$1
+  shift
+  # Pass only the validated libpq fields, excluding inherited PGSERVICE,
+  # PGHOSTADDR, PGOPTIONS and other routing or TLS overrides.
+  export PGGSSENCMODE=disable
+  local vars=(PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGGSSENCMODE)
+  [[ -z ${PGHOSTADDR:-} ]] || vars+=(PGHOSTADDR)
+  [[ $PGSSLMODE != verify-full ]] || vars+=(PGSSLROOTCERT)
+  local opts=() var
+  if [[ $client == docker ]]; then
+    for var in "${vars[@]}"; do opts+=(-e "$var"); done
+    docker run --rm -i -v "$work:/work:ro" "${opts[@]}" postgres:18-alpine "$tool" "$@"
+  else
+    for var in "${!PG@}"; do
+      case " ${vars[*]} " in
+        *" $var "*) ;;
+        *) unset "$var" ;;
+      esac
+    done
+    LC_ALL=C "$tool" "$@"
+  fi
+)
+
+verify_archive() {
+  local file=$1
+  [[ -s $file ]] || die "Empty dump"
+  pg pg_restore --list < "$file" > "$work/toc" || die "Unreadable archive"
+  grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA ' "$work/toc" || die "Archive has no TABLE DATA"
+  pg pg_restore --file=/dev/null < "$file" || die "Archive data verification failed"
+}

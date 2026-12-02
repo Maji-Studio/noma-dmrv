@@ -88,3 +88,6 @@ __pycache__/
 # Commercially licensed fonts fetched at build time
 /public/fonts/
 GT-Flexa*
+
+# Private database archives
+.backups/

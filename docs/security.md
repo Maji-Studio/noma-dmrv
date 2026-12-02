@@ -319,20 +319,22 @@ fields named exactly like the env vars. Three consumers:
   production item to Vercel Production and staging to Vercel Preview. Vercel
   Development is not synced.
 - **GitHub Actions** — `e2e-live.yml`, `isometric-health.yml`,
-  `storage-health.yml` and `migrate.yml` resolve `op://` references via
+  `storage-health.yml`, `backups.yml` and `migrate.yml` resolve `op://` references via
   `1password/load-secrets-action`, authenticating with the single repo secret
   **`OP_SERVICE_ACCOUNT_TOKEN`** (read-only Service Account scoped to that
   vault). `CLAUDE_CODE_OAUTH_TOKEN` is the only other repo secret. Plain
   `e2e.yml` uses no 1Password secrets at all. `isometric-health.yml` loads its
   secrets unconditionally and fails closed when the token or a required vault
   field is missing — a health check that skips its own credentials reports green
-  while the registry is unreachable. `e2e-live.yml` and `migrate.yml` also load
+  while the registry is unreachable. `e2e-live.yml`, `backups.yml` and `migrate.yml` also load
   unconditionally and fail on a missing token. `storage-health.yml` is the only
   workflow that still gates on `OP_SERVICE_ACCOUNT_TOKEN != ''` and skips
   cleanly without it.
 
 Notes:
 
+- Nightly backups and pre-reset dumps use the separate `noma-dmrv backups` item
+  in the same vault for the destination Spaces credentials.
 - Rotating a secret = edit the 1Password item. No GitHub or Vercel change needed.
 - Vercel Production/Preview secrets sync as sensitive; `NEXT_PUBLIC_*` as
   non-sensitive. Local `vercel build --target=preview` cannot reconstruct
@@ -353,7 +355,7 @@ Notes:
   not exist — it does not skip. Add the field before the workflow runs.
 - The `op` CLI that `load-secrets-action` installs is pinned through its
   `version` input, read from the workflow-level `OP_CLI_VERSION` env in each of
-  the four workflows above. Bump it in all four together, to a release listed at
+  the five workflows above. Bump it in all five together, to a release listed at
   <https://app-updates.agilebits.com/product_history/CLI2>.
 - Never put real keys in code, comments, or docs — use `<REDACTED_API_KEY>` in
   examples. If a key leaks: rotate it in 1Password immediately, then scrub git
