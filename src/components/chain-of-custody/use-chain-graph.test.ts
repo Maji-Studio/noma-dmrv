@@ -160,7 +160,7 @@ describe("biochar mass labels", () => {
     )?.details;
     expect(details).not.toContainEqual(expect.objectContaining({ label: "Inbound" }));
     expect(details).toContainEqual({
-      label: "Wet allocation",
+      label: "Wet drawn into runs",
       value: "3,000 kg",
     });
     expect(details).toContainEqual({
@@ -209,7 +209,7 @@ describe("biochar mass labels", () => {
     expect(edges.find(graphEdge => graphEdge.id === "production-run:run-1->biochar-product:product-1")?.data)
       .toMatchObject({ mass: 833, wetKg: 850, unit: "kg", kgLabel: "Wet: 850 kg · Dry: 833 kg" });
     expect(buildLineageNodes(data, UNKNOWN_FACILITY_TIMEZONE).find(node => node.kind === "biocharProduct")?.details)
-      .toContainEqual({ label: "Applied from batch", value: "Wet: Not recorded · Dry: Not recorded" });
+      .toContainEqual({ label: "Applied from this product", value: "Wet: Not recorded · Dry: Not recorded" });
   });
 
   it("renders every mass-weighted source run with its allocated wet and dry mass", () => {
@@ -313,10 +313,10 @@ describe("biochar mass labels", () => {
     const expectedMass = "Wet: 36 kg · Dry: 28.8 kg";
 
     expect(nodes.find(node => node.id === "production-run:run-1")?.data.details).toContainEqual({
-      label: "Applied from source", value: expectedMass,
+      label: "Applied from this run", value: expectedMass,
     });
     expect(nodes.find(node => node.id === "biochar-product:product-1")?.data.details).toContainEqual({
-      label: "Applied from batch", value: expectedMass,
+      label: "Applied from this product", value: expectedMass,
     });
     expect(edges.find(graphEdge => graphEdge.source === "production-run:run-1" &&
       graphEdge.target === "biochar-product:product-1")?.data?.kgLabel).toBe(expectedMass);
@@ -528,7 +528,7 @@ describe("roll-forwards", () => {
     expect(nodes.filter((node) => node.id === "production-run:run-1")).toHaveLength(1);
     expect(
       nodes.find((node) => node.id === "production-run:run-1")?.data.details,
-    ).toContainEqual({ label: "Applied from source", value: "Wet: 850 kg · Dry: 820 kg" });
+    ).toContainEqual({ label: "Applied from this run", value: "Wet: 850 kg · Dry: 820 kg" });
     expect(
       edges.find((graphEdge) => graphEdge.id === "production-run:run-1->biochar-product:product-1")?.data?.kgLabel,
     ).toBe("Wet: 850 kg · Dry: 820 kg");
@@ -622,8 +622,8 @@ describe("roll-up rendering integration", () => {
     data.sources![0].allocatedWetMassKg = 900;
     data.sources![0].allocatedDryMassKg = 833;
     const totals = buildRollbackMassTotals([data]);
-    const sourceRow = { label: "Applied from batch", value: "Wet: 900 kg · Dry: 833 kg" };
-    const appliedRow = { label: "Applied from batch", value: "Wet: 850 kg · Dry: 820 kg" };
+    const sourceRow = { label: "Applied from this product", value: "Wet: 900 kg · Dry: 833 kg" };
+    const appliedRow = { label: "Applied from this product", value: "Wet: 850 kg · Dry: 820 kg" };
     expect(buildLineageNodes(data, UNKNOWN_FACILITY_TIMEZONE).find(node => node.id === PRODUCT_ID)?.details).toEqual([sourceRow]);
     expect(buildLineageNodes(data, UNKNOWN_FACILITY_TIMEZONE, totals, "applied").find(node => node.id === PRODUCT_ID)?.details)
       .toEqual([appliedRow]);
@@ -640,9 +640,9 @@ describe("roll-up rendering integration", () => {
   ] as const)("renders product wet=%s and dry=%s without fabricating zero", (wet, dry, expected) => {
     const data = massTotalsLineage(wet, dry);
     expect(buildLineageNodes(data, UNKNOWN_FACILITY_TIMEZONE).find(node => node.id === PRODUCT_ID)?.details)
-      .toContainEqual({ label: "Applied from batch", value: expected });
+      .toContainEqual({ label: "Applied from this product", value: expected });
     expect(useBatchChainGraph([data], undefined, { timeZone: UNKNOWN_FACILITY_TIMEZONE }).nodes.find(node => node.id === PRODUCT_ID)?.data.details)
-      .toContainEqual({ label: "Applied from batch", value: expected });
+      .toContainEqual({ label: "Applied from this product", value: expected });
   });
 
   it.each([false, true])("looks up independently summed wet/dry values on merged edges (reversed: %s)", reversed => {
@@ -655,7 +655,7 @@ describe("roll-up rendering integration", () => {
         .toBe("Wet: 120 kg · Dry: 90 kg");
     }
     expect(graph.nodes.find(node => node.id === RUN_ID)?.data.details)
-      .toContainEqual({ label: "Applied from source", value: "Wet: 120 kg · Dry: 90 kg" });
+      .toContainEqual({ label: "Applied from this run", value: "Wet: 120 kg · Dry: 90 kg" });
   });
 });
 
@@ -670,7 +670,7 @@ it("shows the full run allocation in the Carbon Viewer popup for two products", 
   ];
   const slices = expandProductLineages(data);
   const totals = buildRollbackMassTotals(slices);
-  const expected = { label: "Applied from source", value: "Wet: 500 kg · Dry: 480 kg" };
+  const expected = { label: "Applied from this run", value: "Wet: 500 kg · Dry: 480 kg" };
   const popupNodes = buildLineageNodes(data, UNKNOWN_FACILITY_TIMEZONE);
   expect(popupNodes.filter(node => node.id === RUN_ID)).toHaveLength(1);
   expect(popupNodes.filter(node => node.kind === "biocharProduct")).toHaveLength(2);
@@ -701,7 +701,7 @@ it.each([0.0288, 0.82])("keeps the original %s tDry branch-share value exactly",
 
 it("renders missing roll-up entries without throwing or fabricating mass", () => {
   const nodes = buildLineageNodes(massTotalsLineage(), UNKNOWN_FACILITY_TIMEZONE, buildRollbackMassTotals([]));
-  for (const [id, label] of [[PRODUCT_ID, "Applied from batch"], [APPLICATION_ID, "Biochar applied"]]) {
+  for (const [id, label] of [[PRODUCT_ID, "Applied from this product"], [APPLICATION_ID, "Biochar applied"]]) {
     expect(nodes.find(node => node.id === id)?.details)
       .toContainEqual({ label, value: "Wet: Not recorded · Dry: Not recorded" });
   }

@@ -78,11 +78,32 @@ describe("the record sheet's key figure and details", () => {
   });
 
   it("leads an intake with its wet allocation only", () => {
-    expect(keyFigure(dataOf(merged.nodes, "feedstock:feedstock-1"))).toMatchObject({ label: "Wet allocation", wet: "3,000 kg", dry: null });
+    expect(keyFigure(dataOf(merged.nodes, "feedstock:feedstock-1"))).toMatchObject({ label: "Wet drawn into runs", wet: "3,000 kg", dry: null });
   });
 
   it("leaves a bin's code, stock and flow rows to their own places", () => {
     const bin = dataOf(merged.nodes, BIN_NODE.biochar);
     expect(detailRows(bin, null)).toEqual([{ label: "Holds", value: "Biochar" }, { label: "Stock mode", value: "Mix bin" }]);
+  });
+
+  it("states a run's feedstock basis, wet drawn first, and says each fact once", () => {
+    const run = dataOf(merged.nodes, RUN_1);
+    const links = recordLinks(RUN_1, merged.nodes, merged.edges);
+    expect(run.details.map((row) => row.label)).toEqual(["Biochar out", "Feedstock in", "Applied from this run"]);
+    expect(run.details[1]!.value).toMatch(/^Wet: 3,000 kg · Dry: /);
+    expect(detailRows(run, keyFigure(run), links).map((row) => row.label)).toEqual(["Feedstock in", "Applied from this run"]);
+
+    // Without bins the applied share is what "Went to" already totals: it goes.
+    const plain = useChainGraph(binLineage(1, undefined, { bins: [] }), options);
+    const plainRun = dataOf(plain.nodes, RUN_1);
+    const plainLinks = recordLinks(RUN_1, plain.nodes, plain.edges);
+    expect(plainLinks.to.map((link) => linkFigure("productionRun", link, "to"))).toEqual(["120 kg wet · 90 kg dry"]);
+    expect(detailRows(plainRun, keyFigure(plainRun), plainLinks).map((row) => row.label)).toEqual(["Feedstock in"]);
+  });
+
+  it("leaves out a row that repeats the title", () => {
+    const application = dataOf(merged.nodes, "application:application-1");
+    expect(application.details.map((row) => row.label)).toContain("Field");
+    expect(detailRows(application, keyFigure(application)).map((row) => row.label)).not.toContain("Field");
   });
 });

@@ -79,7 +79,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       massLine:
         feedstock.wetMassUsedKg == null
           ? null
-          : `Wet allocation: ${formatKg(feedstock.wetMassUsedKg)}`,
+          : `Wet drawn into runs: ${formatKg(feedstock.wetMassUsedKg)}`,
       contextLine: [feedstock.supplierName]
         .filter(Boolean)
         .join(" · ") || null,

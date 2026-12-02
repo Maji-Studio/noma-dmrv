@@ -125,7 +125,7 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, onOpenNode, on
   const figure = data.bin ? null : keyFigure(data);
   const links = recordLinks(display.nodeId, display.nodes, display.edges);
   const flowRows = data.bin ? binFlowRows(data) : [];
-  const rest = detailRows(data, figure);
+  const rest = detailRows(data, figure, links);
   return (
     <SlideOverPanel.Root open={nodeId !== null} onOpenChange={(open) => !open && onClose()}>
       <SlideOverPanel.Content size="narrow">

@@ -126,7 +126,22 @@ export interface LineageGraphNode {
 }
 
 // Stroke and the mass label chip live in ChainEdge (chain-edge.tsx).
-const APPLIED_FROM_SOURCE_LABEL = "Applied from source";
+/** A run's biochar in this lineage's products, in operator words. */
+const APPLIED_FROM_RUN_LABEL = "Applied from this run";
+/** A product's biochar applied in this lineage ("batch" would read as the credit batch). */
+const APPLIED_FROM_PRODUCT_LABEL = "Applied from this product";
+
+/**
+ * The wet feedstock a run took in: its recorded draws from feedstock bins
+ * when it has any, else its intakes' wet allocations when every one is known.
+ */
+function runFeedstockWetKg(source: ChainSourceLineage): number | null {
+  const draws = source.feedstockDraws ?? [];
+  if (draws.length > 0) return draws.reduce((sum, draw) => sum + draw.wetMassKg, 0);
+  const used = source.feedstocks.map((feedstock) => feedstock.wetMassUsedKg);
+  if (used.length === 0 || used.some((value) => value == null)) return null;
+  return used.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
 
 function formatDateOrNull(value: Date | string | null | undefined, calendarDay = false): string | null {
   if (!value) return null;
@@ -182,7 +197,7 @@ function buildSourceNodes(
     const details: LineageDetailRow[] = [];
     addRow(details, "Type", feedstock.feedstockTypeName);
     addRow(details, "Supplier", feedstock.supplierName);
-    addRow(details, "Wet allocation", formatKg(feedstock.wetMassUsedKg));
+    addRow(details, "Wet drawn into runs", formatKg(feedstock.wetMassUsedKg));
     addRow(details, "Intake dry mass", formatKg(feedstock.massDryKg));
 
     nodes.push({
@@ -205,7 +220,8 @@ function buildSourceNodes(
       dryKg: source.allocatedDryMassKg,
     };
     const details: LineageDetailRow[] = [];
-    addRow(details, "Feedstock in", formatKg(productionRun.feedstockMassDryKg));
+    // Biochar out leads (the run's key figure); the feedstock row states its
+    // basis, wet drawn first, so it never reads as a second, smaller figure.
     addRow(
       details,
       "Biochar out",
@@ -214,13 +230,18 @@ function buildSourceNodes(
         dryKg: productionRun.biocharDryMassKg,
       }),
     );
+    addRow(
+      details,
+      "Feedstock in",
+      formatWetDryMass({ wetKg: runFeedstockWetKg(source), dryKg: productionRun.feedstockMassDryKg }),
+    );
     if (
       allocated.wetKg != null ||
       allocated.dryKg != null
     ) {
       addRow(
         details,
-        APPLIED_FROM_SOURCE_LABEL,
+        APPLIED_FROM_RUN_LABEL,
         formatWetDryMass(allocated),
       );
     }
@@ -283,7 +304,7 @@ export function buildLineageNodes(
   if (data.biocharProduct) {
     const productId = productNodeId(data.biocharProduct.id);
     const details: LineageDetailRow[] = [];
-    addRow(details, "Applied from batch", formatWetDryMass(
+    addRow(details, APPLIED_FROM_PRODUCT_LABEL, formatWetDryMass(
       productMassBasis === "applied" ? nodeMass(totals, productId) : sourceAllocationMass(totals, productId),
     ));
 

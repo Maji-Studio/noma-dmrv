@@ -6,6 +6,7 @@
  */
 import type { Edge, Node } from "@xyflow/react";
 import { formatMassKg } from "@/lib/format-utils";
+import { formatWetDryMass } from "@/lib/mass-moisture";
 import { STORAGE_BIN_KINDS, type LineageNodeKind } from "./chain-constants";
 import type { ChainEdgeBuildData, EdgeMassBasis } from "./chain-edge-mass";
 import { BIN_FLOW_ROW_LABELS, BIN_STOCK_ROW_LABEL } from "./chain-graph-bins";
@@ -16,7 +17,7 @@ import type { LineageDetailRow } from "./use-chain-graph";
 /** Kinds whose quantity has no dry mass to record (an order asks for wet kg). */
 const WET_ONLY_FIGURE_KINDS: ReadonlySet<LineageNodeKind> = new Set(["order"]);
 /** A feedstock intake's figure: the wet kg its runs drew (dry is never recorded on the lane). */
-const FEEDSTOCK_FIGURE_LABEL = "Wet allocation";
+const FEEDSTOCK_FIGURE_LABEL = "Wet drawn into runs";
 /** The reactor's link carries no mass: it names the equipment instead. */
 export const REACTOR_LINK_TEXT = "Reactor used";
 
@@ -133,17 +134,34 @@ export function binFlowRows(data: Pick<ChainNodeData, "details">): LineageDetail
   return data.details.filter((row) => BIN_FLOW_ROW_LABELS.has(row.label));
 }
 
+/** The wet and dry pair all of one side's links moved, as a detail row would print it; null when any link lacks a figure. */
+function linksTotalText(links: RecordLink[]): string | null {
+  if (links.length === 0 || links.some((link) => link.equipment || link.wetKg == null || link.dryKg == null)) return null;
+  return formatWetDryMass({
+    wetKg: links.reduce((sum, link) => sum + (link.wetKg ?? 0), 0),
+    dryKg: links.reduce((sum, link) => sum + (link.dryKg ?? 0), 0),
+  });
+}
+
 /**
  * The rows left for Details once the key figure, a bin's stock and flow rows
- * and its code (under the title) have their own place. A bin named after
- * what it holds says it once, in its title.
+ * and its code (under the title) have their own place. A fact is said once:
+ * a row that repeats the title, or a mass that "Came from" or "Went to"
+ * already totals, is left out. A bin named after what it holds says it once,
+ * in its title.
  */
-export function detailRows(data: Pick<ChainNodeData, "kind" | "details" | "bin" | "shortCode">, figure: KeyFigure | null): LineageDetailRow[] {
+export function detailRows(
+  data: Pick<ChainNodeData, "kind" | "details" | "bin" | "shortCode">,
+  figure: KeyFigure | null,
+  links?: RecordLinks,
+): LineageDetailRow[] {
+  const title = data.bin ? data.bin.name : data.shortCode;
+  const repeats = new Set([linksTotalText(links?.from ?? []), linksTotalText(links?.to ?? [])].filter((text): text is string => text !== null));
   return data.details.filter((row, index) => {
     if (figure && index === figure.rowIndex) return false;
+    if (row.value === title || repeats.has(row.value)) return false;
     if (!data.bin) return true;
     if (row.label === BIN_STOCK_ROW_LABEL || BIN_FLOW_ROW_LABELS.has(row.label)) return false;
-    if (row.label === "Code") return false;
-    return !(row.label === "Holds" && row.value === data.bin.name);
+    return row.label !== "Code";
   });
 }
