@@ -80,4 +80,29 @@ describe("Co2eSankey recovery", () => {
     expect(mocks.batch.refetch).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
   });
+
+  it("keeps the generic error panel and the same busy Try again while a retry after a load failure runs", () => {
+    mocks.lines = { ...mocks.lines, isError: true, error: new Error("boom") };
+    const view = renderSankey();
+    const button = screen.getByRole("button", { name: "Try again" });
+    mocks.lines = { ...mocks.lines, data: undefined, error: null, isError: false, isFetching: true };
+    view.rerender(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
+    const pending = screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement;
+    expect(pending).toBe(button);
+    expect(pending.disabled).toBe(true);
+    expect(screen.getByText("CO₂e could not be loaded")).toBeTruthy();
+  });
+
+  it("shows the generic panel, not the old blocker, when a retry after a blocker fails generically", () => {
+    blocked("templateNotFullyRead");
+    const view = renderSankey();
+    mocks.lines = { ...mocks.lines, data: undefined, error: new Error("boom"), isError: true, isFetching: false };
+    view.rerender(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
+    expect(screen.getByText("CO₂e could not be loaded")).toBeTruthy();
+    // A later unrelated pending refetch keeps the generic panel too.
+    mocks.lines = { ...mocks.lines, error: null, isError: false, isFetching: true };
+    view.rerender(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
+    expect(screen.getByText("CO₂e could not be loaded")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
+  });
 });

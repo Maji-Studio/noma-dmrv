@@ -46,6 +46,12 @@ const CHART_GRID_SHARE = 9 / 12;
 const ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-12 px-16 py-8 hover:bg-[var(--clr-dark-purple-1)]";
 const GROUP_ROW = "body-small grid min-h-44 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-12 px-16 py-8";
 
+/** What the panel showed before a retry: a Removal template blocker, or null for a generic load failure. */
+interface Recovery {
+  batchId: string;
+  blocker: RemovalTemplateBlocker | null;
+}
+
 function lineHref(batchId: string, facilityId: string, componentId: string): string {
   return `${recordHref("creditBatch", batchId, { facilityId, tab: "emissions" })}&line=${encodeURIComponent(componentId)}`;
 }
@@ -142,11 +148,17 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     </div>
   );
   const openEmissions = link({ href: emissionsHref, label: "Open Emissions" });
-  // A refetch from an error state clears the error while it runs: keep showing the blocker, with Try again busy, until the result lands.
-  const [lastBlocker, setLastBlocker] = useState<RemovalTemplateBlocker | null>(null);
-  const liveBlocker = isEmissionLinesBlocked(lines.error) ? lines.error.blocker : null;
-  if (liveBlocker && liveBlocker !== lastBlocker) setLastBlocker(liveBlocker);
-  const blocker = liveBlocker ?? (lines.isFetching && !lines.data ? lastBlocker : null);
+  // A refetch from an error state clears the error while it runs: keep the panel that was showing, with Try again busy, until the result lands.
+  // Only the recovery state just before this batch's own retry is kept; a success, a different result or another batch drops it.
+  const [retained, setRetained] = useState<Recovery | null>(null);
+  const live: Recovery | null = isEmissionLinesBlocked(lines.error)
+    ? { batchId, blocker: lines.error.blocker }
+    : lines.isError || batch.isError ? { batchId, blocker: null } : null;
+  const retryPending = (lines.isFetching && !lines.data) || (batch.isFetching && !batch.data);
+  if (live && (retained?.batchId !== live.batchId || retained.blocker !== live.blocker)) setRetained(live);
+  else if (!live && retained && (retained.batchId !== batchId || !retryPending)) setRetained(null);
+  const recovery = live ?? (retained?.batchId === batchId && retryPending ? retained : null);
+  const blocker = recovery?.blocker ?? null;
   if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
     const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
@@ -163,7 +175,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       action,
     );
   }
-  if (lines.isError || batch.isError) {
+  if (recovery) {
     const retry = () => {
       if (batch.isError) void batch.refetch();
       if (lines.isError) void lines.refetch();
