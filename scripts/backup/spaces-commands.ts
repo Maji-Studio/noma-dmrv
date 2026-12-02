@@ -53,14 +53,26 @@ async function list({ client, bucket }: Store, prefix: string, direct = false) {
   return objects;
 }
 
-async function put(store: Store, key: string, body: Readable, size: number) {
+// Object headers the app relies on when it serves a document (MIME checks on
+// restored evidence). A recovery copy must carry them back unchanged.
+interface ObjectHeaders {
+  ContentType?: string;
+  ContentDisposition?: string;
+  CacheControl?: string;
+  Metadata?: Record<string, string>;
+}
+
+async function put(store: Store, key: string, body: Readable, size: number, headers: ObjectHeaders = {}) {
   const location = { Bucket: store.bucket, Key: key };
   try {
     await store.client.send(new PutObjectCommand({
-      ...location, Body: body, ContentLength: size,
+      ...location, ...headers, Body: body, ContentLength: size,
     }));
     const head = await store.client.send(new HeadObjectCommand(location));
     if (head.ContentLength !== size) throw new BackupError("Uploaded object size mismatch");
+    if (headers.ContentType && head.ContentType !== headers.ContentType) {
+      throw new BackupError("Uploaded object content type mismatch");
+    }
   } finally {
     body.destroy();
   }
@@ -71,7 +83,13 @@ async function get(store: Store, key: string) {
   if (!(result.Body instanceof Readable) || result.ContentLength === undefined) {
     throw new BackupError("Missing object body or length");
   }
-  return { body: result.Body, size: result.ContentLength };
+  const headers: ObjectHeaders = {
+    ContentType: result.ContentType,
+    ContentDisposition: result.ContentDisposition,
+    CacheControl: result.CacheControl,
+    Metadata: result.Metadata && Object.keys(result.Metadata).length ? result.Metadata : undefined,
+  };
+  return { body: result.Body, size: result.ContentLength, headers };
 }
 
 async function download(store: Store, key: string, file: string) {
@@ -101,12 +119,12 @@ async function mirror(destination: Store, env: string) {
   const planned = planMirror(from, to);
   let bytes = 0;
   for (const { key, size } of planned) {
-    const { body, size: actual } = await get(source, prefix + "/" + key);
+    const { body, size: actual, headers } = await get(source, prefix + "/" + key);
     if (actual !== size) {
       body.destroy();
       throw new BackupError("Source object size changed");
     }
-    await put(destination, target + key, body, size);
+    await put(destination, target + key, body, size, headers);
     bytes += size;
   }
   console.log(`Listed ${from.length} source objects. Copied ${planned.length} objects, ${bytes} bytes.`);
@@ -138,10 +156,10 @@ export async function runSpaces([command, first, second, ...extra]: string[]) {
     console.log(first + newest);
     return;
   }
-  const valid = new Set(names);
-  for (const { key } of objects) {
-    if (!valid.has(key)) console.log("KEEP", JSON.stringify(key), "unknown, empty or different environment");
-  }
+  // Names outside the dump pattern are kept and only counted: a hand-placed
+  // file name could identify a person, and these logs are public to the repo.
+  const others = objects.length - names.length;
+  if (others) console.log(`KEEP ${others} other object(s): unknown name, empty or different environment`);
   const plan = planRetention(names, new Date());
   for (const { name, reason } of plan.keep) console.log("KEEP", name, reason);
   for (const name of plan.delete) {

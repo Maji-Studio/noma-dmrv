@@ -34,7 +34,9 @@ pg() (
   local opts=() var
   if [[ $client == docker ]]; then
     for var in "${vars[@]}"; do opts+=(-e "$var"); done
-    docker run --rm -i -v "$work:/work:ro" "${opts[@]}" postgres:18-alpine "$tool" "$@"
+    # host-gateway makes host.docker.internal resolve on Linux Docker Engine too.
+    docker run --rm -i --add-host=host.docker.internal:host-gateway \
+      -v "$work:/work:ro" "${opts[@]}" postgres:18-alpine "$tool" "$@"
   else
     for var in "${!PG@}"; do
       case " ${vars[*]} " in

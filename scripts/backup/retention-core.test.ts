@@ -12,22 +12,44 @@ describe("UTC retention", () => {
     }
   });
   it("includes exact cutoff instants in each younger tier", () => {
-    const times = ["20260101-000000", "20251225-000000", "20251224-235959", "20251127-000000",
-      "20251126-235959", "20250101-000000", "20241231-235959"].map(dump);
+    // Each dump is alone in its ISO week and month, so only age decides.
+    const times = ["20260101-000000", "20251225-000000", "20251201-000000", "20251127-000000",
+      "20251102-000000", "20250105-000000", "20241231-235959"].map(dump);
     const plan = planRetention(times, now);
     expect(times.map(name => plan.keep.find(k => k.name === name)?.reason)).toEqual([
-      "newest dump", "last 7 days or newer", "earliest in ISO week", "earliest in ISO week",
+      "newest dump", "last 7 days or newer", "earliest in calendar month", "earliest in ISO week",
       "earliest in calendar month", "earliest in calendar month", undefined,
     ]);
     expect(plan.delete).toEqual([times[6]]);
   });
-  it("selects earliest representatives across Sunday/Monday and year boundaries", () => {
-    const times = ["20260101-010000", "20251229-230000", "20251228-235959", "20251101-000000", "20251130-000000"].map(dump);
-    const plan = planRetention(times, new Date("2026-01-13T00:00:00Z"));
-    expect(plan.delete).toEqual([times[4]]);
-    expect(plan.keep.map(k => k.name)).toContain(times[1]);
-    // Without the newest exception, Jan 1 and Dec 29 belong to one ISO week.
-    expect(planRetention([...times, dump("20260112-000000")], new Date("2026-01-13Z")).delete).toContain(times[0]);
+  it("keeps a month's first dump even when its ISO week started in the previous month", () => {
+    // Mon 29 Dec and Thu 1 Jan share an ISO week; 1 Jan is still January's first.
+    const times = ["20251229-010000", "20260101-010000", "20260102-010000", "20260201-010000"].map(dump);
+    const plan = planRetention(times, new Date("2026-02-20T00:00:00Z"));
+    expect(plan.keep.map(k => k.name)).toEqual(expect.arrayContaining([times[0], times[1], times[3]]));
+    expect(plan.delete).toEqual([times[2]]);
+  });
+  it("never loses a tier's representative while pruning every night for 400 days", () => {
+    const start = Date.UTC(2025, 0, 1, 1, 17);
+    const stamp = (t: number) => new Date(t).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    let kept: string[] = [];
+    for (let day = 0; day < 400; day++) {
+      const at = start + day * 86_400_000;
+      kept = planRetention([...kept, dump(stamp(at))], new Date(at + 60_000)).keep.map(k => k.name);
+    }
+    const end = start + 399 * 86_400_000 + 60_000;
+    const times = kept.map(name => parseDumpTimestamp(name)!);
+    const ageDays = (t: number) => (end - t) / 86_400_000;
+    // Every nightly dump younger than 7 days survives (the prune runs just after the dump).
+    expect(times.filter(t => ageDays(t) <= 7)).toHaveLength(7);
+    // Every calendar month within the year still has its first dump.
+    const months = new Set(times.filter(t => ageDays(t) <= 365).map(t => new Date(t).toISOString().slice(0, 7)));
+    const expected = new Set<string>();
+    for (let t = end - 365 * 86_400_000; t <= end; t += 86_400_000) expected.add(new Date(t).toISOString().slice(0, 7));
+    const firstFullMonth = [...expected].slice(1);
+    expect([...months]).toEqual(expect.arrayContaining(firstFullMonth));
+    // Retention stays bounded: 7 daily + about 5 weekly + about 13 monthly.
+    expect(kept.length).toBeLessThanOrEqual(28);
   });
   it("keeps the last surviving archive after a long outage", () => {
     const names = ["20200101-000000", "20210101-000000"].map(dump);

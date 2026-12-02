@@ -9,18 +9,18 @@ usage() {
   cat <<'HELP'
 Usage: scripts/restore-db.sh --from FILE.dump|noma-dmrv/postgres/...|latest:production|latest:staging
        [--target local|staging|production] [--db NAME] [--replace]
-       [--no-safety-dump] [--allow-production] [-y --yes-i-mean-it]
+       [--allow-production]
        scripts/restore-db.sh --counts-only [--target TARGET] [--db NAME] [--allow-production]
 
 Local defaults to a new noma_restore database on localhost:5433. RESTORE_LOCAL_URL
 overrides the server credentials. --replace allows replacing an existing local DB.
-Remote targets require DATABASE_URL and DATABASE_CA_CERT. Before restoring, type
-the target database name. In non-interactive CI set CI=true and pass both yes flags.
+Remote targets require DATABASE_URL and DATABASE_CA_CERT, a terminal, and the
+target database name typed back. They always take a verified safety dump first.
 Remote safety dumps and downloaded archives are stored under .backups/.
 HELP
 }
 
-target=local db='' from='' replace=false counts=false safety=true production=false yes=false confirm=false
+target=local db='' from='' replace=false counts=false production=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --help|-h) usage; exit 0 ;;
@@ -29,10 +29,7 @@ while [[ $# -gt 0 ]]; do
     --db) db=${2:?Missing database name}; shift 2 ;;
     --replace) replace=true; shift ;;
     --counts-only) counts=true; shift ;;
-    --no-safety-dump) safety=false; shift ;;
     --allow-production) production=true; shift ;;
-    -y) yes=true; shift ;;
-    --yes-i-mean-it) confirm=true; shift ;;
     *) die "Unknown restore option. See --help." ;;
   esac
 done
@@ -127,21 +124,18 @@ if [[ $target == local ]]; then
   if [[ $exists == t ]]; then PGDATABASE=postgres sql -qc "DROP DATABASE \"$previous\""; fi
 else
   echo "Restore archive into $PGDATABASE on $target, replacing public and drizzle." >&2
-  if $safety; then
-    mkdir -p "$backup_dir"
-    safety_dir=$(mktemp -d "$backup_dir/safety.XXXXXXXX")
-    saved="$safety_dir/noma-$target-$(date -u +%Y%m%d-%H%M%S).dump"
-    pg pg_dump --format=custom --no-owner --no-privileges > "$saved.partial" || die "Safety dump failed"
-    verify_archive "$saved.partial"
-    mv "$saved.partial" "$saved"
-    echo "Verified safety dump at $saved" >&2
-  fi
-  if [[ -t 0 ]]; then
-    printf 'Type %s to restore: ' "$PGDATABASE" >&2
-    IFS= read -r answer && [[ $answer == "$PGDATABASE" ]] || die "Confirmation failed"
-  else
-    [[ ${CI:-} == true && $yes == true && $confirm == true ]] || die "Remote restore requires typed confirmation or both CI flags"
-  fi
+  # No bypass for either guard: an unattended wipe without a copy is what
+  # lost staging on 2026-11-16 (#1727).
+  [[ -t 0 ]] || die "A remote restore needs a terminal to type the database name"
+  mkdir -p "$backup_dir"
+  safety_dir=$(mktemp -d "$backup_dir/safety.XXXXXXXX")
+  saved="$safety_dir/noma-$target-$(date -u +%Y%m%d-%H%M%S).dump"
+  pg pg_dump --format=custom --no-owner --no-privileges > "$saved.partial" || die "Safety dump failed"
+  verify_archive "$saved.partial"
+  mv "$saved.partial" "$saved"
+  echo "Verified safety dump at $saved" >&2
+  printf 'Type %s to restore: ' "$PGDATABASE" >&2
+  IFS= read -r answer && [[ $answer == "$PGDATABASE" ]] || die "Confirmation failed"
 
   # Generate the SQL before the wipe. psql owns the transaction so the
   # schema drops roll back too if any archive statement fails.

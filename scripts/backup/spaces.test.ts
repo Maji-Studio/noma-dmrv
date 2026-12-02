@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { Readable } from "node:stream";
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runSpaces } from "./spaces-commands";
 
@@ -55,4 +56,38 @@ it("uses every listing page and ignores empty, nested and wrong-environment arch
   expect(send).toHaveBeenCalledTimes(4);
   await expect(runSpaces(["prune", prefix + "pre-reset/", "--apply"])).rejects.toThrow("Invalid");
   expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("mirrors only missing uploads and keeps their content type and metadata", async () => {
+  for (const [key, value] of Object.entries({
+    STORAGE_REGION: "fra1", STORAGE_ENDPOINT: "https://fra1.digitaloceanspaces.com", STORAGE_BUCKET: "app",
+    STORAGE_PREFIX: "noma-dmrv/staging", STORAGE_ACCESS_KEY_ID: "id", STORAGE_SECRET_ACCESS_KEY: "secret",
+  })) vi.stubEnv(key, value);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const puts: PutObjectCommand["input"][] = [];
+  vi.spyOn(S3Client.prototype, "send").mockImplementation(async command => {
+    if (command instanceof ListObjectsV2Command) {
+      const source = command.input.Bucket === "app";
+      const keys = source ? ["org/o/report.pdf", "org/o/photo.jpg"] : ["org/o/photo.jpg"];
+      const base = source ? "noma-dmrv/staging/" : "noma-dmrv/uploads/staging/";
+      return { Contents: keys.map(key => ({ Key: base + key, Size: 3 })), IsTruncated: false };
+    }
+    if (command instanceof GetObjectCommand) {
+      expect(command.input.Key).toBe("noma-dmrv/staging/org/o/report.pdf");
+      return { Body: Readable.from([Buffer.from("pdf")]), ContentLength: 3,
+        ContentType: "application/pdf", Metadata: { sha256: "abc" } };
+    }
+    if (command instanceof PutObjectCommand) {
+      puts.push(command.input);
+      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      return {};
+    }
+    if (command instanceof HeadObjectCommand) return { ContentLength: 3, ContentType: "application/pdf" };
+    throw new Error("Unexpected operation");
+  });
+  await runSpaces(["mirror", "--env", "staging"]);
+  expect(puts).toHaveLength(1);
+  expect(puts[0]).toMatchObject({
+    Key: "noma-dmrv/uploads/staging/org/o/report.pdf", ContentType: "application/pdf", Metadata: { sha256: "abc" },
+  });
 });
