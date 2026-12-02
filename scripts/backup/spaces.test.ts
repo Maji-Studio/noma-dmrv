@@ -41,6 +41,26 @@ it("rejects the upload when the destination length differs", async () => {
   }
 });
 
+it("says so when a rejected upload cannot be removed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "spaces-test-"));
+  const file = join(dir, "archive.dump");
+  writeFileSync(file, "archive");
+  vi.spyOn(S3Client.prototype, "send").mockImplementation(async command => {
+    if (command instanceof PutObjectCommand) {
+      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      return {};
+    }
+    if (command instanceof HeadObjectCommand) return { ContentLength: 1 };
+    if (command instanceof DeleteObjectCommand) throw new Error("denied");
+    throw new Error("Unexpected operation");
+  });
+  try {
+    await expect(runSpaces(["upload", file, prefix + "archive.dump"])).rejects.toThrow("removing it failed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("uses every listing page and ignores empty, nested and wrong-environment archives", async () => {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const send = vi.spyOn(S3Client.prototype, "send").mockImplementation(async command => {

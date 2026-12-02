@@ -90,19 +90,30 @@ case $from in
     if [[ $from == latest:* ]]; then key=$(spaces latest "noma-dmrv/postgres/${from#latest:}/"); fi
     [[ $key =~ ^noma-dmrv/postgres/(production|staging)/(pre-reset/)?noma-(production|staging)-[0-9]{8}-[0-9]{6}\.dump$ ]] &&
       [[ ${BASH_REMATCH[1]} == "${BASH_REMATCH[3]}" ]] || die "Invalid Spaces dump key"
+    source_env=${BASH_REMATCH[1]}
     mkdir -p "$backup_dir"
     download_dir=$(mktemp -d "$backup_dir/download.XXXXXXXX")
     archive="$download_dir/${key##*/}"
     spaces download "$key" "$archive"
     ;;
-  *) [[ $from == *.dump && -f $from ]] || die "Missing local .dump archive"; archive=$from ;;
+  *) [[ $from == *.dump && -f $from ]] || die "Missing local .dump archive"; archive=$from
+     source_env=''
+     [[ ${from##*/} =~ ^noma-(production|staging)- ]] && source_env=${BASH_REMATCH[1]} ;;
 esac
+# Copying one environment's data into the other (production users and
+# credentials into staging, or the reverse) is never what a restore means.
+if [[ $target != local && -n $source_env && $source_env != "$target" ]]; then
+  die "The archive is from $source_env, not $target. Restore it locally instead."
+fi
 # Verify and replay the same private copy even if the input is later replaced.
 cat < "$archive" > "$work/input.dump"
 pgwork=$work
 [[ $client != docker ]] || pgwork=/work
 archive_file="$pgwork/input.dump"
-verify_archive "$work/input.dump"
+# A remote target is replaced, so it needs a complete application backup. A
+# new local database risks nothing, so any readable archive (pre-reset and
+# safety dumps of a half-initialized database included) can be inspected there.
+if [[ $target == local ]]; then verify_archive "$work/input.dump" readable; else verify_archive "$work/input.dump"; fi
 
 if [[ $target == local ]]; then
   exists=$(PGDATABASE=postgres sql -Atqc "SELECT EXISTS (SELECT FROM pg_database WHERE datname = '$db')")
@@ -125,8 +136,10 @@ if [[ $target == local ]]; then
   if [[ $exists == t ]]; then swap="ALTER DATABASE \"$db\" RENAME TO \"$previous\";"; fi
   if ! PGDATABASE=postgres pg psql -X --no-password --set=ON_ERROR_STOP=1 -qc \
       "BEGIN; $swap ALTER DATABASE \"$scratch\" RENAME TO \"$db\"; COMMIT;"; then
-    PGDATABASE=postgres pg psql -X --no-password -qc "DROP DATABASE IF EXISTS \"$scratch\"" || true
-    die "Could not replace $db (is something still connected to it?). Removed the restored copy."
+    if PGDATABASE=postgres pg psql -X --no-password -qc "DROP DATABASE IF EXISTS \"$scratch\""; then
+      die "Could not replace $db (is something still connected to it?). Removed the restored copy."
+    fi
+    die "Could not replace $db, and removing the restored copy $scratch failed: drop it by hand."
   fi
   if [[ $exists == t ]]; then PGDATABASE=postgres sql -qc "DROP DATABASE \"$previous\""; fi
 else

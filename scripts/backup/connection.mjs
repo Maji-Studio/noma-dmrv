@@ -2,6 +2,9 @@
 // Never echo a URL (even an invalid URL error can contain the input).
 import { isLocalDatabaseTarget } from "../../src/lib/pg-pool-config.ts";
 
+// The managed cluster's database per environment (docs/database.md#backups-and-restore).
+const EXPECTED_DATABASE = { production: "noma_prod", staging: "noma_staging" };
+
 const [target, client] = process.argv.slice(2);
 const local = target === "local";
 function fail(message) {
@@ -23,8 +26,9 @@ try {
     if (key !== "sslmode") fail("Unsupported DATABASE_URL query parameter");
   }
   const database = decodeURIComponent(url.pathname.slice(1));
-  const expected = target === "production" ? "noma_prod" : "noma_staging";
-  if (!local && database !== expected) fail("Database name does not match the target environment");
+  if (!local && database !== EXPECTED_DATABASE[target]) {
+    fail(`Database name does not match the target environment (expected ${EXPECTED_DATABASE[target]})`);
+  }
   const localHost = url.searchParams.get("host") ?? host;
   const localAddress = url.searchParams.get("hostaddr");
   if (local && client === "docker" && [localHost, localAddress].some(value => value?.includes("/"))) {

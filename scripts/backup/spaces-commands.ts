@@ -74,8 +74,9 @@ async function put(store: Store, key: string, body: Readable, size: number, head
     if (problem) {
       // Remove the rejected object so latest and prune never treat it as a
       // restore point. If removal fails too, the run still fails loudly.
-      await store.client.send(new DeleteObjectCommand(location)).catch(() => undefined);
-      throw new BackupError(`Uploaded object ${problem} mismatch`);
+      const removed = await store.client.send(new DeleteObjectCommand(location)).then(() => true, () => false);
+      throw new BackupError(removed ? `Uploaded object ${problem} mismatch; the rejected object was removed`
+        : `Uploaded object ${problem} mismatch and removing it failed: delete the newest object under this prefix by hand`);
     }
   } finally {
     body.destroy();

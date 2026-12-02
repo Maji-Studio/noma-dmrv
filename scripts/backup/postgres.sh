@@ -4,7 +4,9 @@ die() { echo "$*" >&2; exit 1; }
 configure_pg() {
   local target=$1 client=$2
   unset PGHOSTADDR
-  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$backup_tools/connection.mjs" "$target" "$client" > "$work/connection"
+  # The repo's tsx loads the TypeScript import on any supported Node version.
+  # Called by path, not through pnpm, so tests can stub pnpm for uploads only.
+  "$backup_tools/../../node_modules/.bin/tsx" "$backup_tools/connection.mjs" "$target" "$client" > "$work/connection"
   # shellcheck disable=SC1091
   source "$work/connection"
   rm "$work/connection"

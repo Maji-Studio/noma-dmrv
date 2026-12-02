@@ -387,24 +387,27 @@ verified `pg_dump` (PostgreSQL 18 client) to `noma-dmrv/postgres/<env>/` in
 the backup Space, then prunes. A dump stays while any rule claims it: every
 dump of the last 7 days, the first dump of each ISO week for 35 days, the first
 dump of each calendar month for 365 days, and always the newest. Dispatching
-with `apply_retention` unchecked only prints the plan. Every reset job in
+with `apply_retention` unchecked still dumps and copies files but only prints
+the pruning plan. Every reset job in
 `migrate.yml` uploads a verified dump to `pre-reset/` first and stops before
 the wipe if that fails; pre-reset dumps are never pruned. DigitalOcean's own
 7-day cluster restore is the second line.
 
 The same run copies new uploaded files from each environment's storage prefix
 to `noma-dmrv/uploads/<env>/<logical key>`, with their content type and
-metadata. It never deletes. Stored objects are not rewritten in place (keys
+metadata. It never deletes. Uploaded files are not rewritten in place (keys
 carry a ULID or content hash, see [storage.md](./storage.md)), so a dump from
-any date plus this copy restores that date's state. Two limits: a file uploaded
-after the night's copy reaches it the next night, and a file uploaded and
-deleted within one day is never copied. To bring files back, copy the needed
+any date plus this copy restores that date's state. Limits: a file uploaded
+after the night's copy reaches it the next night; a file uploaded and deleted
+within one day is never copied; a re-rendered evidence ledger PDF reuses its
+model-hash key, so the copy keeps only one rendering. To bring files back, copy the needed
 keys under the environment's storage prefix.
 
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
 `DO_BACKUP_SPACE_REGION`). `pnpm env:check` does not cover this item; a missing
-field fails the nightly run and blocks every reset job.
+field fails the nightly run and blocks every reset job. Dumps only run against
+`noma_prod` and `noma_staging` (`scripts/backup/connection.mjs`).
 
 Restore into a fresh local database and compare table counts (PostgreSQL 18
 clients, or Docker as a fallback; export the four fields above for Spaces
@@ -419,8 +422,10 @@ pnpm env:run --1p-env=staging -- scripts/restore-db.sh --counts-only --target st
 `--from path/to/file.dump` restores a local archive. `--target staging` (or
 `--target production --allow-production`) replaces a remote database: it
 always saves a verified safety dump to `.backups/` and needs the database name
-typed in a terminal. Compare counts in a quiet period, since writes after the
-dump change them.
+typed in a terminal, and it refuses an archive named for the other
+environment. Local restores accept any readable archive, so pre-reset and
+safety dumps can be inspected there. Compare counts in a quiet period, since
+writes after the dump change them.
 
 ## Local Setup & Commands
 
