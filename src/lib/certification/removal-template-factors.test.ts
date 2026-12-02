@@ -4,6 +4,7 @@ import templateFixture from "../../../tests/fixtures/isometric/sandbox-template-
 import type { IsometricClient } from "../isometric/client";
 import type { IsometricComponentBlueprint } from "../isometric/projects";
 import type { Datapoint } from "../isometric/submissions";
+import { deriveCo2eFactor } from "../isometric/template-observations/factor-emission";
 import { loadTemplateEnrichment } from "../isometric/template-observations/load-enrichment";
 import { normalizeTemplateDefinition } from "../isometric/template-observations/normalize";
 import type { GhgEntryTemplate, TemplateDefinition, TemplateEnrichment } from "../isometric/template-observations/types";
@@ -52,6 +53,26 @@ describe("removalTemplateFactors", () => {
       { id: "unit", factor: null, reason: "unreadableFactor" },
       { id: "value", factor: null, reason: "unreadableFactor" },
     ]);
+  });
+
+  it("lists a single fixed factor for a component with multiple monitored inputs while the preview stays unavailable", () => {
+    const component = {
+      id: "grid", displayName: "Grid electricity", description: null, blueprintKey: "grid_electricity_use",
+      inputs: [
+        { key: "activity", type: "monitored", quantityKind: "energy" },
+        { key: "other", type: "monitored", quantityKind: "mass" },
+        { key: "factor", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor-id" },
+      ],
+    } satisfies TemplateDefinition["groups"][number]["components"][number];
+    const definition: TemplateDefinition = { groups: [{
+      id: "power", key: "power", displayName: "Power", description: "", components: [component],
+    }] };
+    const enrichment: TemplateEnrichment = { grid: { factor: { unit: "g_co2e / watt_hour", fixedValue: "5.3100e-1" } } };
+
+    expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({
+      factor: { magnitude: "5.3100e-1", unit: "g_co2e / watt_hour", kgPerInputUnit: 0.000531, inputUnit: "Wh" },
+    });
+    expect(deriveCo2eFactor(component, enrichment)).toBeNull();
   });
 
   it("orders groups as the template does", () => {
