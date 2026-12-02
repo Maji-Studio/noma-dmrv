@@ -300,7 +300,7 @@ export function lineTotalText(line: EmissionLine): string | null {
   const values = valueEntries(line);
   if (values.length === 1 && values[0].values.length > 1) return entryFigureText(values[0]);
   if (line.state === "confirmedZero") return `0 ${displayUnit(line.unit)}`.trim();
-  const recorded = hasRecordsFigure(line.records) || line.entries.some((entry) => entry.kind === "value");
+  const recorded = line.hasUnresolvedAutomaticSource || hasRecordsFigure(line.records) || line.entries.some((entry) => entry.kind === "value");
   return recorded ? null : MISSING_VALUE.notRecorded;
 }
 

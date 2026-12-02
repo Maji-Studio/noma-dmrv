@@ -155,6 +155,36 @@ describe("buildCo2eBalance", () => {
     expect(stepNote(balance.groups[0])).toBe("Some records have no reading and a manual entry awaits confirmation, so this is a partial amount.");
   });
 
+  it("names the re-entry needed for an incompatible manual entry alongside a valid automatic reading", () => {
+    const figure = { magnitude: "200", unit: "kWh" };
+    const invalid = makeLine({
+      ...power, state: "needsReview", automaticFigure: figure,
+      records: { source: "productionRuns", count: 1, figure },
+      entries: [makeEntry({ counts: false, canConfirm: false, total: { magnitude: "5", unit: "L" } })],
+    });
+    const stored = { tonnes: 4, gap: null };
+    const balance = buildCo2eBalance([invalid], stored);
+    const [group] = balance.groups;
+    expect(balance).toMatchObject({ emissionsKg: 100, incompleteCount: 1, needsReentryCount: 1, awaitingConfirmationCount: 0, missingReadingCount: 0 });
+    expect(group).toMatchObject({ incomplete: true, needsReentry: true, awaitingConfirmation: false });
+    expect(group.lines[0]).toMatchObject({ incomplete: true, needsReentry: true, awaitingConfirmation: false });
+    expect(stepNote(group.lines[0])).toBe("A manual entry must be entered again, so this is a partial amount.");
+    expect(balanceSentence(balance)).toMatch(/One component has a manual entry that must be entered again, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([invalid, makeLine({ ...invalid, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have manual entries that must be entered again, so the net can only be lower\.$/);
+  });
+
+  it("explains a manual amount left as a floor by an unresolved automatic source", () => {
+    const partial = makeLine({
+      ...power, state: "needsReview", hasUnresolvedAutomaticSource: true, total: null, entries: [makeEntry({ total: { magnitude: "20", unit: "kWh" } })],
+    });
+    const balance = buildCo2eBalance([partial], { tonnes: 4, gap: null });
+    expect(balance).toMatchObject({ emissionsKg: 10, incompleteCount: 1, unresolvedSourceCount: 1, missingReadingCount: 0, notInPreviewCount: 0 });
+    expect(stepNote(balance.groups[0].lines[0])).toBe("The component's automatic source needs review, so this is a partial amount.");
+    expect(balanceSentence(balance)).toMatch(/One component's automatic source needs review, so the net can only be lower\.$/);
+  });
+
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
     const sequestration = makeLine({
       componentId: "sequestration", state: "filled",

@@ -4,7 +4,7 @@ import { co2ePreviewKg, hasValuesToReview, lineCo2eKg, sumBatchCo2ePreview } fro
 
 const factor: Co2eFactor = { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 };
 const automaticFigure = { magnitude: "3", unit: "kWh" };
-const entry = { kind: "value" as const, counts: true, total: { magnitude: "0.002", unit: "MWh" } };
+const entry = { kind: "value" as const, counts: true, canConfirm: true, total: { magnitude: "0.002", unit: "MWh" } };
 const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const };
 const electricity = {
   ...noSources, componentId: "electricity", total: { magnitude: "5", unit: "kWh" }, co2eFactor: factor, automaticFigure, entries: [entry],
@@ -33,24 +33,44 @@ describe("lineCo2eKg", () => {
       ...noSources, componentId: "diesel", total: null, automaticFigure: records, records: { count: 1 }, state: "needsReview" as const,
       co2eFactor: { magnitude: "2", unit: "kgCO2e / L", inputKind: "volume" as const, inputUnit: "L", kgPerInputUnit: 2 },
       entries: [
-        { kind: "value" as const, counts: true, total: { magnitude: "0.1", unit: "m^3" } },
-        { kind: "value" as const, counts: true, total: { magnitude: "50", unit: "L" } },
-        { kind: "value" as const, counts: false, total: { magnitude: "10", unit: "kg" } },
+        { ...entry, total: { magnitude: "0.1", unit: "m^3" } },
+        { ...entry, total: { magnitude: "50", unit: "L" } },
+        { ...entry, counts: false, canConfirm: false, total: { magnitude: "10", unit: "kg" } },
       ],
     };
 
     expect(lineCo2eKg(line)).toBe(500);
     expect(sumBatchCo2ePreview([line])).toMatchObject({ kg: 500, previewedLines: 1, missing: [] });
-    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: { magnitude: "10", unit: "kg" } }] })).toBeNull();
-    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: null }] })).toBeNull();
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { ...entry, total: { magnitude: "10", unit: "kg" } }] })).toBeNull();
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { ...entry, total: null }] })).toBeNull();
   });
 });
 
 describe("sumBatchCo2ePreview", () => {
-  it("keeps a convertible amount out of the sum while its automatic source is unresolved", () => {
+  it("keeps a counting manual entry as a floor while its automatic source is unresolved", () => {
     const unresolved = { ...electricity, hasUnresolvedAutomaticSource: true };
+    expect(lineCo2eKg(unresolved)).toBe(1);
+    expect(sumBatchCo2ePreview([unresolved])).toEqual({
+      kg: 1, previewedLines: 1, countedLines: 1, missing: [], incomplete: ["electricity"],
+    });
+    expect(lineCo2eKg({ ...unresolved, automaticFigure: null, total: entry.total })).toBe(1);
+  });
+
+  it("keeps an unresolved source out of the sum when the component has no amount of its own", () => {
+    const unresolved = { ...electricity, hasUnresolvedAutomaticSource: true, entries: [], total: automaticFigure };
+    expect(lineCo2eKg(unresolved)).toBeNull();
     expect(sumBatchCo2ePreview([unresolved])).toEqual({
       kg: 0, previewedLines: 0, countedLines: 1, missing: ["electricity"], incomplete: [],
+    });
+  });
+
+  it("keeps a counting manual zero as a floor while its automatic source is unresolved", () => {
+    const unresolved = {
+      ...electricity, ...noSources, hasUnresolvedAutomaticSource: true, total: null,
+      entries: [{ ...entry, kind: "zero" as const, total: null }],
+    };
+    expect(sumBatchCo2ePreview([unresolved])).toEqual({
+      kg: 0, previewedLines: 1, countedLines: 1, missing: [], incomplete: ["electricity"],
     });
   });
 

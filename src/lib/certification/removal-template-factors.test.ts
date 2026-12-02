@@ -75,6 +75,26 @@ describe("removalTemplateFactors", () => {
     expect(deriveCo2eFactor(component, enrichment)).toBeNull();
   });
 
+  it("reports the fixed factor per activity unit when the component has one compatible monitored input", () => {
+    const component = {
+      id: "grid", displayName: "Grid electricity", description: null, blueprintKey: "grid_electricity_use",
+      inputs: [
+        { key: "activity", type: "monitored", quantityKind: "energy" },
+        { key: "factor", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor-id" },
+      ],
+    } satisfies TemplateDefinition["groups"][number]["components"][number];
+    const definition: TemplateDefinition = { groups: [{
+      id: "power", key: "power", displayName: "Power", description: "", components: [component],
+    }] };
+    const enrichment: TemplateEnrichment = {
+      grid: { activity: { unit: "kWh" }, factor: { unit: "g_co2e / watt_hour", fixedValue: "0.5" } },
+    };
+
+    expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({
+      factor: { magnitude: "0.5", unit: "g_co2e / watt_hour", kgPerInputUnit: 0.5, inputUnit: "kWh" },
+    });
+  });
+
   it("orders groups as the template does", () => {
     const groups = removalTemplateFactors({ definition, enrichment });
     const last = groups[groups.length - 1];

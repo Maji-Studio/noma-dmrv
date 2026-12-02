@@ -44,7 +44,7 @@ export type Co2eFactorRead =
   | { factor: Co2eFactor }
   | { factor: null; reason: "noSingleFixedFactor" | "unreadableFactor" };
 
-/** Read a fixed factor in its declared denominator unit for Settings. */
+/** Read a fixed factor in its declared denominator unit, even when the activity unit cannot be used. */
 export function readCo2eFactor(component: TemplateComponent, enrichment: TemplateEnrichment): Co2eFactorRead {
   const factors = component.inputs.filter((input) => input.type === "fixed" && Object.hasOwn(FACTOR_INPUT_KINDS, input.quantityKind));
   if (factors.length !== 1) return { factor: null, reason: "noSingleFixedFactor" };
