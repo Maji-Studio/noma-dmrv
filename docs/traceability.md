@@ -198,12 +198,23 @@ fit controls. Geometry, columns and the group threshold live in
   `biochar_products.storage_location_id` and `deliveries.storage_location_id`.
   One bin record type, three kinds (feedstock, biochar, product bin), because
   the bin type fixes where material passes. A hop goes through its bin only when the bin
-  record loaded; otherwise the direct edge stays. Edges into a bin carry what
-  was put in (run output, product placement, or the intake's derived share of
-  the draws, dashed); edges out carry the hop's own basis (a run's draw, the
-  applied share in a rollback, the recorded draw or shipped share in a
-  roll-forward). Bins add records and edges only: record totals, the Sankey
-  and Removal figures are unchanged. A feedstock-lane edge is wet only and an
+  record loaded; otherwise the direct edge stays. An intake reaches its run
+  through its bin only when the run recorded a draw from that bin
+  (`intakeDrawBin`); with no draw row the inferred, dashed intake to run link
+  stays. A delivery's recorded bin is drawn even when the application names
+  no product; only the leg into the bin then waits for the product. Edges
+  into a bin carry what was put in (run output, product placement, or the
+  intake's derived share of the draws, dashed); edges out carry the hop's own
+  basis (a run's draw, the applied share in a rollback, the recorded draw or
+  shipped share in a roll-forward). A batch totals every bin edge over its
+  rollbacks and roll-forwards together (`totalBinRoutes`): recorded facts
+  share dedupe keys, so a draw both carry counts once and a draw only a
+  roll-forward carries still counts. Where one link carries an applied share
+  and a recorded draw or shipment (a product applied in part), the edge shows
+  the applied share and keeps the recorded figure beside it
+  (`recordedWetKg` / `recordedDryKg`); the two never sum and neither is lost.
+  Bins add records and edges only: record totals, the Sankey and Removal
+  figures are unchanged. A feedstock-lane edge is wet only and an
   applied share out of a biochar bin dry only (`wetOnly` / `dryOnly` on the
   edge), and a merged edge keeps the rule when every member has it, so a
   grouped intakes link reads "6,000 kg", never a missing dry figure.
@@ -252,7 +263,10 @@ fit controls. Geometry, columns and the group threshold live in
 - **Mass labels only on lit edges**: the kg / % toggle labels the edges of the
   current hover or selection, nothing at rest. A merged edge only partly on
   the lineage draws lit but carries no chip, since its mass would include
-  records off the lineage. A wet and dry pair stacks on two
+  records off the lineage. A bin edge counts as partly off the lineage when
+  any record hop it carries (`flowKeys`) is: an intake's link into a shared
+  bin lights for one focused run but shows no chip, since it moves every
+  run's draw. A wet and dry pair stacks on two
   lines. Chips always sit in a column gap, never on a column, so an edge that
   skips a column never covers its records: a fan out of one record labels each
   branch in the gap before its target, any other edge in the gap after its
@@ -275,7 +289,9 @@ fit controls. Geometry, columns and the group threshold live in
   product layer. Stock balances come from the output ledger, never from
   subtracting order quantity from product creation mass.
 - **Framing**: every Flow node carries its own width and height, so the chart
-  frames itself from known bounds (no wait on DOM measurement). Below
+  frames itself from known bounds (no wait on DOM measurement). Bin waypoints
+  are left out of the bounds, so a lineage frames at the same zoom with or
+  without bins. Below
   `FLOW_NARROW_CANVAS_PX` (a phone) it opens at zoom 1 from the top-left
   (first column and its header, below the Missing links box when there is
   one) instead of fitting every column, so every
@@ -289,25 +305,44 @@ fit controls. Geometry, columns and the group threshold live in
   the kind, the status (and "Uncarbonized" for such a bin), the record's code
   (a bin's name, its code under it), the date. Body: the key figure first,
   wet then dry (the first wet and dry pair in the record's rows; an intake's
-  wet drawn into runs; an order's wet quantity); for a bin "Stock now", wet then
-  dry biochar, with an (i) saying it is today's stock (an unreadable figure
-  takes the missing-value token), then "In this lineage" with put in /
-  applied / drawn / shipped as separate rows, never summed. Then "Came from"
-  and "Went to", one row per neighbour on the graph with the mass its link
-  moved (a link out of a bin names its basis: "Applied 90 kg dry", "Drawn
-  100 kg wet · 90 kg dry", "Shipped"; the feedstock lane is wet only; the
-  reactor reads "Reactor used"); a row moves the focus and the sheet to that
-  record, first three then "Show all N". Then the rows left as Details, each
-  fact once: a row repeating the title, or a mass that "Came from" or "Went
-  to" already totals, is left out. Masses state their basis, wet first: a
+  wet drawn into runs, summed over every run on the graph that drew it
+  (`intakeWetDrawnKg`), never one run's share; an order's wet quantity); for
+  a bin "Stock now": a feedstock bin's wet kg; an output bin's "Wet,
+  estimated" in whole kg and its dry biochar ("Dry mass" in an Uncarbonized
+  bin, whose material is never biochar), in the Storage bins sheet's words,
+  with an (i) saying it is today's stock (and, for an output bin, how the wet
+  figure is estimated). A figure the planner could not balance reads "Could
+  not be read". Then "In this lineage" with put in / applied / drawn /
+  shipped as separate rows, never summed: "Drawn into products" (or "Shipped
+  from this bin") covers every link out when each carries a recorded figure,
+  otherwise "Drawn, not applied yet" holds only the links with no applied
+  share. A row whose side one member lacks shows the known side alone,
+  named. Then "Came from" and "Went to", one row per neighbour on the graph
+  with the mass its link moved (a link out of a bin names its basis:
+  "Applied 90 kg dry", "Drawn 100 kg wet · 90 kg dry", "Shipped"; a product
+  applied in part reads "Applied 90 kg dry, drawn 300 kg wet · 270 kg dry";
+  the feedstock lane is wet only; the reactor reads "Reactor used"; figures
+  use the first precision that keeps a movement visible, never "0 kg"); a
+  row moves the focus and the sheet to that record, first three then "Show
+  all N". When a side has one link and it moves exactly the key figure or
+  that side's "In this lineage" row, the row stays as a link without the
+  repeated figure (Kenji's pick 1 keeps both sections). Then the rows left as
+  Details, each fact once: a row repeating the title, or a mass that "Came
+  from" or "Went to" already moves on the same basis (compared as numbers,
+  `RowMass`, never as text), is left out. A biochar bin has no Holds row: its
+  kind and Uncarbonized tag are in the header. Masses state their basis, wet first: a
   run's "Feedstock in" is its recorded wet draws (or its intakes' wet
   allocations) and its derived dry feedstock; "Applied from this run" and
   "Applied from this product" are the lineage's applied shares.
   Footer: actions, then Close: "Trace rollback" (primary) for an application
   in the batch roll-up only, "View full record" for every record with a
-  routed page, in batch and application context alike (the graph keeps every
-  record's `href`; a click never navigates). Split opens the same sheet for a
-  record on no walk step (the reactor, a bin).
+  routed page, in batch and application context alike: the record itself on
+  its list, on the lineage's facility (`recordSheetHref`, through
+  `recordHref` as the Map does), never the bare list; a bin opens its own
+  link. A click never navigates. Split opens the same sheet for a record on
+  no walk step (the reactor, a bin); a "Came from" / "Went to" row there that
+  names a walk step moves the walk, as a Flow click does, and closes the
+  sheet.
 - **Column headers**: sentence case title and a "n records" count, shown only
   when the count adds something (not for one record, not over a collapsed
   group, which states its own count).

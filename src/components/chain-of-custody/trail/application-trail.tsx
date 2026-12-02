@@ -21,7 +21,7 @@ import type {
 } from "@/data-access/chain-of-custody-trail";
 import { useApplicationTrail } from "@/hooks/use-chain-of-custody";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
-import { resolveChainSources } from "@/lib/chain-of-custody/sources";
+import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/sources";
 import { DATE_ONLY_PATTERN, formatCalendarDate, formatDayString, formatFacilityDay, formatFacilityDateTime, formatLegDistanceKm, formatMassKg } from "@/lib/format-utils";
 import { formatWetDryMass } from "@/lib/mass-moisture";
 import { DISTANCE_SOURCE_LABELS } from "@/schemas/distance-source";
@@ -64,6 +64,8 @@ function formatStepDate(value: Date | string | null, timeZone: string, calendarD
 export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[] {
   const steps: TrailStepDescriptor[] = [];
   const sources = resolveChainSources(chain);
+  // Every run's draw from an intake, summed: one run's share never reads as the total.
+  const drawnByIntake = intakeWetDrawnKg(sources);
 
   const sortedFeedstocks = [...chain.feedstocks].sort((left, right) =>
     left.code.localeCompare(right.code)
@@ -76,10 +78,10 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       status: feedstock.status,
       date: feedstock.deliveryDate,
       calendarDay: true,
-      massLine:
-        feedstock.wetMassUsedKg == null
-          ? null
-          : `Wet drawn into runs: ${formatKg(feedstock.wetMassUsedKg)}`,
+      massLine: (() => {
+        const drawn = drawnByIntake.get(feedstock.id) ?? null;
+        return drawn == null ? null : `Wet drawn into runs: ${formatKg(drawn)}`;
+      })(),
       contextLine: [feedstock.supplierName]
         .filter(Boolean)
         .join(" · ") || null,

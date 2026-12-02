@@ -15,7 +15,8 @@ import {
   buildRollForwardMassTotals,
   flowEdgeId,
 } from "./lineage-mass-totals";
-import { binFlows, rollbackBinRoutes } from "./bin-routes";
+import { binFlows, rollbackBinRoutes, totalBinRoutes } from "./bin-routes";
+import { intakeWetDrawnKg } from "./sources";
 
 const RUN_1 = "production-run:run-1";
 const PRODUCT_1 = "biochar-product:product-1";
@@ -104,6 +105,20 @@ describe("rollback bin totals", () => {
     });
   });
 
+  it("draws the delivery's recorded bin even when the application names no product", () => {
+    const lineage = binLineage(1);
+    const routes = rollbackBinRoutes({ ...lineage, biocharProduct: null });
+    const intoDelivery = routes.filter((route) => route.to === DELIVERY_1);
+    expect(intoDelivery).toEqual([expect.objectContaining({ from: BIN_NODE.product, flowKey: `>${DELIVERY_1}`, basis: "applied" })]);
+    expect(routes.some((route) => route.to === BIN_NODE.product)).toBe(false);
+  });
+
+  it("keeps an intake's direct link when its run recorded no draw from the bin", () => {
+    const lineage = binLineage(1);
+    const noDraw = { ...lineage, sources: lineage.sources!.map((source) => ({ ...source, feedstockDraws: [] })) };
+    expect(rollbackBinRoutes(noDraw).some((route) => route.from === BIN_NODE.feedstock || route.to === BIN_NODE.feedstock)).toBe(false);
+  });
+
   it("keeps the direct hop when the bin's record is missing", () => {
     expect(rollbackBinRoutes(binLineage(1, undefined, { bins: [] }))).toEqual([]);
     const partial = buildRollbackMassTotals([binLineage(1, undefined, { bins: BINS.filter((bin) => bin.binType !== "product_bin") })]);
@@ -137,5 +152,26 @@ describe("roll-forward bin totals", () => {
       in: { wet: RUN_OUTPUT["run-1"].wet, dry: RUN_OUTPUT["run-1"].dry, known: true },
       out: { recorded: { wet: 400, dry: 360, known: true } },
     });
+  });
+});
+
+describe("bin edge totals across bases", () => {
+  it("shows an edge's applied share and keeps its recorded draw beside it, never summed", () => {
+    const route = { from: BIN_NODE.biochar, to: PRODUCT_1, flowKey: `${RUN_1}>${PRODUCT_1}`, inferred: false, unit: "kg" as const };
+    const total = totalBinRoutes([
+      { ...route, basis: "applied", mass: { wet: null, dry: 90 }, dryOnly: true },
+      { ...route, basis: "recorded", mass: { wet: 300, dry: 270 }, dedupe: flowEdgeId(BIN_NODE.biochar, PRODUCT_1) },
+      { ...route, basis: "recorded", mass: { wet: 300, dry: 270 }, dedupe: flowEdgeId(BIN_NODE.biochar, PRODUCT_1) },
+    ]).get(flowEdgeId(BIN_NODE.biochar, PRODUCT_1))!;
+    expect(total).toMatchObject({ basis: "applied", wetKg: null, dryKg: 90, recorded: { wetKg: 300, dryKg: 270 } });
+  });
+
+  it("sums each intake's draws over every run that drew it, counting each run once", () => {
+    const one = binLineage(1).sources![0]!;
+    const two = binLineage(2).sources![0]!;
+    const shared = { ...two, feedstocks: two.feedstocks.map((feedstock) => ({ ...feedstock, id: "feedstock-1" })) };
+    expect(intakeWetDrawnKg([one, one, shared]).get("feedstock-1")).toBe(5_000);
+    const unknown = { ...shared, feedstocks: shared.feedstocks.map((feedstock) => ({ ...feedstock, wetMassUsedKg: null })) };
+    expect(intakeWetDrawnKg([one, unknown]).get("feedstock-1")).toBeNull();
   });
 });

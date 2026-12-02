@@ -11,7 +11,6 @@
  */
 import type { Edge, Node } from "@xyflow/react";
 import { isStorageBinNodeId } from "@/lib/chain-of-custody/bin-routes";
-import { flowEdgeId } from "@/lib/chain-of-custody/lineage-mass-totals";
 import {
   FLOW_COLUMN_PITCH,
   FLOW_NODE_BOX_WIDTH,
@@ -23,16 +22,15 @@ import {
   FLOW_WAYPOINT_SIZE,
   FLOW_WAYPOINT_TAGGED_BOX_HEIGHT,
 } from "./chain-constants";
-import { computeEdgeShareLabels, mergeEdgeMass, type ChainEdgeBuildData } from "./chain-edge-mass";
+import type { ChainEdgeBuildData } from "./chain-edge-mass";
 import { collapseStorageBins } from "./chain-graph-bins";
 import type { ChainNodeData, FlowGroupNodeData } from "./chain-node";
 import { edgePointAtX, LABEL_PART_SEPARATOR, labelHeight, type EdgeBend } from "./flow-edge-geometry";
-import { layoutFlow, type FlowLayout, type FlowLayoutOptions } from "./flow-layout";
+import { layoutFlow, mergeParallelEdges, type FlowLayout, type FlowLayoutOptions } from "./flow-layout";
+import { UNCARBONIZED_WORD } from "./chain-constants";
 
 /** The node type a waypoint renders as (`BinWaypointNode`). */
 export const WAYPOINT_NODE_TYPE = "binWaypoint";
-/** The word an Uncarbonized bin carries under its name. */
-export const UNCARBONIZED_WORD = "Uncarbonized";
 
 /** Mono 10px with 0.04em tracking (chain-node.tsx, chain-edge.tsx): px per character. */
 const MONO_CHAR_WIDTH = 6.4;
@@ -189,27 +187,6 @@ function bendOf(graphEdge: Edge, centres: Map<string, Point>, markHalf: Map<stri
   return null;
 }
 
-function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => string): { edges: Edge[]; merged: boolean } {
-  const groups = new Map<string, Edge[]>();
-  for (const graphEdge of edges) {
-    const source = displayIdOf(graphEdge.source);
-    const target = displayIdOf(graphEdge.target);
-    if (source === target) continue;
-    const id = flowEdgeId(source, target);
-    groups.set(id, [...(groups.get(id) ?? []), { ...graphEdge, source, target }]);
-  }
-  let merged = false;
-  const result = Array.from(groups, ([id, group]) => {
-    const [first] = group;
-    if (group.length > 1) merged = true;
-    const data = group.length === 1
-      ? { ...(first!.data as ChainEdgeBuildData) }
-      : mergeEdgeMass(group.map((member) => member.data as ChainEdgeBuildData));
-    return { ...first!, id, data };
-  });
-  return { edges: result, merged };
-}
-
 /**
  * Lays out a graph that holds storage bins: record columns exactly as without
  * bins, and every bin as a waypoint in a gap. Every edge is drawn: hops
@@ -248,8 +225,7 @@ export function layoutFlowWithWaypoints(nodes: Node[], edges: Edge[], options: F
   columnXs.sort((left, right) => left - right);
   const columnKeyed = columnXs.map((x) => Math.round(x));
 
-  const { edges: displayEdges, merged } = mergeParallelEdges(edges, base.displayIdOf);
-  if (merged) computeEdgeShareLabels(displayEdges);
+  const displayEdges = mergeParallelEdges(edges, base.displayIdOf);
 
   const binNodes = nodes.filter((node) => isStorageBinNodeId(node.id));
   const byGap = new Map<number, WantedWaypoint[]>();

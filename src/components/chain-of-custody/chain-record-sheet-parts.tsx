@@ -8,15 +8,18 @@
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState } from "react";
 import type { ChainStorageBinLineage } from "@/data-access/chain-of-custody";
+import { DRY_BIOCHAR_LABEL } from "@/components/biochar-products/product-composition-components";
+import { formatWetEstimate } from "@/components/storage-locations/stock-preview-shared";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
-import { MassPair } from "@/components/ui/mass-pair";
 import { TextAction } from "@/components/ui/text-action";
 import { isMissingValueCopy } from "@/lib/copy-utils";
 import { formatMassKg } from "@/lib/format-utils";
+import { ESTIMATED_WET_LABEL, WET_STOCK_DEFINITION } from "@/lib/output-stock/labels";
 import { cn } from "@/lib/utils";
 import { LINEAGE_NODE_STYLES } from "./chain-constants";
 import type { ChainNodeData } from "./chain-node";
 import { isBinKind, linkFigure, type KeyFigure, type RecordLink } from "./chain-record-links";
+import { ROW_FOCUS_CLASS } from "./map/trace-tile";
 
 /** Rows shown per neighbour list before "Show all N". */
 const ROW_LIMIT = 3;
@@ -27,12 +30,20 @@ const CARET_SIZE = 14;
 export const STOCK_NOW_TITLE = "Stock now";
 export const STOCK_NOW_HINT =
   "What the bin holds today. This lineage passed through it earlier, so this is not what it held then.";
+/**
+ * A stock figure the planner could not balance (`readOutputStocksForTrace`):
+ * the reason, in the figure's place, as docs/ux-writing.md asks for a value
+ * the app derives and could not.
+ */
+export const STOCK_UNREADABLE = "Could not be read";
+/** An Uncarbonized bin's material never counts as biochar (GLOSSARY "Uncarbonized bin"). */
+const UNCARBONIZED_DRY_LABEL = "Dry mass";
 const INFERRED_TITLE = "Worked out from the bin";
 const INFERRED_HINT =
   "Which intakes a run drew follows from the feedstock bin's draw order, so these links are worked out, not recorded.";
 
 function figureClass(value: string) {
-  return isMissingValueCopy(value)
+  return isMissingValueCopy(value) || value === STOCK_UNREADABLE
     ? "body-small font-normal text-[var(--color-text-tertiary)]"
     : "font-mono tabular-nums text-[length:var(--text-body-large)] leading-[var(--text-body-large--line-height)] font-semibold text-[var(--color-text-primary)]";
 }
@@ -41,7 +52,7 @@ function FigureCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <dt className="body-caption text-[var(--color-text-secondary)]">{label}</dt>
-      <dd className={cn("m-0 whitespace-nowrap", figureClass(value))} data-empty={isMissingValueCopy(value) || undefined}>
+      <dd className={cn("m-0 whitespace-nowrap", figureClass(value))} data-empty={isMissingValueCopy(value) || value === STOCK_UNREADABLE || undefined}>
         {value}
       </dd>
     </div>
@@ -62,23 +73,28 @@ export function KeyFigureBlock({ figure }: { figure: KeyFigure }) {
 }
 
 /**
- * A bin's stock today, labelled as now: wet first, dry biochar for output
- * bins. A figure that cannot be read takes the shared missing-value token.
+ * A bin's stock today, labelled as now: wet first, then for an output bin its
+ * dry biochar ("Dry mass" in an Uncarbonized bin, whose material is never
+ * biochar). An output bin's wet stock is an estimate, labelled and explained
+ * in the words the Storage bins sheet uses, in whole kg. A figure that could
+ * not be read says so.
  */
 export function StockNowBlock({ bin }: { bin: ChainStorageBinLineage }) {
+  const feedstock = bin.binType === "feedstock_bin";
+  const wet = bin.currentWetMassKg == null
+    ? STOCK_UNREADABLE
+    : feedstock ? formatMassKg(bin.currentWetMassKg) : `${formatWetEstimate(bin.currentWetMassKg)} kg`;
+  const dry = bin.currentDryMassKg == null ? STOCK_UNREADABLE : formatMassKg(bin.currentDryMassKg);
   return (
     <div className="flex flex-col gap-8">
       <p className="body-small flex items-center gap-4 text-[var(--color-text-secondary)]">
         {STOCK_NOW_TITLE}
-        <ExplanationInfo title={STOCK_NOW_TITLE} hint={STOCK_NOW_HINT} />
+        <ExplanationInfo title={STOCK_NOW_TITLE} hint={feedstock ? STOCK_NOW_HINT : `${STOCK_NOW_HINT} ${WET_STOCK_DEFINITION}`} />
       </p>
-      {bin.binType === "feedstock_bin" ? (
-        <dl className="grid grid-cols-1">
-          <FigureCell label="Wet" value={formatMassKg(bin.currentWetMassKg)} />
-        </dl>
-      ) : (
-        <MassPair wetKg={bin.currentWetMassKg} dryKg={bin.currentDryMassKg} wetLabel="Wet" dryLabel="Dry biochar" />
-      )}
+      <dl className={cn("grid gap-12", feedstock ? "grid-cols-1" : "grid-cols-2")}>
+        <FigureCell label={feedstock ? "Wet" : ESTIMATED_WET_LABEL} value={wet} />
+        {feedstock ? null : <FigureCell label={bin.uncarbonized ? UNCARBONIZED_DRY_LABEL : DRY_BIOCHAR_LABEL} value={dry} />}
+      </dl>
     </div>
   );
 }
@@ -110,12 +126,15 @@ export function LinkRows({
   recordKind,
   links,
   direction,
+  quiet,
   onOpenNode,
 }: {
   title: string;
   recordKind: ChainNodeData["kind"];
   links: RecordLink[];
   direction: "from" | "to";
+  /** Rows whose figure a summary above already states (`restatedLinkIds`): link only. */
+  quiet?: ReadonlySet<string>;
   onOpenNode: (nodeId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -130,13 +149,16 @@ export function LinkRows({
       </h3>
       <ul className="flex flex-col border-y border-[var(--clr-dark-purple-10)]">
         {shown.map((link) => {
-          const figure = linkFigure(recordKind, link, direction);
+          const figure = quiet?.has(link.nodeId) ? null : linkFigure(recordKind, link, direction);
           return (
             <li key={link.nodeId} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
               <button
                 type="button"
                 onClick={() => onOpenNode(link.nodeId)}
-                className="grid min-h-44 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-12 gap-y-2 py-8 text-left hover:bg-[var(--clr-dark-purple-1)]"
+                className={cn(
+                  "grid min-h-44 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-12 gap-y-2 py-8 text-left hover:bg-[var(--clr-dark-purple-1)]",
+                  ROW_FOCUS_CLASS,
+                )}
               >
                 <span className="row-span-2">
                   <KindTile data={link.data} />

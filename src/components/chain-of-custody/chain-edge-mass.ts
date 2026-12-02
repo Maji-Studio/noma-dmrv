@@ -1,4 +1,5 @@
 import type { Edge } from "@xyflow/react";
+import { formatVisibleMassKg } from "@/lib/format-utils";
 import { formatWetDryMass } from "@/lib/mass-moisture";
 
 /** Below this share, round-to-percent would read as a misleading "0%". */
@@ -54,6 +55,13 @@ export interface ChainEdgeBuildData {
   wetOnly?: boolean;
   /** Dry biochar only: an applied share out of a biochar bin (bin-routes.ts). */
   dryOnly?: boolean;
+  /**
+   * An applied bin edge that also carries recorded draws or shipments (a
+   * product applied in part): the recorded figures, shown in the record sheet
+   * beside the applied share and never summed with it.
+   */
+  recordedWetKg?: number | null;
+  recordedDryKg?: number | null;
   [key: string]: unknown;
 }
 
@@ -64,7 +72,17 @@ export function formatKg(value: number | null | undefined): string | null {
 
 /** "Dry: 90 kg": a dry-only figure names its basis, as the wet and dry pair does. */
 export function dryLabel(dryKg: number | null): string | null {
-  return dryKg == null ? null : `Dry: ${formatKg(dryKg)}`;
+  return dryKg == null ? null : `Dry: ${formatVisibleMassKg(dryKg)}`;
+}
+
+/** "Wet: 300 kg": a wet-only figure that sits beside wet and dry pairs names its basis. */
+export function wetLabel(wetKg: number | null): string | null {
+  return wetKg == null ? null : `Wet: ${formatVisibleMassKg(wetKg)}`;
+}
+
+/** A bin lane's wet kg (the feedstock lane): its own unit, never shown as zero when it moved. */
+export function laneKg(wetKg: number | null): string | null {
+  return wetKg == null ? null : formatVisibleMassKg(wetKg);
 }
 
 /**
@@ -77,7 +95,7 @@ export function wetDryKgLabel(
   dryKg: number | null,
   lane: { wetOnly?: boolean; dryOnly?: boolean } = {},
 ): string | null {
-  if (lane.wetOnly) return formatKg(wetKg);
+  if (lane.wetOnly) return laneKg(wetKg);
   if (lane.dryOnly) return dryLabel(dryKg);
   return wetKg != null || dryKg != null ? formatWetDryMass({ wetKg, dryKg }) : null;
 }

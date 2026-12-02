@@ -61,7 +61,9 @@ const LEGEND_SAMPLE_HEIGHT = 6;
  * Frames the chart whenever the node set or the canvas size changes (a group
  * expanding or collapsing, a run filter, a resize). Every Flow node carries
  * its own width and height, so the bounds are known without waiting for
- * React Flow to measure the DOM.
+ * React Flow to measure the DOM. Bin waypoints are left out of the bounds, so
+ * a chart frames at the same zoom with or without bins (they sit in the gaps
+ * between record columns).
  */
 function FrameFlow({ nodeCount, topInsetPx }: { nodeCount: number; topInsetPx: number }) {
   const { fitBounds, getNodes, setViewport } = useReactFlow();
@@ -72,7 +74,7 @@ function FrameFlow({ nodeCount, topInsetPx }: { nodeCount: number; topInsetPx: n
   // Imperative canvas sync with React Flow's viewport.
   useEffect(() => {
     if (nodeCount === 0 || canvasWidth === 0 || canvasHeight === 0) return;
-    const bounds = getNodesBounds(getNodes());
+    const bounds = getNodesBounds(getNodes().filter((node) => node.type !== WAYPOINT_NODE_TYPE));
     if (!narrow) {
       void fitBounds(bounds, { padding: FLOW_FIT_PADDING });
       return;

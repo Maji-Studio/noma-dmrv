@@ -3,7 +3,7 @@ import type { Node } from "@xyflow/react";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { BIN_NODE, binLineage, binRollForward } from "@/lib/chain-of-custody/bin-test-fixtures";
 import type { ChainNodeData } from "./chain-node";
-import { binFlowRows, detailRows, keyFigure, linkFigure, recordLinks } from "./chain-record-links";
+import { binFlowRows, detailRows, keyFigure, linkFigure, linkMassText, recordLinks, recordSheetHref, restatedLinkIds } from "./chain-record-links";
 import { useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
 const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
@@ -25,14 +25,24 @@ describe("the record sheet's Came from and Went to", () => {
   // Run 1 rolled back (applied to field 1) and forward (product 3 still in its bin).
   const merged = useBatchChainGraph([binLineage(1)], [binRollForward()], options);
 
-  it("keeps a bin's applied share and its recorded draw on separate rows, never summed", () => {
+  it("keeps a bin's applied share and its recorded draw apart, never summed, and loses neither", () => {
     expect(rows(merged.nodes, merged.edges, BIN_NODE.biochar)).toEqual({
       from: ["PR-1: 1,000 kg wet · 900 kg dry"],
-      to: ["BP-1: Applied 90 kg dry", "BP-3: Drawn 100 kg wet · 90 kg dry"],
+      to: ["BP-1: Applied 90 kg dry, drawn 300 kg wet · 270 kg dry", "BP-3: Drawn 100 kg wet · 90 kg dry"],
     });
     expect(binFlowRows(dataOf(merged.nodes, BIN_NODE.biochar))).toEqual([
       { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
       { label: "Applied from this bin", value: "Dry: 90 kg" },
+      { label: "Drawn into products", value: "Wet: 400 kg · Dry: 360 kg" },
+    ]);
+  });
+
+  it("names the not yet applied draws apart when some link out has no recorded draw", () => {
+    // Run 2 is rolled back only, so product 2's link carries its applied share alone.
+    const mixed = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], [binRollForward()], options);
+    expect(binFlowRows(dataOf(mixed.nodes, BIN_NODE.biochar))).toEqual([
+      { label: "Run output put in", value: "Wet: 1,800 kg · Dry: 1,600 kg" },
+      { label: "Applied from this bin", value: "Dry: 150 kg" },
       { label: "Drawn, not applied yet", value: "Wet: 100 kg · Dry: 90 kg" },
     ]);
   });
@@ -43,7 +53,7 @@ describe("the record sheet's Came from and Went to", () => {
       to: ["Bag store: 500 kg wet · 450 kg dry"],
     });
     const product1 = rows(merged.nodes, merged.edges, PRODUCT_1);
-    expect(product1.from).toEqual(["Curing pad: Applied 90 kg dry"]);
+    expect(product1.from).toEqual(["Curing pad: Applied 90 kg dry, drawn 300 kg wet · 270 kg dry"]);
     expect(product1.to).toEqual(["Bag store: 500 kg wet · 450 kg dry"]);
     expect(recordLinks(PRODUCT_1, merged.nodes, merged.edges).to[0]!.nodeId).toBe(BIN_NODE.product);
   });
@@ -83,7 +93,8 @@ describe("the record sheet's key figure and details", () => {
 
   it("leaves a bin's code, stock and flow rows to their own places", () => {
     const bin = dataOf(merged.nodes, BIN_NODE.biochar);
-    expect(detailRows(bin, null)).toEqual([{ label: "Holds", value: "Biochar" }, { label: "Stock mode", value: "Mix bin" }]);
+    // A biochar bin's contents are its kind, said in the header: no Holds row.
+    expect(detailRows(bin, null)).toEqual([{ label: "Stock mode", value: "Mix bin" }]);
   });
 
   it("states a run's feedstock basis, wet drawn first, and says each fact once", () => {
@@ -105,5 +116,42 @@ describe("the record sheet's key figure and details", () => {
     const application = dataOf(merged.nodes, "application:application-1");
     expect(application.details.map((row) => row.label)).toContain("Field");
     expect(detailRows(application, keyFigure(application)).map((row) => row.label)).not.toContain("Field");
+  });
+});
+
+describe("the record sheet says each figure once, and in full", () => {
+  const single = useChainGraph(binLineage(1), options);
+
+  it("shows a sub-kilogram movement at the precision that keeps it visible", () => {
+    expect(linkMassText({ wetKg: 0.4, dryKg: 0.04, wetOnly: false, dryOnly: false })).toBe("0.4 kg wet · 0.04 kg dry");
+    expect(linkMassText({ wetKg: 28.84, dryKg: null, wetOnly: false, dryOnly: false })).toBe("28.8 kg wet");
+  });
+
+  it("keeps a row as a link without its figure when it only repeats the summary above", () => {
+    const bin = dataOf(single.nodes, BIN_NODE.biochar);
+    const links = recordLinks(BIN_NODE.biochar, single.nodes, single.edges);
+    // One run in, one product out: each moves exactly its side's "In this lineage" row.
+    expect([...restatedLinkIds(bin, keyFigure(bin), links)].sort()).toEqual([PRODUCT_1, RUN_1].sort());
+    // Two links on a side: each keeps its own figure.
+    const merged = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], undefined, options);
+    const shared = dataOf(merged.nodes, BIN_NODE.biochar);
+    expect(restatedLinkIds(shared, keyFigure(shared), recordLinks(BIN_NODE.biochar, merged.nodes, merged.edges)).size).toBe(0);
+  });
+
+  it("compares figures as numbers on one basis, never as text", () => {
+    const run = dataOf(single.nodes, RUN_1);
+    const links = recordLinks(RUN_1, single.nodes, single.edges);
+    // The run's applied share and its recorded output into the bin are different facts.
+    expect(detailRows(run, keyFigure(run), links).map((row) => row.label)).toContain("Applied from this run");
+    const relabelled = { ...run, masses: { ...run.masses, "Applied from this run": { ...run.masses!["Applied from this run"]!, basis: "recorded" as const } } };
+    expect(detailRows(relabelled, keyFigure(relabelled), links).map((row) => row.label)).toContain("Applied from this run");
+  });
+
+  it("opens the record itself from the sheet, on the lineage's facility", () => {
+    const run = dataOf(single.nodes, RUN_1);
+    expect(recordSheetHref(RUN_1, run, "facility-1")).toBe("/production-runs?facility=facility-1&run=run-1");
+    const bin = dataOf(single.nodes, BIN_NODE.biochar);
+    expect(recordSheetHref(BIN_NODE.biochar, bin, "facility-1")).toBe(bin.href);
+    expect(recordSheetHref(RUN_1, { ...run, href: null }, "facility-1")).toBeNull();
   });
 });

@@ -201,3 +201,6 @@ export const FLOW_COLUMNS: readonly LineageNodeKind[] = [
   "application",
 ];
 export const FLOW_EQUIPMENT_KINDS: ReadonlySet<LineageNodeKind> = new Set(["reactor"]);
+
+/** The word an Uncarbonized bin carries under its name: drawn by chain-node.tsx, sized by the waypoint layout. */
+export const UNCARBONIZED_WORD = "Uncarbonized";

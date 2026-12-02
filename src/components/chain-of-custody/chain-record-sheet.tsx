@@ -19,7 +19,7 @@ import { SlideOverPanel } from "@/components/ui/slide-over-panel";
 import { UncarbonizedBadge } from "@/components/ui/uncarbonized-badge";
 import { ChainStatusBadge } from "./chain-status-badge";
 import type { ChainNodeData } from "./chain-node";
-import { binFlowRows, detailRows, keyFigure, recordLinks } from "./chain-record-links";
+import { binFlowRows, detailRows, keyFigure, recordLinks, recordSheetHref, restatedLinkIds } from "./chain-record-links";
 import { KeyFigureBlock, LinkRows, StockNowBlock } from "./chain-record-sheet-parts";
 
 const KIND_ICON_SIZE = 13;
@@ -41,6 +41,8 @@ export interface ChainRecordSheetProps {
   nodes: Node[];
   edges: Edge[];
   onClose: () => void;
+  /** The lineage's facility, so "View full record" opens the record on it. */
+  facilityId: string | null;
   /** A "Came from" / "Went to" row: move the focus and the sheet there. */
   onOpenNode: (nodeId: string) => void;
   onViewRecord: (href: string) => void;
@@ -74,13 +76,15 @@ function SheetHeader({ data }: { data: ChainNodeData }) {
   );
 }
 
-function SheetFooter({ record, close, onViewRecord, onTrace }: {
+function SheetFooter({ record, facilityId, close, onViewRecord, onTrace }: {
   record: SheetRecord;
+  facilityId: string | null;
   close: () => void;
   onViewRecord: (href: string) => void;
   onTrace?: (nodeId: string) => void;
 }) {
-  const { href, drillable } = record.data;
+  const { drillable } = record.data;
+  const href = recordSheetHref(record.nodeId, record.data, facilityId);
   return (
     <SlideOverPanel.Footer>
       {drillable && onTrace ? (
@@ -112,7 +116,7 @@ function SheetFooter({ record, close, onViewRecord, onTrace }: {
   );
 }
 
-export function ChainRecordSheet({ nodeId, nodes, edges, onClose, onOpenNode, onViewRecord, onTrace }: ChainRecordSheetProps) {
+export function ChainRecordSheet({ nodeId, nodes, edges, onClose, facilityId, onOpenNode, onViewRecord, onTrace }: ChainRecordSheetProps) {
   // Keep the last record mounted while the panel slides out.
   const [lastNodeId, setLastNodeId] = useState(nodeId);
   if (nodeId && nodeId !== lastNodeId) setLastNodeId(nodeId);
@@ -126,6 +130,7 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, onOpenNode, on
   const links = recordLinks(display.nodeId, display.nodes, display.edges);
   const flowRows = data.bin ? binFlowRows(data) : [];
   const rest = detailRows(data, figure, links);
+  const quiet = restatedLinkIds(data, figure, links);
   return (
     <SlideOverPanel.Root open={nodeId !== null} onOpenChange={(open) => !open && onClose()}>
       <SlideOverPanel.Content size="narrow">
@@ -141,8 +146,8 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, onOpenNode, on
               ))}
             </DetailSection>
           ) : null}
-          <LinkRows key={`from:${display.nodeId}`} title="Came from" recordKind={data.kind} links={links.from} direction="from" onOpenNode={onOpenNode} />
-          <LinkRows key={`to:${display.nodeId}`} title="Went to" recordKind={data.kind} links={links.to} direction="to" onOpenNode={onOpenNode} />
+          <LinkRows key={`from:${display.nodeId}`} title="Came from" recordKind={data.kind} links={links.from} direction="from" quiet={quiet} onOpenNode={onOpenNode} />
+          <LinkRows key={`to:${display.nodeId}`} title="Went to" recordKind={data.kind} links={links.to} direction="to" quiet={quiet} onOpenNode={onOpenNode} />
           {rest.length > 0 ? (
             <DetailSection title="Details" divider={false}>
               {rest.map((row) => (
@@ -153,7 +158,7 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, onOpenNode, on
             </DetailSection>
           ) : null}
         </SlideOverPanel.Body>
-        <SheetFooter record={display} close={onClose} onViewRecord={onViewRecord} onTrace={onTrace} />
+        <SheetFooter record={display} facilityId={facilityId} close={onClose} onViewRecord={onViewRecord} onTrace={onTrace} />
       </SlideOverPanel.Content>
     </SlideOverPanel.Root>
   );

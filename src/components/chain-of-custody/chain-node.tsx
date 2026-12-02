@@ -15,9 +15,10 @@ import {
   FLOW_WAYPOINT_BOX_WIDTH,
   FLOW_WAYPOINT_SIZE,
   FLOW_WAYPOINT_TAGGED_BOX_HEIGHT,
+  UNCARBONIZED_WORD,
   type LineageNodeKind,
 } from "./chain-constants";
-import type { LineageDetailRow } from "./use-chain-graph";
+import type { LineageDetailRow, RowMass } from "./use-chain-graph";
 
 /** Lighting the Flow chart stamps on at render. */
 export interface FlowLighting {
@@ -52,6 +53,8 @@ export interface ChainNodeData extends FlowLighting {
   drillable?: boolean;
   /** A storage bin's own record: its stock now and its Uncarbonized tag. */
   bin?: ChainStorageBinLineage;
+  /** The figures behind the mass rows, by row label (use-chain-graph.ts `RowMass`). */
+  masses?: Record<string, RowMass>;
   [key: string]: unknown;
 }
 
@@ -79,8 +82,6 @@ export interface FlowColumnNodeData {
 const DIMMED_OPACITY = 0.18;
 const WAYPOINT_ICON_SIZE = 11;
 const WAYPOINT_INSET = (FLOW_WAYPOINT_BOX_WIDTH - FLOW_WAYPOINT_SIZE) / 2;
-/** Kept in step with `UNCARBONIZED_WORD` in flow-waypoint-layout.ts (its obstacle box). */
-const UNCARBONIZED_LINE = "Uncarbonized";
 const SQUARE_INSET = (FLOW_NODE_BOX_WIDTH - FLOW_NODE_SIZE) / 2;
 const STACK_OFFSETS = [4, 2] as const;
 const RING_OFFSET = 3;
@@ -195,7 +196,7 @@ export function BinWaypointNode({ data }: NodeProps) {
       </div>
       <span className={labelClass(lit || highlighted || current, "mt-2")}>{shortCode}</span>
       {tagged ? (
-        <span className={labelClass(false, "mt-2")}>{UNCARBONIZED_LINE}</span>
+        <span className={labelClass(false, "mt-2")}>{UNCARBONIZED_WORD}</span>
       ) : null}
       <Handle type="source" position={Position.Right} className={HANDLE_CLASS} style={{ right: WAYPOINT_INSET, top: handleTop }} />
     </div>

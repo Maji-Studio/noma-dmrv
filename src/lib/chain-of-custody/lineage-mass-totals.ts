@@ -11,11 +11,9 @@ import {
 } from "./bin-routes";
 import { resolveChainSources } from "./sources";
 
-export const productionRunNodeId = (id: string) => `production-run:${id}`;
-export const productNodeId = (id: string) => `biochar-product:${id}`;
-export const applicationNodeId = (id: string) => `application:${id}`;
-export const deliveryNodeId = (id: string) => `delivery:${id}`;
-export const flowEdgeId = (from: string, to: string) => `${from}->${to}`;
+import { applicationNodeId, deliveryNodeId, flowEdgeId, productionRunNodeId, productNodeId } from "./node-ids";
+
+export { applicationNodeId, deliveryNodeId, flowEdgeId, productionRunNodeId, productNodeId };
 
 export interface LineageMass {
   wetKg: number | null;

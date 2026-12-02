@@ -20,9 +20,9 @@ import { flowEdgeId, type LineageMassTotals } from "@/lib/chain-of-custody/linea
 import { formatWetDryMass } from "@/lib/mass-moisture";
 import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
-import { dryLabel, formatKg, wetDryKgLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
+import { dryLabel, formatKg, laneKg, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
 import type { ChainNodeData } from "./chain-node";
-import type { LineageDetailRow, LineageGraphNode } from "./use-chain-graph";
+import type { LineageDetailRow, LineageGraphNode, RowMass } from "./use-chain-graph";
 
 export const BIN_KIND_BY_TYPE: Record<ChainStorageBinType, LineageNodeKind> = {
   feedstock_bin: "feedstockBin",
@@ -78,25 +78,38 @@ export const BIN_FLOW_ROW_LABELS: ReadonlySet<string> = new Set(
 /** The bin's own stock row: the record sheet shows it as its key figure. */
 export const BIN_STOCK_ROW_LABEL = "Stock now";
 
+/**
+ * A flow row's figure. A sum is derived, so a side one member lacks is left
+ * out and the known side stands alone, named (the member records show their
+ * own gaps); a row with neither side known is left out.
+ */
 function flowValue(side: BinFlowSide, wetOnly: boolean): string | null {
   if (!side.known) return null;
-  if (wetOnly) return formatKg(side.wet);
+  if (wetOnly) return laneKg(side.wet);
   // Applied shares out of a biochar bin carry dry biochar only.
-  if (side.wet == null && side.dry != null) return dryLabel(side.dry);
+  if (side.wet == null) return dryLabel(side.dry);
+  if (side.dry == null) return wetLabel(side.wet);
   return formatWetDryMass({ wetKg: side.wet, dryKg: side.dry });
 }
 
-function flowRows(bin: ChainStorageBinLineage, flow: BinFlow): LineageDetailRow[] {
+/** Which side of the bin a flow row sums: what came in, or what went out. */
+export type BinFlowRowSide = "from" | "to";
+
+function flowRows(bin: ChainStorageBinLineage, flow: BinFlow): { rows: LineageDetailRow[]; masses: Record<string, RowMass> } {
   const rows: LineageDetailRow[] = [];
-  const push = (label: string | null, side: BinFlowSide | undefined) => {
+  const masses: Record<string, RowMass> = {};
+  const push = (label: string | null, side: BinFlowSide | undefined, basis: EdgeMassBasis, direction: BinFlowRowSide) => {
     const value = label && side ? flowValue(side, bin.binType === "feedstock_bin") : null;
-    if (label && value) rows.push({ label, value });
+    if (!label || !value || !side) return;
+    rows.push({ label, value });
+    masses[label] = { wetKg: side.wet, dryKg: bin.binType === "feedstock_bin" ? null : side.dry, basis, side: direction };
   };
   const labels = FLOW_LABELS[bin.binType];
-  push(labels.in, flow.in);
-  push(labels.out.applied, flow.out.applied);
-  push(flow.out.applied ? labels.notApplied : labels.out.recorded, flow.out.recorded);
-  return rows;
+  push(labels.in, flow.in, "recorded", "from");
+  push(labels.out.applied, flow.out.applied, "applied", "to");
+  push(labels.out.recorded, flow.out.recorded, "recorded", "to");
+  push(labels.notApplied, flow.out.notApplied, "recorded", "to");
+  return { rows, masses };
 }
 
 function binDetails(bin: ChainStorageBinLineage): LineageDetailRow[] {
@@ -106,7 +119,9 @@ function binDetails(bin: ChainStorageBinLineage): LineageDetailRow[] {
   };
   const feedstock = bin.binType === "feedstock_bin";
   push("Code", bin.code);
-  push("Holds", bin.holds);
+  // A biochar bin's contents are its kind (and its Uncarbonized tag), said in
+  // the sheet's header; feedstock and product bins name what they hold.
+  if (bin.binType !== "biochar_bin") push("Holds", bin.holds);
   push(feedstock ? "Draw method" : "Stock mode", (feedstock ? FEEDSTOCK_DRAW_METHOD : OUTPUT_STOCK_MODE)[bin.stockMode]);
   push(
     BIN_STOCK_ROW_LABEL,
@@ -155,16 +170,22 @@ export function withBinFlowDetails(nodes: LineageGraphNode[], edges: readonly Ed
     if (!isStorageBinNodeId(graphEdge.source) && !isStorageBinNodeId(graphEdge.target)) return [];
     const data = graphEdge.data as ChainEdgeBuildData | undefined;
     if (!data) return [];
-    return [{ from: graphEdge.source, to: graphEdge.target, wetKg: data.wetKg, dryKg: data.dryKg, basis: data.massBasis }];
+    return [{
+      from: graphEdge.source, to: graphEdge.target, wetKg: data.wetKg, dryKg: data.dryKg, basis: data.massBasis,
+      recorded: data.recordedWetKg !== undefined ? { wetKg: data.recordedWetKg ?? null, dryKg: data.recordedDryKg ?? null } : null,
+    }];
   });
   const flows = binFlows(flowEdges);
   return nodes.map((node) => {
     const flow = node.bin ? flows.get(node.id) : undefined;
-    return node.bin && flow ? { ...node, details: [...node.details, ...flowRows(node.bin, flow)] } : node;
+    if (!node.bin || !flow) return node;
+    const { rows, masses } = flowRows(node.bin, flow);
+    return { ...node, details: [...node.details, ...rows], masses: { ...node.masses, ...masses } };
   });
 }
 
-function binEdge(total: BinEdgeTotal): Edge {
+/** A bin edge from its total: the shown figures, and an applied edge's recorded ones beside them. */
+export function binEdgeOf(total: BinEdgeTotal): Edge {
   // Feedstock-lane edges are wet only: dry is never recorded there.
   const kgLabel = wetDryKgLabel(total.wetKg, total.dryKg, total);
   return {
@@ -186,6 +207,7 @@ function binEdge(total: BinEdgeTotal): Edge {
       wetOnly: total.wetOnly,
       dryOnly: total.dryOnly,
       flowKeys: total.flowKeys,
+      ...(total.recorded ? { recordedWetKg: total.recorded.wetKg, recordedDryKg: total.recorded.dryKg } : {}),
     } satisfies ChainEdgeBuildData,
   };
 }
@@ -197,7 +219,7 @@ export function buildBinEdges(routes: readonly BinRoute[], totals: LineageMassTo
     const id = flowEdgeId(route.from, route.to);
     const total = totals.binEdges?.get(id);
     if (!total || edges.has(id)) continue;
-    edges.set(id, binEdge(total));
+    edges.set(id, binEdgeOf(total));
   }
   return [...edges.values()];
 }
