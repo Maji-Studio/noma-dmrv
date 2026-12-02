@@ -426,8 +426,10 @@ export function TraceabilityPage() {
       onTrace={anchor === "batch" ? traceFromSheet : undefined}
     />
   );
-  // Split renders the sheet beside its Flow, so a row resolves against the walk as it is now.
-  let sheetInSplit = false;
+  // Split renders the sheet beside its Flow, so a row resolves against the
+  // walk as it is now: the same guards that reach Split's branch below.
+  const sheetInSplit = anchor === "application" && !!selectedApplicationId && !chainIsError && !chainLoading
+    && applicationView === "split";
 
   /** Sheet "Trace rollback" — drill the batch into the application's lineage. */
   const traceFromSheet = (nodeId: string) => {
@@ -504,7 +506,6 @@ export function TraceabilityPage() {
     // closes; a bin or the reactor (no step) moves only the sheet. `pick` is
     // the walk's own, read on every render, so a sheet opened before the map
     // loaded still moves the walk once it has.
-    sheetInSplit = true;
     return (
       <ApplicationTraceMap
         key={detailSourceKey}
@@ -519,7 +520,10 @@ export function TraceabilityPage() {
               edges={edges}
               warnings={chainData?.warnings ?? []}
               labelMode={massUnit}
-              focusNodeIds={stepNodeIds}
+              // A sheet open on a record the walk could not take (a bin, the
+              // reactor, or any record while the map is loading or failed)
+              // lights that record's lineage; otherwise the walk's step.
+              focusNodeIds={sheetNodeId ? reachableNodeIds(sheetNodeId, edges) : stepNodeIds}
               // A record on no step (the reactor, a bin) opens its sheet, as in Flow.
               onNodeClick={(node) => {
                 if (pick(node.id)) return;

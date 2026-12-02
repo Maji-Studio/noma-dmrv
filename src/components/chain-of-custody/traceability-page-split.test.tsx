@@ -31,12 +31,13 @@ vi.mock("./use-credit-batch-card-selection", () => ({
 vi.mock("./use-chain-graph", () => ({
   useChainGraph: () => ({ nodes: [], edges: [] }),
   useBatchChainGraph: () => ({ nodes: [], edges: [] }),
+  reachableNodeIds: (id: string) => new Set([id]),
 }));
 vi.mock("./chain-graph-bins", () => ({ mapGraphOf: () => ({ nodes: [], edges: [] }) }));
 vi.mock("@/components/activity", () => ({ CreditBatchActivityView: () => null }));
 vi.mock("./chain-flow-graph", () => ({
-  ChainFlowGraph: ({ onNodeClick }: { onNodeClick: (node: { id: string }) => void }) => (
-    <button type="button" onClick={() => onNodeClick({ id: BIN })}>Bin on the chart</button>
+  ChainFlowGraph: ({ onNodeClick, focusNodeIds }: { onNodeClick: (node: { id: string }) => void; focusNodeIds: Set<string> | null }) => (
+    <button type="button" data-focus={[...(focusNodeIds ?? [])].join(",")} onClick={() => onNodeClick({ id: BIN })}>Bin on the chart</button>
   ),
 }));
 vi.mock("./chain-record-sheet", () => ({
@@ -51,9 +52,9 @@ vi.mock("./map", () => ({
   TraceMap: () => null,
   // The walk owner: its pick knows the walk only once the map has loaded, as
   // the real one closes over its model and walk at each render.
-  ApplicationTraceMap: ({ renderFlow }: { renderFlow: (ids: null, pick: (id: string) => boolean) => ReactNode }) => {
+  ApplicationTraceMap: ({ renderFlow }: { renderFlow: (ids: Set<string> | null, pick: (id: string) => boolean) => ReactNode }) => {
     const loaded = state.geoLoaded;
-    return renderFlow(null, (id) => {
+    return renderFlow(new Set(["step"]), (id) => {
       if (!loaded || id !== RUN) return false;
       state.picked.push(id);
       return true;
@@ -66,7 +67,23 @@ vi.mock("./traceability-header", () => ({ TraceabilityHeader: () => null }));
 vi.mock("./trail", () => ({ ApplicationTrail: () => null }));
 afterEach(cleanup);
 
+it("moves the Flow focus to a record the walk cannot reach while the map is unavailable", () => {
+  state.geoLoaded = false;
+  state.picked = [];
+  render(<TraceabilityPage />);
+  const chart = () => screen.getByRole("button", { name: "Bin on the chart" });
+  expect(chart().getAttribute("data-focus")).toBe("step");
+  fireEvent.click(chart());
+  fireEvent.click(screen.getByRole("button", { name: "Run row" }));
+  // The sheet and the Flow both move to the run; the walk did not.
+  expect(screen.getByTestId("sheet").getAttribute("data-node")).toBe(RUN);
+  expect(chart().getAttribute("data-focus")).toBe(RUN);
+  expect(state.picked).toEqual([]);
+});
+
 it("moves the walk from a sheet opened before the map loaded", () => {
+  state.geoLoaded = false;
+  state.picked = [];
   const { rerender } = render(<TraceabilityPage />);
   fireEvent.click(screen.getByRole("button", { name: "Bin on the chart" }));
   expect(screen.getByTestId("sheet").getAttribute("data-node")).toBe(BIN);
@@ -78,4 +95,6 @@ it("moves the walk from a sheet opened before the map loaded", () => {
 
   expect(state.picked).toEqual([RUN]);
   expect(screen.queryByTestId("sheet")).toBeNull();
+  // The walk moved: the Flow lights its step again.
+  expect(screen.getByRole("button", { name: "Bin on the chart" }).getAttribute("data-focus")).toBe("step");
 });

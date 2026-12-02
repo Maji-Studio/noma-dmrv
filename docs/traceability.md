@@ -395,7 +395,10 @@ fit controls. Geometry, columns and the group threshold live in
   names a walk step moves the walk, as a Flow click does, and closes the
   sheet. The sheet renders beside Split's Flow, so a row asks the walk as it
   is at the click: a sheet opened before the map loaded still moves the walk
-  once it has.
+  once it has. While a sheet is open on a record the walk did not take (a
+  bin, the reactor, or any record while the map is loading or failed), the
+  Flow lights that record's lineage; the walk's step lights again when the
+  sheet closes or a row moves the walk.
 - **Column headers**: sentence case title and a "n records" count, shown only
   when the count adds something (not for one record, not over a collapsed
   group, which states its own count).
