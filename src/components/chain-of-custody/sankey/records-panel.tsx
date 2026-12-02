@@ -11,13 +11,13 @@ import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { formatMassKg } from "@/lib/format-utils";
 import { RECORD_LINKS, recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
-import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "../chain-constants";
+import { LINEAGE_NODE_STYLES, recordKindOf, type LineageNodeKind } from "../chain-constants";
 import type { WaterfallItem, WaterfallRecord } from "./waterfall-model";
 import { ItemIcon, LIT_INK, MINUS, recordCountLabel } from "./waterfall-parts";
 
 /** The list page behind a column ("All <plural>"), kept on the working facility. */
 function listHref(kind: LineageNodeKind, facilityId: string | null): string {
-  const { path } = RECORD_LINKS[kind];
+  const { path } = RECORD_LINKS[recordKindOf(kind)];
   return facilityId ? `${path}?facility=${encodeURIComponent(facilityId)}` : path;
 }
 
@@ -72,7 +72,7 @@ export function RecordRows({ item, facilityId, compact = false }: { item: Waterf
       {item.records.map((record) => (
         <li key={record.id} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
           <Link
-            href={recordHref(record.kind, record.id, { facilityId })}
+            href={recordHref(recordKindOf(record.kind), record.id, { facilityId })}
             className={cn(
               "body-small grid min-h-44 items-center gap-x-12 py-8 hover:bg-[var(--clr-dark-purple-1)]",
               compact ? "grid-cols-[auto_minmax(0,1fr)_auto] gap-y-2 px-12" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_auto] px-16",

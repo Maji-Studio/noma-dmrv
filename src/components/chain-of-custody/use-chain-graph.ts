@@ -18,6 +18,12 @@ import {
   sourceAllocationMass,
   type LineageMassTotals,
 } from "@/lib/chain-of-custody/lineage-mass-totals";
+import {
+  isStorageBinNodeId,
+  lineageBinPredicate,
+  rollbackBinRoutes,
+  rollForwardBinRoutes,
+} from "@/lib/chain-of-custody/bin-routes";
 import { resolveChainSources } from "@/lib/chain-of-custody/sources";
 import { isMissingValueCopy, MISSING_VALUE } from "@/lib/copy-utils";
 import { formatCalendarDate, formatDate, formatFacilityDay } from "@/lib/format-utils";
@@ -33,6 +39,7 @@ import {
   type EdgeMassBasis,
   type EdgeMassFooting,
 } from "./chain-edge-mass";
+import { buildBinEdges, buildBinNodes, flowKeysOf, mergeFlowKeys } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
 import { expandProductLineages } from "./expand-product-lineages";
 
@@ -53,30 +60,47 @@ export interface LineageDetailRow {
  * Flow chart's hover and selection and by the cross-surface focus (bar ⇄ map
  * ⇄ Flow). Returns null when no node is given (nothing focused → everything
  * full strength).
+ *
+ * A storage bin is shared by every record that filled or drew it, so the walk
+ * passes through a bin only along the record hops it entered with (the edges'
+ * `flowKeys`): one run's lineage lights its own intakes in a shared feedstock
+ * bin, not every intake in it. Focusing the bin itself lights all of them.
  */
 export function reachableNodeIds(
   nodeId: string | null,
   edges: Edge[]
 ): Set<string> | null {
   if (!nodeId) return null;
-  const downstream = new Map<string, string[]>();
-  const upstream = new Map<string, string[]>();
+  const downstream = new Map<string, Edge[]>();
+  const upstream = new Map<string, Edge[]>();
   for (const graphEdge of edges) {
-    downstream.set(graphEdge.source, [...(downstream.get(graphEdge.source) ?? []), graphEdge.target]);
-    upstream.set(graphEdge.target, [...(upstream.get(graphEdge.target) ?? []), graphEdge.source]);
+    downstream.set(graphEdge.source, [...(downstream.get(graphEdge.source) ?? []), graphEdge]);
+    upstream.set(graphEdge.target, [...(upstream.get(graphEdge.target) ?? []), graphEdge]);
   }
 
   const reachable = new Set<string>([nodeId]);
-  for (const adjacency of [upstream, downstream]) {
-    const seen = new Set<string>([nodeId]);
-    const queue = [nodeId];
+  const walks: Array<[Map<string, Edge[]>, (graphEdge: Edge) => string]> = [
+    [upstream, (graphEdge) => graphEdge.source],
+    [downstream, (graphEdge) => graphEdge.target],
+  ];
+  for (const [adjacency, nextOf] of walks) {
+    // Per node: "all" once walked without a restriction, else the flow keys walked so far.
+    const explored = new Map<string, "all" | Set<string>>([[nodeId, "all"]]);
+    const queue: Array<{ id: string; keys: ReadonlySet<string> | null }> = [{ id: nodeId, keys: null }];
     while (queue.length > 0) {
-      const current = queue.pop()!;
-      for (const next of adjacency.get(current) ?? []) {
-        if (seen.has(next)) continue;
-        seen.add(next);
+      const { id, keys } = queue.pop()!;
+      for (const graphEdge of adjacency.get(id) ?? []) {
+        const edgeKeys = flowKeysOf(graphEdge);
+        if (keys && edgeKeys && !edgeKeys.some((key) => keys.has(key))) continue;
+        const next = nextOf(graphEdge);
+        // Entering a bin carries this edge's hops; any other record forgets them.
+        const nextKeys = isStorageBinNodeId(next) && edgeKeys ? new Set(edgeKeys) : null;
+        const before = explored.get(next);
+        if (before === "all") continue;
+        if (nextKeys && before && [...nextKeys].every((key) => before.has(key))) continue;
+        explored.set(next, nextKeys ? new Set([...(before ?? []), ...nextKeys]) : "all");
         reachable.add(next);
-        queue.push(next);
+        queue.push({ id: next, keys: nextKeys });
       }
     }
   }
@@ -318,6 +342,7 @@ export function buildLineageNodes(
     });
   }
 
+  nodes.push(...buildBinNodes(data.bins, rollbackBinRoutes(data), totals, "applied"));
   return nodes;
 }
 
@@ -361,10 +386,15 @@ function edge(
  * records what it drew from a feedstock bin; which intakes that wood came from
  * follows from the bin's draw order, so the intake links are inferred.
  */
-function buildSourceEdges(source: ChainSourceLineage): Edge[] {
+function buildSourceEdges(
+  source: ChainSourceLineage,
+  hasBin: ReturnType<typeof lineageBinPredicate>,
+): Edge[] {
   const edges: Edge[] = [];
   const productionRun = source.productionRun;
   for (const feedstock of source.feedstocks) {
+    // Through its feedstock bin, the intake's link is drawn by the bin edges.
+    if (hasBin(feedstock.storageBinId)) continue;
     edges.push(
       edge(`feedstock:${feedstock.id}`, productionRunNodeId(productionRun.id), {
         mass: { value: feedstock.wetMassUsedKg, unit: "kg" },
@@ -393,10 +423,11 @@ function buildSourceEdges(source: ChainSourceLineage): Edge[] {
 function buildLineageEdges(data: ChainOfCustodyData, totals: LineageMassTotals): Edge[] {
   const edges: Edge[] = [];
   const sources = resolveChainSources(data);
+  const hasBin = lineageBinPredicate(data);
 
   for (const source of sources) {
-    edges.push(...buildSourceEdges(source));
-    if (data.biocharProduct) {
+    edges.push(...buildSourceEdges(source, hasBin));
+    if (data.biocharProduct && !hasBin(source.sourceBinId)) {
       edges.push(massFlowEdge(
         productionRunNodeId(source.productionRun.id),
         productNodeId(data.biocharProduct.id),
@@ -407,7 +438,7 @@ function buildLineageEdges(data: ChainOfCustodyData, totals: LineageMassTotals):
   if (data.order) {
     edges.push(edge(`order:${data.order.id}`, deliveryNodeId(data.delivery.id)));
   }
-  if (data.biocharProduct) {
+  if (data.biocharProduct && !hasBin(data.delivery.sourceBinId)) {
     edges.push(massFlowEdge(
       productNodeId(data.biocharProduct.id),
       deliveryNodeId(data.delivery.id),
@@ -419,6 +450,7 @@ function buildLineageEdges(data: ChainOfCustodyData, totals: LineageMassTotals):
     applicationNodeId(data.application.id),
     totals,
   ));
+  edges.push(...buildBinEdges(rollbackBinRoutes(data), totals));
   return edges;
 }
 
@@ -458,10 +490,11 @@ export function buildRollForwardGraph(
   edges: Edge[];
 } {
   const { source } = rollForward;
+  const hasBin = lineageBinPredicate(rollForward);
   const nodes = buildSourceNodes([source]);
-  const edges = buildSourceEdges(source);
+  const edges = buildSourceEdges(source, hasBin);
   const runNodeId = productionRunNodeId(source.productionRun.id);
-  for (const { product, deliveries } of rollForward.products) {
+  for (const { product, deliveries, sourceBinId } of rollForward.products) {
     const productId = productNodeId(product.id);
     nodes.push({
       id: productId,
@@ -473,12 +506,17 @@ export function buildRollForwardGraph(
       date: formatDateOrNull(product.productionDate),
       details: [],
     });
-    edges.push(massFlowEdge(runNodeId, productId, totals, "recorded"));
+    if (!hasBin(sourceBinId)) edges.push(massFlowEdge(runNodeId, productId, totals, "recorded"));
     for (const shipped of deliveries) {
       nodes.push(buildDeliveryNode(shipped.delivery, timeZone));
-      edges.push(massFlowEdge(productId, deliveryNodeId(shipped.delivery.id), totals, "recorded"));
+      if (!hasBin(shipped.delivery.sourceBinId)) {
+        edges.push(massFlowEdge(productId, deliveryNodeId(shipped.delivery.id), totals, "recorded"));
+      }
     }
   }
+  const routes = rollForwardBinRoutes(rollForward);
+  nodes.push(...buildBinNodes(rollForward.bins, routes, totals, "recorded"));
+  edges.push(...buildBinEdges(routes, totals));
   return { nodes, edges };
 }
 
@@ -608,7 +646,8 @@ function buildMergedChainGraph(
   // product sum on its delivery edge. They never sum into a rollback edge.
   for (const rollForward of rollForwards) {
     for (const rollForwardEdge of buildRollForwardGraph(rollForward, options.timeZone, forwardTotals).edges) {
-      if (!edgeById.has(rollForwardEdge.id)) edgeById.set(rollForwardEdge.id, rollForwardEdge);
+      const existing = edgeById.get(rollForwardEdge.id);
+      edgeById.set(rollForwardEdge.id, existing ? mergeFlowKeys(existing, rollForwardEdge) : rollForwardEdge);
     }
   }
 

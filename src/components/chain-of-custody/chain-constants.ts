@@ -1,10 +1,12 @@
 import type { Icon } from "@phosphor-icons/react";
+import type { RecordKind } from "@/lib/record-links";
 import {
   CubeIcon,
   FactoryIcon,
   FlaskIcon,
   LeafIcon,
   MapPinIcon,
+  PackageIcon,
   ShoppingCartIcon,
   TruckIcon,
 } from "@phosphor-icons/react/dist/ssr";
@@ -74,7 +76,23 @@ export type LineageNodeKind =
   | "biocharProduct"
   | "productionRun"
   | "reactor"
-  | "feedstock";
+  | "feedstock"
+  | "feedstockBin"
+  | "biocharBin"
+  | "productBin";
+
+/**
+ * Storage bins are one record type (`ChainStorageBinLineage`, with its bin
+ * type) but three kinds on the chart: the bin type fixes where material
+ * passes through it (intakes into feedstock bins, run output into biochar
+ * bins, products into product bins), so each type gets its own column.
+ */
+export const STORAGE_BIN_KINDS: ReadonlySet<LineageNodeKind> = new Set(["feedstockBin", "biocharBin", "productBin"]);
+
+/** The record link a kind opens: every bin kind is a storage bin record. */
+export function recordKindOf(kind: LineageNodeKind): RecordKind {
+  return STORAGE_BIN_KINDS.has(kind) ? "storageBin" : (kind as Exclude<LineageNodeKind, "feedstockBin" | "biocharBin" | "productBin">);
+}
 
 export interface LineageNodeStyle {
   label: string;
@@ -141,17 +159,43 @@ export const LINEAGE_NODE_STYLES: Record<LineageNodeKind, LineageNodeStyle> = {
     accent: "var(--acc-prod)",
     accentInk: "var(--acc-prod-ink)",
   },
+  // Bins are infrastructure, like the reactor; the icon is the Storage bins nav icon.
+  feedstockBin: {
+    plural: "feedstock bins",
+    label: "Feedstock bin",
+    icon: PackageIcon,
+    accent: "var(--acc-infra)",
+    accentInk: "var(--acc-infra-ink)",
+  },
+  biocharBin: {
+    plural: "biochar bins",
+    label: "Biochar bin",
+    icon: PackageIcon,
+    accent: "var(--acc-infra)",
+    accentInk: "var(--acc-infra-ink)",
+  },
+  productBin: {
+    plural: "product bins",
+    label: "Product bin",
+    icon: PackageIcon,
+    accent: "var(--acc-infra)",
+    accentInk: "var(--acc-infra-ink)",
+  },
 };
 
 /**
  * Flow chart columns, in chain order. The reactor is equipment, not a mass
  * step, so it sits above the runs it served instead of in the flow's path.
+ * Each bin column sits between the records that fill and draw it.
  */
 export const FLOW_COLUMNS: readonly LineageNodeKind[] = [
   "feedstock",
+  "feedstockBin",
   "reactor",
   "productionRun",
+  "biocharBin",
   "biocharProduct",
+  "productBin",
   "order",
   "delivery",
   "application",

@@ -33,6 +33,7 @@ import { useEffect, useState } from "react";
 import { ChainFlowGraph } from "./chain-flow-graph";
 import type { ChainNodeData } from "./chain-node";
 import { ChainNodeSheet, type ChainNodeSheetNode } from "./chain-node-sheet";
+import { collapseStorageBins } from "./chain-graph-bins";
 import { ApplicationTraceMap, TraceMap } from "./map";
 import { type RunPickerOption } from "./run-picker";
 import { BatchSankey, SankeyEmpty } from "./sankey";
@@ -328,6 +329,11 @@ export function TraceabilityPage() {
     }
   );
 
+  // The maps keep their record-to-record chains: bins are a Flow column, so
+  // the maps read the graph with every bin hop drawn direct again.
+  const mapGraph = collapseStorageBins(nodes, edges);
+  const batchMapGraph = collapseStorageBins(batchNodes, batchEdges);
+
   // The Flow focus: the selected record's reachable sub-chain, computed from
   // the active graph's edges. (Split lights the map walk's step instead.)
   const activeEdges = anchor === "batch" ? batchEdges : edges;
@@ -478,8 +484,8 @@ export function TraceabilityPage() {
           key={detailSourceKey}
           applicationId={selectedApplicationId}
           chainData={chainData}
-          nodes={nodes}
-          edges={edges}
+          nodes={mapGraph.nodes}
+          edges={mapGraph.edges}
         />
       );
     }
@@ -498,8 +504,8 @@ export function TraceabilityPage() {
         key={detailSourceKey}
         applicationId={selectedApplicationId}
         chainData={chainData}
-        nodes={nodes}
-        edges={edges}
+        nodes={mapGraph.nodes}
+        edges={mapGraph.edges}
         renderFlow={(stepNodeIds, pick) => (
           <ChainFlowGraph
             nodes={nodes}
@@ -587,8 +593,8 @@ export function TraceabilityPage() {
           key={detailSourceKey}
           batchId={selectedBatchId}
           runId={selectedRunId}
-          nodes={batchNodes}
-          edges={batchEdges}
+          nodes={batchMapGraph.nodes}
+          edges={batchMapGraph.edges}
           lineages={batchLineages ?? []}
           onTrace={drillDownToApplication}
         />

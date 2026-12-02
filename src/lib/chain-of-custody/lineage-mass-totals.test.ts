@@ -46,7 +46,7 @@ function expectAllocatedTotals(
 
 describe("buildRollbackMassTotals", () => {
   it("has no totals without lineages", () => {
-    expect(buildRollbackMassTotals([])).toEqual({ nodes: new Map(), edges: new Map() });
+    expect(buildRollbackMassTotals([])).toEqual({ nodes: new Map(), edges: new Map(), binEdges: new Map(), binFlows: new Map() });
   });
 
   it("returns wet/dry kg per run, product, application and flow edge", () => {

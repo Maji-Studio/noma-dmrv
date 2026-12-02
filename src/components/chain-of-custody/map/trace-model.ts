@@ -13,7 +13,7 @@ import type {
 } from "@/data-access/chain-of-custody-geo";
 import type { GeoPoint } from "@/lib/geo/types";
 import { recordHref } from "@/lib/record-links";
-import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "../chain-constants";
+import { LINEAGE_NODE_STYLES, recordKindOf, type LineageNodeKind } from "../chain-constants";
 import type { ChainNodeData } from "../chain-node";
 import { reachableNodeIds, type LineageDetailRow } from "../use-chain-graph";
 import { legAnchorNodeId, resolveLegEndpoints, type PlottableLeg } from "./viewer-utils";
@@ -156,7 +156,7 @@ export function buildTraceModel(
       date: data.date,
       status: data.status ?? null,
       details: data.details,
-      href: recordHref(data.kind, entityIdOf(node.id), { facilityId: geo.facility.id }),
+      href: recordHref(recordKindOf(data.kind), entityIdOf(node.id), { facilityId: geo.facility.id }),
       drillable: data.drillable === true,
       icon: data.icon,
       accent: data.accent,

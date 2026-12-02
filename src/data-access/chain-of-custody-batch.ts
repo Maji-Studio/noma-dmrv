@@ -34,6 +34,7 @@ import {
   projectRunRollForwards,
   type ChainRunRollForward,
 } from "./chain-of-custody-roll-forward";
+import { applyBinFactsToChain } from "./chain-of-custody-bins";
 import { loadCreditBatchRollups } from "./credit-batch-accounting";
 import { requireOrgScope } from "./utils";
 import {
@@ -78,7 +79,7 @@ interface ResolvedBatchScope {
 async function resolveBatchScope(
   ctx: OrgContext,
   creditBatchId: string,
-  options: { removalId?: string } = {},
+  options: { removalId?: string; includeStorageBins?: boolean } = {},
 ): Promise<ResolvedBatchScope> {
   requireOrgScope(ctx);
   const [batch] = await db
@@ -104,6 +105,7 @@ async function resolveBatchScope(
   const accounting = (
     await loadCreditBatchRollups(ctx, [creditBatchId], {
       includeRunForwards: true,
+      includeStorageBins: options.includeStorageBins,
       removalId: options.removalId,
     })
   )[creditBatchId];
@@ -112,13 +114,17 @@ async function resolveBatchScope(
   }
   const facts = accounting.lineageFacts;
   const runById = new Map(facts.runs.map((run) => [run.id, run]));
-  const lineages = facts.applications.map((application) => ({
-    applicationId: application.id,
-    chain: projectChainOfCustodyFromBatchFacts(
+  const binFacts = facts.binFacts;
+  const lineages = facts.applications.map((application) => {
+    const chain = projectChainOfCustodyFromBatchFacts(
       application,
       runById.get(application.biocharProduct.linkedProductionRunId),
-    ),
-  }));
+    );
+    return {
+      applicationId: application.id,
+      chain: binFacts ? applyBinFactsToChain(chain, binFacts) : chain,
+    };
+  });
   const applicationIds = facts.applicationIds;
   const rollForwards = projectRunRollForwards(facts);
   return { batch, applicationIds, lineages, rollForwards };
@@ -147,7 +153,7 @@ export async function getCreditBatchChainData(
   const { batch, lineages, rollForwards } = await resolveBatchScope(
     ctx,
     creditBatchId,
-    options,
+    { ...options, includeStorageBins: true },
   );
 
   const warnings = mergeLineageWarnings(lineages);
