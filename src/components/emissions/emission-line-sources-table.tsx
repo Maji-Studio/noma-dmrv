@@ -17,7 +17,7 @@ import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
-import { hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
 import { LateEntryStatus } from "./late-entry-status";
@@ -94,7 +94,7 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
       {model.showTotal && (
         <div role="row" className={cn(TABLE_ROW, "[border-top:var(--hair-2)]")}>
           <span role="rowheader" className={cn(CELL_Y, NAME_INSET, "col-start-1 row-start-1 body-small font-medium md:col-start-3 md:pl-0 md:text-right")}>Total</span>
-          <span role="cell" className={cn(AMOUNT_CELL, model.totalMissing ? "text-[var(--color-text-tertiary)]" : !line.total && isCalculatedByRegistry(line.records) ? QUIET_REASON : "font-medium")}>{model.totalText}</span>
+          <span role="cell" className={cn(AMOUNT_CELL, model.totalMissing ? "text-[var(--color-text-tertiary)]" : !line.total && isCalculatedByRegistry(line.records) ? QUIET_REASON : "font-medium")}>{model.totalText && <AmountText text={model.totalText} />}</span>
         </div>
       )}
     </div>
@@ -103,7 +103,7 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
 
 /** "480 t·km · 111.8 kg CO₂e": on phones the CO₂e part drops under the figure, as in the collapsed row; wide screens keep one line. */
 function AmountText({ text }: { text: string }) {
-  const [figure, co2e] = text.split(" · ");
+  const { figure, co2e } = splitCo2ePreview(text);
   if (!co2e) return <span>{text}</span>;
   return (
     <span>
@@ -122,6 +122,8 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
       <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} />
+      {/* What the figure is of, under the figure it explains, as an entry shows its detail. */}
+      {note?.inline && <span className="body-caption text-[var(--color-text-tertiary)]">{note.inline}</span>}
     </span>
   );
   return (
@@ -129,13 +131,8 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
       <span role="cell" className={SOURCE_CELL}>
         <span className="flex flex-wrap items-center gap-x-4">
           <RecordsSourceLink records={records} scope={scope} className="self-start" />
-          {note && !note.inline && <ExplanationInfo title={line.displayName} hint={note.hint} />}
+          {note && <ExplanationInfo title={line.displayName} hint={note.hint} />}
         </span>
-        {note?.inline && (
-          <span className="body-caption text-[var(--color-text-tertiary)]">
-            {note.inline} <ExplanationInfo title={line.displayName} hint={note.hint} />
-          </span>
-        )}
         <span className="body-small text-[var(--color-text-secondary)] md:hidden">{RECORDS_DATE}</span>
       </span>
       <span role="cell" className={DATE_CELL}>{RECORDS_DATE}</span>

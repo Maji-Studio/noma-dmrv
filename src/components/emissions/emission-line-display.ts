@@ -72,7 +72,16 @@ export function displayUnit(unit: string | null | undefined): string {
 export function withCo2ePreview(line: Pick<EmissionLine, "co2eFactor" | "contract">, figure: EmissionFigure): string {
   const text = formatFigure(figure);
   const kg = co2ePreviewKg(line, figure);
-  return kg === null ? text : `${text} · ${formatCo2ePreview(kg)}`;
+  return kg === null ? text : `${text}${CO2E_SEPARATOR}${formatCo2ePreview(kg)}`;
+}
+
+/** Between a figure and its CO₂e preview; the one place the pair is joined and split. */
+export const CO2E_SEPARATOR = " · ";
+
+/** The two parts of a text `withCo2ePreview` made: the figure, and the CO₂e preview (null when there is none). */
+export function splitCo2ePreview(text: string): { figure: string; co2e: string | null } {
+  const at = text.indexOf(CO2E_SEPARATOR);
+  return at === -1 ? { figure: text, co2e: null } : { figure: text.slice(0, at), co2e: text.slice(at + CO2E_SEPARATOR.length) };
 }
 
 /** Whether any line on the page shows a preview, so the page explains it once. */
@@ -114,7 +123,7 @@ export interface RecordsMassNote {
 }
 
 const SAFETY_MARGIN_HINT = "The row counts the dry biochar applied so far. The margin is taken per tonne a Removal claims, so biochar not applied yet needs none.";
-const DELIVERY_TRANSPORT_HINT = "The row shows this credit batch's share of the delivered load. The whole delivery counts once, with the first Removal that uses it. Later Removals send none of it again.";
+const DELIVERY_TRANSPORT_HINT = "The row shows this credit batch's share of the delivered load. The whole delivery counts once, with the first Removal that uses it.";
 
 /** What the records row of the two applied-share lines tells beside its figure (#1724), or null for any other line. */
 export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: Pick<LineRecords, "figure" | "producedDryMass">): RecordsMassNote | null {

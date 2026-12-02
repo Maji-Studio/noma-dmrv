@@ -13,6 +13,8 @@ import {
   lineCounts,
   lineTotalText,
   withCo2ePreview,
+  CO2E_SEPARATOR,
+  splitCo2ePreview,
   co2ePreviewKg,
   countingValueEntryCount,
   draftCo2eText,
@@ -307,6 +309,16 @@ describe("time-based lines", () => {
   });
 });
 
+describe("CO2E_SEPARATOR", () => {
+  it("is what withCo2ePreview joins with and splitCo2ePreview splits on", () => {
+    const line = makeLine({ co2eFactor: { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" } } as never);
+    const text = withCo2ePreview(line, { magnitude: "9", unit: "L" });
+    expect(text).toContain(CO2E_SEPARATOR);
+    expect(splitCo2ePreview(text)).toEqual({ figure: "9 L", co2e: "24.3 kg CO₂e" });
+    expect(splitCo2ePreview("9 L")).toEqual({ figure: "9 L", co2e: null });
+  });
+});
+
 describe("CO₂e preview on every line with a fixed factor", () => {
   const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
   const tonneKm = { magnitude: "0.27206", unit: "kgCO2e / kilometer / metric_ton", kgPerInputUnit: 0.27206, inputUnit: "km * tonne", inputKind: "mass_distance" as const };
@@ -365,7 +377,7 @@ describe("recordsMassNote", () => {
     expect(note?.inline).toBeNull();
     expect(note?.hint).toContain("first Removal that uses it");
     expect(note?.hint).toContain("this credit batch's share of the delivered load");
-    expect(note?.hint).toContain("send none of it again");
+    expect(note?.hint).not.toContain("Later Removals");
   });
 
   it("says nothing on other lines", () => {

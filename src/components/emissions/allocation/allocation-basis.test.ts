@@ -29,4 +29,11 @@ describe("basisSentence", () => {
     // On the page's own Removal the code is the sheet title, so it is left out.
     expect(basisSentence(draft, removal.owner, removal.owner)).toBe("Would be sent");
   });
+
+  it("says a Removal sent the whole delivery, in the form a manual entry uses", () => {
+    const sent = structuredClone(byId("dl-1"));
+    sent.removalParts = [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "claim", label: "RM-26-001", kg: null }] }];
+    expect(basisSentence(sent, removal.owner)).toBe("Sent with RM-26-001, whole delivery");
+    expect(basisSentence(sent, removal.owner, removal.owner)).toBe("Sent the whole delivery");
+  });
 });

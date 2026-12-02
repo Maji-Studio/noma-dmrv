@@ -21,7 +21,7 @@ export function basisSentence(record: AllocationRecord, owner: Owner, pageOwner?
       case "wouldClaim":
         return owner.surface === "removal" ? [wouldBeSent(owner, pageOwner)] : [];
       case "claim":
-        if (record.group === "deliveryTransport") return [`${owner.label} sends the whole delivery`];
+        if (record.group === "deliveryTransport") return [pageOwner && owner.key === pageOwner.key ? "Sent the whole delivery" : `Sent with ${owner.label}, whole delivery`];
         return [record.group === "manual" ? (pageOwner && owner.key === pageOwner.key ? "Sent" : `Sent with ${owner.label}`) : "Claims the production of its batch"];
       case "notYet":
         if (record.group === "feedstockTransport") return ["No completed run has drawn from it"];

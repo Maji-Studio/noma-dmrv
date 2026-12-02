@@ -144,6 +144,9 @@ function Row({ row, loading, onFix }: { row: ComponentRow; loading: boolean; onF
             {row.figure.text}
           </span>
         )}
+        {row.figure?.note && (
+          <span className="block body-caption text-[var(--color-text-tertiary)]">{row.figure.note}</span>
+        )}
       </div>
       {(row.source || row.fileCount > 0) && (
         <span className="col-span-2 flex flex-wrap items-center gap-x-8 gap-y-2 body-small text-[var(--color-text-secondary)] md:col-span-1">
