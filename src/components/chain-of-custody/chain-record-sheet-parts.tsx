@@ -40,7 +40,7 @@ export const STOCK_UNREADABLE = "Could not be read";
 const UNCARBONIZED_DRY_LABEL = "Dry mass";
 const INFERRED_TITLE = "Worked out from the bin";
 const INFERRED_HINT =
-  "Which intakes a run drew follows from the feedstock bin's draw order, so these links are worked out, not recorded.";
+  "The feedstock bin's draw method decides how much each intake gave the run, so these links are worked out, not recorded.";
 
 function figureClass(value: string) {
   return isMissingValueCopy(value) || value === STOCK_UNREADABLE
@@ -59,8 +59,19 @@ function FigureCell({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** A lone figure whose label already names its wet basis ("Wet drawn into runs") needs no "Wet" cell label. */
+const NAMES_WET = /\bwet\b/i;
+
 /** The record's lead figure: wet, then dry, as the KPI cards show a pair. */
 export function KeyFigureBlock({ figure }: { figure: KeyFigure }) {
+  if (figure.dry == null && NAMES_WET.test(figure.label)) {
+    return (
+      <div className="flex flex-col gap-8">
+        <p className="body-small text-[var(--color-text-secondary)]">{figure.label}</p>
+        <p className={cn("m-0 whitespace-nowrap", figureClass(figure.wet))}>{figure.wet}</p>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-8">
       <p className="body-small text-[var(--color-text-secondary)]">{figure.label}</p>

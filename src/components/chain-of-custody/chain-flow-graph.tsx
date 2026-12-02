@@ -270,7 +270,7 @@ export function ChainFlowGraph({
               strokeDasharray={FLOW_INFERRED_DASHARRAY}
             />
           </svg>
-          Inferred from the feedstock bin&apos;s draw order
+          Worked out from the feedstock bin&apos;s draw method
         </p>
       ) : null}
 

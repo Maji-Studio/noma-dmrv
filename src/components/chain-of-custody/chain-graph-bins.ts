@@ -18,6 +18,8 @@ import {
 import { flowEdgeId, type LineageMassTotals } from "@/lib/chain-of-custody/lineage-mass-totals";
 
 import { formatWetDryMass } from "@/lib/mass-moisture";
+// The Storage bins sheet's own words for the same setting.
+import { FEEDSTOCK_STOCK_MODE_LABELS, OUTPUT_STOCK_MODE_LABELS } from "@/schemas/storage-locations";
 import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import { dryLabel, formatKg, laneKg, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
@@ -30,14 +32,6 @@ export const BIN_KIND_BY_TYPE: Record<ChainStorageBinType, LineageNodeKind> = {
   product_bin: "productBin",
 };
 
-const FEEDSTOCK_DRAW_METHOD: Record<ChainStorageBinLineage["stockMode"], string> = {
-  split: "In order",
-  mix: "Mass weighted",
-};
-const OUTPUT_STOCK_MODE: Record<ChainStorageBinLineage["stockMode"], string> = {
-  split: "Split bin",
-  mix: "Mix bin",
-};
 const ARCHIVED_STATUS = "Archived";
 
 /**
@@ -85,7 +79,8 @@ export const BIN_STOCK_ROW_LABEL = "Stock now";
  */
 function flowValue(side: BinFlowSide, wetOnly: boolean): string | null {
   if (!side.known) return null;
-  if (wetOnly) return laneKg(side.wet);
+  // The feedstock lane is wet only; the row names its basis as the rest of the sheet does.
+  if (wetOnly) return wetLabel(side.wet);
   // Applied shares out of a biochar bin carry dry biochar only.
   if (side.wet == null) return dryLabel(side.dry);
   if (side.dry == null) return wetLabel(side.wet);
@@ -122,7 +117,7 @@ function binDetails(bin: ChainStorageBinLineage): LineageDetailRow[] {
   // A biochar bin's contents are its kind (and its Uncarbonized tag), said in
   // the sheet's header; feedstock and product bins name what they hold.
   if (bin.binType !== "biochar_bin") push("Holds", bin.holds);
-  push(feedstock ? "Draw method" : "Stock mode", (feedstock ? FEEDSTOCK_DRAW_METHOD : OUTPUT_STOCK_MODE)[bin.stockMode]);
+  push(feedstock ? "Draw method" : "Stock mode", (feedstock ? FEEDSTOCK_STOCK_MODE_LABELS : OUTPUT_STOCK_MODE_LABELS)[bin.stockMode]);
   push(
     BIN_STOCK_ROW_LABEL,
     feedstock

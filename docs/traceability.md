@@ -238,7 +238,8 @@ fit controls. Geometry, columns and the group threshold live in
   share still shows. Sums are strict: an edge whose contributions include an
   unknown figure reads unknown on that side, never the known part as a total.
   Bins add records and edges only: record totals, the Sankey and Removal
-  figures are unchanged. A feedstock-lane edge is wet only and an
+  figures are unchanged. Archiving or restoring a bin drops cached traces
+  (`chainOfCustodyKeys.all`), so its Archived tag is current. A feedstock-lane edge is wet only and an
   applied share out of a biochar bin dry only (`wetOnly` / `dryOnly` on the
   edge), and a merged edge keeps the rule when every member has it, so a
   grouped intakes link reads "6,000 kg", never a missing dry figure.
@@ -269,8 +270,12 @@ fit controls. Geometry, columns and the group threshold live in
   the group expands the column; its header then offers "Collapse". Every
   record stays reachable.
 - **Edges** are cubic beziers between column edges. Feedstock → run links are
-  dashed: a run records what it drew from a bin, and which intakes that came
-  from follows from the bin's draw order (legend bottom right). The reactor's
+  dashed: a run records what it drew from a bin, and how much of it each
+  intake gave follows from the bin's draw method, in order or mass weighted
+  (legend bottom right, "Worked out from the feedstock bin's draw method",
+  and the sheet's (i) say so). A bin's "Draw method" or "Stock mode" row
+  uses the Storage bins sheet's own labels, and a feedstock bin's flow rows
+  name their wet basis. The reactor's
   equipment link is a quieter solid line.
 - **Focus** is cross-surface (bar ⇄ map ⇄ Flow selection *and* Flow hover).
   `reachableNodeIds` walks the focused record's ancestors and descendants
@@ -331,7 +336,8 @@ fit controls. Geometry, columns and the group threshold live in
   (a bin's name, its code under it), the date. Body: the key figure first,
   wet then dry (the first wet and dry pair in the record's rows; an intake's
   wet drawn into runs, summed over every run on the graph that drew it
-  (`intakeWetDrawnKg`), never one run's share; an order's wet quantity); for
+  (`intakeWetDrawnKg`), never one run's share, its label naming the wet
+  basis so the figure has no second "Wet" over it; an order's wet quantity); for
   a bin "Stock now": a feedstock bin's wet kg; an output bin's "Wet,
   estimated" in whole kg and its dry biochar ("Dry mass" in an Uncarbonized
   bin, whose material is never biochar), in the Storage bins sheet's words,
@@ -470,6 +476,9 @@ See [docs/testing.md](testing.md) for fixtures and E2E conventions. Suites:
   `chain-graph-bins.test.ts` (bin records, walk, map rows), `flow-waypoint-layout.test.ts`
   (waypoints, chips clear of marks and labels with several bins in one gap),
   `chain-record-links.test.ts` (the sheet's Came from / Went to and key figure),
+  `chain-record-sheet.test.tsx` (the rendered sheet: small draws, stock now),
+  `chain-flow-controls.test.tsx` (Fit frames records only),
+  `traceability-page-split.test.tsx` (a Split sheet row moves the walk),
   `sankey/product-bins.test.ts` (In storage rows name the product bin)
 - `src/components/chain-of-custody/use-credit-batch-card-selection.test.ts`
 - `src/components/chain-of-custody/map/viewer-utils.test.ts`,

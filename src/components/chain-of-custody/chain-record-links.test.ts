@@ -94,7 +94,7 @@ describe("the record sheet's key figure and details", () => {
   it("leaves a bin's code, stock and flow rows to their own places", () => {
     const bin = dataOf(merged.nodes, BIN_NODE.biochar);
     // A biochar bin's contents are its kind, said in the header: no Holds row.
-    expect(detailRows(bin, null)).toEqual([{ label: "Stock mode", value: "Mix bin" }]);
+    expect(detailRows(bin, null)).toEqual([{ label: "Stock mode", value: "Mix: one blended pile" }]);
   });
 
   it("states a run's feedstock basis, wet drawn first, and says each fact once", () => {

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { binLineage, BIN_NODE } from "@/lib/chain-of-custody/bin-test-fixtures";
 import { ChainRecordSheet } from "./chain-record-sheet";
-import { StockNowBlock } from "./chain-record-sheet-parts";
+import { KeyFigureBlock, StockNowBlock } from "./chain-record-sheet-parts";
 import { useChainGraph } from "./use-chain-graph";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -76,4 +76,11 @@ describe("a bin's stock now", () => {
     const { container } = render(<StockNowBlock bin={{ ...OUTPUT_BIN, currentDryMassKg: null }} />);
     expect(container.textContent).toContain("Could not be read");
   });
+});
+
+it("says wet once when the key figure's label already names it", () => {
+  const { container } = render(
+    <KeyFigureBlock figure={{ label: "Wet drawn into runs", wet: "0.4 kg", dry: null, rowIndex: 0, mass: null }} />,
+  );
+  expect(container.textContent).toBe("Wet drawn into runs0.4 kg");
 });

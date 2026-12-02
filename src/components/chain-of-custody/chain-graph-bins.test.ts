@@ -67,7 +67,7 @@ describe("storage bins on the Flow graph", () => {
     expect(biochar).toMatchObject({ label: "Biochar bin", code: "Curing pad", shortCode: "Curing pad", href: "/storage-bins?bin=bb-1" });
     expect(biochar.details).toEqual([
       { label: "Code", value: "BB-1" },
-      { label: "Stock mode", value: "Mix bin" },
+      { label: "Stock mode", value: "Mix: one blended pile" },
       { label: "Stock now", value: "Wet: 1,234 kg · Dry: 1,000 kg" },
       { label: "Run output put in", value: "Wet: 1,800 kg · Dry: 1,600 kg" },
       { label: "Applied from this bin", value: "Dry: 150 kg" },
@@ -77,7 +77,7 @@ describe("storage bins on the Flow graph", () => {
       { label: "Holds", value: "Maize cobs" },
       { label: "Draw method", value: "Mass weighted" },
       { label: "Stock now", value: "1,234 kg" },
-      { label: "Drawn by these runs", value: "5,000 kg" },
+      { label: "Drawn by these runs", value: "Wet: 5,000 kg" },
     ]);
   });
 
