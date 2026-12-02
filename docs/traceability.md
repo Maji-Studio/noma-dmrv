@@ -330,7 +330,8 @@ fit controls. Geometry, columns and the group threshold live in
   through `chain-edge-mass.ts` (`formatKg`, `formatMovedMass`, `wetLabel`,
   `dryLabel`, `laneKg`), all on `formatVisibleMassKg`: the first precision
   that keeps a positive movement visible, so 0.04 kg wet and 0.03 kg dry
-  never read "0 kg". A bin's Stock now is a balance and keeps the Storage
+  never read "0 kg"; a dry-tonne chip below its hundredths reads "<0.01 t
+  dry". A bin's Stock now is a balance and keeps the Storage
   bins sheet's precision; the Sankey keeps its displayed-difference rounding
   so its steps add up.
 - **Framing**: every Flow node carries its own width and height, so the chart

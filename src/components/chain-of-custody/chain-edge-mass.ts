@@ -116,9 +116,15 @@ export function wetDryKgLabel(
   return wetKg != null || dryKg != null ? formatMovedMass({ wetKg, dryKg }) : null;
 }
 
+/** Hundredths of a tonne: the precision a dry-tonne chip reads at. */
+const DRY_TONNE_DECIMALS = 2;
+const SMALLEST_DRY_TONNES = 10 ** -DRY_TONNE_DECIMALS;
+
 function formatDryTons(value: number | null | undefined): string | null {
   if (value == null) return null;
-  return `${value.toFixed(2)} t dry`;
+  // A positive movement below the chip's precision never reads "0.00 t dry".
+  if (value > 0 && value < SMALLEST_DRY_TONNES / 2) return `<${SMALLEST_DRY_TONNES} t dry`;
+  return `${value.toFixed(DRY_TONNE_DECIMALS)} t dry`;
 }
 
 export function massLabel(mass: EdgeMass | null): string | null {
