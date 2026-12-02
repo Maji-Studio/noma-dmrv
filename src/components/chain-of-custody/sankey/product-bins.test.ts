@@ -19,15 +19,23 @@ describe("productBinNames", () => {
   });
 });
 
-/** Lineage n with 300 kg dry allocated to its product and 90 kg applied: the rest is in storage. */
-function withStock(n: 1 | 2) {
+/**
+ * Lineage n as the batch projection builds it for an application with no
+ * saved source allocation (`sourceLineageFromRunFact(run, null)`): the
+ * product's own mass (500 kg at 10% moisture, 450 kg dry) stands for the
+ * product column, so what is not applied yet is in storage.
+ */
+function withoutAllocation(n: 1 | 2) {
   const lineage = binLineage(n);
-  return { ...lineage, sources: lineage.sources!.map((source) => ({ ...source, allocatedDryMassKg: 300 })) };
+  return {
+    ...lineage,
+    sources: lineage.sources!.map((source) => ({ ...source, allocatedWetMassKg: null, allocatedDryMassKg: null })),
+  };
 }
 
 describe("the Sankey's In storage rows", () => {
   it("name the product bin after the blend, and leave the mass and other columns as they were", () => {
-    const lineages = [withStock(1), withStock(2)];
+    const lineages = [withoutAllocation(1), withoutAllocation(2)];
     const sankey = buildBatchSankey(lineages);
     const plain = buildWaterfall(sankey);
     const named = buildWaterfall(sankey, { productBins: productBinNames(lineages, []) });
@@ -40,5 +48,11 @@ describe("the Sankey's In storage rows", () => {
       model.items.map((item) => ({ ...item, records: item.records.map((record) => ({ ...record, binName: undefined })) }));
     expect(strip(named)).toEqual(strip(plain));
     expect(named.items.find((item) => item.key === "applied")!.records.every((record) => record.binName === undefined)).toBe(true);
+  });
+
+  it("never appear for applications with saved allocations: the product column is the applied share", () => {
+    const lineages = [binLineage(1), binLineage(2)];
+    const named = buildWaterfall(buildBatchSankey(lineages), { productBins: productBinNames(lineages, []) });
+    expect(named.items.some((item) => item.key === "in_storage")).toBe(false);
   });
 });

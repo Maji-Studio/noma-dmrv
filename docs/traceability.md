@@ -111,7 +111,16 @@ inside batch context, with a "Batch roll-up" button back.
     default), one line each, the whole row a link to the record. An "In
     storage" row names the product's bin after its blend ("Compost blend ·
     BCF"; on a phone after the code), from `productBinNames`
-    (`sankey/product-bins.ts`); a name only, no figure changes. The run filter
+    (`sankey/product-bins.ts`); a name only, no figure changes. When the step
+    and its rows appear: a lineage whose source carries its saved application
+    allocation (every posted application: the batch read takes
+    `application_output_allocations`) counts its product as the applied share,
+    so its product column equals what was applied and it adds no In storage
+    step. Only a lineage with no saved source allocation
+    (`sourceLineageFromRunFact(run, null)`, `allocatedDryMassKg` null) counts
+    the product's own dry mass (`massKg` and its moisture), and what it holds
+    beyond the applied share is In storage. The bin name shows on that row
+    when the product's placement bin record loaded. The run filter
     narrows every figure; with nothing applied the view is an `EmptyState`. A
     Mass | CO₂e switch (`?measure=co2e`, `sankey/co2e-sankey.tsx`) redraws the
     stepped view in CO₂e: CO₂e stored, one step per Removal template group, the
