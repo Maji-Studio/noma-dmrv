@@ -22,7 +22,7 @@ import { formatWetDryMass } from "@/lib/mass-moisture";
 import { FEEDSTOCK_STOCK_MODE_LABELS, OUTPUT_STOCK_MODE_LABELS } from "@/schemas/storage-locations";
 import type { Edge, Node } from "@xyflow/react";
 import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
-import { dryLabel, formatKg, laneKg, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
+import { dryLabel, formatKg, wetDryKgLabel, wetLabel, type ChainEdgeBuildData, type EdgeMassBasis } from "./chain-edge-mass";
 import type { ChainNodeData } from "./chain-node";
 import type { LineageDetailRow, LineageGraphNode, RowMass } from "./use-chain-graph";
 

@@ -27,8 +27,7 @@ function smallDraw() {
   return { ...lineage, sources, feedstocks: sources[0]!.feedstocks };
 }
 
-function renderSheet(nodeId: string) {
-  const { nodes, edges } = useChainGraph(smallDraw(), { timeZone: UNKNOWN_FACILITY_TIMEZONE });
+function renderSheet(nodeId: string, { nodes, edges }: ReturnType<typeof useChainGraph>) {
   render(
     <ChainRecordSheet
       nodeId={nodeId}
@@ -44,7 +43,7 @@ function renderSheet(nodeId: string) {
 }
 
 it("keeps a 0.4 kg intake draw visible once its single link drops the repeated figure", () => {
-  const sheet = renderSheet(INTAKE);
+  const sheet = renderSheet(INTAKE, useChainGraph(smallDraw(), { timeZone: UNKNOWN_FACILITY_TIMEZONE }));
   // The key figure carries the movement...
   expect(sheet.textContent).toMatch(/0\.4\s*kg/);
   expect(sheet.textContent).not.toMatch(/(^|[^.\d])0\s*kg/);
@@ -54,7 +53,7 @@ it("keeps a 0.4 kg intake draw visible once its single link drops the repeated f
 });
 
 it("shows the bin's draw at the same precision", () => {
-  const sheet = renderSheet(BIN_NODE.feedstock);
+  const sheet = renderSheet(BIN_NODE.feedstock, useChainGraph(smallDraw(), { timeZone: UNKNOWN_FACILITY_TIMEZONE }));
   expect(sheet.textContent).toMatch(/0\.4\s*kg/);
 });
 
