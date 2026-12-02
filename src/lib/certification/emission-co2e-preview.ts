@@ -11,9 +11,6 @@ interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "
   removedFromTemplate?: boolean;
 }
 
-/** The balance model also uses this predicate when explaining a missing factor. */
-export const activityUsesUnappliedMass: (line: LineWithCo2eFactor) => boolean = () => false;
-
 /** Convert a records, entry, or total figure at the line's fixed factor. */
 export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure | null | undefined): number | null {
   return figure ? factorEmissionKg(figure, line.co2eFactor) : null;

@@ -25,6 +25,7 @@ import {
   recordsHref,
   recordsText,
   recordsFigureText,
+  recordsMassNote,
 } from "./emission-line-display";
 import fixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
 import { normalizeTemplateDefinition, resolveLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
@@ -341,5 +342,31 @@ describe("draftCo2eText", () => {
     const factor = { magnitude: "0.936", unit: "kgCO2e / kilometer / metric_ton", kgPerInputUnit: 0.936, inputUnit: "km * tonne", inputKind: "mass_distance" as const };
     const line = makeLine({ co2eFactor: factor, unit: "km * tonne", inputShape: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance", unit: "km * tonne" }] } as never);
     expect(draftCo2eText(line, { "mass_distance:mass": "2", "mass_distance:distance": "6900" })).toBe("12.9 kg CO₂e");
+  });
+});
+
+describe("recordsMassNote", () => {
+  const margin = makeLine({ contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" } });
+  const delivery = makeLine({ contract: { scope: "operating", automaticSource: "delivery-transport", entryPolicy: "additive", origin: "reviewed" } });
+  const kg = (magnitude: string) => ({ magnitude, unit: "kg" });
+
+  it("names the applied and the produced mass on the safety margin when they differ", () => {
+    const note = recordsMassNote(margin, { figure: kg("3000"), producedDryMass: kg("5000") });
+    expect(note?.inline).toBe("3,000 kg of 5,000 kg produced applied so far");
+    expect(note?.hint).toContain("per tonne of biochar a Removal claims");
+  });
+
+  it("adds no inline line when everything produced is applied", () => {
+    expect(recordsMassNote(margin, { figure: kg("5000"), producedDryMass: kg("5000") })?.inline).toBeNull();
+  });
+
+  it("explains on delivery transport that the whole delivery counts once", () => {
+    const note = recordsMassNote(delivery, { figure: { magnitude: "100", unit: "km * tonne" } });
+    expect(note?.inline).toBeNull();
+    expect(note?.hint).toContain("first Removal that uses it");
+  });
+
+  it("says nothing on other lines", () => {
+    expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
   });
 });

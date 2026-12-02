@@ -106,6 +106,30 @@ export function formatFigure(figure: EmissionFigure | null | undefined): string 
   return `${formatMagnitude(figure.magnitude)} ${displayUnit(figure.unit)}`.trim();
 }
 
+export interface RecordsMassNote {
+  /** One inline caption under the records link, or null when there is nothing to tell. */
+  inline: string | null;
+  /** The longer explanation behind the (i). */
+  hint: string;
+}
+
+const SAFETY_MARGIN_HINT = "The safety margin is taken per tonne of biochar a Removal claims, so biochar that is not applied yet needs none. This row counts the dry biochar mass applied so far, not the mass produced.";
+const DELIVERY_TRANSPORT_HINT = "The whole delivery counts once, with the first Removal that uses it. Later Removals for biochar from the same delivery send none of its transport again.";
+
+/** What the records row of the two applied-share lines tells beside its figure (#1724), or null for any other line. */
+export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: Pick<LineRecords, "figure" | "producedDryMass">): RecordsMassNote | null {
+  const source = line.contract?.automaticSource;
+  if (source === "delivery-transport") return { inline: null, hint: DELIVERY_TRANSPORT_HINT };
+  if (source !== "safety-margin") return null;
+  const applied = records.figure;
+  const produced = records.producedDryMass;
+  const differs = applied && produced && applied.unit === produced.unit && Number(applied.magnitude) !== Number(produced.magnitude);
+  return {
+    inline: differs ? `${formatFigure(applied)} of ${formatFigure(produced)} produced applied so far` : null,
+    hint: SAFETY_MARGIN_HINT,
+  };
+}
+
 /** Mass and distance units a mass-distance line takes, from its canonical unit. */
 export function massDistanceUnits(unit: string | null): { mass: string; distance: string } | null {
   if (!unit) return null;

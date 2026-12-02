@@ -164,6 +164,19 @@ describe("EmissionLineList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show all components" }));
     expect(onClear).toHaveBeenCalled();
   });
+  it("says which dry biochar mass the safety margin row counts, with the reason behind the (i)", () => {
+    renderList([
+      makeLine({
+        state: "filled",
+        contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+        records: { source: "applications", count: 1, figure: { magnitude: "3000", unit: "kg" }, producedDryMass: { magnitude: "5000", unit: "kg" } },
+        automaticFigure: { magnitude: "3000", unit: "kg" },
+        total: { magnitude: "3000", unit: "kg" },
+      } as never),
+    ], ["line-1"]);
+    expect(screen.getByText(/3,000 kg of 5,000 kg produced applied so far/)).toBeTruthy();
+  });
+
   it("expands as an accordion from the name button and the row header", () => {
     const line = makeLine();
     const actions = renderList([line]);

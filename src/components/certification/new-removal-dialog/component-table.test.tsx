@@ -211,6 +211,18 @@ describe("componentRows", () => {
       expect(row.state).toBe("included");
       expect(row.figure).toEqual({ text: "No legs recorded", quiet: true });
     });
+
+    it.each([
+      ["delivery-transport", "biochar-transport"],
+      ["feedstock-transport", "feedstock-transport"],
+    ])("a %s component whose trips an earlier Removal sent says so instead of 0 t·km", (automaticSource, inputId) => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource } })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: inputId, component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.state).toBe("included");
+      expect(row.figure).toEqual({ text: "Sent with an earlier Removal", quiet: true });
+    });
   });
 });
 

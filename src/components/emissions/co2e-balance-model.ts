@@ -9,7 +9,7 @@
  */
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
-import { activityUsesUnappliedMass, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { CO2E_PREVIEW_KG_FRACTION_DIGITS, CO2E_TONNES_MAX_FRACTION_DIGITS, formatCo2ePreview } from "@/lib/format-utils";
 import { countingValueEntryCount, type EmissionLine } from "./emission-line-display";
 
@@ -203,7 +203,7 @@ function componentsHave(count: number, { first = true }: { first?: boolean } = {
 function previewGap(line: EmissionLine): "missingReading" | "conversion" | "noPreview" {
   const { records } = line;
   if (records && !records.figure && (records.count > 0 || records.hasMissingReadings)) return "missingReading";
-  if (!activityUsesUnappliedMass(line) && (line.total || line.automaticFigure || countingValueEntryCount(line) > 0)) {
+  if (line.total || line.automaticFigure || countingValueEntryCount(line) > 0) {
     return "conversion";
   }
   return "noPreview";
@@ -248,12 +248,6 @@ export function balanceSentence(balance: Co2eBalance): string | null {
 
 /** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */
 export function notInPreviewReason(line: EmissionLine): string | null {
-  if (line.contract?.automaticSource === "safety-margin") {
-    return "The tab shows the produced dry mass, but Isometric applies the factor to the applied mass.";
-  }
-  if (line.contract?.automaticSource === "delivery-transport") {
-    return "The tab shows the delivered load, but Isometric counts the applied load.";
-  }
   const gap = previewGap(line);
   if (gap === "missingReading") return "Its records have no reading yet.";
   if (line.co2eFactor && gap === "conversion") return "The activity could not be converted using the template's factor.";

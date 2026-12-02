@@ -16,7 +16,8 @@ import { Button } from "@/components/ui";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
-import { hasRecordsFigure, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { ExplanationInfo } from "@/components/ui/explanation-info";
+import { hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
 import { LateEntryStatus } from "./late-entry-status";
@@ -104,6 +105,7 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
 function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; records: LineRecords; scope: EmissionBatchScope; readOnly: boolean }) {
   // Counted elsewhere: the file belongs to the batch that counts the records.
   const lineFile = isCountedElsewhere(records) ? null : line.lineFile;
+  const note = hasRecordsFigure(records) ? recordsMassNote(line, records) : null;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
       {hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)}
@@ -113,6 +115,12 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <span role="cell" className={SOURCE_CELL}>
         <RecordsSourceLink records={records} scope={scope} className="self-start" />
+        {note && (
+          <span className="inline-flex flex-wrap items-center gap-x-4 body-caption text-[var(--color-text-tertiary)]">
+            {note.inline}
+            <ExplanationInfo title={line.displayName} hint={note.hint} />
+          </span>
+        )}
         <span className="body-small text-[var(--color-text-secondary)] md:hidden">{RECORDS_DATE}</span>
       </span>
       <span role="cell" className={DATE_CELL}>{RECORDS_DATE}</span>

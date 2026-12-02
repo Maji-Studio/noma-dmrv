@@ -50,8 +50,8 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(balance)).toBe("4 t CO₂e stored, less at least 270 kg CO₂e from 1 component. One component has no preview, so the net can only be lower.");
   });
 
-  it("keeps the full delivered load visible without deducting it from the applied balance", () => {
-    // A 1,000 kg delivery with 200 kg applied, 50 km each way: the tab reads 100 tonne-km.
+  it("previews delivery transport from the delivered load, so the net stays exact", () => {
+    // A 1,000 kg delivery over 50 km each way: the tab reads 100 tonne-km, the whole delivery.
     const delivered = { magnitude: "100", unit: "km * tonne" };
     const delivery = makeLine({
       componentId: "delivery-transport", groupKey: "transport", groupName: "Transport",
@@ -62,10 +62,24 @@ describe("buildCo2eBalance", () => {
     });
     const balance = buildCo2eBalance([power, delivery], { tonnes: 1, gap: null });
 
-    expect(balance).toMatchObject({ emissionsKg: 100, notInPreviewCount: 1, netKg: 900, netIsUpperBound: true });
-    expect(balance.groups.find((group) => group.key === "transport")?.notInPreview[0]).toMatchObject({
-      componentId: "delivery-transport", kg: null, line: { total: delivered },
+    expect(balance).toMatchObject({ emissionsKg: 150, notInPreviewCount: 0, netKg: 850, netIsUpperBound: false });
+    expect(netText(balance)).toBe("850 kg CO₂e");
+    expect(balance.groups.find((group) => group.key === "transport")?.lines[0]).toMatchObject({
+      componentId: "delivery-transport", kg: 50,
     });
+  });
+
+  it("previews the safety margin from the applied dry biochar mass", () => {
+    const applied = { magnitude: "3000", unit: "kg" };
+    const margin = makeLine({
+      componentId: "safety-margin", groupKey: "storage", groupName: "Storage",
+      contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+      records: { source: "applications", count: 1, figure: applied, producedDryMass: { magnitude: "5000", unit: "kg" } },
+      automaticFigure: applied, total: applied,
+      co2eFactor: { magnitude: "0.01", unit: "kgCO2e / kg", inputUnit: "kg", inputKind: "mass", kgPerInputUnit: 0.01 },
+    });
+    const balance = buildCo2eBalance([margin], { tonnes: 4, gap: null });
+    expect(balance).toMatchObject({ emissionsKg: 30, notInPreviewCount: 0, netKg: 3970, netIsUpperBound: false });
   });
 
   it("bounds the net when deliveries exist but have no activity figure", () => {
@@ -324,10 +338,6 @@ describe("buildChartModel", () => {
   });
 
   it("gives each line without a preview only the reason the line knows", () => {
-    const margin = makeLine({ contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" } });
-    const delivery = makeLine({ contract: { scope: "operating", automaticSource: "delivery-transport", entryPolicy: "additive", origin: "reviewed" } });
-    expect(notInPreviewReason(margin)).toBe("The tab shows the produced dry mass, but Isometric applies the factor to the applied mass.");
-    expect(notInPreviewReason(delivery)).toBe("The tab shows the delivered load, but Isometric counts the applied load.");
     expect(notInPreviewReason(missingReading)).toBe("Its records have no reading yet.");
     expect(notInPreviewReason(incompatibleReading)).toBe("The activity could not be converted using the template's factor.");
     expect(notInPreviewReason(direct)).toBeNull();

@@ -181,6 +181,20 @@ function figureGap(
   return null;
 }
 
+/** Shown in place of a 0 t·km figure when an earlier Removal already sent the trips. */
+export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
+
+function transportSentEarlier(
+  lines: readonly BatchEmissionLine[],
+  ledgerInputs: ComponentTableInput["ledger"]["inputs"],
+): boolean {
+  return lines.some((line) => {
+    const source = line.contract?.automaticSource;
+    const ledgerId = source ? LEDGER_INPUT_FOR_SOURCE[source] : undefined;
+    return !!ledgerId && ledgerInputs.some((input) => input.id === ledgerId && input.sentEarlier === true);
+  });
+}
+
 const PRODUCTION_SOURCES: ReadonlySet<string> = new Set(
   (Object.keys(SOURCE_IDS) as Array<keyof typeof SOURCE_IDS>)
     .filter((key) => key in SOURCE_BUCKETS && SOURCE_BUCKETS[key as keyof typeof SOURCE_BUCKETS] === "production")
@@ -299,7 +313,9 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: figures.length
+      figure: transportSentEarlier(lines, input.ledger.inputs)
+        ? { text: TRANSPORT_SENT_EARLIER, quiet: true }
+        : figures.length
         ? { text: figures.join(", "), quiet: false }
         : gap
           ? { text: gap, quiet: true }
