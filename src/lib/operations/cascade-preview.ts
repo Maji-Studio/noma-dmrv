@@ -1,8 +1,8 @@
 import type { z } from "zod";
-import { OPERATION_DEADLINE_MS } from "@/config/operations";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError, type CascadePreview } from "@/lib/domain-errors";
 import { logApiError, shouldLogDomainError } from "@/lib/api/route-error";
+import { defaultOperationDeadlineMs } from "./operation-deadline";
 import { runOperation, type Operation, type RunOptions } from "./runner";
 
 /**
@@ -13,7 +13,7 @@ import { runOperation, type Operation, type RunOptions } from "./runner";
 export async function runWithCascadePreview<Input extends z.ZodType, Output extends { cascade: CascadePreview }>(
   operation: Operation<Input, Output>, ctx: OrgContext, input: unknown, options: RunOptions = {},
 ) {
-  const deadlineAt = Date.now() + (options.deadlineMs ?? OPERATION_DEADLINE_MS);
+  const deadlineAt = Date.now() + (options.deadlineMs ?? defaultOperationDeadlineMs());
   try {
     return await runOperation(operation, ctx, input, options);
   } catch (error) {

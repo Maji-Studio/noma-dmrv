@@ -1,8 +1,8 @@
 /**
  * September 2026 Mafinga demo, created through the UI server actions and Zod
  * schemas so every seeded row is one the forms would have accepted.
- * Run pnpm db:seed after admin bootstrap. An existing FAC-MAFINGA in the
- * bootstrap org exits unchanged. Registry setup needs the credential pair and
+ * Run pnpm db:seed after admin bootstrap. A completed Mafinga seed exits
+ * unchanged. A partial seed refuses to run again. Registry setup needs the credential pair and
  * the encryption key; ISOMETRIC_DEMO_PROJECT_ID and ISOMETRIC_DEMO_FACILITY_ID
  * are optional hints (see docs/database.md). No registry submissions.
  */

@@ -1,4 +1,4 @@
-import { createFacilityFn, updateFacilityFn } from "@/fn/facilities";
+import { createFacilityFn } from "@/fn/facilities";
 import { createReactorFn } from "@/fn/reactors";
 import { createSupplierWithLocationsFn } from "@/fn/suppliers";
 import { createCustomerWithLocationsFn } from "@/fn/customers";
@@ -9,14 +9,13 @@ import { createFacilitySchema } from "@/schemas/facilities";
 import { createSupplierWithLocationsSchema } from "@/schemas/suppliers";
 import { createCustomerWithLocationsSchema } from "@/schemas/customers";
 import { percentFormToRatioPayload } from "@/schemas/formulations";
-import { CUSTOMER, CUSTOMER_LOCATION, EQUIPMENT, FACILITY, FORMULATION, MAFINGA_CODE, SUPPLIERS, SUPPLIER_LOCATION } from "./constants";
+import { CUSTOMER, CUSTOMER_LOCATION, EQUIPMENT, FACILITY, FORMULATION, SUPPLIERS, SUPPLIER_LOCATION } from "./constants";
 import { unwrap, type SeedCounts } from "./actions";
 import { seedRegistryAndTypes } from "./registry";
 
 export async function seedInfrastructure(counts: SeedCounts) {
   const facility = await unwrap("create facility", createFacilityFn(createFacilitySchema.parse(FACILITY)));
   counts.add("facilities");
-  await unwrap("set facility idempotency code", updateFacilityFn({ facilityId: facility.id, expectedVersion: facility.version, code: MAFINGA_CODE }));
   const facilityId = facility.id;
   const types = await seedRegistryAndTypes(facilityId, counts);
   const reactor = await unwrap("create reactor", createReactorFn({ ...EQUIPMENT.reactor, facilityId }));

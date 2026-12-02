@@ -80,7 +80,10 @@ export async function seedRegistryAndTypes(facilityId: string, counts: SeedCount
   const credentials = registryEnvironment();
   if (!credentials) {
     console.warn("Registry credentials unavailable: skipping credentials and facility mapping.");
-    return { ...(await createLocalTypes(counts)), registryStatus: "skipped (no credentials)" };
+    return {
+      ...(await createLocalTypes(counts)), registryStatus: "skipped (no credentials)",
+      certificationSkipReason: "no registry credentials",
+    };
   }
 
   const saved = await unwrap("save registry credentials", setOrgCertifierCredentialsFn({
@@ -111,5 +114,8 @@ export async function seedRegistryAndTypes(facilityId: string, counts: SeedCount
   }));
   const manure = await unwrap("create chicken manure blend type", createFeedstockTypeFn(MANURE));
   counts.add("feedstock types", 2);
-  return { forestry, manure, registryStatus };
+  return {
+    forestry, manure, registryStatus,
+    certificationSkipReason: credentials.externalFacilityId ? null : `facility mapping skipped (missing ${FACILITY_ID_ENV})`,
+  };
 }

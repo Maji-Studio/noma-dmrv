@@ -28,7 +28,7 @@ export async function seedProduction(infra: Infrastructure, counts: SeedCounts) 
     counts.add("feedstock deliveries");
     counts.add("feedstocks");
   }
-  const runIds: string[] = [];
+  const runs: { id: string; date: string }[] = [];
   for (const date of RUN_DATES) {
     // Same facility-zone form validation and wall-clock conversion as the UI.
     const form = makeProductionRunFormSchema(TIME_ZONE).parse({
@@ -47,22 +47,27 @@ export async function seedProduction(infra: Infrastructure, counts: SeedCounts) 
       ...form, startTime, endTime: combineDateAndTime(date, RUN.endTime, TIME_ZONE),
     })));
     counts.add("completed production runs");
-    runIds.push(run.id);
+    runs.push({ id: run.id, date });
     await seedReadings(run.id, startTime, counts);
   }
   const batch = await unwrap("create sampled credit batch", createCreditBatchFn(createCreditBatchSchema.parse({
     facilityId, feedstockTypeId: infra.forestry.id, startDate: PERIOD.start, endDate: PERIOD.end,
-    sampling: "sampled", productionRunIds: runIds,
+    sampling: "sampled", productionRunIds: runs.map(({ id }) => id),
   })));
   counts.add("credit batches");
   const { hToCOrgRatio, oToCOrgRatio } = deriveSampleRatios({ ...SAMPLE, oToCOrgRatio: null });
+  const samples: { id: string; date: string }[] = [];
   for (const date of SAMPLE_DATES) {
-    await unwrap(`create sample ${date}`, createSampleFn(createSampleSchema.parse({
+    const sample = await unwrap(`create sample ${date}`, createSampleFn(createSampleSchema.parse({
       ...SAMPLE, creditBatchId: batch.id, samplingTime: combineDateAndTime(date, RUN.endTime, TIME_ZONE),
       analysisDate: date, durabilityOption: infra.facility.durabilityOption,
       hToCOrgRatio, oToCOrgRatio,
       r0AnalysisDate: date, tgaAnalysisDate: date,
     })));
     counts.add("lab samples");
+    samples.push({ id: sample.id, date });
   }
+  return { batchId: batch.id, runs, samples };
 }
+
+export type SeededProduction = Awaited<ReturnType<typeof seedProduction>>;

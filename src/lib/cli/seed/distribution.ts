@@ -57,11 +57,12 @@ export async function seedDistribution(infra: Infrastructure, counts: SeedCounts
     kind: "delivery", wetMassKg: SHIPMENT.wetMassKg, moisturePercent: SHIPMENT.moisturePercent,
   }));
   if (preview.blockingMessage) throw new SeedError(`preview delivery stock: ${preview.blockingMessage}`);
-  await unwrap("create coffee farm delivery", createDeliveryFn({ ...deliveryFormSchema.parse({
+  const delivery = await unwrap("create coffee farm delivery", createDeliveryFn({ ...deliveryFormSchema.parse({
     orderId: order.id, deliveryDate: deliveredAt,
     storageLocationId: infra.productBin.id, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint,
     driverId: infra.driver.id, vehicleId: infra.vehicle.id, status: "delivered",
     deliveredWetMassKg: SHIPMENT.wetMassKg, moistureContentPercent: SHIPMENT.moisturePercent,
   }), facilityId, code: "" }));
   counts.add("deliveries");
+  return delivery;
 }
