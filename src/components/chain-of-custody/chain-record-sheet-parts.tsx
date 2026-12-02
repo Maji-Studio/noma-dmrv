@@ -41,6 +41,10 @@ const UNCARBONIZED_DRY_LABEL = "Dry mass";
 const INFERRED_TITLE = "Worked out from the bin";
 const INFERRED_HINT =
   "The feedstock bin's draw method decides how much each intake gave the run, so these links are worked out, not recorded.";
+/** Marks a worked-out row when the section also lists recorded ones (the reactor). */
+const INFERRED_ROW_MARK = "Worked out";
+const MIXED_INFERRED_HINT =
+  `Rows marked ${INFERRED_ROW_MARK}: the feedstock bin's draw method decides how much each intake gave the run, so those links are worked out, not recorded. The others are recorded.`;
 
 function figureClass(value: string) {
   return isMissingValueCopy(value) || value === STOCK_UNREADABLE
@@ -155,15 +159,18 @@ export function LinkRows({
   if (links.length === 0) return null;
   const shown = expanded ? links : links.slice(0, ROW_LIMIT);
   const inferred = links.some((link) => link.inferred);
+  // With recorded rows beside them, the worked-out rows say so themselves.
+  const mixed = inferred && links.some((link) => !link.inferred);
   return (
     <section className="flex flex-col gap-8" aria-label={title}>
       <h3 className="body-lead flex items-center gap-6 font-medium text-[var(--color-text-primary)]">
         {title}
-        {inferred ? <ExplanationInfo title={INFERRED_TITLE} hint={INFERRED_HINT} /> : null}
+        {inferred ? <ExplanationInfo title={INFERRED_TITLE} hint={mixed ? MIXED_INFERRED_HINT : INFERRED_HINT} /> : null}
       </h3>
       <ul className="flex flex-col border-y border-[var(--clr-dark-purple-10)]">
         {shown.map((link) => {
-          const figure = quiet?.has(link.nodeId) ? null : linkFigure(recordKind, link, direction);
+          const mass = quiet?.has(link.nodeId) ? null : linkFigure(recordKind, link, direction);
+          const figure = mixed && link.inferred ? [INFERRED_ROW_MARK, mass].filter(Boolean).join(" · ") : mass;
           return (
             <li key={link.nodeId} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
               <button

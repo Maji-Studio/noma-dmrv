@@ -372,7 +372,9 @@ fit controls. Geometry, columns and the group threshold live in
   applied in part reads "Applied 90 kg dry, drawn 300 kg wet · 270 kg dry",
   each part built apart, so an unknown applied share leaves "Drawn 300 kg
   wet · 270 kg dry";
-  the feedstock lane is wet only; the reactor reads "Reactor used"; figures
+  the feedstock lane is wet only; the reactor reads "Reactor used"; when a
+  list mixes worked-out intake links with recorded ones, each worked-out row
+  reads "Worked out" and the (i) names them; figures
   use the first precision that keeps a movement visible, never "0 kg"); a
   row moves the focus and the sheet to that record, first three then "Show
   all N". When a side has one link and it moves exactly the key figure or

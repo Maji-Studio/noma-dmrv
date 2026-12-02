@@ -112,3 +112,15 @@ it.each([
   // ...and the one Went to row stays a link to its record.
   expect(within(sheet).getByRole("button", { name: new RegExp(neighbour) })).toBeTruthy();
 });
+
+it("marks the worked-out intake row when Came from also lists the recorded reactor", () => {
+  const reactor = { id: "reactor-1", code: "RX-1", identifier: "Kiln 1", reactorType: null, href: "/reactors" };
+  const lineage = binLineage(1, undefined, { bins: [] });
+  const withReactor = { ...lineage, reactor, sources: lineage.sources!.map((source) => ({ ...source, reactor })) };
+  const sheet = renderSheet("production-run:run-1", useChainGraph(withReactor, { timeZone: UNKNOWN_FACILITY_TIMEZONE }));
+  const came = within(sheet).getByRole("region", { name: "Came from" });
+  const rows = within(came).getAllByRole("button").filter((row) => !row.hasAttribute("aria-haspopup"));
+  const text = rows.map((row) => row.textContent ?? "");
+  expect(text.filter((row) => row.includes("Worked out"))).toHaveLength(1);
+  expect(text.find((row) => row.includes("Reactor used"))).not.toContain("Worked out");
+});
