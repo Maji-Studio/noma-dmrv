@@ -39,7 +39,8 @@ describe("Co2eSankey recovery", () => {
     renderSankey();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(mocks.lines.refetch).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("link")).toBeNull();
+    // Managers keep the Settings link beside it; members have none.
+    expect(screen.queryByRole("link") !== null).toBe(canManage);
   });
 
   it("keeps Try again busy while the retry runs", () => {
@@ -47,6 +48,20 @@ describe("Co2eSankey recovery", () => {
     mocks.lines.isFetching = true;
     renderSankey();
     expect((screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps the blocker, Try again busy and the Settings link for a manager while the retry is pending", () => {
+    mocks.canManage = true;
+    blocked("templateNotFullyRead");
+    const view = renderSankey();
+    const button = screen.getByRole("button", { name: "Try again" });
+    // React Query clears the error while a retry from an error state runs.
+    mocks.lines = { ...mocks.lines, data: undefined, error: null, isError: false, isFetching: true };
+    view.rerender(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
+    const pending = screen.getByRole("button", { name: "Try again" }) as HTMLButtonElement;
+    expect(pending).toBe(button);
+    expect(pending.disabled).toBe(true);
+    expect(screen.getByRole("link")).toBeTruthy();
   });
 
   it("keeps the Settings link, without Try again, for a blocker that needs a template change", () => {

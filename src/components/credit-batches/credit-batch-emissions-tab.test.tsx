@@ -2,12 +2,14 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ batchRefreshFailed: false, props: vi.fn() }));
+const state = vi.hoisted(() => ({ batchRefreshFailed: false, props: vi.fn(), retry: vi.fn() }));
 
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
     batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [] } },
     batchRefreshFailed: state.batchRefreshFailed,
+    retryBatch: state.retry,
+    retryingBatch: false,
     canManage: true,
     readOnly: undefined,
     facilityTimeZone: undefined,
@@ -33,6 +35,6 @@ describe("CreditBatchEmissionsTab", () => {
   it("hands over no stored CO₂e, so the chart and its net stay hidden, after a failed batch refresh", () => {
     state.batchRefreshFailed = true;
     render(<CreditBatchEmissionsTab />);
-    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: undefined }));
+    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: undefined, batchRefreshError: { retry: state.retry, busy: false } }));
   });
 });

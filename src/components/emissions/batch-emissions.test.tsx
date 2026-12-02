@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmissionLine } from "./emission-line-display";
 import type { LineActions, RowUndo } from "./emission-line-list";
@@ -74,6 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -90,8 +91,17 @@ describe("BatchEmissions waterfall selection", () => {
   it("says what fills the empty panel, in the words Traceability uses", () => {
     mocks.lines = [];
     render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} />);
-    expect(screen.getByText("Record activity or a manual entry below to see this credit batch's CO₂e.")).toBeTruthy();
+    expect(screen.getByText("The preview appears once a component has recorded activity or a manual entry.")).toBeTruthy();
     expect(screen.queryByText("There is no net preview yet.")).toBeNull();
+  });
+
+  it("shows a notice with Try again in place of the chart after a failed credit batch refresh", () => {
+    const retry = vi.fn();
+    render(<BatchEmissions facilityId="fac" batch={BATCH} batchRefreshError={{ retry, busy: false }} />);
+    expect(screen.getByText("The credit batch could not be refreshed, so the CO₂e preview is hidden.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "CO₂e balance" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a selected component's caption positive without CO₂e stored", () => {
@@ -105,9 +115,10 @@ describe("BatchEmissions waterfall selection", () => {
     expect(screen.getByText("78.4 kg CO₂e", { exact: true })).toBeTruthy();
   });
 
-  it("moves focus to the opened component's trigger after a keyboard press, not after a pointer click", async () => {
-    // Let the scroll and focus timers an earlier test's click scheduled run out first.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  it("moves focus to the opened component's trigger after a keyboard press, not after a pointer click", () => {
+    // The scroll and focus run on a frame then a timeout: drive both by hand instead of sleeping.
+    vi.useFakeTimers();
+    const runScheduled = () => act(() => { vi.runAllTimers(); });
     mocks.width = 1000;
     mocks.lines = [makeLine({
       displayName: "Metered electricity", total: { magnitude: "98", unit: "kWh" },
@@ -117,12 +128,13 @@ describe("BatchEmissions waterfall selection", () => {
     const step = screen.getByRole("button", { name: /^Metered electricity:/ });
     // A pointer click reports detail 1: focus stays where it is.
     fireEvent.click(step, { detail: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    runScheduled();
     expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Metered electricity row" }));
     fireEvent.click(step, { detail: 1 });
     // Enter fires a click with no pointer detail.
     fireEvent.click(step, { detail: 0 });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Metered electricity row" })));
+    runScheduled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Metered electricity row" }));
   });
 
   it("shows all groups when the selected step disappears after a delete", async () => {

@@ -77,6 +77,8 @@ interface BatchEmissionsProps {
   timeZone?: string;
   /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
   co2eStored?: Co2eStored;
+  /** The last refresh of the batch failed, so its stored CO₂e is out of date: the chart gives way to a notice with this retry. */
+  batchRefreshError?: { retry: () => void; busy: boolean };
 }
 
 /** Scrolls to a row once React has drawn the change that reveals it; `focusTrigger` also moves focus to the row's accordion button. */
@@ -89,7 +91,7 @@ function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTr
   }, 0));
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored }: BatchEmissionsProps) {
+export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
@@ -217,6 +219,10 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
           {linesQuery.isError ? (
             <Notice tone="error" action={retryAction}>
               {linesQuery.error.message || "The components could not be loaded."}
+            </Notice>
+          ) : batchRefreshError ? (
+            <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
+              The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
           ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />

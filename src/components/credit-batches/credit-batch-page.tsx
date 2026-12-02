@@ -300,6 +300,8 @@ export function CreditBatchPage({
   const value: CreditBatchPageContextValue = {
     batch,
     batchRefreshFailed: batchQuery.isError,
+    retryBatch: () => void batchQuery.refetch(),
+    retryingBatch: batchQuery.isFetching,
     pageModel: pageModel.data,
     pageModelError: pageModel.error,
     retryPageModel: () => void pageModel.refetch(),

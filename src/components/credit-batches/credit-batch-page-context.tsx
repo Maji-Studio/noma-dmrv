@@ -13,6 +13,8 @@ export interface CreditBatchPageContextValue {
   batch: CreditBatchWithRelations;
   /** The last refresh of the batch failed: `batch` is the older cached read, so figures derived from its stored CO₂e are out of date. */
   batchRefreshFailed: boolean;
+  retryBatch: () => void;
+  retryingBatch: boolean;
   /** Removal slices, dry masses and milestones; undefined while loading. */
   pageModel: CreditBatchPageModel | undefined;
   pageModelError: Error | null;

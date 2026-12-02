@@ -12,7 +12,7 @@
  */
 import Link from "next/link";
 import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
@@ -28,6 +28,7 @@ import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
 import { useFacilityContext } from "@/hooks/use-facility-context";
 import { useOrganizationDefaults } from "@/hooks/use-organization-settings";
 import { isEmissionLinesBlocked } from "@/lib/certification/emission-lines-blocked-error";
+import type { RemovalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
 import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
@@ -141,13 +142,21 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     </div>
   );
   const openEmissions = link({ href: emissionsHref, label: "Open Emissions" });
-  if (isEmissionLinesBlocked(lines.error)) {
+  // A refetch from an error state clears the error while it runs: keep showing the blocker, with Try again busy, until the result lands.
+  const [lastBlocker, setLastBlocker] = useState<RemovalTemplateBlocker | null>(null);
+  const liveBlocker = isEmissionLinesBlocked(lines.error) ? lines.error.blocker : null;
+  if (liveBlocker && liveBlocker !== lastBlocker) setLastBlocker(liveBlocker);
+  const blocker = liveBlocker ?? (lines.isFetching && !lines.data ? lastBlocker : null);
+  if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
-    const { blocker } = lines.error;
-    // An incomplete read is retried here for everyone; Settings is only for blockers that need a template change.
+    const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
+    // An incomplete read is retried here for everyone; managers keep the Settings link beside it, as the Emissions tab does.
     const action = blocker.code === "templateNotFullyRead"
-      ? <Button variant="weak" busy={lines.isFetching} onClick={() => void lines.refetch()}>{TRY_AGAIN_LABEL}</Button>
-      : canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
+      ? <>
+          <Button variant="weak" busy={lines.isFetching} onClick={() => void lines.refetch()}>{TRY_AGAIN_LABEL}</Button>
+          {settings}
+        </>
+      : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
       templateSetupNoticeText(blocker, !canManageTemplates),
@@ -159,7 +168,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       if (batch.isError) void batch.refetch();
       if (lines.isError) void lines.refetch();
     };
-    return empty("CO₂e could not be loaded", "Try again, open Emissions to see the components, or reload this page.", (
+    return empty("CO₂e could not be loaded", "The balance could not be read for this credit batch.", (
       <>
         <Button variant="weak" busy={lines.isFetching || batch.isFetching} onClick={retry}>{TRY_AGAIN_LABEL}</Button>
         {openEmissions}
@@ -167,7 +176,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     ));
   }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription("on the Emissions tab"), openEmissions);
+  if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
   if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions);

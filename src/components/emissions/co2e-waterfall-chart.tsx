@@ -33,6 +33,7 @@ import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, LIT_FILL, LIT_INK, START_FIL
 import { TOUCH_TARGET_PX } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { axisFraction, levelAfter, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
+import { isKeyboardClick } from "./co2e-parts";
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
@@ -323,7 +324,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           onPointerLeave={() => onHover(null)}
           onFocus={() => onHover(column.key)}
           onBlur={() => onHover(null)}
-          onClick={(event) => onSelect(column.key, event.detail === 0)}
+          onClick={(event) => onSelect(column.key, isKeyboardClick(event))}
         />
       ))}
     </div>

@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL, STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
 import { axisFraction, type Co2eChartModel, type Co2eColumn } from "./co2e-chart-model";
+import { isKeyboardClick } from "./co2e-parts";
 import { ColumnIcon } from "./co2e-waterfall-chart";
 
 const MIN_BAR_PCT = 0.6;
@@ -58,7 +59,7 @@ export function Co2eWaterfallRows({ model, groupLabels, activeKey, onSelect, ren
           className={cn("grid min-h-44 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-8 gap-y-6 px-8 py-10 text-left", !active && "hover:bg-[var(--clr-dark-purple-1)]")}
           aria-pressed={active}
           aria-label={`${column.label}: ${column.value}`}
-          onClick={(event) => onSelect(column.key, event.detail === 0)}
+          onClick={(event) => onSelect(column.key, isKeyboardClick(event))}
         >
           <span className="body-small flex min-w-0 items-center gap-8" style={{ color: lit ? LIT_INK : "var(--color-text-primary)" }}>
             <ColumnIcon column={column} size={18} className="shrink-0" />
