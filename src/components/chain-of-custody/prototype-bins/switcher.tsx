@@ -67,12 +67,14 @@ export function PrototypeSwitcher() {
       <button
         type="button"
         onClick={() => setMode("open")}
+        aria-label="Open the prototype switcher"
+        // Bottom right: clear of the phone peek (64px up) and of a sheet's footer buttons (left).
         className={cn(
-          "fixed right-8 bottom-[88px] z-[100] min-h-44 bg-[var(--ink)] px-12 font-mono text-[11px] uppercase text-[var(--paper)] md:min-h-32",
+          "fixed right-8 bottom-8 z-[100] min-h-44 bg-[var(--ink)] px-12 font-mono text-[11px] uppercase text-[var(--paper)] md:min-h-32",
           mode === "open" ? "hidden" : mode === "auto" ? "md:hidden" : "",
         )}
       >
-        Prototype {variant === "current" ? "Now" : variant.toUpperCase()} · {sheet === "current" ? "Now" : sheet}
+        {variant === "current" ? "Now" : variant.toUpperCase()} · {sheet === "current" ? "Now" : sheet}
       </button>
       <div
         role="navigation"

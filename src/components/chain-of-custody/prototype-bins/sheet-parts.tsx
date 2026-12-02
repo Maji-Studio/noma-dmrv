@@ -89,6 +89,8 @@ export function remainingRows(record: SheetRecord, figure: ReturnType<typeof key
     if (record.bin && (row.label === BIN_STOCK_LABEL || BIN_FLOW_LABELS.has(row.label))) return false;
     // A bin named after what it holds says it once, in its title.
     if (record.bin && row.label === "Holds" && row.value === record.bin.name) return false;
+    // The code sits under the title already.
+    if (record.bin && row.label === "Code") return false;
     return true;
   });
 }
