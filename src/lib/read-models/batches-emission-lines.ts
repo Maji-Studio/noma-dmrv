@@ -17,7 +17,7 @@ import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { deriveCo2eFactor } from "@/lib/isometric/template-observations/factor-emission";
 import { catalogCandidates } from "@/lib/isometric/template-observations/catalog-sources";
-import { canonicalUnit } from "@/lib/isometric/template-observations/units";
+import { canonicalDecimal, canonicalUnit } from "@/lib/isometric/template-observations/units";
 import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { withRemovedEntryComponents } from "@/lib/certification/emission-line-definition";
 import { isEnrichmentComplete, validateLineSources } from "@/lib/isometric/template-observations";
@@ -140,10 +140,13 @@ export function buildBatchEmissionLines(
     // Effective contracts leave pending assignments unassigned. Only activity without an owner adds a gap.
     const hasUnresolvedAutomaticSource = !removedFromTemplate &&
       (!line.contract || line.contract.scope === "unassigned") &&
-      catalogCandidates(component, line.groupKey).some((source) =>
-        source !== "sequestration" && !assignedSources.has(source) &&
-        (automaticFacts.automaticFigures[source] != null || (automaticFacts.automaticRecordCounts?.[source] ?? 0) > 0 ||
-          automaticFacts.automaticSourcesWithMissingReadings?.includes(source)));
+      catalogCandidates(component, line.groupKey).some((source) => {
+        if (source === "sequestration" || assignedSources.has(source)) return false;
+        // Transport counted on another credit batch can give this batch a zero without local activity.
+        const figure = automaticFacts.automaticFigures[source];
+        return (figure != null && canonicalDecimal(figure.magnitude) !== "0") || (automaticFacts.automaticRecordCounts?.[source] ?? 0) > 0 ||
+          automaticFacts.automaticSourcesWithMissingReadings?.includes(source);
+      });
     const comment = removedFromTemplate ? undefined : commentsByComponent.get(line.componentId);
     const file = lineFiles.find(row => row.anchor.componentId === line.componentId);
     return {

@@ -110,6 +110,43 @@ describe("removalTemplateFactors", () => {
     expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({ notUsedInPreview: "unusable" });
   });
 
+  it("uses the generic hint for a shown factor with zero monitored inputs", () => {
+    const definition: TemplateDefinition = { groups: [{
+      id: "power", key: "power", displayName: "Power", description: "",
+      components: [{
+        id: "grid", displayName: "Grid electricity", description: null, blueprintKey: "grid_electricity_use",
+        inputs: [{ key: "factor", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor-id" }],
+      }],
+    }] };
+    const enrichment: TemplateEnrichment = { grid: { factor: { unit: "kgCO2e / kWh", fixedValue: "0.5" } } };
+    expect(removalTemplateFactors({ definition, enrichment })[0].components[0]).toMatchObject({
+      factor: { magnitude: "0.5" }, notUsedInPreview: "unusable",
+    });
+  });
+
+  it.each([
+    ["safety-margin", "mass_based_ci_emissions", "mass", "mass_carbon_emission_factor", "kg", "kgCO2e / kg"],
+    ["delivery-transport", "mass_distance_based_ci_emissions", "mass_distance", "mass_distance_carbon_emission_factor", "km * tonne", "kgCO2e / kilometer / metric_ton"],
+  ] as const)("flags the fixed factor for the reviewed %s source", (automaticSource, blueprintKey, quantityKind, factorKind, unit, factorUnit) => {
+    const definition: TemplateDefinition = { groups: [{
+      id: "group", key: "group", displayName: "Group", description: "",
+      components: [{
+        id: "component", displayName: "Component", description: null, blueprintKey,
+        inputs: [
+          { key: quantityKind, type: "monitored", quantityKind },
+          { key: "factor", type: "fixed", quantityKind: factorKind, fixedDatapointId: "factor-id" },
+        ],
+      }],
+    }] };
+    const enrichment: TemplateEnrichment = { component: { [quantityKind]: { unit }, factor: { unit: factorUnit, fixedValue: "0.5" } } };
+    const contract = { scope: "operating", entryPolicy: "none", automaticSource } as const;
+    const components = (origin: "reviewed" | "proposed") => removalTemplateFactors({
+      definition, enrichment, lineSources: { component: { ...contract, origin } },
+    })[0].components;
+    expect(components("reviewed")[0]).toMatchObject({ factor: { kgPerInputUnit: 0.5 }, notUsedInPreview: "appliedShare" });
+    expect(components("proposed")[0]).not.toHaveProperty("notUsedInPreview");
+  });
+
   it("orders groups as the template does", () => {
     const groups = removalTemplateFactors({ definition, enrichment });
     const last = groups[groups.length - 1];

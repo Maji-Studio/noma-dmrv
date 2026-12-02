@@ -5,7 +5,7 @@ import { co2ePreviewKg, hasValuesToReview, lineCo2eKg, sumBatchCo2ePreview } fro
 const factor: Co2eFactor = { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 };
 const automaticFigure = { magnitude: "3", unit: "kWh" };
 const entry = { kind: "value" as const, counts: true, canConfirm: true, total: { magnitude: "0.002", unit: "MWh" } };
-const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const };
+const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const, entryPolicy: "additive" as const };
 const electricity = {
   ...noSources, componentId: "electricity", total: { magnitude: "5", unit: "kWh" }, co2eFactor: factor, automaticFigure, entries: [entry],
 };

@@ -175,6 +175,31 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(two)).toMatch(/2 components have manual entries that must be entered again, so the net can only be lower\.$/);
   });
 
+  it("keeps the preview partial when a manual entry can no longer count", () => {
+    const stopped = makeLine({
+      ...power, state: "needsReview", entryPolicy: "none",
+      entries: [makeEntry({ counts: false, canConfirm: false })],
+    });
+    const stored = { tonnes: 4, gap: null };
+    const balance = buildCo2eBalance([stopped], stored);
+    expect(balance).toMatchObject({ emissionsKg: 100, netIsUpperBound: true, incompleteCount: 1, stoppedEntryCount: 1, needsReentryCount: 0 });
+    expect(stepNote(balance.groups[0].lines[0])).toBe("A manual entry no longer counts, so this is a partial amount.");
+    expect(balanceSentence(balance)).toMatch(/One component has a manual entry that no longer counts, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([stopped, makeLine({ ...stopped, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have manual entries that no longer count, so the net can only be lower\.$/);
+  });
+
+  it("names unresolved automatic sources separately from other gaps in a partial preview", () => {
+    const unresolved = makeLine({ ...empty, hasUnresolvedAutomaticSource: true });
+    const stored = { tonnes: 4, gap: null };
+    const mixed = buildCo2eBalance([diesel, direct, unresolved], stored);
+    expect(balanceSentence(mixed)).toMatch(/One component has no preview and 1 component's automatic source needs review, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([diesel, unresolved, makeLine({ ...unresolved, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have automatic sources that need review, so the net can only be lower\.$/);
+  });
+
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
     const sequestration = makeLine({
       componentId: "sequestration", state: "filled",

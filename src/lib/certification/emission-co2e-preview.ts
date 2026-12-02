@@ -6,14 +6,14 @@ interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">
   co2eFactor: Co2eFactor | null;
 }
 
-interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state"> {
+interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
   entries: readonly Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total">[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
 }
 
-export function activityUsesUnappliedMass(line: LineWithCo2eFactor): boolean {
+export function activityUsesUnappliedMass(line: Pick<LineWithCo2eFactor, "contract">): boolean {
   const source = line.contract?.automaticSource;
   // The tab shows produced or delivered mass. Isometric uses the applied share (ADR 0020).
   return source === "safety-margin" || source === "delivery-transport";
@@ -52,6 +52,7 @@ export interface Co2eFloorReasons {
   missingReading: boolean;
   awaitingConfirmation: boolean;
   needsReentry: boolean;
+  stoppedEntry: boolean;
 }
 
 /** Reasons a line's known amount is only a floor. */
@@ -59,10 +60,12 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
   const outstanding = line.state === "needsReview"
     ? line.entries.filter((entry) => entry.kind === "value" && !entry.counts)
     : [];
+  const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
   return {
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
     awaitingConfirmation: outstanding.some((entry) => entry.canConfirm),
-    needsReentry: outstanding.some((entry) => !entry.canConfirm),
+    needsReentry: hasNonConfirmableEntry && line.entryPolicy !== "none",
+    stoppedEntry: hasNonConfirmableEntry && line.entryPolicy === "none",
   };
 }
 

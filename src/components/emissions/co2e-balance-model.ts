@@ -20,7 +20,7 @@ const PERCENT = 100;
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 const UNRESOLVED_SOURCE_REASON = "The component's automatic source needs review.";
 const NO_FLOOR_REASONS: Co2eFloorReasons = {
-  missingReading: false, awaitingConfirmation: false, needsReentry: false,
+  missingReading: false, awaitingConfirmation: false, needsReentry: false, stoppedEntry: false,
 };
 
 /** What the batch page knows about CO₂e stored: the figure, or why there is none. */
@@ -70,12 +70,14 @@ export interface Co2eBalance {
   /** Previewed lines plus lines with activity that could not be previewed. */
   countedLines: number;
   notInPreviewCount: number;
+  unresolvedSourceCount: number;
   /** Previewed lines with a known amount and activity still outstanding. */
   incompleteCount: number;
   /** Number of incomplete lines for each reason. A line can have several reasons. */
   missingReadingCount: number;
   awaitingConfirmationCount: number;
   needsReentryCount: number;
+  stoppedEntryCount: number;
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
   /** True when a recorded line has an incomplete or missing preview: the net can only be lower. */
@@ -86,9 +88,11 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   const sum = sumBatchCo2ePreview(lines);
   const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
+  let unresolvedSourceCount = 0;
   let missingReadingCount = 0;
   let awaitingConfirmationCount = 0;
   let needsReentryCount = 0;
+  let stoppedEntryCount = 0;
   for (const line of lines) {
     if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
@@ -98,19 +102,23 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     const group = groups.get(line.groupKey) ?? {
       key: line.groupKey, label: line.groupName, kg: 0, incomplete: false, ...NO_FLOOR_REASONS, lines: [], notInPreview: [],
     };
-    // A component left out of the preview still says when a manual entry waits on the operator; its other reasons are the gap's own.
+    // Components left out of the preview still show manual entry reasons alongside their gap reason.
     const floor = incomplete || kg === null ? co2eFloorReasons(line) : NO_FLOOR_REASONS;
-    const reasons = incomplete ? floor : { ...NO_FLOOR_REASONS, awaitingConfirmation: floor.awaitingConfirmation, needsReentry: floor.needsReentry };
+    const reasons = { ...floor, missingReading: incomplete && floor.missingReading };
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
     group.missingReading ||= reasons.missingReading;
     group.awaitingConfirmation ||= reasons.awaitingConfirmation;
     group.needsReentry ||= reasons.needsReentry;
+    group.stoppedEntry ||= reasons.stoppedEntry;
     if (reasons.missingReading) missingReadingCount++;
     if (reasons.awaitingConfirmation) awaitingConfirmationCount++;
     if (reasons.needsReentry) needsReentryCount++;
-    if (kg === null) group.notInPreview.push(step);
-    else {
+    if (reasons.stoppedEntry) stoppedEntryCount++;
+    if (kg === null) {
+      group.notInPreview.push(step);
+      if (line.hasUnresolvedAutomaticSource) unresolvedSourceCount++;
+    } else {
       group.lines.push(step);
       group.kg += kg;
     }
@@ -127,10 +135,12 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     hasPreview,
     countedLines: sum.countedLines,
     notInPreviewCount: sum.missing.length,
+    unresolvedSourceCount,
     incompleteCount: sum.incomplete.length,
     missingReadingCount,
     awaitingConfirmationCount,
     needsReentryCount,
+    stoppedEntryCount,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
     netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
   };
@@ -147,6 +157,7 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.missingReading && "some records have no reading",
     step.awaitingConfirmation && "a manual entry awaits confirmation",
     step.needsReentry && "a manual entry must be entered again",
+    step.stoppedEntry && "a manual entry no longer counts",
   ].filter(Boolean).join(" and ");
   return reasons ? `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.` : null;
 }
@@ -246,36 +257,37 @@ function previewGap(line: EmissionLine): "missingReading" | "conversion" | "unre
   return "noPreview";
 }
 
-const isManualOnlyGap = (step: Co2eLineStep) => (step.awaitingConfirmation || step.needsReentry) && previewGap(step.line) === "noPreview";
+const isManualOnlyGap = (step: Co2eLineStep) =>
+  (step.awaitingConfirmation || step.needsReentry || step.stoppedEntry) && previewGap(step.line) === "noPreview";
 
-/** Lines left out of the preview whose only stated reason is a manual entry awaiting confirmation or re-entry. */
+/** Lines left out of the preview whose only stated reason is a stopped or outstanding manual entry. */
 function manualOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
   return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isManualOnlyGap).length, 0);
 }
 
 /** The manual-entry reasons, in the sentence's "N components have ..." form; each count adds one phrase. */
-function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "awaitingConfirmationCount" | "needsReentryCount">): void {
-  for (const [count, entry] of [
-    [balance.awaitingConfirmationCount, ["a manual entry", "manual entries", "awaiting confirmation"]],
-    [balance.needsReentryCount, ["a manual entry", "manual entries", "that must be entered again"]],
+function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "awaitingConfirmationCount" | "needsReentryCount" | "stoppedEntryCount">): void {
+  for (const [count, singular, plural] of [
+    [balance.awaitingConfirmationCount, "a manual entry awaiting confirmation", "manual entries awaiting confirmation"],
+    [balance.needsReentryCount, "a manual entry that must be entered again", "manual entries that must be entered again"],
+    [balance.stoppedEntryCount, "a manual entry that no longer counts", "manual entries that no longer count"],
   ] as const) {
-    if (count) reasons.push(`${componentsHave(count, { first: reasons.length === 0 })} ${count === 1 ? entry[0] : entry[1]} ${entry[2]}`);
+    if (count) reasons.push(`${componentsHave(count, { first: reasons.length === 0 })} ${count === 1 ? singular : plural}`);
   }
 }
 
 function noPreviewSentence(balance: Co2eBalance): string {
   let missingReadings = 0;
   let conversionGaps = 0;
-  let unresolvedSources = 0;
+  const { unresolvedSourceCount } = balance;
   for (const group of balance.groups) {
     for (const { line } of group.notInPreview) {
       const gap = previewGap(line);
       if (gap === "missingReading") missingReadings++;
       if (gap === "conversion") conversionGaps++;
-      if (gap === "unresolvedSource") unresolvedSources++;
     }
   }
-  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSources - manualOnlyGapCount(balance);
+  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSourceCount - manualOnlyGapCount(balance);
   const reasons: string[] = [];
   if (missingReadings) reasons.push(`${componentsHave(missingReadings)} records without a reading`);
   if (conversionGaps) {
@@ -286,8 +298,8 @@ function noPreviewSentence(balance: Co2eBalance): string {
   pushManualEntryReasons(reasons, balance);
   return [
     reasons.length ? `${reasons.join(" and ")}.` : null,
-    unresolvedSources === 1 ? UNRESOLVED_SOURCE_REASON : null,
-    unresolvedSources > 1 ? `${componentCountText(unresolvedSources)} have automatic sources that need review.` : null,
+    unresolvedSourceCount === 1 ? UNRESOLVED_SOURCE_REASON : null,
+    unresolvedSourceCount > 1 ? `${componentCountText(unresolvedSourceCount)} have automatic sources that need review.` : null,
   ].filter(Boolean).join(" ");
 }
 
@@ -297,11 +309,17 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
-  const noPreview = balance.notInPreviewCount - manualOnlyGapCount(balance);
+  const { unresolvedSourceCount } = balance;
+  const noPreview = balance.notInPreviewCount - unresolvedSourceCount - manualOnlyGapCount(balance);
   const reasons = [
     noPreview > 0 ? `${componentsHave(noPreview)} no preview` : null,
     balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: noPreview === 0 })} records without a reading` : null,
   ].filter((reason) => reason !== null);
+  if (unresolvedSourceCount === 1) {
+    reasons.push(`${reasons.length === 0 ? "One" : "1"} component's automatic source needs review`);
+  } else if (unresolvedSourceCount > 1) {
+    reasons.push(`${componentCountText(unresolvedSourceCount)} have automatic sources that need review`);
+  }
   pushManualEntryReasons(reasons, balance);
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
@@ -311,11 +329,12 @@ export function balanceSentence(balance: Co2eBalance): string | null {
 
 /** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */
 export function notInPreviewReason(line: EmissionLine): string | null {
-  const { awaitingConfirmation, needsReentry } = co2eFloorReasons(line);
+  const { awaitingConfirmation, needsReentry, stoppedEntry } = co2eFloorReasons(line);
   return [
     gapReason(line),
     awaitingConfirmation && "A manual entry awaits confirmation.",
     needsReentry && "A manual entry must be entered again.",
+    stoppedEntry && "A manual entry no longer counts.",
   ].filter(Boolean).join(" ") || null;
 }
 

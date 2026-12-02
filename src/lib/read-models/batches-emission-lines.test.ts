@@ -206,6 +206,7 @@ it.each(["proposed", "unassigned", "missing"] as const)("bounds the net while a 
   expect(sumBatchCo2ePreview(pending)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["electricity"] });
   const balance = buildCo2eBalance(pending, stored);
   expect(balance.groups[0].notInPreview).toMatchObject([{ componentId: "electricity", kg: null }]);
+  expect(balanceSentence(balance)).toBe("1 t CO₂e stored, less at least 20 kg CO₂e from 1 component. One component's automatic source needs review, so the net can only be lower.");
   expect(netPreviewLine(balance)).toBe("at most 980 kg after emissions (preview)");
   const gapOnly = buildCo2eBalance([unresolved], stored);
   const reason = "The component's automatic source needs review.";
@@ -246,6 +247,41 @@ it.each(["proposed", "unassigned", "missing"] as const)("bounds the net while a 
   });
   expect(withPolicyProblem.every((line) => !line.hasUnresolvedAutomaticSource)).toBe(true);
   expect(sumBatchCo2ePreview(withPolicyProblem)).toMatchObject({ kg: 70, previewedLines: 2, missing: [], incomplete: [] });
+});
+
+it("requires a pending feedstock transport source only when there is local activity", () => {
+  const template: EntryObservation = {
+    ...observation,
+    definition: { groups: [{
+      id: "transport", key: "biomass-feedstock-transport", displayName: "Feedstock transport", description: "",
+      components: [{
+        id: "transport", displayName: "Feedstock transport", description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }],
+      }],
+    }] },
+    enrichment: { transport: { mass_distance: { unit: "km * tonne" } } },
+    lineSources: { transport: { scope: "operating", entryPolicy: "none", origin: "proposed", automaticSource: "feedstock-transport" } },
+  };
+  const elsewhere = {
+    ...batchAutomaticFigures([], { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true }),
+    feedstockTransportCountedOn: [{ creditBatchId: "owner", code: "CB-001" }],
+    automaticRecordCounts: { "feedstock-transport": 0 },
+  };
+  expect(elsewhere.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
+  const lines = buildBatchEmissionLines(template, [], new Map(), elsewhere);
+  expect(lines[0].hasUnresolvedAutomaticSource).toBeUndefined();
+  expect(sumBatchCo2ePreview(lines).missing).toEqual([]);
+
+  const missing = buildBatchEmissionLines(template, [], new Map(), {
+    ...elsewhere, automaticSourcesWithMissingReadings: ["feedstock-transport"],
+  });
+  expect(missing[0].hasUnresolvedAutomaticSource).toBe(true);
+  expect(sumBatchCo2ePreview(missing).missing).toEqual(["transport"]);
+
+  const recordedZero = buildBatchEmissionLines(template, [], new Map(), {
+    ...elsewhere, automaticRecordCounts: { "feedstock-transport": 1 },
+  });
+  expect(sumBatchCo2ePreview(recordedZero).missing).toEqual(["transport"]);
 });
 
 it.each(["value", "zero"] as const)("reports an unresolved source without previewing the stored %s entry", (kind) => {
@@ -296,10 +332,10 @@ it.each(["value", "zero"] as const)("reports an unresolved source without previe
 
   const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null });
   expect(balance.groups[0]).toMatchObject({
-    lines: [], notInPreview: [{ componentId: "electricity", kg: null, needsReentry: isValue }],
+    lines: [], notInPreview: [{ componentId: "electricity", kg: null, needsReentry: false, stoppedEntry: isValue }],
   });
   expect(notInPreviewReason(line)).toBe(isValue
-    ? "The component's automatic source needs review. A manual entry must be entered again."
+    ? "The component's automatic source needs review. A manual entry no longer counts."
     : "The component's automatic source needs review.");
   expect(netPreviewLine(balance)).toBeNull();
 });
