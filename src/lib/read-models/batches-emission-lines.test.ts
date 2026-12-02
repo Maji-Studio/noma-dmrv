@@ -1,5 +1,6 @@
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
-import { co2ePreviewKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { balanceSentence, buildCo2eBalance, netPreviewLine, notInPreviewReason } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail } from "@/components/emissions/co2e-chart-model";
 import { validateLineSources } from "@/lib/isometric/template-observations/line-sources";
@@ -245,6 +246,62 @@ it.each(["proposed", "unassigned", "missing"] as const)("bounds the net while a 
   });
   expect(withPolicyProblem.every((line) => !line.hasUnresolvedAutomaticSource)).toBe(true);
   expect(sumBatchCo2ePreview(withPolicyProblem)).toMatchObject({ kg: 70, previewedLines: 2, missing: [], incomplete: [] });
+});
+
+it.each(["value", "zero"] as const)("reports an unresolved source without previewing the stored %s entry", (kind) => {
+  const previous = structuredClone(observation);
+  const { electricity } = previous.lineSources;
+  electricity.automaticSource = "run-electricity";
+  const component = previous.definition.groups[0].components[0];
+  component.inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "electricity-factor",
+  });
+  previous.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+
+  const current = { ...structuredClone(previous), id: "current-observation" };
+  current.lineSources.electricity = { scope: "unassigned", entryPolicy: "none", origin: "proposed" };
+  const observations = new Map([[previous.id, previous]]);
+  const isValue = kind === "value";
+  const entry: Parameters<typeof deriveEmissionEntryFacts>[0][number] = {
+    id: "electricity-entry", organizationId: ctx.organizationId, creditBatchId: "ready",
+    observationId: previous.id, removalTemplateId: previous.externalTemplateId, componentId: component.id,
+    kind, occurredOn: "2026-10-01", inputShape: component.inputs.filter((input) => input.type === "monitored"),
+    lineRule: "additive", confirmedForRemovalId: isValue ? null : "removal",
+    note: null, createdBy: null, version: 1, contentRevision: 1, deletedAt: null,
+    sentByRemovalId: null, replacesEntryId: null, sendReservedBySubmissionId: null, heldForRemovalId: null,
+    createdAt: new Date("2026-10-01"), updatedAt: new Date("2026-10-01"),
+    values: isValue ? [{
+      id: "entry-value", organizationId: ctx.organizationId, entryId: "electricity-entry",
+      inputKey: "electricity_use", magnitude: "10", unit: "kWh", massDistanceDetail: null,
+    }] : [],
+    documentCount: isValue ? 1 : 0, evidenceDocumentIds: isValue ? ["entry-evidence"] : [],
+  };
+  expect(deriveEmissionEntryFacts([entry], previous, observations)[0].counts).toBe(true);
+
+  const entries = deriveEmissionEntryFacts([entry], current, observations);
+  const lines = buildBatchEmissionLines(current, entries, observations, {
+    automaticFigures: { "run-electricity": { magnitude: "100", unit: "kWh" } },
+    automaticRecordCounts: { "run-electricity": 1 },
+  });
+  const [line] = lines;
+  expect(line).toMatchObject({
+    state: "needsReview", hasUnresolvedAutomaticSource: true, records: null, automaticFigure: null, total: null,
+    co2eFactor: { kgPerInputUnit: 0.5 },
+    entries: [{ id: entry.id, kind, counts: false, canConfirm: false, total: isValue ? { magnitude: "10", unit: "kWh" } : null }],
+  });
+  expect(lineCo2eKg(line)).toBeNull();
+  expect(sumBatchCo2ePreview(lines)).toEqual({
+    kg: 0, previewedLines: 0, countedLines: 1, missing: ["electricity"], incomplete: [],
+  });
+
+  const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null });
+  expect(balance.groups[0]).toMatchObject({
+    lines: [], notInPreview: [{ componentId: "electricity", kg: null, needsReentry: isValue }],
+  });
+  expect(notInPreviewReason(line)).toBe(isValue
+    ? "The component's automatic source needs review. A manual entry must be entered again."
+    : "The component's automatic source needs review.");
+  expect(netPreviewLine(balance)).toBeNull();
 });
 
 it("keeps produced mass as safety-margin activity without previewing it as applied mass", () => {

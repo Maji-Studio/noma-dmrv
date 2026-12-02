@@ -175,16 +175,6 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(two)).toMatch(/2 components have manual entries that must be entered again, so the net can only be lower\.$/);
   });
 
-  it("explains a manual amount left as a floor by an unresolved automatic source", () => {
-    const partial = makeLine({
-      ...power, state: "needsReview", hasUnresolvedAutomaticSource: true, total: null, entries: [makeEntry({ total: { magnitude: "20", unit: "kWh" } })],
-    });
-    const balance = buildCo2eBalance([partial], { tonnes: 4, gap: null });
-    expect(balance).toMatchObject({ emissionsKg: 10, incompleteCount: 1, unresolvedSourceCount: 1, missingReadingCount: 0, notInPreviewCount: 0 });
-    expect(stepNote(balance.groups[0].lines[0])).toBe("The component's automatic source needs review, so this is a partial amount.");
-    expect(balanceSentence(balance)).toMatch(/One component's automatic source needs review, so the net can only be lower\.$/);
-  });
-
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
     const sequestration = makeLine({
       componentId: "sequestration", state: "filled",

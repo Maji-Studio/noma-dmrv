@@ -20,7 +20,7 @@ const PERCENT = 100;
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 const UNRESOLVED_SOURCE_REASON = "The component's automatic source needs review.";
 const NO_FLOOR_REASONS: Co2eFloorReasons = {
-  missingReading: false, awaitingConfirmation: false, needsReentry: false, unresolvedSource: false,
+  missingReading: false, awaitingConfirmation: false, needsReentry: false,
 };
 
 /** What the batch page knows about CO₂e stored: the figure, or why there is none. */
@@ -76,7 +76,6 @@ export interface Co2eBalance {
   missingReadingCount: number;
   awaitingConfirmationCount: number;
   needsReentryCount: number;
-  unresolvedSourceCount: number;
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
   /** True when a recorded line has an incomplete or missing preview: the net can only be lower. */
@@ -90,7 +89,6 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   let missingReadingCount = 0;
   let awaitingConfirmationCount = 0;
   let needsReentryCount = 0;
-  let unresolvedSourceCount = 0;
   for (const line of lines) {
     if (!countsInBatchCo2ePreview(line)) continue;
     const kg = lineCo2eKg(line);
@@ -108,11 +106,9 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     group.missingReading ||= reasons.missingReading;
     group.awaitingConfirmation ||= reasons.awaitingConfirmation;
     group.needsReentry ||= reasons.needsReentry;
-    group.unresolvedSource ||= reasons.unresolvedSource;
     if (reasons.missingReading) missingReadingCount++;
     if (reasons.awaitingConfirmation) awaitingConfirmationCount++;
     if (reasons.needsReentry) needsReentryCount++;
-    if (reasons.unresolvedSource) unresolvedSourceCount++;
     if (kg === null) group.notInPreview.push(step);
     else {
       group.lines.push(step);
@@ -135,7 +131,6 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     missingReadingCount,
     awaitingConfirmationCount,
     needsReentryCount,
-    unresolvedSourceCount,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
     netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
   };
@@ -152,7 +147,6 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.missingReading && "some records have no reading",
     step.awaitingConfirmation && "a manual entry awaits confirmation",
     step.needsReentry && "a manual entry must be entered again",
-    step.unresolvedSource && "the component's automatic source needs review",
   ].filter(Boolean).join(" and ");
   return reasons ? `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.` : null;
 }
@@ -309,12 +303,6 @@ export function balanceSentence(balance: Co2eBalance): string | null {
     balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: noPreview === 0 })} records without a reading` : null,
   ].filter((reason) => reason !== null);
   pushManualEntryReasons(reasons, balance);
-  if (balance.unresolvedSourceCount) {
-    const count = balance.unresolvedSourceCount;
-    reasons.push(count === 1
-      ? `${reasons.length === 0 ? "One component" : "1 component"}'s automatic source needs review`
-      : `${componentCountText(count)} have automatic sources that need review`);
-  }
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;

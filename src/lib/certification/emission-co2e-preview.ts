@@ -26,19 +26,15 @@ export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure |
 
 /** When the activity has no single total, every counting source must convert. */
 export function lineCo2eKg(line: BatchPreviewLine): number | null {
-  if (activityUsesUnappliedMass(line)) return null;
+  if (line.hasUnresolvedAutomaticSource || activityUsesUnappliedMass(line)) return null;
   if (line.state === "confirmedZero") return 0;
-  // The effective contract leaves a pending source out of the total and automatic figure.
-  if (line.total && !(line.hasUnresolvedAutomaticSource && line.automaticFigure)) return co2ePreviewKg(line, line.total);
-  const automaticFigure = line.hasUnresolvedAutomaticSource ? null : line.automaticFigure;
+  if (line.total) return co2ePreviewKg(line, line.total);
 
   const figures = [
-    ...(automaticFigure ? [automaticFigure] : []),
+    ...(line.automaticFigure ? [line.automaticFigure] : []),
     ...line.entries.filter((entry) => entry.counts && entry.kind === "value").map((entry) => entry.total),
   ];
-  if (figures.length === 0) {
-    return line.hasUnresolvedAutomaticSource && line.entries.some((entry) => entry.counts && entry.kind === "zero") ? 0 : null;
-  }
+  if (figures.length === 0) return null;
   let kg = 0;
   for (const figure of figures) {
     const preview = co2ePreviewKg(line, figure);
@@ -56,7 +52,6 @@ export interface Co2eFloorReasons {
   missingReading: boolean;
   awaitingConfirmation: boolean;
   needsReentry: boolean;
-  unresolvedSource: boolean;
 }
 
 /** Reasons a line's known amount is only a floor. */
@@ -68,7 +63,6 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
     awaitingConfirmation: outstanding.some((entry) => entry.canConfirm),
     needsReentry: outstanding.some((entry) => !entry.canConfirm),
-    unresolvedSource: !!line.hasUnresolvedAutomaticSource,
   };
 }
 

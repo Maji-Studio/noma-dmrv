@@ -47,33 +47,6 @@ describe("lineCo2eKg", () => {
 });
 
 describe("sumBatchCo2ePreview", () => {
-  it("keeps a counting manual entry as a floor while its automatic source is unresolved", () => {
-    const unresolved = { ...electricity, hasUnresolvedAutomaticSource: true };
-    expect(lineCo2eKg(unresolved)).toBe(1);
-    expect(sumBatchCo2ePreview([unresolved])).toEqual({
-      kg: 1, previewedLines: 1, countedLines: 1, missing: [], incomplete: ["electricity"],
-    });
-    expect(lineCo2eKg({ ...unresolved, automaticFigure: null, total: entry.total })).toBe(1);
-  });
-
-  it("keeps an unresolved source out of the sum when the component has no amount of its own", () => {
-    const unresolved = { ...electricity, hasUnresolvedAutomaticSource: true, entries: [], total: automaticFigure };
-    expect(lineCo2eKg(unresolved)).toBeNull();
-    expect(sumBatchCo2ePreview([unresolved])).toEqual({
-      kg: 0, previewedLines: 0, countedLines: 1, missing: ["electricity"], incomplete: [],
-    });
-  });
-
-  it("keeps a counting manual zero as a floor while its automatic source is unresolved", () => {
-    const unresolved = {
-      ...electricity, ...noSources, hasUnresolvedAutomaticSource: true, total: null,
-      entries: [{ ...entry, kind: "zero" as const, total: null }],
-    };
-    expect(sumBatchCo2ePreview([unresolved])).toEqual({
-      kg: 0, previewedLines: 1, countedLines: 1, missing: [], incomplete: ["electricity"],
-    });
-  });
-
   it("covers entries awaiting confirmation without adding their values", () => {
     const awaiting = { ...entry, counts: false };
     const manualOnly = {
