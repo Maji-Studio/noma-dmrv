@@ -1,5 +1,6 @@
 import type { SetupAssignment, SetupComponent, SetupDecision, SetupDefault, SetupOption, RemovalTemplateSetupPlan } from "@/lib/certification/removal-template-setup-plan";
 import type { SetupData, SetupTemplate } from "./setup-steps";
+import { SEMANTIC_BINDING_CATALOG } from "@/lib/isometric/semantic-binding-catalog";
 
 type Source = NonNullable<SetupAssignment["automaticSource"]>;
 
@@ -35,9 +36,12 @@ export const dieselSource: SetupDecision = {
 };
 
 const deliveryAssignment = (vehicleTypes: string[]): SetupAssignment => ({ ...operating("delivery-transport"), vehicleTypes });
+const MASS_DISTANCE_BLUEPRINT = "mass_distance_based_ci_emissions";
+// The input comes from the binding catalog, so this fixture never mirrors a binding tuple (tests/binding-tuple-literal-guard.test.ts).
+const [massDistanceInput, massDistanceBinding] = Object.entries(SEMANTIC_BINDING_CATALOG[MASS_DISTANCE_BLUEPRINT])[0];
 /** A delivery component as Isometric ships it: the Mass-distance blueprint, in the biochar transport group. */
 const deliveryComponent = (id: string, displayName: string): SetupComponent => ({
-  component: { id, displayName, blueprintKey: "mass_distance_based_ci_emissions", inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] } as SetupComponent["component"],
+  component: { id, displayName, blueprintKey: MASS_DISTANCE_BLUEPRINT, inputs: [{ key: massDistanceInput, type: "monitored", quantityKind: massDistanceBinding.datapoint?.expectedQuantityKind }] } as SetupComponent["component"],
   groupKey: "biochar-transport", contract: undefined,
 });
 /** The old `transport` blueprint: separate mass and distance inputs. */
