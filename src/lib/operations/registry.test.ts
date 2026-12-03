@@ -107,9 +107,11 @@ it.each(["supplier", "customer"])("registers restricted %s commands", (party) =>
   expect(create.input.safeParse({ name: "Party", locations: [{ ...location, address: "Private" }] }).success).toBe(false);
 });
 
-it("refuses a delivery create or update without a vehicle", () => {
+it("requires a vehicle on delivery create and keeps the saved one when an update omits it", () => {
   const input = { orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
   expect(getOperation("record_delivery")?.input.safeParse(input).success).toBe(false);
   expect(getOperation("record_delivery")?.input.safeParse({ ...input, vehicleId: null }).success).toBe(false);
-  expect(getOperation("update_delivery")?.input.safeParse({ deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION }).success).toBe(false);
+  const update = { deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION };
+  expect(getOperation("update_delivery")?.input.safeParse(update).success).toBe(true);
+  expect(getOperation("update_delivery")?.input.safeParse({ ...update, vehicleId: null }).success).toBe(false);
 });

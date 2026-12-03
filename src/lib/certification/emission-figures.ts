@@ -2,7 +2,6 @@ import type { AutomaticSourceId } from "@/lib/isometric/template-observations/ca
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import { DomainError } from "@/lib/domain-errors";
-import { multiplyEntryDecimals } from "./emission-entry-rules";
 import { ROUND_TRIP_DISTANCE_FACTOR } from "@/lib/calculations/round-trip";
 
 export interface EmissionFigure { magnitude: string; unit: string }
@@ -16,6 +15,16 @@ export const SOURCE_UNITS: Record<AutomaticSourceId, string> = {
   "sample-transport": "km * tonne", sequestration: "kg",
 };
 const KG_TO_TONNES = "0.001";
+
+/** Integer multiplication preserves every entered decimal digit. */
+export function multiplyEntryDecimals(a: string, b: string): string {
+  const left = canonicalDecimal(a)!;
+  const right = canonicalDecimal(b)!;
+  const scale = (left.split(".")[1]?.length ?? 0) + (right.split(".")[1]?.length ?? 0);
+  const product = BigInt(left.replace(".", "")) * BigInt(right.replace(".", ""));
+  const digits = product.toString().padStart(scale + 1, "0");
+  return canonicalDecimal(scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits)!;
+}
 
 /** Decimal strings use the observation canonicalizer and integer arithmetic.
  * Unit conversion belongs at the fact boundary; never sum unlike units.
