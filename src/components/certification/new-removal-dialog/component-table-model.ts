@@ -74,7 +74,7 @@ export interface ComponentRow {
   /** Where the figure comes from. Empty when the state already says all there is to say. */
   source: string;
   /** The figure sent, a pointer or a reason it has none. Null leaves the cell empty (or pending while the table loads). */
-  figure: { text: string; quiet: boolean } | null;
+  figure: { text: string; quiet: boolean; /** A quiet reason under the figure, when the figure alone would mislead. */ note?: string } | null;
   fileCount: number;
   /** Entries holding files, to read their names on demand. */
   fileEntryIds: string[];
@@ -179,6 +179,19 @@ function figureGap(
     if (gap) return gap;
   }
   return null;
+}
+
+/** Shown beside a 0 t·km figure (never a positive one) when an earlier Removal already sent the biochar delivery's trips. */
+export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
+
+/** Biochar delivery transport only: feedstock transport belongs to a batch, never to "a Removal sent it". */
+function transportSentEarlier(
+  lines: readonly BatchEmissionLine[],
+  ledgerInputs: ComponentTableInput["ledger"]["inputs"],
+): boolean {
+  const ledgerId = LEDGER_INPUT_FOR_SOURCE["delivery-transport"];
+  return lines.some((line) => line.contract?.automaticSource === "delivery-transport")
+    && ledgerInputs.some((input) => input.id === ledgerId && input.sentEarlier === true);
 }
 
 const PRODUCTION_SOURCES: ReadonlySet<string> = new Set(
@@ -294,12 +307,18 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
     const figures = shown
       .map(figureText)
       .filter((value): value is string => value !== null);
+    // A manual entry on top of trips an earlier Removal sent still sends a figure: show it, not the label.
+    const positiveFigure = shown.some((binding) => Number(binding.wireMagnitude) > 0);
     const gap = figures.length === 0 ? figureGap(lines, input.ledger.inputs) : null;
     return {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: figures.length
+      figure: !positiveFigure && transportSentEarlier(lines, input.ledger.inputs)
+        ? figures.length
+          ? { text: figures.join(", "), quiet: false, note: TRANSPORT_SENT_EARLIER }
+          : { text: TRANSPORT_SENT_EARLIER, quiet: true }
+        : figures.length
         ? { text: figures.join(", "), quiet: false }
         : gap
           ? { text: gap, quiet: true }

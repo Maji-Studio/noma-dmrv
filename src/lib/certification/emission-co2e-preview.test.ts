@@ -80,3 +80,13 @@ describe("sumBatchCo2ePreview", () => {
     expect(sumBatchCo2ePreview([])).toEqual({ kg: 0, previewedLines: 0, countedLines: 0, missing: [], incomplete: [] });
   });
 });
+
+it("previews the batch delivery load at the transport factor", () => {
+  const total = { magnitude: "480", unit: "km * tonne" };
+  const line = { ...noSources, componentId: "delivery", total, automaticFigure: total,
+    contract: { scope: "operating", automaticSource: "delivery-transport", entryPolicy: "none", origin: "reviewed" } as const,
+    co2eFactor: { magnitude: "0.2", unit: "kgCO2e / kilometer / metric_ton", inputKind: "mass_distance" as const,
+      inputUnit: "km * tonne", kgPerInputUnit: 0.2 } };
+  expect(lineCo2eKg(line)).toBe(96);
+  expect(sumBatchCo2ePreview([line])).toEqual({ kg: 96, previewedLines: 1, countedLines: 1, missing: [], incomplete: [] });
+});

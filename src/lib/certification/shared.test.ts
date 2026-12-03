@@ -31,7 +31,7 @@ beforeEach(() => {
 
 describe("template-scoped biochar transport", () => {
   it("omits incomplete delivery routes from submission aggregation and ledger when not required", async () => {
-    const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, []);
+    const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, [], "removal");
     expect(loadBiocharDeliveryTransportLegs).not.toHaveBeenCalled();
     expect(legs.biochar).toEqual([]);
     const aggregate = enrichWithTransportLegs(aggregateProductionRuns(runs), legs);
@@ -41,8 +41,8 @@ describe("template-scoped biochar transport", () => {
   });
 
   it("retains missing-distance blockers for submission and ledger when required", async () => {
-    const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"]);
-    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), [{ deliveryId: "delivery-1", loadMassKg: 25 }]);
+    const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
+    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), { deliveryIds: ["delivery-1"], removalId: "removal" });
     expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).warnings).not.toEqual([]);
     expect(() => buildLedgerModel({ ...metadata, legsByCategory: legs })).toThrow();
   });
@@ -52,7 +52,7 @@ describe("template-scoped biochar transport", () => {
 it("carries transport owned elsewhere to submission aggregation and the ledger with no synthetic legs", async () => {
   const legs = await loadTransportLegsByCategory(makeTestOrgContext(), {
     ...entityIds, feedstockTransportOwnedElsewhere: true,
-  }, lineages, []);
+  }, lineages, [], "removal");
   expect(legs.feedstock).toEqual([]);
   expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).feedstockTransportMassDistanceTonneKm).toBe(0);
   expect(buildLedgerModel({ ...metadata, legsByCategory: legs }).categories[0]).toMatchObject({ legs: [], subtotalTkm: 0 });

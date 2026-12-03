@@ -31,7 +31,7 @@ export function selectTransportLedgerRows(legs: TransportLegsByCategory, order: 
   const rows = (category: TransportLeg[]) => category.map(leg => ({ leg, input: transportLedgerInput(leg) }));
   return [
     { key: "feedstock" as const, rows: rows(ordered.feedstock), transportOwnedElsewhere: ordered.feedstockTransportOwnedElsewhere },
-    { key: "biochar" as const, rows: rows(ordered.biochar) },
+    { key: "biochar" as const, rows: rows(ordered.biochar), transportOwnedElsewhere: ordered.biocharTransportOwnedElsewhere },
     { key: "sample" as const, rows: rows(ordered.sample) },
   ];
 }

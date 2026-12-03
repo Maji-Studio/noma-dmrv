@@ -12,7 +12,7 @@ it.each(["entry", "wrong-entry"])("locks member batches before stamping and chec
   vi.mocked(recordActivityChange).mockClear();
   const events: unknown[] = [];
   const query = (rows: unknown[], table?: unknown) => {
-    const q = { where: () => q, orderBy: (column: unknown) => { expect([creditBatches.id, emissionEntries.id]).toContain(column); return q; },
+    const q = { where: () => q, orderBy: (column: unknown) => { expect(column).toBe(table === creditBatches ? creditBatches.id : emissionEntries.id); return q; },
       for: (mode: string) => { events.push([table, mode]); return q; }, returning: () => q,
       then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(rows).then(resolve) };
     return q;

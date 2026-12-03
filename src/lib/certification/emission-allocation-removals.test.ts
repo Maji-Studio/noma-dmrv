@@ -8,8 +8,6 @@ const FIRST = "initial-removal";
 const FOLLOWUP = "follow-up-removal";
 const DATE = "2026-06-01";
 const LOAD_KG = 300;
-const INITIAL_KG = 150;
-const FOLLOWUP_KG = 50;
 
 function facts(): EmissionAllocationFacts {
   return {
@@ -26,7 +24,7 @@ function facts(): EmissionAllocationFacts {
       dieselOperationLiters: 10, dieselGensetLiters: 2, preprocessingFuelLiters: 1, electricityKwh: 20 }],
     deliveries: [{ id: "delivery", code: "DL-1", date: DATE, wetKg: LOAD_KG, oneWayKm: 10,
       loads: [{ creditBatchId: BATCH, code: "CB-1", kg: LOAD_KG }],
-      removalLoads: [{ removalId: FIRST, code: FIRST, kg: INITIAL_KG }, { removalId: FOLLOWUP, code: FOLLOWUP, kg: FOLLOWUP_KG }] }],
+      removalLoads: [{ removalId: FIRST, code: FIRST, kg: LOAD_KG }] }],
     manual: [{ id: "entry", componentId: "diesel", componentName: "Diesel", date: DATE, creditBatchId: BATCH,
       kind: "value", quantities: [{ value: 5, unit: "L", label: "Diesel" }], omittedInputKeys: [], removalId: FOLLOWUP }],
   };
@@ -35,7 +33,7 @@ function facts(): EmissionAllocationFacts {
 const shares = (input: EmissionAllocationFacts) => buildEmissionAllocation(input).records;
 
 describe("Removal allocation follows submission ownership", () => {
-  it("front-loads production and feedstock once, splits delivery by slices, and claims entries separately", () => {
+  it("front-loads production and feedstock once, claims the whole delivery, and claims entries separately", () => {
     const input = facts();
     const snapshot = structuredClone(input);
     const records = shares(input);
@@ -48,13 +46,9 @@ describe("Removal allocation follows submission ownership", () => {
       }
     }
     const delivery = records.find(record => record.group === "deliveryTransport")!;
-    expect(delivery.removalParts.map(part => part.key)).toEqual([FIRST, FOLLOWUP, NOT_YET]);
-    expect(delivery.removalParts.map(part => part.basis[0].kg)).toEqual([INITIAL_KG, FOLLOWUP_KG, 100]);
-    expect(delivery.removalParts[0].fraction).toBe(INITIAL_KG / LOAD_KG);
-    expect(delivery.removalParts[1].fraction).toBe(FOLLOWUP_KG / LOAD_KG);
-    delivery.removalParts.forEach((part, index) => {
-      expect(part.fraction * delivery.quantities[0].value!).toBeCloseTo([3, 1, 2][index]);
-    });
+    expect(delivery.removalParts).toEqual([{ key: FIRST, fraction: 1,
+      basis: [{ kind: "claim", label: FIRST, kg: LOAD_KG, recordId: "delivery" }] }]);
+    expect(delivery.removalParts[0].fraction * delivery.quantities[0].value!).toBe(6);
     expect(records.find(record => record.group === "manual")?.removalParts[0]).toMatchObject({ key: FOLLOWUP, fraction: 1 });
     expect(input).toEqual(snapshot);
   });
@@ -140,7 +134,7 @@ describe("Removal allocation follows submission ownership", () => {
     const records = shares(input);
     expect(records.find(record => record.group === "manual")!.removalParts[0]).toMatchObject({ key: FOLLOWUP, basis: [{ kind: "wouldClaim" }] });
     expect(records.find(record => record.group === "deliveryTransport")!.removalParts[0])
-      .toMatchObject({ key: FIRST, fraction: INITIAL_KG / LOAD_KG, basis: [{ kind: "wouldClaim", kg: INITIAL_KG }] });
+      .toMatchObject({ key: FIRST, fraction: 1, basis: [{ kind: "wouldClaim", kg: LOAD_KG }] });
   });
 
   it("conserves repeating shares exactly and rejects slices above the whole load", () => {
@@ -152,6 +146,6 @@ describe("Removal allocation follows submission ownership", () => {
     expect(parts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
     expect(parts.some(part => part.key === NOT_YET)).toBe(false);
     input.deliveries[0].removalLoads.push({ removalId: "excess", code: "RM-excess", kg: 1 });
-    expect(() => shares(input)).toThrow("Removal application slices exceed the whole delivery load");
+    expect(() => shares(input)).toThrow("Removal transport claims exceed the whole delivery load");
   });
 });

@@ -794,7 +794,7 @@ export async function buildRemovalSubmissionBuild(args: {
     monitored,
     fixed,
     datapointBodyByKey,
-    omittedTemplateComponentIds,
+    omittedTemplateComponentIds, countsDeliveryTransport,
   } = resolveTemplateInputs({
     template: removalTemplate,
     lineSources: args.prepared.lineSources,
@@ -839,6 +839,7 @@ export async function buildRemovalSubmissionBuild(args: {
   const semanticPayload = {
     removalId,
     mappingRevision: MAPPING_REVISION,
+    ...(countsDeliveryTransport ? { transportDeliveryIds: ctx.transportLegs.biochar.map(leg => leg.id).sort() } : {}),
     ...(ctx.removalEntryContext ? { templateSemanticFingerprint: ctx.removalEntryContext.semanticFingerprint,
       ...(carriedEntriesForHash.length > 0 ? { carriedEntries: carriedEntriesForHash } : {}),
       entryContributions: normalizeEntryContributionsForHash(ctx.removalEntryContext.contributions.manifest) } : {}),

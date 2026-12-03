@@ -1,3 +1,5 @@
+import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
+import { deliveries } from "@/db/schema/logistics";
 import { lockReleaseBatches } from "./emission-entry-release-locks";
 import { deletedRemovalEntryFilter, releaseDeletedRemovalEntries } from "./emission-entry-deletion";
 import { recordActivityChange } from "./activity-events";
@@ -735,6 +737,10 @@ export async function finalizeRemovalDeletion(
       )
       .returning({ id: creditBatches.id });
 
+    await updateDeliveryTransportClaims(ctx, tx, eq(deliveries.transportClaimedByRemovalId, claim.removalId),
+      { transportClaimedByRemovalId: null });
+    if (claim.submissionIds.length) await updateDeliveryTransportClaims(ctx, tx,
+      inArray(deliveries.transportReservedBySubmissionId, claim.submissionIds), { transportReservedBySubmissionId: null });
     await releaseDeletedRemovalEntries(ctx, tx, claim.removalId, claim.submissionIds, true);
     const released = await tx
       .update(creditBatchApplications)

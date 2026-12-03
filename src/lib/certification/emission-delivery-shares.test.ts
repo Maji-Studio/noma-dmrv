@@ -18,3 +18,8 @@ it("does not hide a missing share behind another run's load", () => {
   } as unknown as CreditBatchLineageFacts["runForwards"];
   expect(emissionDeliveryShares(forwards)[0].exactWetMassKg).toBeNull();
 });
+
+it("blocks a batch share whose delivery has no recorded whole load", () => {
+  const forwards = { run: [{ id: "product", deliveries: [{ id: "delivery", deliveredWetMassKg: null, wetMassKg: 10 }] }] } as unknown as CreditBatchLineageFacts["runForwards"];
+  expect(emissionDeliveryShares(forwards)[0].exactWetMassKg).toBeNull();
+});

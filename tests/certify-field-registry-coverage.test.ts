@@ -44,14 +44,15 @@ describe("CERTIFY_FIELD_REGISTRY drift guard", () => {
     ).toEqual([]);
   });
 
-  it("maps biochar transport to applied wet mass and customer distance, not delivered mass", () => {
+  it("maps delivery wet mass and distance to transport and applied mass to dry biochar", () => {
     const applied = CERTIFY_FIELD_REGISTRY.application.find(field => field.key === "biocharAppliedTons")!;
     const delivered = CERTIFY_FIELD_REGISTRY.delivery.find(field => field.key === "deliveredWetMassKg")!;
     const distance = CERTIFY_FIELD_REGISTRY.customerLocation.find(field => field.key === "facilityDistances")!;
-    expect(applied.mappings).toEqual([expect.objectContaining({ source: "biocharTransportMassDistanceTonneKm" })]);
+    expect(delivered.mappings).toEqual([expect.objectContaining({ source: "biocharTransportMassDistanceTonneKm" })]);
+    expect(resolveCertifyFieldInputTuples(delivered)).not.toEqual([]);
+    expect(resolveCertifyFieldInputTuples(delivered)).toEqual(resolveCertifyFieldInputTuples(distance));
+    expect(applied.mappings).toEqual([{ source: "totalBiocharDryMassKg" }]);
     expect(resolveCertifyFieldInputTuples(applied)).not.toEqual([]);
-    expect(resolveCertifyFieldInputTuples(applied)).toEqual(resolveCertifyFieldInputTuples(distance));
-    expect(resolveCertifyFieldInputTuples(delivered)).toEqual([]);
   });
 
   it("only points at AggregatedProductionData keys", () => {

@@ -1,3 +1,4 @@
+import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { lockFacilityReferences } from "./facility-reference-guards";
 import { assertProductionSourceManifestFresh } from "./production-source-manifest";
 import type { ProductionSourceManifest } from "@/lib/certification/production-source-manifest";
@@ -6,16 +7,17 @@ import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
-import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
+import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { nextVersion } from "./row-version";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   certificationSubmissions,
+  deliveries,
   creditBatches,
   emissionEntries,
   creditBatchApplications,
@@ -27,6 +29,7 @@ import {
   SUBMISSION_METADATA_KEYS,
 } from "@/lib/certification/submission-metadata";
 import { SafeError } from "@/lib/errors";
+import { pluralize } from "@/lib/copy-utils";
 import { canTransferProductionReservation, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { rejectDraftSubmission } from "./submission-rejection";
 import { requireOrgScope } from "./utils";
@@ -44,6 +47,9 @@ type SubmissionRow = Pick<
   | "metadata"
 >;
 
+function deliveryCodes(rows: { code: string }[]): string {
+  return rows.map(row => row.code).sort().join(", ");
+}
 
 /**
  * Atomically reserves every unclaimed batch before the first registry write.
@@ -57,6 +63,8 @@ export async function reserveProductionEmissionsClaims(
     removalId: string;
     submissionId: string;
     creditBatchIds: string[];
+    countedDeliveryIds?: string[];
+    usedDeliveryIds?: string[];
     now?: Date;
     frozenProductionSourceManifest?: ProductionSourceManifest | null;
     frozenLineFileSet?: { anchorId: string; version: number }[];
@@ -67,7 +75,9 @@ export async function reserveProductionEmissionsClaims(
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
   const baseIds = [...new Set([...productionIds, ...(entryClaim?.memberBatchIds ?? [])])].sort();
-  if (baseIds.length === 0 && !entryClaim?.frozenEntrySet.length) return;
+  const countedDeliveryIds = new Set(args.countedDeliveryIds);
+  const usedDeliveryIds = args.countedDeliveryIds ? [...new Set(args.usedDeliveryIds ?? countedDeliveryIds)].sort() : [];
+  const deliveryIds = [...new Set([...usedDeliveryIds, ...countedDeliveryIds])];
 
   await db.transaction(async (tx) => {
     const frozenIds = entryClaim?.frozenEntrySet.map(entry => entry.entryId) ?? [];
@@ -113,10 +123,19 @@ export async function reserveProductionEmissionsClaims(
       ? await loadFacilityEmissionEntryCarry(ctx, facilityId, tx, { removalId: args.removalId, submissionId: args.submissionId }, { entryIds: originEntries.map(entry => entry.id) }) : null;
     const entryChanged = () => new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
     if (new Set(entryIds).size !== entryIds.length || entries.length !== frozen.length || entries.some(entry => !ids.includes(entry.creditBatchId))) throw entryChanged();
+    const deliveryRows = await tx.select().from(deliveries)
+      .where(and(eq(deliveries.organizationId, ctx.organizationId), or(
+        inArray(deliveries.id, deliveryIds), eq(deliveries.transportClaimedByRemovalId, args.removalId),
+      ))).orderBy(deliveries.id).for("update");
+    const dropped = deliveryRows.filter(row => row.transportClaimedByRemovalId === args.removalId && !countedDeliveryIds.has(row.id));
+    if (dropped.length) {
+      throw new DomainError("conflict", `This Removal already sent the transport for ${deliveryCodes(dropped)}. Keep delivery transport in its template, then refresh the Removal review.`);
+    }
     const submissionIds = [
       ...new Set(
         [
           args.submissionId,
+          ...deliveryRows.flatMap(row => row.transportReservedBySubmissionId ?? []),
           ...entries.flatMap((entry) => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []),
           ...batches.flatMap((batch) =>
             batch.productionEmissionsClaimReservedBySubmissionId
@@ -189,6 +208,28 @@ export async function reserveProductionEmissionsClaims(
         priorReservationTransferable: canTransferProductionReservation(owner, nowMs) || isReviewedEvidencePredecessor(owner),
       })) throw entryChanged();
     }
+    const resumeFrozen = Boolean(current.externalId) || hasPossibleExternalMutation(current);
+    const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
+    const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));
+    const available = checkedRows.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);
+    const availableIds = new Set(available.map(row => row.id));
+    const changed = deliveryRows.filter(row => countedDeliveryIds.has(row.id) !== availableIds.has(row.id));
+    if (checkedRows.length !== expectedIds.size || availableIds.size !== countedDeliveryIds.size || changed.length) {
+      const detail = changed.length ? ` Check ${deliveryCodes(changed)}.` : "";
+      throw new DomainError("conflict", `${DELIVERY_TRANSPORT_CHANGED}${detail}`);
+    }
+    const disputed = available.filter(delivery => {
+      const owner = delivery.transportReservedBySubmissionId;
+      return owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
+        !isReviewedEvidencePredecessor(ownerById.get(owner));
+    });
+    if (disputed.length) {
+      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
+    }
+    const toReserve = available.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
+    if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {
+      transportReservedBySubmissionId: args.submissionId,
+    });
     const blocked = batches.filter((batch) => {
       if (!productionIds.includes(batch.id)) return false;
       if (

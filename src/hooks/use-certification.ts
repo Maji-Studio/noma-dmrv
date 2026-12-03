@@ -75,6 +75,7 @@ import type {
 import type { StatusHistoryEntityType } from "@/lib/certification/status-history";
 import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
+import { deliveryKeys } from "./use-deliveries";
 import { dashboardOverviewKeys } from "./use-dashboard-overview";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { unwrap } from "@/hooks/types";
@@ -566,6 +567,8 @@ export function useSubmitRemoval() {
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: activityKeys.all }),
       queryClient.invalidateQueries({ queryKey: dashboardOverviewKeys.all }),
+      // Reserving or stamping a delivery's transport bumps its version.
+      queryClient.invalidateQueries({ queryKey: deliveryKeys.all }),
     ]),
   });
 }
@@ -599,6 +602,8 @@ export function useDeleteRemoval() {
         creditBatchPreviews: true,
       }),
       queryClient.invalidateQueries({ queryKey: dashboardOverviewKeys.all }),
+      // Deletion releases the Removal's delivery transport, which bumps each delivery's version.
+      queryClient.invalidateQueries({ queryKey: deliveryKeys.all }),
     ]),
   });
 }

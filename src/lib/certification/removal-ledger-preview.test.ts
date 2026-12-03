@@ -179,6 +179,37 @@ describe("buildRemovalLedgerPreview", () => {
     expect(byId.get("diesel")?.missingReason).toBeNull();
   });
 
+  it("marks a transport input an earlier Removal already sent", () => {
+    vi.mocked(enrichWithTransportLegs).mockReturnValue({
+      ...AGGREGATE,
+      feedstockTransportMassDistanceTonneKm: 0,
+      biocharTransportMassDistanceTonneKm: 0,
+    } as never);
+
+    const preview = buildRemovalLedgerPreview({
+      removalId: "removal-1",
+      memberBatchClaims: [{
+        creditBatchId: "batch-1",
+        code: "CB-1",
+        claimedByRemovalId: null,
+        productionRunIds: ["run-1"],
+        applicationIds: ["application-1"],
+      }],
+      runs: [run("run-1")],
+      lineages: [lineage("application-1", "AP-1")],
+      transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true },
+      attributionByRunId: new Map(),
+      runSummary: RUN_SUMMARY,
+      requiredTransportCategories: ["feedstock", "biochar"],
+    });
+
+    const byId = new Map(preview.inputs.map((entry) => [entry.id, entry]));
+    expect(byId.get("feedstock-transport")?.magnitude).toBe(0);
+    expect(byId.get("feedstock-transport")?.sentEarlier).toBeUndefined();
+    expect(byId.get("biochar-transport")).toEqual(expect.objectContaining({ magnitude: 0, sentEarlier: true }));
+    expect(byId.get("diesel")?.sentEarlier).toBeUndefined();
+  });
+
   it("keeps claims and source records when numeric aggregation fails", () => {
     vi.mocked(aggregateProductionRuns).mockImplementation(() => {
       throw new Error("incomplete source data");

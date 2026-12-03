@@ -211,6 +211,32 @@ describe("componentRows", () => {
       expect(row.state).toBe("included");
       expect(row.figure).toEqual({ text: "No legs recorded", quiet: true });
     });
+
+    it("a delivery-transport component whose trips an earlier Removal sent shows 0 t·km with the label as its reason", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" } })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.state).toBe("included");
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note: "Sent with an earlier Removal" });
+    });
+
+    it("a feedstock-transport component never gets the sent-earlier label, whatever the ledger says", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "feedstock-transport" } })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "feedstock-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false });
+    });
+
+    it("a delivery-transport component that still sends a positive figure shows the figure, not the sent-earlier label", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" } })]], {
+        review: review([binding("t", 120, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure?.quiet).toBe(false);
+      expect(row.figure?.text).toContain("120");
+    });
   });
 });
 

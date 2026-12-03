@@ -484,7 +484,9 @@ than one Removal over time. A Removal aggregates the deduped union of
 basis splits by emission-input bucket (ADR 0020): **stored** quantities
 are ex-post applied-scoped (each run weighted by its applied share);
 the **production** bucket submits in full, once, on the claiming
-Removal; the **delivery** bucket is applied-scoped.
+Removal. For **delivery**, the first Removal to send a trip counts its whole load
+once for mass-distance transport (ADR 0020 decision 4). Mass-based biochar
+transport stays application-scoped.
 A Removal also sends the individual emissions entries its submission reserves,
 stamping itself as their sender so each entry is sent once.
 Submission is single-phase (`submitRemoval`) **to the registry**. There is
@@ -843,8 +845,9 @@ person's connection.
   union of **Production runs** reached through its frozen application slices;
   attribution basis splits by
   emission-input bucket (ADR 0020) — production is claimed in full once
-  by the claiming Removal, stored and delivery remain applied-biochar
-  scoped
+  by the claiming Removal. For mass-distance biochar transport, the first Removal
+  to send a delivery counts its whole load once (decision 4). Mass-based biochar
+  transport and stored quantities follow the application slices.
 - A **GHG Statement** rolls up many **Removals** by reporting-period
   date range
 - A **Removal** is built from **Monitored inputs** (per-submission data)

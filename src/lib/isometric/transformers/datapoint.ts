@@ -134,7 +134,7 @@ function declarativeSequestrationBindingRevision(
   return blueprints;
 }
 
-const PRODUCTION_CLAIM_POLICY = "application-slice-delivery-entry-carry-v5";
+const PRODUCTION_CLAIM_POLICY = "whole-delivery-transport-claim-v6";
 
 export function buildMappingRevisionInput(
   sequestrationBindings: MappingRevisionSequestrationBindings =

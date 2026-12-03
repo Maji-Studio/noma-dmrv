@@ -21,6 +21,8 @@ export interface RemovalLedgerInput {
   unit: string;
   /** Why a required input has no magnitude. Null whenever `magnitude` is set. */
   missingReason: string | null;
+  /** A transport input this Removal sends as 0 because an earlier Removal already sent those trips. */
+  sentEarlier?: true;
 }
 
 export interface RemovalLedgerClaim {
@@ -73,8 +75,9 @@ function input(
   magnitude: number | null,
   unit: string,
   missingReason: string | null = null,
+  sentEarlier = false,
 ): RemovalLedgerInput {
-  return { id, component, input: label, magnitude, unit, missingReason };
+  return { id, component, input: label, magnitude, unit, missingReason, ...(sentEarlier ? { sentEarlier: true as const } : {}) };
 }
 
 export function buildRemovalLedgerPreview(args: {
@@ -170,6 +173,7 @@ export function buildRemovalLedgerPreview(args: {
             aggregate.biocharTransportMassDistanceTonneKm,
             "t·km",
             transportGap(aggregate.biocharTransportMassDistanceTonneKm, args.transportLegs.biochar.length),
+            args.transportLegs.biochar.length === 0 && args.transportLegs.biocharTransportOwnedElsewhere === true,
           ),
         );
       }

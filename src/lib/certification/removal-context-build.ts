@@ -291,8 +291,9 @@ export async function buildRemovalContext(
     };
   }
 
-  // Stored and delivery quantities remain application-scoped, but the first
-  // Removal to claim a credit batch must carry every member run's production
+  // Stored quantities and mass-based biochar transport follow the application slices.
+  // Mass-distance transport counts the whole delivery on the first Removal to send it.
+  // The first Removal to claim a credit batch must carry every member run's production
   // inputs, including runs whose biochar has not yet been applied. Load that
   // whole production union; buildMassAccounting assigns unapplied runs a zero
   // stored-mass factor.
@@ -334,7 +335,7 @@ export async function buildRemovalContext(
   // Recorded facts must survive template drift for the dropped-source advisory.
   // Compilation still receives only required delivery transport, so an omitted
   // line cannot introduce unrelated route-completeness blockers.
-  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES);
+  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES, scope.removalId);
   const transportLegs = {
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
@@ -345,6 +346,7 @@ export async function buildRemovalContext(
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
+    new Set(transportLegs.biochar.map(leg => leg.id)),
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),

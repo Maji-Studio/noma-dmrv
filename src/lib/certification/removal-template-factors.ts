@@ -4,11 +4,10 @@
  * factor is set on the Isometric template, and noma has no factor form.
  */
 import { deriveCo2eFactor, readCo2eFactor, type Co2eFactorRead } from "@/lib/isometric/template-observations/factor-emission";
-import { effectiveContract, type LineContract } from "@/lib/isometric/template-observations/line-sources";
+import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition, TemplateEnrichment } from "@/lib/isometric/template-observations/types";
-import { activityUsesUnappliedMass } from "./emission-co2e-preview";
 
-type UnusedFactorReason = "appliedShare" | "severalInputs" | "unusable";
+type UnusedFactorReason = "severalInputs" | "unusable";
 
 export interface TemplateFactorGroup {
   key: string;
@@ -37,14 +36,9 @@ export function removalTemplateFactors(observation: { definition: TemplateDefini
           const factor = deriveCo2eFactor(component, observation.enrichment);
           const read = factor ? { factor } : readCo2eFactor(component, observation.enrichment);
           let notUsedInPreview: UnusedFactorReason | undefined;
-          if (read.factor) {
-            const source = observation.lineSources?.[component.id];
-            const contract = source && "origin" in source ? effectiveContract(source) : undefined;
-            if (activityUsesUnappliedMass({ contract })) notUsedInPreview = "appliedShare";
-            else if (!factor) {
-              const severalInputs = component.inputs.filter((input) => input.type === "monitored").length > 1;
-              notUsedInPreview = severalInputs ? "severalInputs" : "unusable";
-            }
+          if (read.factor && !factor) {
+            const severalInputs = component.inputs.filter((input) => input.type === "monitored").length > 1;
+            notUsedInPreview = severalInputs ? "severalInputs" : "unusable";
           }
           return {
             id: component.id,

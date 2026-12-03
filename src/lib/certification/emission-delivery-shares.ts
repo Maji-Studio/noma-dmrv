@@ -20,7 +20,7 @@ export function emissionDeliveryShares(forwards: CreditBatchLineageFacts["runFor
         if (seen.has(key)) continue;
         seen.add(key);
         const group = byDelivery.get(delivery.id) ?? { delivery, masses: [], missing: false };
-        if (delivery.wetMassKg === null) group.missing = true;
+        if (delivery.wetMassKg === null || delivery.deliveredWetMassKg === null) group.missing = true;
         else group.masses.push(String(delivery.wetMassKg));
         byDelivery.set(delivery.id, group);
       }

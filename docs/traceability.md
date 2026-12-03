@@ -540,11 +540,8 @@ allocated edges sum their contributing source shares. The Sankey retains full
 run quantities as context, labels selected product quantities as allocated
 biochar, and does not present the rest of a run as a current stock balance.
 
-Removal biochar transport uses these saved application wet shares, grouped by
-contributing delivery, with each delivery's current distance and the mandatory
-round-trip factor. Submission, previews and transport evidence-ledger subtotals
-share the same calculation. Product-wide derived transport legs remain useful
-for product views but are not Removal accounting inputs. Later deliveries do
-not change an earlier Removal's applied load; customer-location distance edits
-update every later transport read, including submitted Removals. The submitted
-payload snapshot itself remains immutable.
+Application slices identify the deliveries used by a Removal. Its submission,
+review and evidence ledger count each eligible delivery's entire wet load times
+its recorded one-way distance times two. The first Removal that sends the trip
+claims it. Later Removals can use other slices from that delivery and count zero
+transport for it. The submitted payload snapshot retains the counted delivery IDs.

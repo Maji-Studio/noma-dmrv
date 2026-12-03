@@ -583,10 +583,10 @@ describe("derived transport-leg transaction boundaries", () => {
       // Live application lineages exercise route edits here. Frozen Removal
       // ownership and masses are covered in biochar-removal-transport.test.ts.
       const lineages = await Promise.all(selectedApplicationIds.map(id => getChainOfCustodyData(ctx, id)));
-      const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"]);
+      const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"], null);
       return aggregateBiocharTransportMassDistance(legs.biochar).massDistanceTonneKm;
     };
-    expect(await removalTransport()).toBe(4);
+    expect(await removalTransport()).toBe(16);
 
 
     await db.insert(transportLegs).values({
@@ -631,7 +631,7 @@ describe("derived transport-leg transaction boundaries", () => {
         eq(transportLegs.isDerived, true),
       ));
     expect(updatedDerived.distanceKm).toBe(60);
-    expect(await removalTransport()).toBe(4);
+    expect(await removalTransport()).toBe(16);
 
     await updateCustomerLocation(ctx, firstLocation.id, { expectedVersion: await masterDataVersion(ctx, "customerLocations", firstLocation.id),
       facilityDistances: [{ facilityId: facility.id, distanceKm: 40, distanceSource: "map_estimate" }],
@@ -644,7 +644,7 @@ describe("derived transport-leg transaction boundaries", () => {
         eq(transportLegs.isDerived, true),
       ));
     expect(firstDerived).toEqual([{ distanceKm: 20 }]);
-    expect(await removalTransport()).toBe(4);
+    expect(await removalTransport()).toBe(16);
 
     await expect(deleteDelivery(ctx, delivery.id, await labLogisticsVersion(ctx, "deliveries", delivery.id))).rejects.toThrow(/application/i);
     const remainingLegs = await db
@@ -666,7 +666,7 @@ describe("derived transport-leg transaction boundaries", () => {
       expectedVersion: await labLogisticsVersion(ctx, "deliveries", laterDelivery.id),
       distanceKmOverride: 100,
     });
-    expect(await removalTransport()).toBe(4);
+    expect(await removalTransport()).toBe(16);
     await expect(loadBiocharDeliveryTransportLegs({ ...ctx, organizationId: "foreign-org" }, slices)).rejects.toThrow(/could not be loaded/);
     await updateCustomerLocation(ctx, secondLocation.id, {
       expectedVersion: await masterDataVersion(ctx, "customerLocations", secondLocation.id),

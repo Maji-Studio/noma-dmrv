@@ -31,7 +31,9 @@ beforeEach(() => {
     batch: { id, productionEmissionsClaimedByRemovalId: null },
     lineageFacts: {
       runs: [{ id, feedstocks: [{ id: "feedstock", ownsTransport: true }, { id: "feedstock", ownsTransport: true }] }],
-      applications: [{ id: "application" }, { id: "application" }, { id: "second-application" }],
+      applications: [{ id: "application", sourceAllocation: { allocatedDryMassKg: 1.1 } },
+        { id: "application", sourceAllocation: { allocatedDryMassKg: 2.2 } },
+        { id: "second-application", sourceAllocation: { allocatedDryMassKg: 3.3 } }],
       runForwards: { [id]: [{ id: "product", deliveries: [{ id: "delivery", code: "DL-1", wetMassKg: id === "a" ? "100.1" : "200.2" }] }] },
     },
   }])) as never);
@@ -51,6 +53,7 @@ beforeEach(() => {
 it("counts unique records and retains batch delivery shares with a constant number of reads", async () => {
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
   expect(facts.a.automaticRecordCounts).toMatchObject({ "run-electricity": 1, "feedstock-transport": 1, "delivery-transport": 1, sequestration: 2, "safety-margin": 2, "biochar-dry-mass": 1 });
+  expect(facts.a.automaticFigures["safety-margin"]).toEqual({ magnitude: "6.6", unit: "kg" });
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
   expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "2.002", unit: "km * tonne" });

@@ -22,6 +22,7 @@ import {
   creditBatchApplications,
   creditBatches,
 } from "@/db/schema/credits";
+import { deliveries } from "@/db/schema/logistics";
 import { facilities } from "@/db/schema/facilities";
 import {
   DURABILITY_TIER_FALLBACK,
@@ -611,7 +612,7 @@ export async function discardLocalRemovalDraft(
       },
     ]);
 
-    const [[submissionHistory], [productionClaim]] =
+    const [[submissionHistory], [productionClaim], [deliveryClaim]] =
       await Promise.all([
         tx
           .select({ id: certificationSubmissions.id })
@@ -667,13 +668,16 @@ export async function discardLocalRemovalDraft(
             ),
           )
           .limit(1),
+        tx.select({ id: deliveries.id }).from(deliveries)
+          .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.transportClaimedByRemovalId, removalId)))
+          .limit(1),
       ]);
 
     // Sync events are append-only audit records, not registry state. Local
     // preflight/refusal events may exist without any external mutation; the
     // sticky marker above is the authoritative pre-ledger boundary, while the
     // submission ledger and production claim cover all later write phases.
-    if (submissionHistory || productionClaim) {
+    if (submissionHistory || productionClaim || deliveryClaim) {
       throw new SafeError(DISCARD_REMOVAL_ERROR);
     }
 

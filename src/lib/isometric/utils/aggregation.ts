@@ -68,8 +68,8 @@ export type AggregatedProductionRunData = Omit<
 
 // §8.6.2 emission-input buckets (issue #349, ADR 0020). PRODUCTION sources
 // front-load IN FULL on the credit batch's claiming GHG entry — no
-// applied-mass weighting. DELIVERY and STORED sources scale with the mass
-// actually applied in this removal. The submit-side classification is the
+// applied-mass weighting. DELIVERY transport counts the full trip once.
+// STORED sources scale with the mass actually applied in this Removal. The submit-side classification is the
 // `bucket` on each aggregated-datapoint role in the semantic binding catalog
 // (semantic-binding-catalog.ts); tests/isometric-emission-buckets.test.ts
 // welds the two so they cannot drift.
@@ -224,8 +224,8 @@ export function aggregateTransportMassDistance(
 }
 
 /** Shared biochar calculation for submission, coverage and evidence-ledger totals. */
-export function aggregateBiocharTransportMassDistance(legs: TransportLeg[]): TransportAggregationResult {
-  const checked = aggregateTransportMassDistance(legs, "Biochar");
+export function aggregateBiocharTransportMassDistance(legs: TransportLeg[], ownedElsewhere = false): TransportAggregationResult {
+  const checked = aggregateTransportMassDistance(legs, "Biochar", ownedElsewhere);
   if (checked.warning || !legs.length) return checked;
   const missingDistanceLegs = missingTransportDistanceLegs(legs);
   if (missingDistanceLegs.length > 0) {
@@ -352,7 +352,8 @@ export interface TransportLegsByCategory {
   feedstock: TransportLeg[];
   /** Linked feedstock exists, but none of its trips belong to this production scope. */
   feedstockTransportOwnedElsewhere?: boolean;
-  /** Removal-scoped delivery rows carrying immutable applied wet loads. */
+  biocharTransportOwnedElsewhere?: boolean;
+  /** Whole loads of the deliveries counted by this Removal. */
   biochar: TransportLeg[];
   sample: TransportLeg[];
 }
@@ -362,13 +363,13 @@ export interface TransportLegsByCategory {
 // (mixed methods/factors, missing per-leg data) are appended to
 // `agg.warnings`, which the submission pipeline short-circuits on.
 //
-// Biochar legs already carry the Removal's immutable wet application slices.
+// The Removal counts each eligible delivery once.
 export function enrichWithTransportLegs<T extends AggregatedProductionRunData>(
   agg: T,
   legs: TransportLegsByCategory,
 ): Omit<T, keyof AggregatedProductionRunData> & AggregatedProductionRunData {
   const feedstock = aggregateTransportMassDistance(legs.feedstock, "Feedstock", legs.feedstockTransportOwnedElsewhere);
-  const biochar = aggregateBiocharTransportMassDistance(legs.biochar);
+  const biochar = aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere);
   const newWarnings = [
     feedstock.warning,
     biochar.warning,

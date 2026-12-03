@@ -221,6 +221,7 @@ it.each([false, true])("runs follow-up line derivation through compilation, incl
     blueprintsByKey, agg, externalProjectId: template.project_id, sourceIds: [], sourceBindingPlan: [], omitProductionComponents: !mixed });
   expect(result.omittedTemplateComponentIds).toHaveLength(mixed ? 0 : 1);
   expect(result.monitored).toHaveLength(mixed ? 2 : 1);
+  expect(result.countsDeliveryTransport).toBe(true);
   expect(result.monitored.find((input) => sources[input.removalTemplateComponentId].automaticSource === "delivery-transport")!.quantity.magnitude).toBe(agg.biocharTransportMassDistanceTonneKm);
 });
 it("sends an additive entry alone for a null automatic aggregate but refuses an invalid non-null aggregate", () => {

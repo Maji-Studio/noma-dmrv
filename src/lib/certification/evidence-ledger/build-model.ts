@@ -7,8 +7,7 @@
  *
  * Reconciliation contract: each category's `subtotalTkm` equals the scalar
  * submitted to the registry. Feedstock/sample (PRODUCTION bucket) submit the
- * raw leg-sum. Biochar rows carry the Removal's immutable application wet
- * mass per delivery, so no global applied-share scaling is needed.
+ * raw leg-sum. Each counted biochar delivery contributes its entire wet load once.
  */
 import { SafeError } from "@/lib/errors";
 import { selectTransportLedgerRows, type TransportLedgerRow, type LedgerRowOrder } from "./input-selection";
@@ -117,7 +116,7 @@ function buildCategory(
     buildLeg(row, `${meta.refPrefix}-${String(i + 1).padStart(2, "0")}`),
   );
   const canonical = key === "biochar"
-    ? aggregateBiocharTransportMassDistance(legs)
+    ? aggregateBiocharTransportMassDistance(legs, transportOwnedElsewhere)
     : aggregateTransportMassDistance(legs, meta.name, transportOwnedElsewhere);
   if (key === "biochar" && canonical.warning) throw new SafeError(canonical.warning);
   const rawTkm = canonical.massDistanceTonneKm ?? 0;

@@ -81,6 +81,7 @@ export function buildTransportCoverage(
       ).warning,
     },
     biochar: {
+      ownedElsewhere: legs.biocharTransportOwnedElsewhere,
       vehicleAdvisories: transportVehicleAdvisories(legs.biochar, "Biochar"),
       count: legs.biochar.length,
       entityIds: entityIds.biocharProductIds,

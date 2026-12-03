@@ -76,10 +76,12 @@ function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocatio
 function deliveryRecord(fact: AllocationDeliveryFact): AllocationRecord {
   const parts = loadShareParts(fact, fact.loads.map(load => ({ key: load.creditBatchId, kg: load.kg,
     basis: { kind: "load" as const, label: load.code, kg: load.kg } })), "Delivery batch shares exceed the whole load");
-  // Removal loads already come from the submission's frozen application lineage.
-  const removalParts = loadShareParts(fact, (fact.removalLoads ?? []).map(load => ({ key: load.removalId, kg: load.kg,
-    basis: { kind: load.pending ? "wouldClaim" as const : "slice" as const, label: load.code, kg: load.kg, recordId: fact.id } })),
-  "Removal application slices exceed the whole delivery load");
+  // The owner counts the whole load, independent of the batch split.
+  const removalParts = fact.awaitingFirstSend
+    ? wholePart(null, { kind: "awaitingFirstSend", label: fact.code, kg: fact.wetKg })
+    : loadShareParts(fact, (fact.removalLoads ?? []).map(load => ({ key: load.removalId, kg: load.kg,
+      basis: { kind: load.pending ? "wouldClaim" as const : "claim" as const, label: load.code, kg: load.kg, recordId: fact.id } })),
+    "Removal transport claims exceed the whole delivery load");
   return {
     id: fact.id, code: fact.code, group: "deliveryTransport", date: fact.date,
     detail: { kind: "deliveryTransport", wetKg: fact.wetKg, oneWayKm: fact.oneWayKm },

@@ -127,7 +127,7 @@ describe("removalTemplateFactors", () => {
   it.each([
     ["safety-margin", "mass_based_ci_emissions", "mass", "mass_carbon_emission_factor", "kg", "kgCO2e / kg"],
     ["delivery-transport", "mass_distance_based_ci_emissions", "mass_distance", "mass_distance_carbon_emission_factor", "km * tonne", "kgCO2e / kilometer / metric_ton"],
-  ] as const)("flags the fixed factor for the reviewed %s source", (automaticSource, blueprintKey, quantityKind, factorKind, unit, factorUnit) => {
+  ] as const)("uses the fixed factor of the %s source in the preview", (automaticSource, blueprintKey, quantityKind, factorKind, unit, factorUnit) => {
     const definition: TemplateDefinition = { groups: [{
       id: "group", key: "group", displayName: "Group", description: "",
       components: [{
@@ -143,7 +143,8 @@ describe("removalTemplateFactors", () => {
     const components = (origin: "reviewed" | "proposed") => removalTemplateFactors({
       definition, enrichment, lineSources: { component: { ...contract, origin } },
     })[0].components;
-    expect(components("reviewed")[0]).toMatchObject({ factor: { kgPerInputUnit: 0.5 }, notUsedInPreview: "appliedShare" });
+    expect(components("reviewed")[0]).toMatchObject({ factor: { kgPerInputUnit: 0.5 } });
+    expect(components("reviewed")[0]).not.toHaveProperty("notUsedInPreview");
     expect(components("proposed")[0]).not.toHaveProperty("notUsedInPreview");
   });
 

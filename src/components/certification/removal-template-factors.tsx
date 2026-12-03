@@ -13,7 +13,6 @@ import { useRemovalTemplateFactors } from "@/hooks/use-removal-template-setup";
 import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 
 const NOT_USED_COPY = {
-  appliedShare: "Not used in the preview: Isometric uses the applied share",
   severalInputs: "Not used in the preview: several inputs",
   unusable: "Not used in the preview",
 };
