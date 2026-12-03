@@ -16,9 +16,9 @@ import { requireOrgScope, type Executor } from "./utils";
  */
 export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
-  scope: readonly { deliveryId: string; loadMassKg: number }[] | { deliveryIds: readonly string[]; removalId: string | null } | { deliveryIds: readonly string[]; allClaims: true },
+  scope: readonly { deliveryId: string; loadMassKg: number }[] | { deliveryIds: readonly string[]; removalId: string | null },
   executor: Executor = db,
-): Promise<(TransportLegWithEvidence & { claimedByRemovalId?: string | null; countedComponentId?: string })[]> {
+): Promise<(TransportLegWithEvidence & { countedComponentId?: string })[]> {
   requireOrgScope(ctx);
   const massByDelivery = new Map<string, number>();
   const removal = "deliveryIds" in scope ? scope : null;
@@ -47,10 +47,10 @@ export async function loadBiocharDeliveryTransportLegs(
     inArray(customerLocations.id, locationIds), eq(customerLocations.organizationId, ctx.organizationId),
   )) : [];
   const locationsById = new Map(locations.map(location => [location.id, location]));
-  const counted = removal && "removalId" in removal
+  const counted = removal
     ? rows.filter(({ delivery }) => deliveryTripCountsForRemoval(delivery.transportClaimedByRemovalId, removal.removalId))
     : rows;
-  const sentTrips = removal && "allClaims" in removal
+  const sentTrips = !removal
     ? await loadSentDeliveryComponents(ctx, [...new Set(counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []))], executor)
     : undefined;
   return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, vehicleType, orderLocationId, transportEvidenceDocumentCount }) => {
@@ -69,7 +69,6 @@ export async function loadBiocharDeliveryTransportLegs(
     const sent = sentTrips?.get(delivery.id);
     return {
       ...(sent && { countedComponentId: sent.componentId }),
-      ...(removal && "allClaims" in removal ? { claimedByRemovalId: delivery.transportClaimedByRemovalId } : {}),
       originGpsLatitude: derived.originGpsLatitude,
       originGpsLongitude: derived.originGpsLongitude,
       destinationGpsLatitude: derived.destinationGpsLatitude,
@@ -79,9 +78,9 @@ export async function loadBiocharDeliveryTransportLegs(
       calculationMethodType: derived.calculationMethodType,
       vehicleType: derived.vehicleType,
       modelYear: derived.modelYear,
-      loadMassKg: sent?.loadMassKg ?? derived.loadMassKg,
+      loadMassKg: derived.loadMassKg,
       // Keep incomplete routes visible to readiness and aggregation; never drop a delivery.
-      distanceKm: sent?.distanceKm ?? derived.distanceKm ?? 0,
+      distanceKm: derived.distanceKm ?? 0,
       id: delivery.id, entityId: delivery.id, entityType: "biochar" as const,
       organizationId: ctx.organizationId, version: delivery.version, isDerived: true,
       originName: facility.name,

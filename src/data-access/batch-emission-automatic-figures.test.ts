@@ -207,18 +207,22 @@ it.each([undefined, "reviewing-removal", null])("resolves failed transport relat
 });
 
 
-it("attributes the whole trip once to the batch with the claiming Removal", async () => {
+it("partitions the unsplit figures for two batches sharing one delivery in one Removal", async () => {
   const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
-  const sources = { one: { ...source, vehicleTypes: ["trike"] }, two: { ...source, vehicleTypes: ["truck"] } };
-  vi.mocked(loadAppliedDeliveryMemberships).mockResolvedValue([
-    { creditBatchId: "a", removalId: "first", deliveryId: "delivery" },
-    { creditBatchId: "a", removalId: "second", deliveryId: "delivery" },
-    { creditBatchId: "b", removalId: "other", deliveryId: "delivery" },
-  ]);
+  const sources = { truck: { ...source, vehicleTypes: ["truck"] }, trike: { ...source, vehicleTypes: ["trike"] } };
+  const removalId = "shared-removal";
+  vi.mocked(loadAppliedDeliveryMemberships).mockResolvedValue(["a", "b"].map(creditBatchId => ({
+    creditBatchId, removalId, deliveryId: "delivery",
+  })));
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
-    { id: "delivery", vehicleType: " TRIKE ", loadMassKg: 5000, distanceKm: 10, claimedByRemovalId: "first" },
+    { id: "delivery", vehicleType: "truck", loadMassKg: 300.3, distanceKm: 10 },
   ] as never);
-  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sources, b: sources } });
-  expect(Object.values(facts.a.deliveryComponentFigures!)).toEqual([{ magnitude: 100, count: 1 }, { magnitude: 0, count: 0 }]);
-  expect(Object.values(facts.b.deliveryComponentFigures!)).toEqual([{ magnitude: 0, count: 0 }, { magnitude: 0, count: 0 }]);
+  const unsplit = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId });
+  const split = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId, sourcesByBatch: { a: sources, b: sources } });
+  for (const id of ["a", "b"]) {
+    const total = unsplit[id].automaticFigures["delivery-transport"]!.magnitude;
+    expect(split[id].deliveryComponentFigures).toEqual({
+      '["truck"]': { count: 1, magnitude: total }, '["trike"]': { count: 0, magnitude: "0" },
+    });
+  }
 });

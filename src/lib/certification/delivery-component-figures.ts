@@ -26,19 +26,23 @@ export function deliveryComponentTrips(sources: LineSources, legs: DeliveryLeg[]
   }).sort((left, right) => left.deliveryId.localeCompare(right.deliveryId));
 }
 
-/** Only whole trips claimed or claimable in this scope reach this function. */
-export function deliveryComponentFigures(sources: LineSources, legs: DeliveryLeg[]): DeliveryComponentFigures {
-  const figures: DeliveryComponentFigures = {};
+export function deliveryComponentLegs(sources: LineSources, legs: DeliveryLeg[]) {
+  const groups = new Map<string, DeliveryLeg[]>();
   for (const [id, stored] of Object.entries(sources)) {
     const contract = effectiveContract(stored);
     const filtered = contract.automaticSource === "delivery-transport" && contract.vehicleTypes;
     if (!filtered && !contract.vehicleMappingEntry) continue;
     const selected = filtered ? tripsForComponent(id, filtered, legs) : legs.filter(leg => leg.countedComponentId === id);
     if (!filtered && !selected.length) continue;
-    figures[filtered ? deliveryFilterKey(filtered) : id] = {
-      count: selected.length,
-      magnitude: aggregateBiocharTransportMassDistance(selected, true).massDistanceTonneKm,
-    };
+    groups.set(filtered ? deliveryFilterKey(filtered) : id, selected);
   }
-  return figures;
+  return groups;
+}
+
+/** Submission aggregates whole trips. Batch figures use their exact allocated load. */
+export function deliveryComponentFigures(sources: LineSources, legs: DeliveryLeg[]): DeliveryComponentFigures {
+  return Object.fromEntries([...deliveryComponentLegs(sources, legs)].map(([key, selected]) => [key, {
+    count: selected.length,
+    magnitude: aggregateBiocharTransportMassDistance(selected, true).massDistanceTonneKm,
+  }]));
 }

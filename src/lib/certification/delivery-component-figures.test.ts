@@ -94,3 +94,14 @@ it("shows each component's submitted tonne kilometres on its batch row", () => {
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
 });
+
+it("keeps vehicle rows editable when only one filtered owner remains", () => {
+  const group = definition.groups[0];
+  const single = { groups: [{ ...group, components: [group.components[0]] }] };
+  const plan = setupPlan(single, { one: sources.one }, [], ["trike", "van"]);
+  expect(plan.decisions[0]).toMatchObject({ kind: "vehicles", vehicleRows: [
+    { vehicleType: "trike", currentComponentId: "one" }, { vehicleType: "van", currentComponentId: undefined },
+  ] });
+  expect(assignmentsFromPlan(plan, {}, {}).one.vehicleTypes).toEqual(["trike"]);
+  expect(assignmentsFromPlan(plan, { "vehicle:van": "one" }, {}).one.vehicleTypes).toEqual(["trike", "van"]);
+});

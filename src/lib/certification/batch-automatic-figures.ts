@@ -23,6 +23,18 @@ export interface ExactEmissionMasses {
   runs: Record<string, { feedstockMassDryKg: string | null; biocharDryMassKg: string | null }>;
   legs: Record<string, string | null>;
 }
+export function batchTransportFigure(legs: TransportLegsByCategory["biochar"], source: "delivery-transport" | "feedstock-transport", exact?: ExactEmissionMasses["legs"]) {
+  const values: EmissionFigure[] = legs.map((leg) => {
+    // Biochar legs are projections of allocated delivery loads, not persisted legs.
+    const mass = exact && Object.hasOwn(exact, leg.id) ? exact[leg.id] : leg.loadMassKg;
+    return {
+      magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), multiplyEntryDecimals(String(leg.distanceKm), String(ROUND_TRIP_DISTANCE_FACTOR))),
+      unit: SOURCE_UNITS[source],
+    };
+  });
+  return sumFigures(values);
+}
+
 /** Same presence and transport guards as submission. Sum decimal text, never floats.
  * Energy and distances originate in real columns; stringify those once at the boundary.
  */
@@ -54,15 +66,8 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
       continue;
     }
     const source = sourceForCategory(category);
-    const values: EmissionFigure[] = categoryLegs.map((leg) => {
-      // Biochar legs are projections of allocated delivery loads, not persisted legs.
-      const mass = exact && Object.hasOwn(exact.legs, leg.id) ? exact.legs[leg.id] : leg.loadMassKg;
-      return {
-        magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), multiplyEntryDecimals(String(leg.distanceKm), String(ROUND_TRIP_DISTANCE_FACTOR))),
-        unit: SOURCE_UNITS[source],
-      };
-    });
-    figures[source] = ownedElsewhereZero ? { magnitude: "0", unit: SOURCE_UNITS[source] } : sumFigures(values);
+    figures[source] = ownedElsewhereZero ? { magnitude: "0", unit: SOURCE_UNITS[source] }
+      : batchTransportFigure(categoryLegs, source, exact?.legs);
   }
   return { automaticFigures: figures, automaticSourcesWithMissingReadings };
 }

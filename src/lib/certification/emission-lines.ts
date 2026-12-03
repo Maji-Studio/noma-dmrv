@@ -1,10 +1,10 @@
-import { deliveryFilterKey, type DeliveryComponentFigures } from "./delivery-component-figures";
+import { deliveryFilterKey } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { DomainError } from "@/lib/domain-errors";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import { effectiveFilePolicy, recordsNeedFile, type FilePolicy } from "@/lib/isometric/template-observations/file-policies";
-import { effectiveContract, validateLineSources, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
+import { effectiveContract, validateLineSources, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition } from "@/lib/isometric/template-observations/types";
 import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import type { EntryCarryDisposition, EntryCarryDestination, EntryRevisionDestination } from "./emission-entry-carry";
@@ -65,7 +65,7 @@ export interface BatchEmissionLineFacts {
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
-  deliveryComponentFigures?: DeliveryComponentFigures;
+  deliveryComponentFigures?: Record<string, { magnitude: string | number | null; count: number }>;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
@@ -97,6 +97,19 @@ export function sumFigures(figures: EmissionFigure[]): EmissionFigure | null {
   return { magnitude: canonicalDecimal(magnitude)!, unit };
 }
 
+export function componentAutomaticFigure(
+  facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "deliveryComponentFigures" | "omittedAutomaticSources">,
+  componentId: string, contract: LineContract | undefined,
+) {
+  const filteredDelivery = contract?.automaticSource === "delivery-transport" && contract.vehicleTypes
+    ? facts.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]
+    : contract?.vehicleMappingEntry ? facts.deliveryComponentFigures?.[componentId] : undefined;
+  const automaticFigure = filteredDelivery || contract?.vehicleTypes
+    ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: "km * tonne" }
+    : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
+  return { filteredDelivery, automaticFigure };
+}
+
 export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
   // Revalidate as well as accepting observation problems: callers cannot hide an invalid contract.
   const problems = [...facts.problems, ...validateLineSources(facts.definition, facts.lineSources)];
@@ -109,12 +122,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");
-    const filteredDelivery = contract?.automaticSource === "delivery-transport" && contract.vehicleTypes
-      ? facts.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]
-      : contract?.vehicleMappingEntry ? facts.deliveryComponentFigures?.[component.id] : undefined;
-    const automaticFigure = filteredDelivery || contract?.vehicleTypes
-      ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: "km * tonne" }
-      : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
+    const { filteredDelivery, automaticFigure } = componentAutomaticFigure(facts, component.id, contract);
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {

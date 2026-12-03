@@ -94,6 +94,19 @@ export function catalogCandidates(component: TemplateComponent, groupKey: string
   return [...new Set(candidates[0].filter((id) => automaticSourceAvailable(id) && candidates.every((options) => options.includes(id))))].sort(compareIds);
 }
 
+/** Match declared names only among the sources supported by every monitored input. */
+export function namedCatalogSource(component: TemplateComponent, groupKey: string, candidates: AutomaticSourceId[]) {
+  const bindings = ownValue(SEMANTIC_BINDING_CATALOG, component.blueprintKey);
+  const inputs = component.inputs.filter(input => input.type === "monitored");
+  if (!inputs.some(input => {
+    const binding = bindings && ownValue(bindings, input.key);
+    const role = binding && ownValue(binding.roles, groupKey);
+    return role?.strategy === "aggregated-datapoint" && role.disambiguation;
+  })) return undefined;
+  return candidates.find(candidate => inputs.every(input =>
+    catalogSourceForRole(component.blueprintKey, input.key, groupKey, component.displayName) === candidate));
+}
+
 export function hasCatalogDisambiguation(blueprintKey: string): boolean {
   const bindings = ownValue(SEMANTIC_BINDING_CATALOG, blueprintKey);
   return Object.values(bindings ?? {}).some((binding) => Object.values(binding.roles).some((role) =>

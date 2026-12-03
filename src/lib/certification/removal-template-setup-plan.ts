@@ -2,7 +2,7 @@ import type { IsometricGhgEntryTemplate } from "@/lib/isometric";
 import { SafeError } from "@/lib/errors";
 import { expectedSequestrationBlueprintKeys, isSequestrationBlueprintFamily, isStorageBlueprintKey, type DurabilityTier } from "@/lib/isometric/storage-blueprints";
 import { sequestrationTemplateSelectionError } from "@/lib/isometric/sequestration-template-selection";
-import { catalogCandidates, hasCatalogDisambiguation, type AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
+import { catalogCandidates, namedCatalogSource, hasCatalogDisambiguation, type AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import { allowedEntryPolicies } from "@/lib/isometric/template-observations/entry-policies";
 import { isAcceptableProposal, lineNeedsReview, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateComponent, TemplateDefinition } from "@/lib/isometric/template-observations";
@@ -49,8 +49,8 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
   }
   const deliveryCandidates = [...pending, ...plan.decided].filter(line =>
     catalogCandidates(line.component, line.groupKey).includes("delivery-transport"));
-  if (deliveryCandidates.length > 1 && deliveryCandidates.some(line =>
-    pending.includes(line) || line.contract?.vehicleTypes || line.contract?.vehicleMappingEntry)) {
+  const hasVehicleMapping = deliveryCandidates.some(line => line.contract?.vehicleTypes || line.contract?.vehicleMappingEntry);
+  if (hasVehicleMapping || (deliveryCandidates.length > 1 && deliveryCandidates.some(line => pending.includes(line)))) {
     for (const line of deliveryCandidates) {
       if (pending.includes(line)) continue;
       plan.decided.splice(plan.decided.indexOf(line), 1);
@@ -61,18 +61,20 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
   const usedSources = new Set(plan.decided.flatMap((line) => line.contract?.automaticSource ?? []));
   const availableCandidates = (line: SetupComponent) =>
     catalogCandidates(line.component, line.groupKey).filter((source) => !usedSources.has(source));
+  const preferredSource = (line: SetupComponent) => {
+    const candidates = availableCandidates(line);
+    return candidates.length === 1 ? candidates[0] : namedCatalogSource(line.component, line.groupKey, candidates);
+  };
   const consumed = new Set<string>();
   for (const line of pending) {
     const id = line.component.id;
     if (consumed.has(id)) continue;
     const candidates = availableCandidates(line);
-    const competitors = candidates.length === 1 ? pending.filter((other) => {
-      const sources = availableCandidates(other);
-      return sources.length === 1 && sources[0] === candidates[0];
-    }) : [];
-    if (competitors.length > 1) {
+    const preferred = preferredSource(line);
+    const competitors = preferred ? pending.filter(other => preferredSource(other) === preferred) : [];
+    if (competitors.length > 1 || (hasVehicleMapping && preferred === "delivery-transport")) {
       competitors.forEach((other) => consumed.add(other.component.id));
-      if (candidates[0] === "delivery-transport") {
+      if (preferred === "delivery-transport") {
         plan.decisions.push({ id: "vehicles:delivery-transport", kind: "vehicles", components: competitors,
           vehicleRows: normalizeVehicleTypes(fleetTypes).map(vehicleType => ({ id: `vehicle:${vehicleType}`, vehicleType,
             unsetOptionId: "vehicle:unset",
@@ -82,9 +84,9 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
         });
         continue;
       }
-      plan.decisions.push({ id: `clash:${candidates[0]}`, kind: "clash", components: competitors,
+      plan.decisions.push({ id: `clash:${preferred}`, kind: "clash", components: competitors,
         options: competitors.map((winner) => ({ id: winner.component.id, label: winner.component.displayName,
-          assignments: Object.assign({}, ...competitors.map((other) => componentOptions(other).find((option) => option.id === (other === winner ? candidates[0] : "entry"))!.assignments)),
+          assignments: Object.assign({}, ...competitors.map((other) => componentOptions(other).find((option) => option.id === (other === winner ? preferred : "entry"))!.assignments)),
         })),
       });
       continue;
@@ -96,7 +98,7 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
       : options[0];
     if (!acceptable && hasCatalogDisambiguation(line.component.blueprintKey) && candidates.length > 1) {
       plan.decisions.push({ id, kind: "source", components: [line], options });
-    } else if (hasReviewed) {
+    } else if (hasReviewed && !(acceptable && line.contract?.automaticSource && line.contract.automaticSource === namedCatalogSource(line.component, line.groupKey, candidates))) {
       // Pending additions stay explicit across later, unrelated observations.
       plan.decisions.push({ id, kind: "added", components: [line],
         options: [proposal, ...options.filter((option) => option !== proposal)] });

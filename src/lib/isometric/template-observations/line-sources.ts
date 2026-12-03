@@ -1,7 +1,7 @@
 import { disjointDeliveryOwners, normalizeVehicleTypes } from "@/lib/certification/delivery-vehicle-types";
 import { ownValue } from "../semantic-binding-catalog";
 import { BOOTSTRAP_LINE_SOURCES } from "./bootstrap";
-import { automaticSourceAvailable, catalogCandidates, hasCatalogDisambiguation, type AutomaticSourceId } from "./catalog-sources";
+import { automaticSourceAvailable, catalogCandidates, namedCatalogSource, hasCatalogDisambiguation, type AutomaticSourceId } from "./catalog-sources";
 import { allowedEntryPolicies, isLegacyAutomaticPair } from "./entry-policies";
 import type { EntryPolicy, TemplateDefinition } from "./types";
 import type { FilePolicy } from "./file-policies";
@@ -139,9 +139,12 @@ export function resolveLineSources({ definition, previous }: {
         continue;
       }
       const candidates = catalogCandidates(component, group.key);
-      if (candidates.length === 1 && !hasCatalogDisambiguation(component.blueprintKey)) {
+      const source = hasCatalogDisambiguation(component.blueprintKey)
+        ? namedCatalogSource(component, group.key, candidates)
+        : candidates.length === 1 ? candidates[0] : undefined;
+      if (source) {
         const entryPolicy = allowedEntryPolicies(component).includes("additive") ? "additive" : "none";
-        sources[component.id] = { scope: "operating", automaticSource: candidates[0], entryPolicy, origin: "proposed" };
+        sources[component.id] = { scope: "operating", automaticSource: source, entryPolicy, origin: "proposed" };
       } else {
         sources[component.id] = { scope: "unassigned", entryPolicy: "none", origin: "proposed" };
       }

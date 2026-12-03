@@ -145,7 +145,9 @@ describe("line contracts", () => {
   it("never carries a stale contract for an id absent from the previous definition", () => {
     const sources: LineSources = { rtc_new: { scope: "operating", automaticSource: "run-electricity", entryPolicy: "additive", origin: "reviewed" } };
     const next = { groups: [{ ...definition.groups.find((group) => group.key === "pyrolysis")!, components: [{ ...component(GENSET), id: "rtc_new" }] }] };
-    expect(resolveLineSources({ definition: next, previous: { definition: { groups: [] }, lineSources: sources } }).rtc_new.scope).toBe("unassigned");
+    const fresh = resolveLineSources({ definition: next, previous: { definition: { groups: [] }, lineSources: sources } }).rtc_new;
+    expect(fresh).toEqual({ scope: "operating", automaticSource: "run-genset-diesel", entryPolicy: "additive", origin: "proposed" });
+    expect(effectiveContract(fresh).scope).toBe("unassigned");
   });
 });
 
@@ -169,7 +171,7 @@ describe("acceptable proposals", () => {
   });
 
   it("keeps a line with no single candidate unassigned across reads", () => {
-    const pyrolysis = { ...definition.groups.find((candidate) => candidate.key === "pyrolysis")!, components: [{ ...component(GENSET), id: "rtc_new_diesel" }] };
+    const pyrolysis = { ...definition.groups.find((candidate) => candidate.key === "pyrolysis")!, components: [{ ...component(GENSET), id: "rtc_new_diesel", displayName: "Unmatched diesel" }] };
     const next = { groups: [pyrolysis] };
     expect(catalogCandidates(pyrolysis.components[0], pyrolysis.key)).toHaveLength(2);
     const first = resolveLineSources({ definition: next });

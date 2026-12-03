@@ -244,3 +244,25 @@ describe("facility fit", () => {
     expect(templateFitsFacility({ ...template, groups: template.groups.filter((group) => group.key !== "co2-stored") }, "1000_year")).toHaveProperty("reason");
   });
 });
+
+it("defaults exact diesel names and leaves unmatched and competing names for review", () => {
+  const template = protocolDefaultFixture();
+  const pyrolysis = template.groups.find(group => group.key === "pyrolysis")!;
+  const diesel = pyrolysis.components.find(component => component.blueprint_key === "fuel_usage_by_volume")!;
+  const plan = (...names: string[]) => planFor({ ...template, groups: [{ ...pyrolysis,
+    components: names.map((display_name, index) => ({ ...diesel, id: String(index), display_name })),
+  }] });
+  const exact = plan("Generator diesel usage", "Startup diesel usage");
+  expect(exact.defaults.map(line => line.proposal.id)).toEqual(["run-genset-diesel", "run-startup-diesel"]);
+  expect(exact.decisions).toEqual([]);
+  expect(plan("Generator diesel usage ").decisions.map(decision => decision.kind)).toEqual(["source"]);
+  const duplicate = plan("Generator diesel usage", "Generator diesel usage");
+  expect(duplicate.defaults).toEqual([]);
+  expect(duplicate.decisions.map(decision => decision.kind)).toEqual(["clash"]);
+  const [clash] = duplicate.decisions;
+  for (const winner of ["0", "1"]) {
+    const assignments = assignmentsFromPlan(duplicate, { [clash.id]: winner }, {});
+    expect(assignments[winner].automaticSource).toBe("run-genset-diesel");
+    expect(Object.values(assignments).filter(assignment => assignment.automaticSource)).toHaveLength(1);
+  }
+});
