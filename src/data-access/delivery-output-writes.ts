@@ -264,7 +264,8 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
       distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? existing.distanceKmOverride : data.distanceKmOverride, data.distanceSource), distanceNote: changes.distanceNote };
     const [saved] = await tx.update(deliveries).set({ ...patch, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId))).returning();
     const savedRows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
-    await syncBiocharProductTransportLegs(ctx, tx, [...new Set(savedRows.flatMap(r => r.allocation.biocharProductId ? [r.allocation.biocharProductId] : []))]);
+    // A first vehicle on a sent delivery changes no derived leg (they are built with vehicle: null).
+    if (!refusal) await syncBiocharProductTransportLegs(ctx, tx, [...new Set(savedRows.flatMap(r => r.allocation.biocharProductId ? [r.allocation.biocharProductId] : []))]);
     capture?.(deliveryId, { ...existing, allocations: rows.map(row => row.allocation) }, { ...saved, allocations: savedRows.map(row => row.allocation) });
     return { ...saved, savedProducts };
   });
