@@ -98,9 +98,8 @@ const WarningLine = ({ bare }: { bare?: boolean }) => bare ? (
 function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; decision: SetupDecision; answers: Answers; onAnswers: (next: AnswerChange) => void }) {
   const rows = decision.vehicleRows ?? [];
   const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? VEHICLE_UNSET_OPTION_ID);
-  const allSet = rows.every((row) => valueOf(row) !== VEHICLE_UNSET_OPTION_ID);
-  // The same rule as the total and the save: a historic mapping a component keeps still feeds it.
-  const assignments = allSet && rows.length > 0 ? vehicleAssignments(decision, answers) : {};
+  // The same rule as the total and the save: a historic mapping a component keeps still feeds it, and "No component" is a valid answer.
+  const assignments = rows.length > 0 ? vehicleAssignments(decision, answers) : {};
   const unfed = decision.components.filter((line) => assignments[line.component.id]?.vehicleMappingEntry);
   // One component on the old blueprint can be picked by several rows; its warning shows once, on the first.
   const warned = new Set<string>();

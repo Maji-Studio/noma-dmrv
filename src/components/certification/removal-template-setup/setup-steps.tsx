@@ -11,7 +11,7 @@ import { ChoiceCardGroup } from "@/components/forms/choice-card-group";
 import { Notice } from "@/components/ui/notice";
 import type { useRemovalTemplateSetup } from "@/hooks/use-removal-template-setup";
 import { creditBatchListHref } from "@/lib/certification/batch-health-links";
-import { initialControlCount } from "@/lib/certification/removal-template-setup-check-groups";
+import { initialControlCount, unmappedVehicleCount } from "@/lib/certification/removal-template-setup-check-groups";
 import { formatCount } from "@/lib/copy-utils";
 import {
   blockedCopy,
@@ -41,7 +41,7 @@ export function TemplateStep({ data, templateId, onChange, invalid, notOffered, 
 }) {
   const describe = (template: SetupTemplate) => template.blockedReason
     ? blockedCopy(template.blockedReason)
-    : `${formatCount(template.componentCount, "component")}. ${toDecideLabel(initialControlCount(template.plan))}.`;
+    : `${formatCount(template.componentCount, "component")}. ${toDecideLabel(initialControlCount(template.plan), unmappedVehicleCount(template.plan))}.`;
   const project = data.projectName ?? "this project";
   // Every Removal template in the project is listed; the ones that do not fit stay disabled with their reason.
   const options = [

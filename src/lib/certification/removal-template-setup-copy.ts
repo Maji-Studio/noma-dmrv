@@ -11,6 +11,7 @@ import type { RemovalTemplateSetupPlan, SetupDecision, SetupOption } from "./rem
 import { resolvedDecisionOption, vehicleAssignments } from "./removal-template-setup-plan";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "./removal-template-blockers";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
+import { formatCount } from "@/lib/copy-utils";
 
 export type SetupStepKey = "template" | "check";
 export const SETUP_STEP_KEYS: readonly SetupStepKey[] = ["template", "check"];
@@ -131,8 +132,12 @@ export function openDecisions(plan: RemovalTemplateSetupPlan, answers: Answers):
   return plan.decisions.filter((decision) => decision.kind !== "vehicles" && !resolvedDecisionOption(plan, decision, answers, {}));
 }
 
-export function toDecideLabel(count: number): string {
-  return count === 0 ? "Nothing to decide" : `${count} to decide`;
+export function toDecideLabel(count: number, unmappedVehicleTypes = 0): string {
+  const parts = [
+    ...(count > 0 ? [`${count} to decide`] : []),
+    ...(unmappedVehicleTypes > 0 ? [`${formatCount(unmappedVehicleTypes, "vehicle type")} to map`] : []),
+  ];
+  return parts.length === 0 ? "Nothing to decide" : parts.join(". ");
 }
 
 type EntryLike = Pick<LineContract, "scope" | "automaticSource" | "entryPolicy">;

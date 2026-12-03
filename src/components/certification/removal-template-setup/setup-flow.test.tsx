@@ -48,6 +48,11 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(screen.getByRole("heading", { name: "Check what changes" })).toBeTruthy();
   });
 
+  it("names the vehicle types that start without a component on the template card", () => {
+    renderFlow(setupData({ fitting: [template("tpl-fleet", "Fleet", { decisions: [vehicleDecision] })] }));
+    expect(screen.getByText("2 components. 2 vehicle types to map.")).toBeTruthy();
+  });
+
   it("counts only the choices still open on the template card, not mapped vehicle rows", () => {
     const mapped = { ...vehicleDecision, vehicleRows: [vehicleDecision.vehicleRows![0]] };
     renderFlow(setupData({ fitting: [template("tpl-mapped", "All mapped", { decisions: [mapped] })] }));
@@ -256,12 +261,15 @@ describe("RemovalTemplateSetupFlow", () => {
       expect(mutateAsync.mock.calls[0][0].answers).toEqual({ [vehicleRowId("trike")]: VEHICLE_UNSET_OPTION_ID });
     });
 
-    it("says which component takes a manual entry once every row is set", () => {
+    it("names the component that takes a manual entry, also while a row stays on No component", () => {
       renderVehicles();
-      expect(screen.queryByText(/takes a manual entry\./)).toBeNull();
-      fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "trike-legs" } });
-      fireEvent.change(screen.getByLabelText("Van"), { target: { value: "trike-legs" } });
+      // Truck and Van start unset, so the truck component is unfed from the start.
       expect(screen.getByText("Biochar transport by truck takes a manual entry.")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "truck-legs" } });
+      expect(screen.queryByText(/takes a manual entry\./)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Trike"), { target: { value: "truck-legs" } });
+      // Van is still unset.
+      expect(screen.getByText("Biochar transport by trike takes a manual entry.")).toBeTruthy();
     });
 
     it("does not say a component takes a manual entry when it keeps a historic vehicle mapping", () => {

@@ -170,3 +170,9 @@ export function initialControlCount(plan: RemovalTemplateSetupPlan): number {
   }
   return count;
 }
+
+/** Vehicle types that start without a component. They may stay that way, so they are not "to decide", but the template card names them. */
+export function unmappedVehicleCount(plan: RemovalTemplateSetupPlan): number {
+  return plan.decisions.reduce((total, decision) => total + (decision.vehicleRows ?? [])
+    .filter((row) => row.currentComponentId === undefined || row.currentComponentId === row.unsetOptionId).length, 0);
+}
