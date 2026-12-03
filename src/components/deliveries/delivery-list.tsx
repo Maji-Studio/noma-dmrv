@@ -590,6 +590,7 @@ export function DeliveryList() {
         submitLabel={sideSheetMode === "create" ? "Create delivery" : "Save changes"}
         deferredAttachments={deferredAttachments}
         focusTarget={sideSheetMode === "edit" ? activeFocusTarget : null}
+        lock={sheetLock}
         onDistanceRefreshed={async () => {
           if (!sideSheetEntity) return;
           const fresh = await fetchDelivery(sideSheetEntity.id);

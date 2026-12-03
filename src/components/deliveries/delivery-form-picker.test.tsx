@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Delivery } from "@/db/schema";
+import type { RecordLockView } from "@/lib/record-lock-view";
 import { ActionError } from "@/lib/action-error";
 import { DeliveryForm } from "./delivery-form";
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
@@ -252,4 +253,20 @@ it("asks for the vehicle on a new delivery, with the required marker and the CER
   fireEvent.click(screen.getByRole("button", { name: /Create delivery/ }));
   expect(await screen.findAllByText("Select a vehicle.")).not.toHaveLength(0);
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+const SENT_REMOVAL = { kind: "removal", id: "removal-1", label: null, facilityId: "facility-one" };
+const sentLock = (canAssignDeliveryVehicle: boolean): RecordLockView => ({
+  level: "sent", heldBy: [SENT_REMOVAL], usedBy: [SENT_REMOVAL], freeFields: [], howToFree: null, returnedBy: [], canAssignDeliveryVehicle,
+});
+
+it("keeps only the Vehicle picker open on a sent delivery that can still get its first vehicle", () => {
+  render(<DeliveryForm delivery={delivery} lock={sentLock(true)} onSubmit={vi.fn()} />, { wrapper });
+  const isDisabled = (name: RegExp) => screen.getByRole("combobox", { name }).hasAttribute("disabled");
+  expect(isDisabled(/Vehicle/)).toBe(false);
+  expect(isDisabled(/^Order/)).toBe(true);
+  expect(isDisabled(/Actual source bin/)).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /Biochar product moisture/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: /Override the one-way distance/i }).hasAttribute("disabled")).toBe(true);
 });

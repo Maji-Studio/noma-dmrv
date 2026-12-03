@@ -42,6 +42,7 @@ import { useOutputDrawDraft } from "@/hooks/use-output-draw-draft";
 import { useSubBinDraw } from "@/hooks/use-sub-bin-draw";
 import { SubBinDrawField } from "@/components/storage-locations/sub-bin-draw-field";
 import type { EntityFocusTarget } from "@/lib/entity-deep-link";
+import { isRecordFieldLocked, type RecordLockView } from "@/lib/record-lock-view";
 import { STRICT_FORMULATION_MATCH } from "@/schemas/biochar-products";
 import { DELIVERY_REFUSAL_ALIASES, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
@@ -94,15 +95,20 @@ interface DeliveryFormProps {
   submitLabel?: string;
   deferredAttachments?: UseDeferredAttachmentsResult;
   focusTarget?: EntityFocusTarget | null;
+  /** The saved delivery's lock: a Sent delivery that may still get its first vehicle locks every other field. */
+  lock?: RecordLockView;
   /** A refresh from location saved a new version: reopen the form on it; resolves once the sheet holds it. */
   onDistanceRefreshed?: () => Promise<void>;
 }
 
-export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = false, errorMessage, submitLabel, deferredAttachments, focusTarget, onDistanceRefreshed }: DeliveryFormProps) {
+export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = false, errorMessage, submitLabel, deferredAttachments, focusTarget, lock, onDistanceRefreshed }: DeliveryFormProps) {
   const latched = useLatchedSubmit();
   const refreshedDelivery = useDeliveryWithRelations(delivery?.id ?? "");
   const distanceRecord = delivery ? deliveryAfterDistanceFill(delivery, refreshedDelivery.data) : undefined;
   const isEditMode = !!delivery;
+  // Update-input names, as the server's record lock knows them.
+  const vehicleOnly = isEditMode && lock?.level === "sent" && lock.canAssignDeliveryVehicle === true;
+  const locked = (field: string) => vehicleOnly && isRecordFieldLocked(lock, field);
   const stockEdit = useDeliveryStockEdit(delivery);
   const [openedMovement, setOpenedMovement] = useState(stockEdit.movement);
   if (!openedMovement && stockEdit.movement) setOpenedMovement(stockEdit.movement);
@@ -319,7 +325,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           <FormField id="deliveryDate" label="Delivery date and time" error={deliveryDateError} required cue={deliveryClock.hint}>
-            <EventTimeInput control={control} name="deliveryDate" id="deliveryDate" timeZone={deliveryClock.timeZone} disabled={isSubmitting || stockLocked} />
+            <EventTimeInput control={control} name="deliveryDate" id="deliveryDate" timeZone={deliveryClock.timeZone} disabled={isSubmitting || stockLocked || locked("deliveryDate")} />
           </FormField>
 
         </div>
@@ -336,7 +342,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           placeholder="Select order..."
           required
           showRemainingDryMass={false}
-          disabled={isSubmitting || !formFacilityId}
+          disabled={isSubmitting || !formFacilityId || locked("orderId")}
           selectionLocked={isEditMode}
           filterBy={formFacilityId ? { facilityId: formFacilityId } : undefined}
           emptyHint={{
@@ -358,7 +364,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           placeholder="Select matching source bin..."
           required
           autoSelectSingle={false}
-          disabled={isSubmitting}
+          disabled={isSubmitting || locked("storageLocationId")}
           selectionLocked={isEditMode}
           filterBy={formFacilityId && selectedOrder?.formulationId ? {
             facilityId: formFacilityId,
@@ -386,7 +392,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
               errorOutside
               hint="Measured wet mass at departure, water included."
               required
-              disabled={isSubmitting || stockLocked}
+              disabled={isSubmitting || stockLocked || locked("deliveredWetMassKg")}
               placeholder="e.g. 1000"
               certifyRequired={isDeliveryCertifyField("deliveredWetMassKg")}
               certifyStatus={certStatus("deliveredWetMassKg")}
@@ -402,7 +408,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             unit="%"
             error={errors.moistureContentPercent?.message}
             required
-            disabled={isSubmitting || stockLocked}
+            disabled={isSubmitting || stockLocked || locked("moistureContentPercent")}
             placeholder="e.g. 20"
             estimate={isEditMode ? undefined : moistureEstimate}
             reading={watchMoisture}
@@ -415,7 +421,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
               wrapper drops out while every child is hidden (before a bin and
               mass give a preview), so it adds no empty grid row under the inputs. */}
           <div className="md:col-span-2 space-y-16 [&:not(:has(>:not([hidden])))]:hidden">
-            {draw.active && <SubBinDrawField draw={draw} timeZone={deliveryClock.timeZone} idPrefix="delivery" disabled={isSubmitting || stockLocked} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />}
+            {draw.active && <SubBinDrawField draw={draw} timeZone={deliveryClock.timeZone} idPrefix="delivery" disabled={isSubmitting || stockLocked || locked("sources")} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />}
             {draw.query.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{draw.query.error.message}</p>}
             {delivery && <DeliveryStockDetails deliveryId={delivery.id} storageLocationId={delivery.storageLocationId} wetMassKg={delivery.deliveredWetMassKg} dryMassKg={delivery.massDryKg} />}
             {stockPreview.isFetching && <p role="status" className="body-caption text-[var(--color-text-tertiary)]">Refreshing stock preview...</p>}
@@ -475,7 +481,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             locationName={selectedOrder?.destinationName ?? null}
             awaitingMessage={watchOrderId ? null : "Select an order to load the destination's distance."}
             repairHref={customerLocationRepairHref}
-            footer={delivery && !hasSavedOverride(savedOverride) ? (
+            footer={delivery && !vehicleOnly && !hasSavedOverride(savedOverride) ? (
               <DistanceDriftAction
                 target={{ entityType: "delivery", entityId: delivery.id }}
                 recordCode={delivery.code}
@@ -493,7 +499,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
               source: errors.distanceSource?.message,
               note: errors.distanceNote?.message,
             }}
-            disabled={isSubmitting}
+            disabled={isSubmitting || locked("distanceKmOverride")}
           />
         </ActionableFocusTarget>
         <TransportRoutePreview
@@ -515,7 +521,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         delivery={delivery}
         isEditMode={isEditMode}
         deferredAttachments={deferredAttachments}
-        isSubmitting={isSubmitting}
+        isSubmitting={isSubmitting || vehicleOnly}
         focusTarget={focusTarget}
       />
       </FormSpine>
