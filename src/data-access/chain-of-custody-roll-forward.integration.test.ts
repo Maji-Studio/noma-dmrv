@@ -88,7 +88,7 @@ describe.skipIf(!available)("run roll-forward PostgreSQL queries", () => {
   });
 
   it("traces an unapplied member run forward to its products and its share of the delivery", async () => {
-    const data = await getCreditBatchChainData(ctx, ids.batch);
+    const data = await getCreditBatchChainData(ctx, ids.batch, { includeStorageBins: true });
 
     expect(data.lineages).toEqual([]);
     expect(data.warnings).toEqual([NO_APPLICATION_YET_WARNING]);
