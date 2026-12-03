@@ -219,6 +219,18 @@ describe("Removal delivery transport", () => {
     }, "none");
   });
 
+  it("allows a vehicle type edit after the draft releases its lock before a registry write", async () => {
+    await withLineageFixture(async fixture => {
+      const ids = [fixture.deliveryId];
+      const attempt = await draftTransport(fixture.removalId, 1, ids);
+      await reserveTransport(attempt, ids, ids);
+      await db.update(certificationSubmissions).set({ lockedAt: null }).where(eq(certificationSubmissions.id, attempt.id));
+      const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
+      await expect(updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version))
+        .resolves.toMatchObject({ vehicleType: "van" });
+    }, "none");
+  });
+
   it.each(["remap", "retype"])("rebuilds its own submitted trip on the original component after a %s", async change => {
     await withLineageFixture(async fixture => {
       await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
@@ -231,8 +243,10 @@ describe("Removal delivery transport", () => {
       const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
       const [delivery] = await db.select({ code: deliveries.code }).from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
       const [removal] = await db.select({ code: certifierRemovals.code }).from(certifierRemovals).where(eq(certifierRemovals.id, fixture.removalId));
+      const message = `Delivery ${delivery.code} using this vehicle is in Removal ${removal.code}, so its type cannot change. Add a new vehicle for the other type.`;
       await expect(updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version))
-        .rejects.toMatchObject({ code: "certification_locked", message: `Delivery ${delivery.code} using this vehicle is in Removal ${removal.code}, so its type cannot change. Add a new vehicle for the other type.` });
+        .rejects.toMatchObject({ code: "certification_locked", message,
+          issues: [{ path: ["vehicleType"], code: "certification_locked", message }] });
       await finalizeTransport(attempt);
       // Model a changed fleet independently of the write guard tested above.
       if (change === "retype") await db.update(vehicles).set({ vehicleType: "van" }).where(eq(vehicles.id, vehicle.id));

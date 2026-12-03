@@ -1,7 +1,6 @@
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import type { BatchEmissionLineFacts } from "./emission-lines";
 import { sumFigures, SOURCE_UNITS, batchTransportFigure } from "./emission-figures";
-export { batchTransportFigure } from "./emission-figures";
 import { transportMassDistanceAvailable, type ProductionRunForCertification, type TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 
 function sourceForCategory(category: "feedstock" | "biochar") {

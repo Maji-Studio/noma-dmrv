@@ -66,16 +66,17 @@ it("keeps a sent trip on its recorded component after the fleet or mapping chang
 
 it("links missing vehicles to the delivery and unmapped types to facility settings", () => {
   const lineages = legs.map(({ id }) => ({ delivery: { id, code: `DL-${id}`, customerLocationId: "site", proofOfDeliveryCount: 1 }, application: {} })) as ChainOfCustodyData[];
-  const blocked = (mapping: typeof sources | { one: LineContract }) => buildSubmissionLineageBlockers(lineages, [], {}, [], undefined, { sources: mapping, legs, facilityId: "facility" })
+  const blocked = (mapping: typeof sources | { one: LineContract }) => buildSubmissionLineageBlockers(lineages, [], {}, [], undefined, { sources: mapping, legs, facilityId: "facility", templateId: "template" })
     .filter(blocker => blocker.kind === "deliveryVehicle");
   expect(blocked(sources).map(b => b.record.code)).toEqual(["DL-2", "DL-3"]);
   for (const blocker of blocked(sources)) {
     const link = batchHealthFixLinkFor({ key: "transport", fixTarget: blocker.fixTarget, affectedRecords: [{ ...blocker.record, missing: [blocker.detail] }] }, "facility");
     expect(link.href).toBe(blocker.record.href);
+    if (blocker.fixTarget === "certificationTemplates") expect(link.label).toBe("Map vehicle types");
   }
   expect(blocked(sources)[0].record.href).toContain("mode=edit");
   expect(blocked({ one: owner }).map(b => b.record.code)).toEqual(["DL-2"]);
-  expect(blocked(sources)[1]).toMatchObject({ fact: expect.stringContaining("Van"), record: { href: "/settings/removal-templates?facility=facility" } });
+  expect(blocked(sources)[1]).toMatchObject({ fact: expect.stringContaining("Van"), record: { href: "/settings/removal-templates?facility=facility&setup=check&template=template" } });
   expect(blocked({ one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true } })).toHaveLength(4);
 });
 

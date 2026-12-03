@@ -8,7 +8,7 @@
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
 import type { RemovalTemplateSetupPlan, SetupDecision, SetupOption } from "./removal-template-setup-plan";
-import { resolvedDecisionOption, vehicleAssignments, sourcesTakenElsewhere } from "./removal-template-setup-plan";
+import { resolvedDecisionOption, vehicleAssignments } from "./removal-template-setup-plan";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "./removal-template-blockers";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
 
@@ -80,7 +80,6 @@ export function blockedReasonLine(reason: string): string {
   return BLOCKED_COPY[reason]?.reason ?? reason;
 }
 
-const ENTRY_EACH_BATCH = "a manual entry on each credit batch";
 /** On screen an emissions entry is a "manual entry" (GLOSSARY.md). */
 export const ENTRY_LABEL = "Manual entry";
 export const PROJECT_LABEL = "Project level (not sent)";
@@ -126,15 +125,6 @@ export function decisionSituation(decision: SetupDecision): string {
   return `noma keeps ${sources.join(" and ")} separately. The name of ${first} does not say which one it means.`;
 }
 
-export function optionDescription(decision: SetupDecision, option: SetupOption): string {
-  if (option.id === "entry") return `Record it as ${ENTRY_EACH_BATCH}.`;
-  if (decision.kind === "clash") {
-    const others = decision.components.filter((line) => line.component.id !== option.id).map((line) => line.component.displayName);
-    return `${others.join(" and ")} then take${others.length === 1 ? "s" : ""} ${ENTRY_EACH_BATCH}.`;
-  }
-  return "From noma records.";
-}
-
 export type Answers = Record<string, string>;
 
 export function openDecisions(plan: RemovalTemplateSetupPlan, answers: Answers): SetupDecision[] {
@@ -143,12 +133,6 @@ export function openDecisions(plan: RemovalTemplateSetupPlan, answers: Answers):
 
 export function toDecideLabel(count: number): string {
   return count === 0 ? "Nothing to decide" : `${count} to decide`;
-}
-
-/** Options that would give a source to two components. Decided and noma-chosen components count. */
-export function takenOptionIds(plan: RemovalTemplateSetupPlan, answers: Answers, overrides: Answers, componentOrDecisionId: string, options: readonly SetupOption[]): Set<string> {
-  const taken = sourcesTakenElsewhere(plan, answers, overrides, componentOrDecisionId);
-  return new Set(options.filter((option) => Object.values(option.assignments).some((assignment) => assignment.automaticSource && taken.has(assignment.automaticSource))).map((option) => option.id));
 }
 
 type EntryLike = Pick<LineContract, "scope" | "automaticSource" | "entryPolicy">;

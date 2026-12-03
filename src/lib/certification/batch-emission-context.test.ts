@@ -115,7 +115,7 @@ it("loads three batches once per bulk loader and matches the per-batch entry fac
   const ids = batches.map(batch => batch.id);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, ["previous", "missing"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: undefined, sourcesByBatch: Object.fromEntries(ids.map(id => [id, observation.lineSources])) });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: null, sourcesByBatch: Object.fromEntries(ids.map(id => [id, observation.lineSources])) });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(requireOrgFacility).toHaveBeenCalledExactlyOnceWith(ctx, "facility");
   expect(listEmissionEntries).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ it("only loads batches with a readable observation, including batches without en
     readable: { entries: [], previousObservations: new Map(), automaticFigures: {} },
   });
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: undefined, sourcesByBatch: { readable: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: null, sourcesByBatch: { readable: observation.lineSources } });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
   vi.clearAllMocks();
   expect(await loadBatchEmissionContext(ctx, "facility", batches.slice(1), facilityFacts)).toEqual({ batchFacts: {} });

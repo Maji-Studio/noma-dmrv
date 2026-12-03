@@ -513,6 +513,9 @@ export function buildRemovalSourceBindingPlan(args: {
           });
         }
         const source = targetAutomaticSource(target);
+        // Only trips counted in this Removal contribute delivery bills.
+        if (source === "delivery-transport" && binding.lineage.entityType === "delivery" &&
+            args.deliveryVehicleTypes && !args.deliveryVehicleTypes.has(binding.lineage.entityId)) return [];
         const includesFrozenOwners = source === "delivery-transport" && countedOwners.size > 0;
         const frozenTarget = source === "delivery-transport" && binding.lineage.entityType === "delivery"
           ? args.countedDeliveryComponents?.get(binding.lineage.entityId) : undefined;
@@ -542,8 +545,6 @@ export function buildRemovalSourceBindingPlan(args: {
         if (frozenTarget) {
           matchingComponents = matchingComponents.filter(component => component.id === frozenTarget);
         } else if ((splitDelivery || includesFrozenOwners) && binding.lineage.entityType === "delivery") {
-          // A trip owned by an earlier Removal contributes neither activity nor a bill here.
-          if (args.deliveryVehicleTypes && !args.deliveryVehicleTypes.has(binding.lineage.entityId)) return [];
           const vehicleType = args.deliveryVehicleTypes?.get(binding.lineage.entityId) ?? null;
           matchingComponents = matchingComponents.filter(component =>
             args.lineSources?.[component.id]?.automaticSource === "delivery-transport" && acceptsDeliveryVehicle(args.lineSources[component.id].vehicleTypes, vehicleType));

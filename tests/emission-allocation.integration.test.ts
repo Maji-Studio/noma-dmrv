@@ -201,6 +201,11 @@ describe("Removal allocation parity with submission (real database)", () => {
         expect(delivery.removalParts.find(part => part.key === fixture.removalId)).toMatchObject({
           fraction: 1, basis: [{ kind: "wouldClaim", kg: DRAFT_DELIVERY_KG }],
         });
+        await tx.update(deliveries).set({ vehicleId: null }).where(eq(deliveries.id, fixture.deliveryId));
+        const withoutVehicle = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
+        expect(withoutVehicle.records.find(record => record.id === delivery.id)?.removalParts)
+          .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "awaitingFirstSend", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
+        await tx.update(deliveries).set({ vehicleId: fixture.vehicleId }).where(eq(deliveries.id, fixture.deliveryId));
         for (const record of allocation.records) expect(record.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
         await tx.update(removalTemplateObservations).set({
           definition: { groups: definition.groups.filter(group => group.key !== "biochar-transport") },

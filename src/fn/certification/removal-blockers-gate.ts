@@ -94,7 +94,10 @@ export async function evaluateRemovalBlockers(args: {
     const targets = new Set(error instanceof SubmissionLineageError
       ? error.blockers.map((blocker) => blocker.fixTarget)
       : []);
-    blockers.push({ code: "buildRefused", message: error.message, fixTarget: targets.size === 1 ? [...targets][0] : null });
+    const fixTarget = targets.size === 1 ? [...targets][0] : null;
+    const fixHref = fixTarget === "certificationTemplates" && error instanceof SubmissionLineageError
+      ? error.blockers[0].record.href : undefined;
+    blockers.push({ code: "buildRefused", message: error.message, fixTarget, ...(fixHref && { fixHref }) });
   }
   return blockers;
 }

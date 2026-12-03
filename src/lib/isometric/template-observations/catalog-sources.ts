@@ -1,5 +1,5 @@
 import {
-  ownValue, SAFETY_MARGIN_CARVE_OUT, SEMANTIC_BINDING_CATALOG,
+  ownValue, PYROLYSIS_DIESEL_SPLIT, SAFETY_MARGIN_CARVE_OUT, SEMANTIC_BINDING_CATALOG,
   type BindingRole, type SourceFactKey,
 } from "../semantic-binding-catalog";
 import { compareIds } from "./normalize";
@@ -101,7 +101,7 @@ export function namedCatalogSource(component: TemplateComponent, groupKey: strin
   if (!inputs.some(input => {
     const binding = bindings && ownValue(bindings, input.key);
     const role = binding && ownValue(binding.roles, groupKey);
-    return role?.strategy === "aggregated-datapoint" && role.disambiguation;
+    return role?.strategy === "aggregated-datapoint" && role.disambiguation?.name === PYROLYSIS_DIESEL_SPLIT.name;
   })) return undefined;
   return candidates.find(candidate => inputs.every(input =>
     catalogSourceForRole(component.blueprintKey, input.key, groupKey, component.displayName) === candidate));

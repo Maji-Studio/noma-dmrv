@@ -7,6 +7,7 @@ export interface RemovalBlocker {
   creditBatchId?: string;
   message: string;
   fixTarget: BatchHealthFixTarget | null;
+  fixHref?: string;
   lineRef?: { componentId: string; displayName: string; inputKey?: string };
 }
 export interface RemovalAdvisory extends Omit<RemovalBlocker, "code"> {

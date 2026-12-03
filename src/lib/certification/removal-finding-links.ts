@@ -1,5 +1,6 @@
 import { recordHref } from "@/lib/record-links";
 import {
+  MAP_VEHICLE_TYPES_LABEL,
   BATCH_DETAILS_FIX_LABEL,
   batchHealthFixLinkFor,
   creditBatchListHref,
@@ -24,7 +25,7 @@ const BATCH_SCOPED_TARGETS: ReadonlySet<BatchHealthFixTarget> = new Set(["batchD
  * anchor is never returned.
  */
 export function removalFindingFixLink(
-  finding: Pick<RemovalBlocker | RemovalAdvisory, "fixTarget"> & { code?: RemovalBlocker["code"] | RemovalAdvisory["code"] },
+  finding: Pick<RemovalBlocker | RemovalAdvisory, "fixTarget" | "fixHref"> & { code?: RemovalBlocker["code"] | RemovalAdvisory["code"] },
   facilityId: string,
   memberBatchIds: readonly string[] = [],
 ): BatchHealthFixLink | null {
@@ -40,5 +41,6 @@ export function removalFindingFixLink(
       href: batchId ? recordHref("creditBatch", batchId, { facilityId }) : creditBatchListHref(facilityId),
     };
   }
+  if (target === "certificationTemplates" && finding.fixHref) return { label: MAP_VEHICLE_TYPES_LABEL, href: finding.fixHref };
   return batchHealthFixLinkFor({ key: target === "templateSetup" ? "templateSet" : "templateLines", fixTarget: target }, facilityId, batchId);
 }

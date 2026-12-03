@@ -259,3 +259,16 @@ it("leaves a remapped manual component empty for R2 when only R1 sent a trip on 
   expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
   expect(a.automaticRecordCounts?.["delivery-transport"]).toBe(0);
 });
+
+it("excludes a delivery claimed elsewhere from both prospective Removal figures", async () => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
+    id: "delivery", vehicleType: "truck", distanceKm: 10, transportClaimedByRemovalId: "R1",
+  }] as never);
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const sourcesByBatch = { a: { trucks: { ...source, vehicleTypes: ["truck"] } } };
+  const standalone = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch });
+  expect(standalone.a.deliveryComponentFigures?.['["truck"]']?.count).toBe(1);
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: null, sourcesByBatch });
+  expect(a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 0, magnitude: "0" });
+  expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+});

@@ -655,6 +655,24 @@ describe("buildRemovalSourceBindingPlan", () => {
     expect(plan.map((entry) => entry.intendedTarget.componentId)).toEqual(["component-biochar-transport"]);
   });
 
+  it("keeps the first send and rebuild binding plans equal for one unfiltered owner", () => {
+    const componentId = "component-biochar-transport";
+    const candidates = [delivery.entityId, "foreign-delivery"].map(entityId => ({
+      documentId: entityId, sourceId: entityId,
+      binding: classifyRemovalSourceCandidate({
+        documentType: "bill_of_lading", metadata: {}, lineage: { ...delivery, entityId },
+      })!,
+    }));
+    const build = (countedDeliveryComponents: Map<string, string>) => buildRemovalSourceBindingPlan({
+      template: template as never, candidates, applicationIdsByCreditBatchId,
+      lineSources: { [componentId]: { scope: "operating", origin: "reviewed", entryPolicy: "additive", automaticSource: "delivery-transport" } },
+      deliveryVehicleTypes: new Map([[delivery.entityId, "truck"]]), countedDeliveryComponents,
+    });
+    const first = build(new Map());
+    expect(first.map(row => row.documentId)).toEqual([delivery.entityId]);
+    expect(build(new Map([[delivery.entityId, componentId]]))).toEqual(first);
+  });
+
   it("attaches the delivery bill to its vehicle component and the ledger to both components", () => {
     const group = template.groups.find(group => group.key === "biochar-transport")!;
     const [component] = group.components;

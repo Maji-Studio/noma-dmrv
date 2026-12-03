@@ -1,4 +1,4 @@
-import { deliveryContractForFigure, deliveryFigureFor } from "./delivery-component-figures";
+import { deliveryContractForFigure, deliveryFigureFor, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -61,7 +61,7 @@ export interface BatchEmissionLineFacts {
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
-  deliveryComponentFigures?: Record<string, { magnitude: string | number | null; count: number }>;
+  deliveryComponentFigures?: DeliveryComponentFigures;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];

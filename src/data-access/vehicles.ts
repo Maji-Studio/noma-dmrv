@@ -1,3 +1,4 @@
+import { canTransferProductionReservation } from "@/lib/certification/production-reservation-policy";
 import { lockFailedEmissionBatchArtifacts } from "./failed-run-emission-write-guard";
 /**
  * Vehicles Data Access Layer: list, read, edit and delete.
@@ -129,7 +130,8 @@ async function vehicleReferences(
 
 function vehicleDeliveryLock(deliveryCode: string, removalCode?: string) {
   const holder = removalCode ? `Removal ${removalCode}` : "a Removal";
-  return new DomainError("certification_locked", `Delivery ${deliveryCode} using this vehicle is in ${holder}, so its type cannot change. Add a new vehicle for the other type.`);
+  const message = `Delivery ${deliveryCode} using this vehicle is in ${holder}, so its type cannot change. Add a new vehicle for the other type.`;
+  return new DomainError("certification_locked", message, { issues: [{ path: ["vehicleType"], code: "certification_locked", message }] });
 }
 
 function sameReferences(a: VehicleReferences, b: VehicleReferences): boolean {
@@ -261,12 +263,12 @@ async function updateVehicleOnce(
     const rows = await tx.select({ code: deliveries.code, reservation: deliveries.transportReservedBySubmissionId }).from(deliveries)
       .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, references.deliveryIds)))
       .orderBy(asc(deliveries.id)).for("no key update");
-    const held = rows.find(row => row.reservation);
-    if (held?.reservation) {
-      const [removal] = await tx.select({ code: certifierRemovals.code }).from(certificationSubmissions)
-        .innerJoin(certifierRemovals, and(eq(certifierRemovals.id, certificationSubmissions.localEntityId), eq(certifierRemovals.organizationId, ctx.organizationId)))
+    for (const held of rows) {
+      if (!held.reservation) continue;
+      const [holder] = await tx.select({ owner: certificationSubmissions, code: certifierRemovals.code }).from(certificationSubmissions)
+        .leftJoin(certifierRemovals, and(eq(certifierRemovals.id, certificationSubmissions.localEntityId), eq(certifierRemovals.organizationId, ctx.organizationId)))
         .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.id, held.reservation)));
-      throw vehicleDeliveryLock(held.code, removal?.code);
+      if (!canTransferProductionReservation(holder?.owner, Date.now())) throw vehicleDeliveryLock(held.code, holder?.code ?? undefined);
     }
   }
   const locked = await lockedVehicle(ctx, tx, vehicleId, expectedVersion);

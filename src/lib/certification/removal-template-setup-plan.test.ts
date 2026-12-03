@@ -154,6 +154,23 @@ it("puts noma's existing proposal first for an added component without answering
   expect(() => assignmentsFromPlan(plan, {}, {})).toThrow("Answer every");
 });
 
+it("requires an added Safety margin decision while defaulting the two named pyrolysis diesel components", () => {
+  const definition = normalizeTemplateDefinition(protocolDefaultFixture());
+  const pyrolysis = definition.groups.find(group => group.key === "pyrolysis")!;
+  const fuel = pyrolysis.components.find(component => component.blueprintKey === "fuel_usage_by_volume")!;
+  pyrolysis.components = ["Generator diesel usage", "Startup diesel usage"].map(displayName => ({ ...fuel, id: displayName, displayName }));
+  definition.groups.push({ ...pyrolysis, key: "miscellaneous", components: [{
+    ...fuel, id: "safety", displayName: "Safety margin", blueprintKey: "mass_based_ci_emissions",
+    inputs: [{ key: "mass", type: "monitored", quantityKind: "mass" }],
+  }] });
+  const sources = resolveLineSources({ definition });
+  const storage = definition.groups.find(group => group.key === "co2-stored")!.components[0];
+  sources[storage.id] = { ...sources[storage.id], origin: "reviewed" };
+  const plan = setupPlan(definition, sources, validateLineSources(definition, sources));
+  expect(plan.decisions).toContainEqual(expect.objectContaining({ id: "safety", kind: "added" }));
+  expect(plan.defaults.map(line => line.proposal.id).sort()).toEqual(["run-genset-diesel", "run-startup-diesel"]);
+});
+
 describe("sources shared by independent decisions", () => {
   function dieselPlan() {
     const candidate = protocolDefaultFixture();

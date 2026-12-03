@@ -15,6 +15,7 @@ function sourceFor({ component, groupKey }: SetupComponent) {
 }
 
 function seedAnswer(decision: SetupDecision) {
+  if (decision.kind === "vehicles") return undefined;
   if (decision.options.length === 1) return decision.options[0];
   // For components with no UI default, accept only a unique catalog-backed choice.
   const matching = decision.options.filter((option) => decision.components.every((line) => {

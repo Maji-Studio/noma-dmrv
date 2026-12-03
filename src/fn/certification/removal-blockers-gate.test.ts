@@ -1,3 +1,4 @@
+import { removalFindingFixLink } from "@/lib/certification/removal-finding-links";
 import { deriveRemovalEntryInputs } from "@/lib/certification/removal-entry-inputs";
 import { lineFileEvidenceFacts } from "../../../tests/helpers/line-file-evidence-facts";
 import { describe, expect, it, vi } from "vitest";
@@ -149,6 +150,17 @@ describe("Removal preflight", () => {
     const ctx = makeContext();
     ctx.removalTemplate!.credit_type = "REDUCTION";
     expect(collectContextRemovalBlockers(ctx)[0]).toMatchObject({ code: "notRemovalTemplate", fixTarget: "templateSetup" });
+  });
+
+  it("keeps the Check step and action label on a compiled vehicle mapping refusal", async () => {
+    const href = "/settings/removal-templates?facility=f&setup=check&template=t";
+    const detail = "Map this vehicle type in the Removal template setup.";
+    const ctx = makeContext(undefined, { submissionLineageBlockers: [{
+      kind: "deliveryVehicle", instruction: detail, fact: "Delivery DL-1 has no mapped component.", detail,
+      fixTarget: "certificationTemplates", record: { id: "delivery", code: "DL-1", href },
+    }] });
+    const [blocker] = await evaluateRemovalBlockers({ orgCtx, removalId: REMOVAL_ID, ctx });
+    expect(removalFindingFixLink(blocker, "f")).toEqual({ label: "Map vehicle types", href });
   });
 
   it("uses the lineage target for the build's exact joined lineage refusal", async () => {

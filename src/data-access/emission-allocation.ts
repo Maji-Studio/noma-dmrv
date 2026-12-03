@@ -1,4 +1,4 @@
-import { acceptsDeliveryVehicle } from "@/lib/certification/delivery-vehicle-types";
+import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
@@ -106,7 +106,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
       const members = [...(membersByDelivery.get(delivery.id) ?? [])];
-      const eligible = members.filter(id => eligibleDrafts.get(id)?.some(types => acceptsDeliveryVehicle(types, delivery.vehicleType)));
+      const eligible = members.filter(id => hasDeliveryVehicleOwner(eligibleDrafts.get(id) ?? [], delivery.vehicleType));
       const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0] : null);
       const owner = ownerId ? removalById.get(ownerId) : undefined;
       return { ...delivery, awaitingFirstSend: !ownerId && members.length > 0, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,

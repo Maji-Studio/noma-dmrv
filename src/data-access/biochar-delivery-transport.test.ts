@@ -25,6 +25,7 @@ describe("whole delivery transport", () => {
     { owner: null, removalId: "A", expected: 480 },
     { owner: "A", removalId: "A", expected: 480 },
     { owner: "A", removalId: "B", expected: 0 },
+    { owner: "A", removalId: null, expected: 0 },
     { owner: null, removalId: "B", expected: 480 },
   ])("counts the load once for $removalId with owner $owner", async ({ owner, removalId, expected }) => {
     const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), {
@@ -62,7 +63,7 @@ it.each(["remap", "retype"])("rebuilds an unsplit send after a %s using the subm
   expect(buildSubmissionLineageBlockers(lineages, [], {}, ["biochar"], undefined, {
     sources: replacement, legs: rebuilt, facilityId: "f",
   })).toContainEqual(expect.objectContaining({ kind: "deliveryVehicle", fixTarget: "certificationTemplates", record: {
-    id: DELIVERY_ID, code: "DL-1", href: "/settings/removal-templates?facility=f",
+    id: DELIVERY_ID, code: "DL-1", href: "/settings/removal-templates?facility=f&setup=check",
   } }));
   expect(buildSubmissionLineageBlockers([], [], {}, ["biochar"], undefined, { sources, legs: rebuilt, facilityId: "f" })).toEqual([]);
 });
