@@ -566,7 +566,7 @@ MCP exposes `find_deliveries`, `get_delivery`, `record_delivery` and
 `update_delivery` with the same scopes, readers and write adapters.
 MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
-PATCH requires the UUID and strong `If-Match`.
+PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on every create and update, including edits that keep the same vehicle.
 
 Create records one finished-product delivery, distinct from feedstock intake.
 The order supplies the facility and time zone. The source must be a product bin
@@ -609,7 +609,7 @@ solids. The mode at the delivery instant governs source eligibility. Every
 output-stock command refuses `sources` on a bin that is mix at that instant
 with 422 at `/sources`. Never infer a new reading from historical bin estimates.
 
-PATCH changes only code, driver, vehicle and distance metadata. Omitted values
+PATCH changes only code, driver, vehicle and distance metadata. Other omitted values
 stay unchanged; null clears a distance override and its source. The documentary
 provenance exception remains. Overrides must be above zero and are one-way km;
 the server counts the round trip. Mass, moisture, sources, time, order and bin

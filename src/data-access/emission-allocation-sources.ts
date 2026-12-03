@@ -51,6 +51,7 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
     hasReservation: !!row.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
     reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
     id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
+    vehicleType: byId.get(row.id)?.vehicleType ?? null,
     wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
     loads: loads.get(row.id) ?? [] }));
 }

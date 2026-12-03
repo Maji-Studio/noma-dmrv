@@ -50,6 +50,7 @@ export interface AggregatedProductionData {
   // earlier runs; that production scope contributes a real zero.
   feedstockTransportMassDistanceTonneKm: number | null;
   biocharTransportMassDistanceTonneKm: number | null;
+  deliveryComponentFigures?: import("@/lib/certification/delivery-component-figures").DeliveryComponentFigures;
   // Legacy sample shipment is optional: 0 when no legs exist.
   // Once entries are enabled the retired automatic source is null.
   sampleTransportMassDistanceTonneKm: number | null;
@@ -145,7 +146,7 @@ export function transportVehicleAdvisories(
       `${categoryLabel} transport uses more than one vehicle type. ${TRANSPORT_FACTOR_REVIEW}`,
     );
   }
-  // Delivery-derived biochar legs have no vehicle input. Feedstock and sample legs do.
+  // Split delivery templates identify missing vehicles through delivery readiness blockers.
   const missingVehicleTypeLegs = legs.filter((leg) =>
     leg.vehicleType == null && !(leg.isDerived && leg.entityType === "biochar"),
   );

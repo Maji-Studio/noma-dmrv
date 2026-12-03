@@ -137,6 +137,7 @@ test.describe("Transport round trip (#852)", () => {
       dialog.getByRole("list", { name: "Biochar distribution route" })
     ).toContainText(/50 km\s*round trip/);
     await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+    await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
     await page.fill('input[name="deliveredWetMassKg"]', "45");
     await fillStockMoisture(page, "delivery", "10");
     await page.click('button[type="submit"]:has-text("Create delivery")');

@@ -1,3 +1,4 @@
+import { normalizeVehicleTypes } from "@/lib/certification/delivery-vehicle-types";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "@/lib/certification/removal-template-blockers";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
@@ -117,7 +118,7 @@ export async function observeTemplate(ctx: OrgContext, input: {
 export interface ReviewLineContractsInput {
   observationId: string;
   expectedVersion: number;
-  assignments: Record<string, Pick<LineContract, "scope" | "automaticSource" | "entryPolicy">>;
+  assignments: Record<string, Pick<LineContract, "scope" | "automaticSource" | "entryPolicy" | "vehicleTypes" | "vehicleMappingEntry">>;
 }
 
 export async function reviewLineContracts(ctx: OrgContext, input: ReviewLineContractsInput) {
@@ -126,7 +127,7 @@ export async function reviewLineContracts(ctx: OrgContext, input: ReviewLineCont
   return db.transaction((tx) => reviewLineContractsInTransaction(ctx, tx, input));
 }
 
-export async function reviewLineContractsInTransaction(ctx: OrgContext, tx: DbTransaction, input: ReviewLineContractsInput) {
+export async function reviewLineContractsInTransaction(ctx: OrgContext, tx: DbTransaction, input: ReviewLineContractsInput, vehicleDecisionIds: ReadonlySet<string> = new Set()) {
   requireOrgScope(ctx);
   requireOrgRole(ctx, "admin");
   // Read immutable lock coordinates before taking any row lock. Observers take
@@ -153,13 +154,20 @@ export async function reviewLineContractsInTransaction(ctx: OrgContext, tx: DbTr
   const lineSources = { ...row.lineSources };
   for (const [id, assignment] of Object.entries(input.assignments)) {
     if (!componentIds.has(id)) throw new SafeError("Template component not found.");
-    if (!lineNeedsReview(id, row.lineSources[id], currentProblems)) {
+    if (!vehicleDecisionIds.has(id) && !lineNeedsReview(id, row.lineSources[id], currentProblems)) {
       throw new SafeError("This template component is already decided. Only components to decide take a decision.");
     }
     if (assignment.scope !== "operating" && (assignment.automaticSource || assignment.entryPolicy !== "none")) {
       throw new SafeError("Only operating components can take automatic datapoints or entries.");
     }
-    lineSources[id] = { ...assignment, origin: "reviewed", templateOrder: lineSources[id]?.templateOrder };
+    const previous = lineSources[id];
+    lineSources[id] = {
+      ...assignment,
+      ...(assignment.vehicleTypes && { vehicleTypes: normalizeVehicleTypes(assignment.vehicleTypes) }),
+      ...(previous?.filePolicy && { filePolicy: previous.filePolicy }),
+      origin: "reviewed",
+      templateOrder: previous?.templateOrder,
+    };
   }
   const problems = validateLineSources(row.definition, lineSources).filter((problem) => problem.code !== "unassigned");
   if (problems.length) throw new SafeError("Choose valid, distinct sources and entry policies for the Removal template components.");

@@ -1,3 +1,4 @@
+import { deliveryFilterKey } from "@/lib/certification/delivery-component-figures";
 import { aggregatedProductionRunDatapointDescription, carriedEntryDatapointDescription, type CarriedEntryNote } from "@/lib/certification/emission-entry-carry-copy";
 import { sumFigures, type EmissionFigure } from "@/lib/certification/emission-lines";
 import { canonicalUnit, monitoredInputUnit } from "../template-observations/units";
@@ -192,6 +193,10 @@ export function buildCreateDatapointRequest(
     if (decision) throw new SafeError(removalLineBlockerMessage(decision.blocker));
   }
   const contract = lineContract && effectiveContract(lineContract);
+  const sourceValue = (source: keyof AggregatedProductionData) =>
+    source === "biocharTransportMassDistanceTonneKm" && contract?.vehicleTypes
+      ? agg.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]?.magnitude
+      : agg[source];
   if (args.entryContribution) {
     if (contract?.scope !== "operating" || contract.entryPolicy === "none") throw new SafeError("This component does not take manual entries.");
     const wireUnit = monitoredInputUnit(blueprintInput.quantity_kind, blueprintInput.compatible_unit);
@@ -199,7 +204,7 @@ export function buildCreateDatapointRequest(
     if (!unit || args.entryContribution.unit !== unit || rtcInput.quantity_kind !== blueprintInput.quantity_kind) throw new SafeError("The emissions entry unit does not match this template input.");
     let figure = args.entryContribution;
     const mapping = lookupInputMapping(groupKey, componentBlueprintKey, rtcInput.input_key, lineContract);
-    if (contract.automaticSource && mapping && agg[resolveDatapointSource(mapping, lineContract)] != null && !(args.omitAutomaticProduction && mapping?.bucket === "production")) {
+    if (contract.automaticSource && mapping && sourceValue(resolveDatapointSource(mapping, lineContract)) != null && !(args.omitAutomaticProduction && mapping?.bucket === "production")) {
       const automatic = buildCreateDatapointRequest({ ...args, entryContribution: undefined });
       const automaticUnit = canonicalUnit(blueprintInput.quantity_kind, automatic.quantity.unit ?? "");
       figure = sumFigures([figure, { magnitude: String(automatic.quantity.magnitude), unit: automaticUnit ?? "" }])!;
@@ -256,7 +261,7 @@ export function buildCreateDatapointRequest(
   }
 
   const source = resolveDatapointSource(mapping, lineContract);
-  const raw = agg[source];
+  const raw = sourceValue(source);
   if (raw == null) {
     throw new SafeError(
       `Removal data has no calculated value for registry component ${componentLabel}. Check the source records before submitting.`,

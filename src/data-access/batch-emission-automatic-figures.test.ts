@@ -1,3 +1,5 @@
+import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
+vi.mock("./emission-allocation-removals", () => ({ loadAppliedDeliveryMemberships: vi.fn(async () => []) }));
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 vi.mock("./certification-lineage-guards", () => ({ getTransportFeedstockCountedRemovals: vi.fn() }));
 import { beforeEach, expect, it, vi } from "vitest";
@@ -202,4 +204,21 @@ it.each([undefined, "reviewing-removal", null])("resolves failed transport relat
   await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId });
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock",
     removalId === undefined ? ["failed-feedstock"] : [], expect.anything());
+});
+
+
+it("attributes the whole trip once to the batch with the claiming Removal", async () => {
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const sources = { one: { ...source, vehicleTypes: ["trike"] }, two: { ...source, vehicleTypes: ["truck"] } };
+  vi.mocked(loadAppliedDeliveryMemberships).mockResolvedValue([
+    { creditBatchId: "a", removalId: "first", deliveryId: "delivery" },
+    { creditBatchId: "a", removalId: "second", deliveryId: "delivery" },
+    { creditBatchId: "b", removalId: "other", deliveryId: "delivery" },
+  ]);
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
+    { id: "delivery", vehicleType: " TRIKE ", loadMassKg: 5000, distanceKm: 10, claimedByRemovalId: "first" },
+  ] as never);
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sources, b: sources } });
+  expect(Object.values(facts.a.deliveryComponentFigures!)).toEqual([{ magnitude: 100, count: 1 }, { magnitude: 0, count: 0 }]);
+  expect(Object.values(facts.b.deliveryComponentFigures!)).toEqual([{ magnitude: 0, count: 0 }, { magnitude: 0, count: 0 }]);
 });

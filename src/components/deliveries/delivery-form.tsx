@@ -138,7 +138,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     sources: undefined as DeliveryFormData["sources"],
     storageLocationId: delivery?.storageLocationId ?? "",
     driverId: delivery?.driverId ?? undefined,
-    vehicleId: delivery?.vehicleId ?? undefined,
+    vehicleId: delivery?.vehicleId ?? "",
     // Only an override is a form value; the derived distance is the recorded pair.
     distanceKmOverride: (hasSavedOverride(savedOverride) ? delivery?.distanceKmOverride : null) as number | null,
     distanceSource: (hasSavedOverride(savedOverride) ? delivery?.distanceSource : null) as DistanceSourceValue | null,

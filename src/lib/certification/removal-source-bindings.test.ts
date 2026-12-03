@@ -655,6 +655,25 @@ describe("buildRemovalSourceBindingPlan", () => {
     expect(plan.map((entry) => entry.intendedTarget.componentId)).toEqual(["component-biochar-transport"]);
   });
 
+  it("attaches the delivery bill to its vehicle component and the ledger to both components", () => {
+    const group = template.groups.find(group => group.key === "biochar-transport")!;
+    const [component] = group.components;
+    const bill = classifyRemovalSourceCandidate({ documentType: "bill_of_lading", metadata: {}, lineage: delivery })!;
+    const ledger = classifyRemovalSourceCandidate({ documentType: "pdf", removalId: "removal",
+      metadata: { kind: "transport_evidence_ledger", removalId: "removal" },
+      lineage: { entityType: "credit_batch", entityId: "batch", entityLabel: "Credit batch" } })!;
+    const owner = { scope: "operating", entryPolicy: "additive", automaticSource: "delivery-transport", origin: "reviewed" } as const;
+    const plan = buildRemovalSourceBindingPlan({
+      candidates: [{ documentId: "bill", sourceId: "bill", binding: bill }, { documentId: "ledger", sourceId: "ledger", binding: ledger }],
+      template: { groups: [{ ...group, components: [component, { ...component, id: "truck" }] }] } as never,
+      lineSources: { [component.id]: { ...owner, vehicleTypes: ["trike"] }, truck: { ...owner, vehicleTypes: ["truck"] } },
+      deliveryVehicleTypes: new Map([[delivery.entityId, " TrUcK "]]), applicationIdsByCreditBatchId,
+    });
+    expect(plan.map(entry => [entry.documentId, entry.intendedTarget.componentId])).toEqual([
+      ["bill", "truck"], ["ledger", component.id], ["ledger", "truck"],
+    ]);
+  });
+
   it("binds one transport ledger Source to every matching transport Datapoint", () => {
     const binding = classifyRemovalSourceCandidate({
       documentType: "pdf",

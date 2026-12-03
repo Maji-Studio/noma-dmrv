@@ -54,6 +54,7 @@ export function resolveRemovalTemplate(
       definition,
       lineSources: withTemplateOrder(facts.template, facts.observation!.lineSources),
       problems: facts.lineSourceProblems, enrichmentComplete: facts.enrichmentProblems.length === 0,
+      deliveryComponentFigures: batchFacts[id]?.deliveryComponentFigures,
       automaticFigures: batchFacts[id]?.automaticFigures ?? {},
       lineFiles: batchFacts[id]?.lineFiles,
       recordsFileLocked: batchFacts[id]?.recordsFileLocked,

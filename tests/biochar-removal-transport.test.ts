@@ -175,7 +175,7 @@ describe("Removal delivery transport", () => {
           occurredAt: deliveredAt.toISOString(), wetMassKg: HALF_WET_KG,
           moisturePercent: MOISTURE_PERCENT,
         });
-        const laterDelivery = await createDelivery(ctx, {
+        const laterDelivery = await createDelivery(ctx, { vehicleId: fixture.vehicleId,
           orderId: fixture.orderId, facilityId: fixture.facilityId, storageLocationId,
           code: `DL-FROZEN-${idempotencyKey.toUpperCase()}`, deliveryDate: deliveredAt,
           deliveredWetMassKg: HALF_WET_KG, moistureContentPercent: MOISTURE_PERCENT,

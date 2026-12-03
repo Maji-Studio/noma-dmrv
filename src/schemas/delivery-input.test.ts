@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordDeliveryInput, updateDeliveryApiInput } from "./delivery-input";
 
 const id = "00000000-0000-4000-8000-000000000001";
-const input = { orderId: id, storageLocationId: id, deliveredAt: "2026-10-14T10:00:00Z", deliveredWetMassKg: 1, moisturePercent: 20 };
+const input = { vehicleId: id, orderId: id, storageLocationId: id, deliveredAt: "2026-10-14T10:00:00Z", deliveredWetMassKg: 1, moisturePercent: 20 };
 describe("delivery API inputs", () => {
   it("accepts offset and facility-local event instants", () => {
     expect(recordDeliveryInput.parse(input)).toEqual(input);
@@ -20,12 +20,12 @@ describe("delivery API inputs", () => {
     expect(recordDeliveryInput.safeParse({ ...input, [field]: id }).success).toBe(false);
   });
   it.each(["deliveredWetMassKg", "moisturePercent", "sources", "deliveredAt", "orderId", "storageLocationId"])("PATCH refuses %s", field => {
-    expect(updateDeliveryApiInput.safeParse({ expectedVersion: 1, [field]: input.orderId }).success).toBe(false);
+    expect(updateDeliveryApiInput.safeParse({ vehicleId: id, expectedVersion: 1, [field]: input.orderId }).success).toBe(false);
   });
   it("keeps absent PATCH fields absent and accepts explicit clears", () => {
-    expect(updateDeliveryApiInput.parse({ expectedVersion: 1 })).toEqual({ expectedVersion: 1 });
-    expect(updateDeliveryApiInput.parse({ expectedVersion: 1, distanceKmOverride: null }).distanceKmOverride).toBeNull();
-    expect(updateDeliveryApiInput.safeParse({ expectedVersion: 1, distanceKmOverride: 0 }).success).toBe(false);
+    expect(updateDeliveryApiInput.parse({ vehicleId: id, expectedVersion: 1 })).toEqual({ vehicleId: id, expectedVersion: 1 });
+    expect(updateDeliveryApiInput.parse({ vehicleId: id, expectedVersion: 1, distanceKmOverride: null }).distanceKmOverride).toBeNull();
+    expect(updateDeliveryApiInput.safeParse({ vehicleId: id, expectedVersion: 1, distanceKmOverride: 0 }).success).toBe(false);
   });
 });
 
@@ -38,4 +38,13 @@ it.each([
   const result = recordDeliveryInput.safeParse({ ...input, deliveredWetMassKg });
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["deliveredWetMassKg"], message }));
+});
+
+it.each([undefined, null, "", "truck"])("requires a vehicle UUID for both writes, received %s", vehicleId => {
+  for (const result of [
+    recordDeliveryInput.safeParse({ ...input, vehicleId }),
+    updateDeliveryApiInput.safeParse({ expectedVersion: 1, vehicleId }),
+  ]) {
+    expect(result.error?.issues.map(issue => issue.path)).toEqual([["vehicleId"]]);
+  }
 });

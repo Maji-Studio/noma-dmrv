@@ -9,13 +9,13 @@ export function setupPlanFingerprint(plan: RemovalTemplateSetupPlan): string {
     .map(({ id, assignments }) => ({ id, assignments }));
   return payloadHash({
     decided: plan.decided.map(({ component, contract }) => ({ id: component.id, contract: contract && {
-      scope: contract.scope, automaticSource: contract.automaticSource, entryPolicy: contract.entryPolicy, filePolicy: effectiveFilePolicy(contract),
+      scope: contract.scope, automaticSource: contract.automaticSource, vehicleTypes: contract.vehicleTypes, entryPolicy: contract.entryPolicy, filePolicy: effectiveFilePolicy(contract),
     } })).sort((a, b) => compareIds(a.id, b.id)),
     defaults: plan.defaults.map(({ component, proposal, options: values }) => ({
       id: component.id, proposal: proposal.id, options: options(values),
     })).sort((a, b) => compareIds(a.id, b.id)),
-    decisions: plan.decisions.map(({ id, kind, components, options: values }) => ({
-      id, kind, componentIds: components.map(({ component }) => component.id).sort(compareIds), options: options(values),
+    decisions: plan.decisions.map(({ id, kind, components, vehicleRows, options: values }) => ({
+      id, kind, vehicleRows, componentIds: components.map(({ component }) => component.id).sort(compareIds), options: options(values),
     })).sort((a, b) => compareIds(a.id, b.id)),
   });
 }

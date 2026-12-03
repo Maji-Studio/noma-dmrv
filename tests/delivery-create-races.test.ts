@@ -138,7 +138,7 @@ describe("delivery create races on separate connections", { timeout: 15000 }, ()
   it.each([true, false])("serializes delivery update and archive, update first: %s", async updateFirst => {
     const f = await fixture();
     const saved = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, f.input));
-    const update = () => db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.delivery.id, { expectedVersion: saved.delivery.version, distanceNote: "Updated" }));
+    const update = () => db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.delivery.id, { vehicleId: f.vehicle.id, expectedVersion: saved.delivery.version, distanceNote: "Updated" }));
     const archive = () => archiveFacility(f.ctx, f.facility.id, f.facility.version);
     const [a, b] = updateFirst ? await race(update, archive) : await race(archive, update);
     expect(a).toHaveProperty("value");

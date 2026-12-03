@@ -167,7 +167,7 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
     const beforeRows = await rows(a);
     await problem(await patch(a, data.id, { distanceNote: "Refused" }, current.etag), 404, "not_found", "/deliveryId");
     auth.requireOrgContext.mockResolvedValue(a.ctx);
-    const result = await updateDeliveryFn({ deliveryId: data.id, expectedVersion: data.version, distanceNote: "Refused" });
+    const result = await updateDeliveryFn({ vehicleId: a.vehicle.id, deliveryId: data.id, expectedVersion: data.version, distanceNote: "Refused" });
     expect(result).toMatchObject({ success: false, code: "not_found", issues: [{ path: ["deliveryId"] }] });
     expect(await read(a, data.id)).toEqual(current);
     expect(await rows(a)).toEqual(beforeRows);
@@ -186,7 +186,7 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
     const afterPatch = await read(a, data.id);
     auth.requireOrgContext.mockResolvedValue(a.ctx);
     for (const changes of [{ deliveredWetMassKg: 90 }, { moistureContentPercent: 25 }, { sources: [{ layerId: a.product.id, moisturePercent: 20 }] }]) {
-      const result = await updateDeliveryFn({ deliveryId: data.id, expectedVersion: afterPatch.data.version, ...changes });
+      const result = await updateDeliveryFn({ vehicleId: a.vehicle.id, deliveryId: data.id, expectedVersion: afterPatch.data.version, ...changes });
       expect(result).toMatchObject({ success: false, code: "validation_failed", issues: [{ path: ["storageLocationId"], code: "validation_failed" }] });
     }
     expect(await read(a, data.id)).toEqual(afterPatch);

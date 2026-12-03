@@ -1,3 +1,4 @@
+import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
 import { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
@@ -744,7 +745,7 @@ export async function buildRemovalSubmissionBuild(args: {
     );
   }
 
-  const agg = transportAgg;
+  const agg = { ...transportAgg, deliveryComponentFigures: deliveryComponentFigures(args.prepared.lineSources ?? {}, ctx.transportLegs.biochar) };
   const latestApplicationTime = resolveLatestApplicationTime(ctx.lineages);
   assertReportingWindowNotInverted({
     facilityTimezone: ctx.facilityTimezone,
@@ -836,7 +837,9 @@ export async function buildRemovalSubmissionBuild(args: {
     : [];
 
   const carriedEntriesForHash = normalizeCarriedEntriesForHash(ctx.removalEntryContext?.contributions.carriedEntries) ?? [];
+  const countedTrips = deliveryComponentTrips(args.prepared.lineSources ?? {}, ctx.transportLegs.biochar);
   const semanticPayload = {
+    ...(countsDeliveryTransport && countedTrips.length ? { deliveryComponentTrips: countedTrips } : {}),
     removalId,
     mappingRevision: MAPPING_REVISION,
     ...(countsDeliveryTransport ? { transportDeliveryIds: ctx.transportLegs.biochar.map(leg => leg.id).sort() } : {}),

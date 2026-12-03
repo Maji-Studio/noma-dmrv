@@ -28,7 +28,7 @@ const input = {
   deliveryDate: new Date("2026-09-14T12:00:00.000Z"), deliveredWetMassKg: 100,
   moistureContentPercent: 10, basisFingerprint: "basis", idempotencyKey: "request",
 };
-const delivery = { id: ID, code: input.code, massDryKg: 90 };
+const delivery = { vehicleId: ID, id: ID, code: input.code, massDryKg: 90 };
 const savedProducts = [{ id: "product", version: PRODUCT_VERSION }];
 
 beforeEach(() => {
@@ -59,11 +59,11 @@ function transaction(rows: object[][]) {
 it("types the update lineage guard's safe refusal at deliveryId without losing its message", async () => {
   const message = "Delivery DL-001 is locked by a certification submission.";
   mocks.lineage.mockRejectedValue(new SafeError(message));
-  const tx = transaction([[{ ...delivery, facilityId: ID, storageLocationId: ID }]]);
-  const update = updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, { expectedVersion: 1, code: "DL-EDIT" });
+  const tx = transaction([[{ id: ID }], [{ ...delivery, facilityId: ID, storageLocationId: ID }]]);
+  const update = updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, { vehicleId: ID, expectedVersion: 1, code: "DL-EDIT" });
   await expect(update).rejects.toBeInstanceOf(DomainError);
   await expect(update).rejects.toMatchObject({ code: "certification_locked", message, issues: ["deliveryId", "code"].map(field => ({ path: [field], code: "certification_locked", message })) });
-  expect(mocks.select).toHaveBeenCalledTimes(1);
+  expect(mocks.select).toHaveBeenCalledTimes(2);
   expect(mocks.sync).not.toHaveBeenCalled();
 });
 
@@ -71,8 +71,8 @@ it.each([undefined, null, {}])("does not flag unchanged code when the movement s
   const message = "Delivery DL-001 is locked by a certification submission.";
   mocks.lineage.mockRejectedValue(new SafeError(message));
   mocks.projection.mockResolvedValue([{ movement: { id: "movement", outputKind: "delivery", correctsMovementId: null, postingSequence: 1, inputSnapshot } }]);
-  const tx = transaction([[{ ...delivery, facilityId: ID, storageLocationId: ID }]]);
-  const update = updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, { expectedVersion: 1, code: delivery.code });
+  const tx = transaction([[{ id: ID }], [{ ...delivery, facilityId: ID, storageLocationId: ID }]]);
+  const update = updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, { vehicleId: ID, expectedVersion: 1, code: delivery.code });
   await expect(update).rejects.toBeInstanceOf(DomainError);
   await expect(update).rejects.toMatchObject({ code: "certification_locked", message });
   await expect(update.catch(error => error.issues)).resolves.toEqual([
@@ -83,22 +83,22 @@ it.each([undefined, null, {}])("does not flag unchanged code when the movement s
 
 describe("delivery creation saved product rows", () => {
   it("returns the stock posting's bumped rows with the saved delivery without extra reads", async () => {
-    const tx = transaction([[{ id: ID, facilityId: ID }], [{ id: ID, timezone: "UTC" }], [{ id: ID }], [{ timezone: "UTC" }], [{ id: ID, facilityId: ID, formulationId: "recipe" }], [{ id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" }], []]);
+    const tx = transaction([[{ id: ID, facilityId: ID }], [{ id: ID, timezone: "UTC" }], [{ id: ID }], [{ id: ID }], [{ timezone: "UTC" }], [{ id: ID, facilityId: ID, formulationId: "recipe" }], [{ id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" }], []]);
     mocks.posting.mockImplementation((_ctx, _tx, posting) => posting.write(tx, mocks.post));
-    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { code: input.code, orderId: ID, storageLocationId: ID, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredWetMassKg: input.deliveredWetMassKg, deliveredAt: input.deliveryDate, moisturePercent: input.moistureContentPercent })).delivery).toEqual({ ...delivery, savedProducts });
+    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, orderId: ID, storageLocationId: ID, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredWetMassKg: input.deliveredWetMassKg, deliveredAt: input.deliveryDate, moisturePercent: input.moistureContentPercent })).delivery).toEqual({ ...delivery, savedProducts });
     expect(mocks.post).toHaveBeenCalledWith({ deliveryId: delivery.id });
     const posting = mocks.posting.mock.calls[0][2];
     expect(posting.input.reason).toBe("Delivery DL-001");
     expect(posting.payload).not.toHaveProperty("code");
     expect(posting.payload).not.toHaveProperty("reason");
-    expect(mocks.select).toHaveBeenCalledTimes(7);
+    expect(mocks.select).toHaveBeenCalledTimes(8);
     expect(mocks.sync).toHaveBeenCalledWith(ctx, tx, [savedProducts[0].id]);
   });
 
   it("returns no saved product rows on replay and does not post stock again", async () => {
     const tx = transaction([[delivery], []]);
     mocks.replay.mockResolvedValue({ id: "movement", inputSnapshot: { deliveryId: delivery.id } });
-    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { code: input.code, orderId: ID, storageLocationId: ID, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredWetMassKg: input.deliveredWetMassKg, deliveredAt: input.deliveryDate, moisturePercent: input.moistureContentPercent })).delivery).toEqual({ ...delivery, savedProducts: [] });
+    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, orderId: ID, storageLocationId: ID, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredWetMassKg: input.deliveredWetMassKg, deliveredAt: input.deliveryDate, moisturePercent: input.moistureContentPercent })).delivery).toEqual({ ...delivery, savedProducts: [] });
     expect(mocks.select).toHaveBeenCalledTimes(2);
     expect(mocks.post).not.toHaveBeenCalled();
   });

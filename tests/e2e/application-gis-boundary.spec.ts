@@ -89,6 +89,7 @@ test("adds, reads and replaces a GIS boundary, and keeps it when removal would l
   await waitForSideSheet(page);
   await selectFirstEntity(page, "Order");
   await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.locator("#deliveredWetMassKg").fill("100");
   await fillStockMoisture(page, "delivery", "10");
   await page

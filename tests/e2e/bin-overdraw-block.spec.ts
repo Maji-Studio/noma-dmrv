@@ -359,6 +359,7 @@ async function openDeliveredDeliveryForm(
   await page.fill('input[name="deliveryDate"]', `${DELIVERY_DATE}T12:00`);
   await selectEntityByText(page, "Order", seededData.customer.name);
   await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="deliveredWetMassKg"]', wetMassKg);
   await fillStockMoisture(page, "delivery", "10");
 }

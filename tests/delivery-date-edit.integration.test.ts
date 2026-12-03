@@ -40,7 +40,7 @@ it.each([EARLIER, LATER])('moves the latest delivery to %s with one correction, 
   const before = await getOutputBinStockView(f.ctx, f.bin.id);
   const capture = vi.fn();
   const saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, delivery.id,
-    { expectedVersion: delivery.version, deliveryDate: new Date(occurredAt) }, capture));
+    { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(occurredAt) }, capture));
   expect(saved).toMatchObject({ deliveryDate: new Date(occurredAt), deliveredWetMassKg: 100, moistureContentPercent: 20, massDryKg: 80 });
   expect(await storedDelivery(f, delivery.id)).toMatchObject({ deliveryDate: new Date(occurredAt), massDryKg: 80 });
   expect(capture).toHaveBeenCalledWith(delivery.id, expect.objectContaining({ deliveryDate: new Date(STOCK_TIME) }), expect.objectContaining({ deliveryDate: new Date(occurredAt) }));
@@ -60,7 +60,7 @@ it.each([EARLIER, '2026-09-16T12:00:00.000Z'])('allows moving to %s after a late
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
   await postProduct(f, { massKg: 100, placedAt: LATER });
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) }))
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) }))
     .toMatchObject({ deliveryDate: new Date(target), massDryKg: 100 });
   expect(await getOutputBinStockView(f.ctx, f.bin.id)).toMatchObject({ dryMassKg: 1000 });
 });
@@ -69,9 +69,9 @@ it('uses the mass lock message after a later dependent draw', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
   await postMeasurement(f, { kind: 'loss', wetMassKg: 10, occurredAt: LATER });
-  const massError = await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
+  const massError = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
   expect(massError).toMatchObject({ code: 'certification_locked', message: expect.stringContaining('later') });
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
     .rejects.toMatchObject({ code: massError.code, message: massError.message });
 });
 
@@ -82,9 +82,9 @@ it.each(['application', 'credit batch', 'removal', 'ghgStatement'] as const)('us
     const [delivery] = await db.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, f.deliveryId)));
     expect(await db.select().from(applications).where(and(eq(applications.organizationId, ctx.organizationId), eq(applications.id, f.applicationId)))).toHaveLength(1);
     if (holder === 'credit batch') expect(await db.select().from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.applicationId, f.applicationId)))).toHaveLength(1);
-    const massError = await updateDelivery(ctx, delivery.id, { expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
+    const massError = await updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
     expect(massError).toMatchObject({ code: 'certification_locked' });
-    await expect(updateDelivery(ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
       .rejects.toMatchObject({ code: massError.code, message: massError.message });
   }, holder === 'removal' || holder === 'ghgStatement' ? holder : 'none');
 });
@@ -95,7 +95,7 @@ it('refuses moving before the source stock existed without writing anything', as
   const before = await getOutputStockHistory(f.ctx, f.bin.id);
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, BEFORE_PLACEMENT));
   expect(preview.blockingMessage).toBeTruthy();
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(BEFORE_PLACEMENT) }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(BEFORE_PLACEMENT) }))
     .rejects.toThrow(preview.blockingMessage!);
   expect(await storedDelivery(f, delivery.id)).toEqual(expect.objectContaining({ deliveryDate: delivery.deliveryDate, version: delivery.version }));
   expect(await getOutputStockHistory(f.ctx, f.bin.id)).toEqual(before);
@@ -118,7 +118,7 @@ it.each([
   expect(preview.blockingMessage).toContain('moves the delivery past');
   expect(preview.blockingMessage).toContain('Lost mass');
   expect(preview.blockingMessage).toContain('15:00');
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target), deliveredWetMassKg: 90 }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target), deliveredWetMassKg: 90 }))
     .rejects.toThrow(preview.blockingMessage!);
   expect(await getOutputStockHistory(f.ctx, f.bin.id)).toEqual(before);
   expect(await storedDelivery(f, delivery.id)).toMatchObject({ deliveryDate: delivery.deliveryDate, version: delivery.version });
@@ -131,7 +131,7 @@ it('lets a mass-only correction keep its time beside a later same-instant delive
   await createDelivery(f.ctx, { ...await deliveryInput(f, 100), sources: [{ layerId: other.id, moisturePercent: 0 }] });
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, first.id, STOCK_TIME));
   expect(preview.blockingMessage).toBeNull();
-  expect(await updateDelivery(f.ctx, first.id, { expectedVersion: first.version, deliveredWetMassKg: 90 })).toMatchObject({ deliveredWetMassKg: 90 });
+  expect(await updateDelivery(f.ctx, first.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, deliveredWetMassKg: 90 })).toMatchObject({ deliveredWetMassKg: 90 });
 });
 
 it('allows moving onto an earlier draw instant because the replacement sorts after it', async () => {
@@ -140,7 +140,7 @@ it('allows moving onto an earlier draw instant because the replacement sorts aft
   const delivery = await postDelivery(f, 100);
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, EARLIER));
   expect(preview.blockingMessage).toBeNull();
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) })).toMatchObject({ deliveryDate: new Date(EARLIER) });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) })).toMatchObject({ deliveryDate: new Date(EARLIER) });
 });
 
 it('ignores a reversed delivery and its reversal when moving earlier', async () => {
@@ -151,14 +151,14 @@ it('ignores a reversed delivery and its reversal when moving earlier', async () 
   const delivery = await postDelivery(f, 100);
   const target = '2026-09-12T18:00:00.000Z';
   expect((await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, target))).blockingMessage).toBeNull();
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) })).toMatchObject({ deliveryDate: new Date(target) });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) })).toMatchObject({ deliveryDate: new Date(target) });
 });
 
 it('refuses future delivery times without changing history', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
   const before = await getOutputStockHistory(f.ctx, f.bin.id);
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(FUTURE) }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(FUTURE) }))
     .rejects.toThrow('Date and time cannot be in the future.');
   expect(await getOutputStockHistory(f.ctx, f.bin.id)).toEqual(before);
 });
@@ -166,7 +166,7 @@ it('refuses future delivery times without changing history', async () => {
 it('combines mass, moisture and date in one reversal and one replacement', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(EARLIER), deliveredWetMassKg: 50, moistureContentPercent: 20 }))
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER), deliveredWetMassKg: 50, moistureContentPercent: 20 }))
     .toMatchObject({ deliveryDate: new Date(EARLIER), deliveredWetMassKg: 50, moistureContentPercent: 20, massDryKg: 40 });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   expect(history.filter(e => e.kind === 'reversal')).toHaveLength(1);
@@ -195,7 +195,7 @@ it.each(['delivery', 'count', 'production_draw', 'product_draw', 'replacement'] 
   const target = '2026-09-12T18:00:00.000Z';
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, target));
   expect(preview.blockingMessage).toContain('moves the delivery past');
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) })).rejects.toThrow(preview.blockingMessage!);
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) })).rejects.toThrow(preview.blockingMessage!);
 });
 
 it('allows crossing a stock-mode merge without treating it as a draw', async () => {
@@ -204,7 +204,7 @@ it('allows crossing a stock-mode merge without treating it as a draw', async () 
   const delivery = await postDelivery(f, 100);
   const target = '2026-09-12T18:00:00.000Z';
   expect((await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, target))).blockingMessage).toBeNull();
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) })).toMatchObject({ deliveryDate: new Date(target) });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) })).toMatchObject({ deliveryDate: new Date(target) });
 });
 
 async function subBinDeliveryBeforeMerge() {
@@ -226,7 +226,7 @@ it.each([LATER, '2026-09-16T12:00:00.000Z'])('refuses moving an inherited sub-bi
   expect(preview.blockingMessage).toBe('This time is after the bin was merged on Sep 15, 2026, 15:00. A load drawn by sub-bin cannot move past the merge. Choose a time before it.');
   expect(preview.allocations).toEqual([]);
   expect(preview.afterDryKg).toBe(preview.beforeDryKg);
-  await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) }))
     .rejects.toThrow(preview.blockingMessage!);
   expect(await storedDelivery(f, delivery.id)).toEqual(beforeDelivery);
   expect(await getOutputStockHistory(f.ctx, f.bin.id)).toEqual(beforeHistory);
@@ -238,7 +238,7 @@ it('keeps inherited sub-bin readings when moving a delivery before the later mer
   const target = '2026-09-15T06:00:00.000Z';
   const preview = await previewOutputStock(f.ctx, { ...await correctionInput(f, delivery.id, target), moisturePercent: undefined });
   expect(preview).toMatchObject({ blockingMessage: null, stockMode: 'split', removedDryKg: 90 });
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(target) }))
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) }))
     .toMatchObject({ deliveryDate: new Date(target), deliveredWetMassKg: 100, massDryKg: 90, moistureContentPercent: 10 });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   const original = history.find(e => e.kind === 'delivery')!;
@@ -263,9 +263,9 @@ it('leaves Lost mass time corrections able to cross an independent draw', async 
 it('can move the live replacement again while ignoring the corrected originals', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
-  const first = await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) });
+  const first = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) });
   const current = (await getOutputStockHistory(f.ctx, f.bin.id)).find(e => e.kind === 'replacement')!;
-  expect(await updateDelivery(f.ctx, delivery.id, { expectedVersion: first.version, correctsMovementId: current.id, deliveryDate: new Date(LATER) })).toMatchObject({ deliveryDate: new Date(LATER) });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, correctsMovementId: current.id, deliveryDate: new Date(LATER) })).toMatchObject({ deliveryDate: new Date(LATER) });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   expect(history.filter(e => e.kind === 'reversal').map(e => e.occurredAt)).toEqual([STOCK_TIME, EARLIER]);
   expect(await getOutputBinStockView(f.ctx, f.bin.id)).toMatchObject({ dryMassKg: 900 });

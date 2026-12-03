@@ -347,6 +347,7 @@ export async function buildRemovalContext(
     scope.feedstockCodes,
     requiredTransportCategories,
     new Set(transportLegs.biochar.map(leg => leg.id)),
+    { facilityId: scope.facilityId, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),

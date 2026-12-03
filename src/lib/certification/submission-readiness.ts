@@ -85,6 +85,8 @@ export function submissionBlockerGroupFact(group: readonly SubmissionLineageBloc
   }
   if (count === 1) return first.fact;
   switch (first.kind) {
+    case "deliveryVehicle":
+      return `${count} deliveries need a vehicle mapped to a component.`;
     case "deliveryProof":
       return `${count} deliveries have no proof of delivery.`;
     case "deliveryDistance":
@@ -151,7 +153,7 @@ export function missingFeedstockTransportIds(
 }
 
 export interface SubmissionLineageBlocker {
-  kind: "feedstockTransport" | "deliveryProof" | "applicationDestination" | "deliveryDistance";
+  kind: "deliveryVehicle" | "feedstockTransport" | "deliveryProof" | "applicationDestination" | "deliveryDistance";
   instruction: string;
   fact: string;
   detail: string;

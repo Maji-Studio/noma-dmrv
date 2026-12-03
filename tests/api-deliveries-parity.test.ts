@@ -88,7 +88,7 @@ async function update(transport: Transport, id: string, changes: Record<string, 
   const current = await readDelivery(f, id);
   if (transport === "action") {
     auth.requireOrgContext.mockResolvedValue(f.ctx);
-    const result = await updateDeliveryFn({ deliveryId: id, expectedVersion: current.data.version, ...changes } as z.infer<typeof updateDeliverySchema>);
+    const result = await updateDeliveryFn({ vehicleId: f.vehicle.id, deliveryId: id, expectedVersion: current.data.version, ...changes } as z.infer<typeof updateDeliverySchema>);
     if (!result.success) throw new Error(`Update refused: ${result.error}`);
     expect(result).not.toHaveProperty("warning");
     return { data: representDelivery({ ...result.data, orderCustomerLocationId: f.order.customerLocationId }), warnings: [] };
@@ -99,7 +99,7 @@ async function update(transport: Transport, id: string, changes: Record<string, 
     const output = await response.json();
     return { data: output.data, warnings: output.warnings ?? [] };
   }
-  const result = await mcp(f, "update_delivery", { deliveryId: id, expectedVersion: current.data.version, ...changes });
+  const result = await mcp(f, "update_delivery", { vehicleId: f.vehicle.id, deliveryId: id, expectedVersion: current.data.version, ...changes });
   expect(result.isError).toBeUndefined();
   return { data: result.structuredContent.data, warnings: result.structuredContent.warnings ?? [] };
 }
@@ -132,7 +132,7 @@ async function refuse(transport: Transport, changes: Record<string, unknown>, id
   if (transport === "action") {
     auth.requireOrgContext.mockResolvedValue(f.ctx);
     const current = id ? await readDelivery(f, id) : null;
-    const result = id ? await updateDeliveryFn({ deliveryId: id, expectedVersion: current!.data.version, ...changes } as z.infer<typeof updateDeliverySchema>)
+    const result = id ? await updateDeliveryFn({ vehicleId: f.vehicle.id, deliveryId: id, expectedVersion: current!.data.version, ...changes } as z.infer<typeof updateDeliverySchema>)
       : await createDeliveryFn(formInput(f, bases.get(transport)!, changes));
     if (result.success) throw new Error("Expected action refusal.");
     return { code: result.code, issues: (result.issues ?? []).map(({ path, code, meta }) => ({ pointer: actionPointer(path), code, ...(meta ? { meta } : {}) })) };
@@ -142,7 +142,7 @@ async function refuse(transport: Transport, changes: Record<string, unknown>, id
     expect(response.status).toBeGreaterThanOrEqual(400);
     return apiRefusal(await response.json());
   }
-  const result = await mcp(f, id ? "update_delivery" : "record_delivery", id ? { deliveryId: id, expectedVersion: (await readDelivery(f, id)).data.version, ...changes } : deliveryInput(f, changes));
+  const result = await mcp(f, id ? "update_delivery" : "record_delivery", id ? { vehicleId: f.vehicle.id, deliveryId: id, expectedVersion: (await readDelivery(f, id)).data.version, ...changes } : deliveryInput(f, changes));
   expect(result.isError).toBe(true);
   return apiRefusal(result.structuredContent);
 }
@@ -174,7 +174,7 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
       (f: ApiDeliveryWriteFixture) => ({ code: "E2E-PARITY-EDIT", driverId: f.driver.id, vehicleId: f.vehicle.id }),
       () => ({ distanceSource: "document" }), () => ({ distanceKmOverride: 30 }),
       () => ({ distanceKmOverride: null }), () => ({ distanceSource: "document" }),
-      () => ({ driverId: null, vehicleId: null, distanceNote: null }),
+      () => ({ driverId: null, distanceNote: null }),
     ];
     for (const patch of patches) {
       for (const transport of TRANSPORTS) {

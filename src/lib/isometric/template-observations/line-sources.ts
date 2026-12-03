@@ -1,3 +1,4 @@
+import { disjointDeliveryOwners, normalizeVehicleTypes } from "@/lib/certification/delivery-vehicle-types";
 import { ownValue } from "../semantic-binding-catalog";
 import { BOOTSTRAP_LINE_SOURCES } from "./bootstrap";
 import { automaticSourceAvailable, catalogCandidates, hasCatalogDisambiguation, type AutomaticSourceId } from "./catalog-sources";
@@ -7,6 +8,9 @@ import type { FilePolicy } from "./file-policies";
 
 export interface LineContract {
   scope: "operating" | "forbidden" | "unassigned";
+  /** An entry-only component in a vehicle mapping, including a completely unassigned fleet. */
+  vehicleMappingEntry?: true;
+  vehicleTypes?: string[];
   automaticSource?: AutomaticSourceId;
   entryPolicy: EntryPolicy;
   filePolicy?: FilePolicy;
@@ -16,7 +20,7 @@ export interface LineContract {
 }
 export type LineSources = Record<string, LineContract>;
 export interface LineSourceProblem {
-  code: "single-with-automatic-source" | "foreign-automatic-source" | "retired-automatic-source" | "disallowed-entry-policy" | "ambiguous" | "missing-contract" | "unassigned";
+  code: "invalid-vehicle-filter" | "single-with-automatic-source" | "foreign-automatic-source" | "retired-automatic-source" | "disallowed-entry-policy" | "ambiguous" | "missing-contract" | "unassigned";
   componentId: string;
 }
 
@@ -44,6 +48,7 @@ export function validateLineSources(definition: TemplateDefinition, lineSources:
         problems.push({ code: "missing-contract", componentId });
         continue;
       }
+      if (contract.vehicleTypes && (contract.automaticSource !== "delivery-transport" || !normalizeVehicleTypes(contract.vehicleTypes).length)) problems.push({ code: "invalid-vehicle-filter", componentId });
       if (effectiveContract(contract).scope === "unassigned") problems.push({ code: "unassigned", componentId });
       if (contract.entryPolicy === "single" && contract.automaticSource) problems.push({ code: "single-with-automatic-source", componentId });
       if (!allowedEntryPolicies(component).includes(contract.entryPolicy)) problems.push({ code: "disallowed-entry-policy", componentId });
@@ -57,7 +62,8 @@ export function validateLineSources(definition: TemplateDefinition, lineSources:
       }
     }
   }
-  for (const owners of sourceOwners.values()) {
+  for (const [source, owners] of sourceOwners) {
+    if (source === "delivery-transport" && disjointDeliveryOwners(owners.map(id => lineSources[id]))) continue;
     if (new Set(owners).size > 1) problems.push(...owners.map((componentId) => ({ code: "ambiguous" as const, componentId })));
   }
   return problems;
@@ -83,6 +89,7 @@ export function isAcceptableProposal(definition: TemplateDefinition, lineSources
 export function normalizeStoredLineSources(definition: TemplateDefinition, lineSources: LineSources): LineSources {
   const components = new Map(definition.groups.flatMap((group) => group.components.map((component) => [component.id, component] as const)));
   return Object.fromEntries(Object.entries(lineSources).map(([id, contract]) => {
+    if (contract.vehicleTypes) contract = { ...contract, vehicleTypes: normalizeVehicleTypes(contract.vehicleTypes) };
     const component = components.get(id);
     return [id, component && (contract.origin === "bootstrap" || contract.origin === "proposed") && isLegacyAutomaticPair(component, contract)
       ? { ...contract, entryPolicy: "none" } : { ...contract }];

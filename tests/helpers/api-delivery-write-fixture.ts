@@ -35,7 +35,7 @@ export async function createApiDeliveryWriteFixture() {
 }
 export type ApiDeliveryWriteFixture = Awaited<ReturnType<typeof createApiDeliveryWriteFixture>>;
 export function deliveryInput(f: ApiDeliveryWriteFixture, extra: Record<string, unknown> = {}) {
-  return { orderId: f.order.id, storageLocationId: f.bin.id, deliveredAt: DELIVERY_AT, deliveredWetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE, ...extra };
+  return { vehicleId: f.vehicle.id, orderId: f.order.id, storageLocationId: f.bin.id, deliveredAt: DELIVERY_AT, deliveredWetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE, ...extra };
 }
 function request(method: string, path: string, credential: string, body: unknown, headers: Record<string, string>) {
   return new Request(`http://localhost:3100/api/v1${path}`, { method, headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -44,7 +44,7 @@ export function postDelivery(f: ApiDeliveryWriteFixture, body: unknown = deliver
   return collection.POST(request("POST", `/deliveries${query}`, credential, body, key ? { "idempotency-key": key } : {}));
 }
 export function patchDelivery(f: ApiDeliveryWriteFixture, id: string, body: unknown, etag?: string, key: string | null = null, query = "", credential = f.writeKey) {
-  return detail.PATCH(request("PATCH", `/deliveries/${id}${query}`, credential, body, { ...(etag ? { "if-match": etag } : {}), ...(key ? { "idempotency-key": key } : {}) }), readParams(id));
+  return detail.PATCH(request("PATCH", `/deliveries/${id}${query}`, credential, body && typeof body === "object" && !Array.isArray(body) ? { vehicleId: f.vehicle.id, ...body } : body, { ...(etag ? { "if-match": etag } : {}), ...(key ? { "idempotency-key": key } : {}) }), readParams(id));
 }
 export async function readDelivery(f: ApiDeliveryWriteFixture, id: string) {
   const response = await detail.GET(readRequest(`/deliveries/${id}`, f.readKey), readParams(id));

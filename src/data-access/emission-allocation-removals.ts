@@ -8,7 +8,7 @@ import { requireOrgScope } from "./utils";
 export async function loadAppliedDeliveryMemberships(ctx: OrgContext, batchIds: string[], executor: typeof db | DbTransaction) {
   requireOrgScope(ctx);
   if (!batchIds.length) return [];
-  const rows = await executor.selectDistinct({ deliveryId: applications.deliveryId, removalId: creditBatchApplications.removalId }).from(creditBatchApplications)
+  const rows = await executor.selectDistinct({ creditBatchId: creditBatchApplications.creditBatchId, deliveryId: applications.deliveryId, removalId: creditBatchApplications.removalId }).from(creditBatchApplications)
     .innerJoin(applications, and(eq(applications.organizationId, ctx.organizationId), eq(applications.id, creditBatchApplications.applicationId)))
     .where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.creditBatchId, batchIds)));
   return rows;

@@ -25,8 +25,8 @@ const row = { id: ID, code: "DL-1", version: 2, facilityId: ID, orderId: ID, sto
   distanceKmOverride: null, distanceSource: null, distanceNote: null, destinationCustomerLocationId: ID,
   archivedAt: null, createdAt: CLOCK, updatedAt: CLOCK };
 const allocations = [{ layerId: ID, code: "BP-1", dryBiocharKg: 80, solidsKg: 80, wetKg: MASS_KG, moisturePercent: 20, policy: "fifo" }];
-const create = { orderId: ID, storageLocationId: ID, deliveredAt: CLOCK, deliveredWetMassKg: MASS_KG, moisturePercent: 20 };
-const target = { deliveryId: ID, expectedVersion: row.version };
+const create = { vehicleId: ID, orderId: ID, storageLocationId: ID, deliveredAt: CLOCK, deliveredWetMassKg: MASS_KG, moisturePercent: 20 };
+const target = { vehicleId: ID, deliveryId: ID, expectedVersion: row.version };
 const context = { ctx: apiKeyContext({ credentialId: "credential", organizationId: "org", userId: "user" }), deadlineAt: 0,
   requestId: "request", instance: "/api/mcp", headers: new Headers() } as unknown as ApiRouteContext;
 const tool = (name: string) => deliveryWriteTools.find(candidate => candidate.name === name)!;
@@ -67,7 +67,7 @@ it.each(deliveryWriteTools)("requires requestKey except on dry runs for $name", 
   } else expect(result.body).toEqual({ data: row });
 });
 it("requires expectedVersion, rejects corrections, and canonicalizes update targets", async () => {
-  await expect(tool("update_delivery").execute(context, { deliveryId: ID, requestKey: "write" })).rejects.toMatchObject({ code: "validation_failed", issues: [{ path: ["expectedVersion"] }] });
+  await expect(tool("update_delivery").execute(context, { vehicleId: ID, deliveryId: ID, requestKey: "write" })).rejects.toMatchObject({ code: "validation_failed", issues: [{ path: ["expectedVersion"] }] });
   for (const field of ["deliveredAt", "deliveredWetMassKg", "moisturePercent", "sources", "orderId", "storageLocationId"]) {
     await expect(tool("update_delivery").execute(context, { ...target, requestKey: "write", [field]: 1 })).rejects.toMatchObject({ code: "validation_failed", issues: [{ path: [field], code: "unknown_field" }] });
   }

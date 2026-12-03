@@ -6,14 +6,15 @@ import { catalogCandidates, hasCatalogDisambiguation, type AutomaticSourceId } f
 import { allowedEntryPolicies } from "@/lib/isometric/template-observations/entry-policies";
 import { isAcceptableProposal, lineNeedsReview, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateComponent, TemplateDefinition } from "@/lib/isometric/template-observations";
+import { acceptsDeliveryVehicle, disjointDeliveryOwners, normalizeVehicleTypes } from "./delivery-vehicle-types";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "./removal-template-blockers";
 
-export type SetupAssignment = Pick<LineContract, "scope" | "automaticSource" | "entryPolicy">;
+export type SetupAssignment = Pick<LineContract, "scope" | "automaticSource" | "entryPolicy" | "vehicleTypes" | "vehicleMappingEntry">;
 export interface SetupOption { id: string; label: string; assignments: Record<string, SetupAssignment> }
 export interface SetupComponent { component: TemplateComponent; groupKey: string; contract: LineContract | undefined }
 export interface SetupDefault extends SetupComponent { proposal: SetupOption; options: SetupOption[] }
-export interface SetupDecision { id: string; kind: "clash" | "source" | "added"; components: SetupComponent[]; options: SetupOption[] }
+export interface SetupDecision { id: string; vehicleRows?: { id: string; vehicleType: string; currentComponentId?: string; unsetOptionId?: string }[]; kind: "vehicles" | "clash" | "source" | "added"; components: SetupComponent[]; options: SetupOption[] }
 export interface RemovalTemplateSetupPlan { decided: SetupComponent[]; defaults: SetupDefault[]; decisions: SetupDecision[] }
 
 export function templateFitsFacility(template: IsometricGhgEntryTemplate, durabilityOption: DurabilityTier | null): { fits: true } | { reason: string } {
@@ -39,12 +40,22 @@ function componentOptions(line: SetupComponent): SetupOption[] {
 }
 
 /** Each component appears once. A clash is one joint choice, preventing duplicate source assignments. */
-export function setupPlan(definition: TemplateDefinition, lineSources: LineSources, problems: readonly LineSourceProblem[]): RemovalTemplateSetupPlan {
+export function setupPlan(definition: TemplateDefinition, lineSources: LineSources, problems: readonly LineSourceProblem[], fleetTypes: readonly string[] = []): RemovalTemplateSetupPlan {
   const plan: RemovalTemplateSetupPlan = { decided: [], defaults: [], decisions: [] };
   const pending: SetupComponent[] = [];
   for (const group of definition.groups) for (const component of group.components) {
     const line = { component, groupKey: group.key, contract: lineSources[component.id] };
     (lineNeedsReview(component.id, line.contract, problems) ? pending : plan.decided).push(line);
+  }
+  const deliveryCandidates = [...pending, ...plan.decided].filter(line =>
+    catalogCandidates(line.component, line.groupKey).includes("delivery-transport"));
+  if (deliveryCandidates.length > 1 && deliveryCandidates.some(line =>
+    pending.includes(line) || line.contract?.vehicleTypes || line.contract?.vehicleMappingEntry)) {
+    for (const line of deliveryCandidates) {
+      if (pending.includes(line)) continue;
+      plan.decided.splice(plan.decided.indexOf(line), 1);
+      pending.push(line);
+    }
   }
   const hasReviewed = Object.values(lineSources).some((line) => line.origin === "reviewed" || line.origin === "carried");
   const usedSources = new Set(plan.decided.flatMap((line) => line.contract?.automaticSource ?? []));
@@ -61,6 +72,16 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
     }) : [];
     if (competitors.length > 1) {
       competitors.forEach((other) => consumed.add(other.component.id));
+      if (candidates[0] === "delivery-transport") {
+        plan.decisions.push({ id: "vehicles:delivery-transport", kind: "vehicles", components: competitors,
+          vehicleRows: normalizeVehicleTypes(fleetTypes).map(vehicleType => ({ id: `vehicle:${vehicleType}`, vehicleType,
+            unsetOptionId: "vehicle:unset",
+            currentComponentId: competitors.find(line => line.contract?.vehicleTypes && acceptsDeliveryVehicle(line.contract.vehicleTypes, vehicleType))?.component.id })),
+          options: competitors.map(line => ({ id: line.component.id, label: line.component.displayName,
+            assignments: componentOptions(line).find(option => option.id === "delivery-transport")!.assignments })),
+        });
+        continue;
+      }
       plan.decisions.push({ id: `clash:${candidates[0]}`, kind: "clash", components: competitors,
         options: competitors.map((winner) => ({ id: winner.component.id, label: winner.component.displayName,
           assignments: Object.assign({}, ...competitors.map((other) => componentOptions(other).find((option) => option.id === (other === winner ? candidates[0] : "entry"))!.assignments)),
@@ -86,14 +107,44 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
   return plan;
 }
 
+export function vehicleAssignments(decision: SetupDecision, answers: Record<string, string>): Record<string, SetupAssignment> {
+  const assignments: Record<string, SetupAssignment> = {};
+  const rows = decision.vehicleRows ?? [];
+  const offeredTypes = new Set(rows.map(row => row.vehicleType));
+  const assignedTypes = new Map<string, string[]>();
+  for (const line of decision.components) {
+    // Keep historic types that are no longer represented in the fleet.
+    assignedTypes.set(line.component.id, normalizeVehicleTypes(line.contract?.vehicleTypes ?? []).filter(type => !offeredTypes.has(type)));
+  }
+  for (const row of rows) {
+    const choice = Object.hasOwn(answers, row.id) ? answers[row.id] : row.currentComponentId;
+    if (choice === undefined || choice === row.unsetOptionId) continue;
+    const types = assignedTypes.get(choice);
+    if (!types || !decision.options.some(option => option.id === choice)) throw new SafeError("Choose an offered component for this vehicle type.");
+    types.push(row.vehicleType);
+  }
+  for (const line of decision.components) {
+    const id = line.component.id;
+    const types = assignedTypes.get(id)!;
+    const source = types.length ? "delivery-transport" : "entry";
+    const option = componentOptions(line).find(option => option.id === source)!;
+    assignments[id] = { ...option.assignments[id], ...(types.length ? { vehicleTypes: normalizeVehicleTypes(types) } : { vehicleMappingEntry: true }) };
+  }
+  return assignments;
+}
+
 /** Only server-offered option IDs are accepted, never client-supplied contracts. */
 export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Record<string, string>, overrides: Record<string, string>): Record<string, SetupAssignment> {
   const assignments: Record<string, SetupAssignment> = {};
-  if (Object.keys(answers).some((id) => !plan.decisions.some((decision) => decision.id === id)) ||
+  if (Object.keys(answers).some((id) => !plan.decisions.some((decision) => (decision.kind === "vehicles" ? decision.vehicleRows?.some(row => row.id === id) : decision.id === id))) ||
       Object.keys(overrides).some((id) => !plan.defaults.some((line) => line.component.id === id))) {
     throw new SafeError("Choose only the component options offered in this setup.");
   }
   for (const decision of plan.decisions) {
+    if (decision.kind === "vehicles") {
+      Object.assign(assignments, vehicleAssignments(decision, answers));
+      continue;
+    }
     const option = decision.options.find((candidate) => candidate.id === answers[decision.id]);
     if (!option) throw new SafeError("Answer every component decision before applying setup.");
     Object.assign(assignments, option.assignments);
@@ -106,9 +157,12 @@ export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Rec
   }
   const usedSources = new Set<AutomaticSourceId>();
   const allAssignments = { ...Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract])), ...assignments };
+  const deliveryOwners = Object.values(allAssignments).flatMap(assignment => assignment?.automaticSource === "delivery-transport" ? [assignment] : []);
+  const deliveryDisjoint = disjointDeliveryOwners(deliveryOwners);
   for (const assignment of Object.values(allAssignments)) {
     const source = assignment?.automaticSource;
     if (!source) continue;
+    if (source === "delivery-transport" && deliveryDisjoint) continue;
     if (usedSources.has(source)) {
       const label = SOURCE_LABELS[source];
       throw new SafeError(`${label ? `${label} is selected more than once. ` : ""}Each source can fill only one component. Choose a different source or Neither, entry.`);
@@ -122,7 +176,8 @@ export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Rec
 export function sourcesTakenElsewhere(plan: RemovalTemplateSetupPlan, answers: Record<string, string>, overrides: Record<string, string>, componentOrDecisionId: string): Set<AutomaticSourceId> {
   const assignments: Record<string, SetupAssignment | undefined> = Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract]));
   for (const decision of plan.decisions) {
-    Object.assign(assignments, decision.options.find((option) => option.id === answers[decision.id])?.assignments);
+    Object.assign(assignments, decision.kind === "vehicles" ? vehicleAssignments(decision, answers)
+      : decision.options.find((option) => option.id === answers[decision.id])?.assignments);
   }
   for (const line of plan.defaults) {
     Object.assign(assignments, line.options.find((option) => option.id === (overrides[line.component.id] ?? line.proposal.id))?.assignments);

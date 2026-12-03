@@ -1,3 +1,6 @@
+import { recordHref } from "@/lib/record-links";
+import { acceptsDeliveryVehicle } from "./delivery-vehicle-types";
+import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { BatchLineageRunFact } from "@/data-access/credit-batch-lineage-types";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { applicationDestinationBlockerMessage, deliveryDistanceBlockerMessage, deliveryProofBlockerMessage, feedstockTransportMessage, type SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -15,6 +18,7 @@ export function buildSubmissionLineageBlockers(
   feedstockCodes: Readonly<Record<string, string>>,
   requiredTransportCategories: readonly TransportCategory[],
   countedDeliveryIds?: ReadonlySet<string>,
+  vehicleMapping?: { sources: LineSources; legs: readonly { id: string; vehicleType: string | null }[]; facilityId?: string },
 ): SubmissionLineageBlocker[] {
   const blockers: SubmissionLineageBlocker[] = [];
   for (const id of requiredTransportCategories.includes("feedstock") ? missingFeedstockIds : []) {
@@ -29,6 +33,17 @@ export function buildSubmissionLineageBlockers(
       fixTarget: "feedstocks",
       record: { id, code: code ?? "Feedstock" },
     });
+  }
+  const owners = Object.values(vehicleMapping?.sources ?? {}).map(effectiveContract).filter(owner => owner.automaticSource === "delivery-transport");
+  const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
+  if (vehicleMapping && (Object.values(vehicleMapping.sources).some(contract => effectiveContract(contract).vehicleMappingEntry) || owners.some(owner => owner.vehicleTypes))) {
+    for (const leg of vehicleMapping.legs) {
+      if (owners.some(owner => acceptsDeliveryVehicle(owner.vehicleTypes, leg.vehicleType))) continue;
+      const code = codes.get(leg.id) ?? leg.id;
+      const fact = leg.vehicleType?.trim() ? `Delivery ${code} has no component for its vehicle type (${leg.vehicleType.trim()}).` : `Delivery ${code} has no vehicle type.`;
+      const instruction = "Select a vehicle on the delivery or map its type in Settings.";
+      blockers.push({ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "deliveries", record: { id: leg.id, code, href: recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
+    }
   }
   for (const { application, delivery, order } of lineages) {
     const proof = deliveryProofBlockerMessage({

@@ -11,7 +11,7 @@ export const DELIVERY_CODE_PATTERN = /^[A-Z0-9-]+$/;
 export const DELIVERY_DISTANCE_NOTE_MAX_LENGTH = DISTANCE_NOTE_MAX_LENGTH;
 const metadata = {
   driverId: uuidSchema().nullable().optional().describe("Driver UUID; null clears the driver on update."),
-  vehicleId: uuidSchema().nullable().optional().describe("Vehicle UUID; null clears the vehicle on update."),
+  vehicleId: uuidSchema().describe("Vehicle UUID. Required on every delivery create and update."),
   distanceKmOverride: z.number().finite().positive(DELIVERY_DISTANCE_MESSAGE).nullable().optional()
     .describe("One-way km; the server counts the round trip. Omit to use the location distance."),
   distanceSource: optionalDistanceSource.describe("Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."),

@@ -1,0 +1,96 @@
+import { deriveBatchEmissionLines } from "./emission-lines";
+import { buildCreateDatapointRequest } from "@/lib/isometric/transformers/datapoint";
+import { expect, it } from "vitest";
+import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
+import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
+import { resolveLineSources, validateLineSources, type TemplateDefinition, type LineContract } from "@/lib/isometric/template-observations";
+import { assignmentsFromPlan, setupPlan } from "./removal-template-setup-plan";
+import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
+import { buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+
+const definition: TemplateDefinition = { groups: [{ id: "group", description: "", key: "biochar-transport", displayName: "Biochar transport", components: ["one", "two"].map(id => ({
+  id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+  inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }],
+})) }] };
+const owner: LineContract = { automaticSource: "delivery-transport", scope: "operating", origin: "reviewed", entryPolicy: "additive" };
+const sources = { one: { ...owner, vehicleTypes: ["trike"] }, two: { ...owner, vehicleTypes: ["truck"] } };
+const legs = [" TrIkE ", "truck", null, "van"].map((vehicleType, i) => ({
+  id: String(i), vehicleType, loadMassKg: 1000, distanceKm: 2 + i,
+})) as TransportLegsByCategory["biochar"];
+
+it("accepts disjoint owners and legacy unfiltered ownership, and refuses overlap and stray filters", () => {
+  expect(validateLineSources(definition, sources)).toEqual([]);
+  expect(validateLineSources(definition, { one: owner, two: { ...owner, automaticSource: undefined } })).toEqual([]);
+  for (const two of [owner, { ...owner, vehicleTypes: [" TRIKE "] }]) {
+    expect(validateLineSources(definition, { ...sources, two }).map(p => p.code)).toEqual(["ambiguous", "ambiguous"]);
+  }
+  expect(validateLineSources(definition, { ...sources, one: { ...sources.one, automaticSource: undefined } })).toContainEqual({ code: "invalid-vehicle-filter", componentId: "one" });
+});
+
+it("offers normalized fleet rows, accepts only offered IDs and permits unassigned vehicles and components", () => {
+  const proposals = resolveLineSources({ definition });
+  const plan = setupPlan(definition, proposals, validateLineSources(definition, proposals), ["TRUCK", " truck ", "trike", "van"]);
+  const [decision] = plan.decisions;
+  expect(decision.kind).toBe("vehicles");
+  expect(decision.vehicleRows?.map(row => row.vehicleType)).toEqual(["trike", "truck", "van"]);
+  expect(assignmentsFromPlan(plan, { "vehicle:trike": "one", "vehicle:truck": "two" }, {})).toMatchObject({
+    one: { vehicleTypes: ["trike"] }, two: { vehicleTypes: ["truck"] },
+  });
+  expect(assignmentsFromPlan(plan, { "vehicle:van": "two" }, {}).one).toMatchObject({ entryPolicy: "additive", vehicleMappingEntry: true });
+  expect(() => assignmentsFromPlan(plan, { "vehicle:bus": "one" }, {})).toThrow();
+  expect(() => assignmentsFromPlan(plan, { "vehicle:truck": "unknown" }, {})).toThrow();
+});
+
+it("preserves reviewed and historic assignments on reapply and accepts an explicit unset", () => {
+  const current = { ...sources, one: { ...sources.one, vehicleTypes: ["cycle", "trike"] } };
+  const plan = setupPlan(definition, current, [], ["trike", "truck"]);
+  expect(assignmentsFromPlan(plan, {}, {})).toMatchObject({ one: { vehicleTypes: ["cycle", "trike"] }, two: { vehicleTypes: ["truck"] } });
+  const row = plan.decisions[0].vehicleRows!.find(row => row.vehicleType === "trike")!;
+  expect(assignmentsFromPlan(plan, { [row.id]: row.unsetOptionId! }, {}).one.vehicleTypes).toEqual(["cycle"]);
+});
+
+it("counts each owner's round trips and sends a real zero for an owner without trips", () => {
+  expect(Object.values(deliveryComponentFigures(sources, legs))).toEqual([{ count: 1, magnitude: 4 }, { count: 1, magnitude: 6 }]);
+  expect(Object.values(deliveryComponentFigures(sources, []))).toEqual([{ count: 0, magnitude: 0 }, { count: 0, magnitude: 0 }]);
+});
+
+it("keeps a sent trip on its recorded component after the fleet or mapping changes", () => {
+  const [sent] = deliveryComponentTrips(sources, [legs[0]]);
+  const retyped = { ...legs[0], vehicleType: "truck", countedComponentId: sent.componentId };
+  expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: 4 }, { count: 0, magnitude: 0 }]);
+  const remapped = { ...sources, one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true as const } };
+  expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: 4 });
+});
+
+it("names each delivery with no owner and links to its vehicle repair, only for split templates", () => {
+  const lineages = legs.map(({ id }) => ({ delivery: { id, code: `DL-${id}`, customerLocationId: "site", proofOfDeliveryCount: 1 }, application: {} })) as ChainOfCustodyData[];
+  const blocked = (mapping: typeof sources | { one: LineContract }) => buildSubmissionLineageBlockers(lineages, [], {}, [], undefined, { sources: mapping, legs })
+    .filter(blocker => blocker.kind === "deliveryVehicle");
+  expect(blocked(sources).map(b => b.record.code)).toEqual(["DL-2", "DL-3"]);
+  expect(blocked(sources)[0].record.href).toContain("mode=edit");
+  expect(blocked({ one: owner })).toEqual([]);
+  expect(blocked({ one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true } })).toHaveLength(4);
+});
+
+it("shows each component's submitted tonne kilometres on its batch row", () => {
+  const figures = deliveryComponentFigures(sources, legs);
+  const lines = deriveBatchEmissionLines({ definition, lineSources: sources, problems: [], enrichmentComplete: true,
+    automaticFigures: { "delivery-transport": { magnitude: "999", unit: "km * tonne" } }, deliveryComponentFigures: figures, entries: [] });
+  for (const [index, line] of lines.entries()) {
+    const quantity = buildCreateDatapointRequest({
+      groupKey: "biochar-transport", componentBlueprintKey: "mass_distance_based_ci_emissions",
+      lineContract: [sources.one, sources.two][index],
+      rtcInput: { datapoint_id: null, display_name: "Distance", type: "monitored", input_key: "mass_distance", quantity_kind: "mass_distance" },
+      blueprintInput: { description: "", data_shape: "SCALAR", input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km" },
+      agg: {
+        sourceProductionRunIds: [], biocharTransportMassDistanceTonneKm: 999, deliveryComponentFigures: figures,
+        weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
+        totalBiocharDryMassKg: 0, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0, totalGensetDieselLitres: 0,
+        totalDieselLitres: 0, totalElectricityKwh: 0, feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,
+        earliestStartTime: new Date(0), latestEndTime: new Date(0), warnings: [],
+      }, projectId: "project", supplierRefId: "ref",
+    }).quantity;
+    expect(quantity.magnitude).toBe([4, 6][index]);
+    expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
+  }
+});

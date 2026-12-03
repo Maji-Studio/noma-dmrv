@@ -143,6 +143,7 @@ test.describe("Output-bin conserved FIFO", () => {
     await page.locator("#deliveryDate").fill(FIFO_BROWSER_TIME);
     await selectEntity(page, "Order", f.order.id, f.order.code);
     await selectEntity(page, "Actual source bin", f.bin.id, f.bin.name);
+    await selectEntity(page, "Vehicle", f.vehicle.id, f.vehicle.name);
     await expect(page.getByRole("option", { name: /upcoming/i })).toHaveCount(0);
     await page.locator("#deliveredWetMassKg").fill("2500");
     await fillStockMoisture(page, "delivery", "15");

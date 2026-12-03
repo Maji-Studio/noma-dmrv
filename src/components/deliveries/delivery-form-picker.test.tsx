@@ -51,6 +51,7 @@ vi.mock("@/hooks/use-entities", () => ({
 }));
 
 const delivery = {
+  vehicleId: "00000000-0000-4000-8000-000000000003",
   id: "delivery-one", facilityId: "facility-one", orderId: "order-one", storageLocationId: "bin-one",
   deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100,
   moistureContentPercent: 20, recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,

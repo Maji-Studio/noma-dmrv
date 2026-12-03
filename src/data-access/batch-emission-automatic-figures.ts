@@ -1,3 +1,6 @@
+import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
+import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
+import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -11,14 +14,15 @@ import type { OrgContext } from "@/lib/auth/server";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
 import { getTransportLegsForEntities } from "@/data-access/transport-legs";
+import { deliveryTripCountsForRemoval } from "@/lib/certification/delivery-vehicle-types";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticFacts = Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
-type AutomaticOptions = { requireDeliveryMass?: boolean; removalId?: string | null };
+type AutomaticFacts = Pick<BatchEmissionLineFacts, "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
+type AutomaticOptions = { sourcesByBatch?: Record<string, LineSources>; requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** Set-based reads for all batches, including shipments not yet applied. */
@@ -28,6 +32,24 @@ export async function loadBatchesEmissionAutomaticFacts(
   requireOrgScope(ctx);
   const ids = unique(creditBatchIds);
   if (!ids.length) return {};
+  const splitIds = ids.filter(id => Object.values(options.sourcesByBatch?.[id] ?? {}).some(contract => contract.vehicleTypes || contract.vehicleMappingEntry));
+  const memberships = (await loadAppliedDeliveryMemberships(ctx, splitIds, executor))
+    .filter(row => !options.removalId || row.removalId === options.removalId);
+  const wholeTrips = memberships.length ? await loadBiocharDeliveryTransportLegs(ctx, {
+    deliveryIds: unique(memberships.flatMap(row => row.deliveryId ?? [])), allClaims: true,
+  }, executor) : [];
+  const byDelivery = new Map(wholeTrips.map(leg => [leg.id, leg]));
+  const tripsByBatch = new Map<string, Set<typeof wholeTrips[number]>>();
+  for (const { creditBatchId, deliveryId, removalId } of memberships) {
+    const leg = deliveryId && byDelivery.get(deliveryId);
+    if (!leg || !deliveryTripCountsForRemoval(leg.claimedByRemovalId ?? null, removalId)) continue;
+    const trips = tripsByBatch.get(creditBatchId) ?? new Set();
+    trips.add(leg);
+    tripsByBatch.set(creditBatchId, trips);
+  }
+  const splitFigures = new Map(splitIds.map(id => [id,
+    deliveryComponentFigures(options.sourcesByBatch![id], [...(tripsByBatch.get(id) ?? [])]),
+  ]));
   const rollups = await loadCreditBatchRollups(ctx, ids, { includeRunForwards: true }, executor);
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true, includeArchived: true });
   const failedContributors = Object.values(contributors).flatMap(batch => batch.failedContributors);
@@ -91,6 +113,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
       ...automatic,
+      deliveryComponentFigures: splitFigures.get(id),
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
       automaticRecordCounts: {
         "run-electricity": count, "run-genset-diesel": count, "run-startup-diesel": count,

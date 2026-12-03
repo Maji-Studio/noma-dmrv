@@ -156,7 +156,8 @@ describe("delivery metadata PATCH", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () =>
     expect(await apply({ distanceSource: "document" })).toMatchObject({ distanceKmOverride: null, distanceSource: "document" });
     await problem(await patch(a, current.data.id, { distanceKmOverride: 0 }, current.etag), 422, "validation_failed", "/distanceKmOverride");
     expect(await read(a, current.data.id)).toEqual(current);
-    expect(await apply({ driverId: null, vehicleId: null, distanceNote: null })).toMatchObject({ driverId: null, vehicleId: null, distanceNote: null });
+    await problem(await patch(a, current.data.id, { vehicleId: null }, current.etag), 422, "validation_failed", "/vehicleId");
+    expect(await apply({ driverId: null, distanceNote: null })).toMatchObject({ driverId: null, vehicleId: a.vehicle.id, distanceNote: null });
   });
   it("rejects non-object bodies and duplicate codes without changing either delivery", async () => {
     const first = await saved();

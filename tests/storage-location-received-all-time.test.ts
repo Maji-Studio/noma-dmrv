@@ -47,7 +47,7 @@ describe("product bin lifetime biochar received", () => {
           biocharEquivalentKg: RECEIPT.dryKg, dryMassKg: RECEIPT.dryKg,
           currentMassKg: RECEIPT.wetKg,
         });
-        const { delivery } = await createDeliveryInTransaction(parents.ctx, tx, {
+        const { delivery } = await createDeliveryInTransaction(parents.ctx, tx, { vehicleId: parents.vehicle.id,
           code: `E2E-RECEIVED-D-${parents.tag}`, orderId: order.id, storageLocationId: bin.id,
           deliveredAt: STOCK_TIME, deliveredWetMassKg: DELIVERY.wetKg,
           moisturePercent: RECEIPT.moisturePercent, idempotencyKey: randomUUID(),

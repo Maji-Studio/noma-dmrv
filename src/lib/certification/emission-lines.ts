@@ -1,3 +1,4 @@
+import { deliveryFilterKey, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { DomainError } from "@/lib/domain-errors";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -64,6 +65,7 @@ export interface BatchEmissionLineFacts {
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
+  deliveryComponentFigures?: DeliveryComponentFigures;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
@@ -107,20 +109,26 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");
-    const automaticFigure = contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
+    const filteredDelivery = contract?.automaticSource === "delivery-transport" && contract.vehicleTypes
+      ? facts.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]
+      : contract?.vehicleMappingEntry ? facts.deliveryComponentFigures?.[component.id] : undefined;
+    const automaticFigure = filteredDelivery || contract?.vehicleTypes
+      ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: "km * tonne" }
+      : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
-    const records: EmissionLineRecords | null = contract?.automaticSource ? {
-      source: RECORD_SOURCES[contract.automaticSource],
-      count: facts.automaticRecordCounts?.[contract.automaticSource] ?? 0,
+    const recordSource = contract?.automaticSource ?? (filteredDelivery ? "delivery-transport" : undefined);
+    const records: EmissionLineRecords | null = recordSource ? {
+      source: RECORD_SOURCES[recordSource],
+      count: filteredDelivery?.count ?? facts.automaticRecordCounts?.[recordSource] ?? 0,
       figure: automaticFigure,
       ...(contract?.automaticSource === "safety-margin" ? {
         producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
           ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
       } : {}),
-      ...(facts.automaticSourcesWithMissingReadings?.includes(contract.automaticSource) &&
-        !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? { hasMissingReadings: true } : {}),
+      ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
+        !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
-      ...(contract.automaticSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
+      ...(recordSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
         ? { countedOn: facts.feedstockTransportCountedOn } : {}),
     } : null;
     let state: EmissionLineState;
