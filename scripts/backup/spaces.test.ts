@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runSpaces } from "./spaces-commands";
 
 const prefix = "noma-dmrv/postgres/production/";
+const DUMP = "noma-production-20261203-011700.dump";
 beforeEach(() => {
   for (const field of ["KEY", "SECRET", "NAME", "REGION"]) vi.stubEnv("DO_BACKUP_SPACE_" + field, "test");
 });
@@ -27,13 +28,13 @@ it("rejects the upload when the destination length differs", async () => {
     }
     if (command instanceof HeadObjectCommand) return { ContentLength: 1 };
     if (command instanceof DeleteObjectCommand) {
-      expect(command.input.Key).toBe(prefix + "archive.dump");
+      expect(command.input.Key).toBe(prefix + DUMP);
       return {};
     }
     throw new Error("Unexpected operation");
   });
   try {
-    await expect(runSpaces(["upload", file, prefix + "archive.dump"])).rejects.toThrow("size mismatch");
+    await expect(runSpaces(["upload", file, prefix + DUMP])).rejects.toThrow("size mismatch");
     // The rejected object is removed so latest and prune never pick it.
     expect(send).toHaveBeenCalledTimes(3);
   } finally {
@@ -55,7 +56,7 @@ it("says so when a rejected upload cannot be removed", async () => {
     throw new Error("Unexpected operation");
   });
   try {
-    await expect(runSpaces(["upload", file, prefix + "archive.dump"])).rejects.toThrow("removing it failed");
+    await expect(runSpaces(["upload", file, prefix + DUMP])).rejects.toThrow("removing it failed");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -157,6 +158,14 @@ it("refuses to mirror when the app prefix overlaps the backup folder in the same
       STORAGE_PREFIX: appPrefix, STORAGE_ACCESS_KEY_ID: "id", STORAGE_SECRET_ACCESS_KEY: "secret",
     })) vi.stubEnv(key, value);
     await expect(runSpaces(["mirror", "--env", "production"])).rejects.toThrow("overlaps the backup folder");
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("uploads only to dump names, never to another key in a shared Space", async () => {
+  const send = vi.spyOn(S3Client.prototype, "send");
+  for (const key of ["noma-dmrv/staging/org/o/report.pdf", prefix + "archive.dump", "noma-dmrv/postgres/staging/noma-production-20261203-011700.dump"]) {
+    await expect(runSpaces(["upload", "/nonexistent", key])).rejects.toThrow("not a dump name");
   }
   expect(send).not.toHaveBeenCalled();
 });

@@ -11,6 +11,7 @@ import { planMirror, type ListedObject } from "./mirror-core";
 import { parseDumpTimestamp, planRetention } from "./retention-core";
 
 const BACKUP_ROOTS = ["noma-dmrv/postgres/", "noma-dmrv/uploads/"];
+const DUMP_KEY = /^noma-dmrv\/postgres\/(production|staging)\/(pre-reset\/)?noma-\1-\d{8}-\d{6}\.dump$/;
 
 // Only our own diagnostics may be printed. SDK and filesystem errors can include keys or credentials.
 export class BackupError extends Error {}
@@ -161,6 +162,8 @@ export async function runSpaces([command, first, second, ...extra]: string[]) {
   const destination = store();
   if (!first || extra.length) throw new BackupError("Invalid Spaces arguments");
   if (command === "upload" && second) {
+    // The backup Space may hold the app's files too: only dump names are writable.
+    if (!DUMP_KEY.test(second)) throw new BackupError("Upload key is not a dump name");
     const file = await stat(first);
     if (!file.isFile() || !file.size) throw new BackupError("Empty or invalid dump");
     return put(destination, second, createReadStream(first), file.size);
