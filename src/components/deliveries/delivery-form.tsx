@@ -20,6 +20,8 @@ import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit
 import { outputDrawCreditBatchPreview } from "@/components/credit-batches/record-credit-batch-preview-input";
 import { FormActions, FormEntitySelect, FormField, FormSection, FormSpine, makeCertFieldStatus, resolveCertFieldStatus, MoistureField, FieldErrorRow, ResolvedErrorRevalidator, WetMassField } from "@/components/forms";
 import { EventTimeInput } from "@/components/forms/event-time-input";
+import { VehicleQuickAddDialog } from "@/components/forms/entity-select/vehicle-quick-add-dialog";
+import { useQuickAddDialog } from "@/components/forms/entity-select";
 import { OutputStockPreview } from "@/components/storage-locations/output-stock-preview";
 import { focusMoistureField, moistureFieldSelectors } from "@/components/storage-locations/reestimate-notice";
 import { showsReestimate } from "@/components/storage-locations/reestimate-flow";
@@ -107,6 +109,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   // Date, mass and moisture post one stock correction, so one dependency check locks all three.
   const stockLocked = isEditMode && (!stockEdit.editable || (!!openedMovement && openedMovement.id !== stockEdit.movement?.id));
   const formId = useId();
+  const vehicleDialog = useQuickAddDialog();
   const { facilityId: contextFacilityId } = useFacilityContext();
   const formFacilityId = delivery?.facilityId ?? contextFacilityId;
   const deliveryClock = useFacilityClock(formFacilityId);
@@ -427,11 +430,31 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         title="Transport"
         icon={<MapPinIcon size={14} weight="bold" />}
         fields={[
+          "vehicleId",
           "distanceKmOverride",
           "distanceSource",
           "distanceNote",
         ]}
       >
+        {/* The vehicle type picks the template line that carries this delivery's transport legs. */}
+        <FormEntitySelect
+          control={control}
+          name="vehicleId"
+          label="Vehicle"
+          entityType="vehicle"
+          allowEdit
+          placeholder="Select vehicle..."
+          required
+          // Not in the certify registry: the schema always carries a vehicle, so there is no readiness gap to derive.
+          certifyRequired
+          certifyStatus={certStatus("vehicleId")}
+          disabled={isSubmitting}
+          allowCreate
+          alwaysShowSearch
+          createLabel="Add new vehicle"
+          onCreateNew={() => vehicleDialog.open()}
+          autoSelectSingle={false}
+        />
         <ActionableFocusTarget
           target="transport-route"
           activeTarget={focusTarget}
@@ -508,6 +531,15 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         submitLabel={submitLabel}
         defaultSubmitLabel={defaultSubmitLabel}
         preview={<RecordCreditBatchLine kind="delivery" id={delivery?.id} preview={creditBatchPreview} facilityId={formFacilityId} />}
+      />
+
+      <VehicleQuickAddDialog
+        isOpen={vehicleDialog.isOpen}
+        onClose={vehicleDialog.close}
+        onSuccess={(vehicle) => {
+          setValue("vehicleId", vehicle.id, SET_VALUE_OPTS);
+          vehicleDialog.close();
+        }}
       />
     </div>
   );

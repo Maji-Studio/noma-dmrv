@@ -26,7 +26,8 @@ import {
   type SetupStepKey,
 } from "@/lib/certification/removal-template-setup-copy";
 import { SETUP_GUTTER_CLASS } from "./layout";
-import { CheckStep, TemplateStep, type SetupData } from "./setup-steps";
+import { CheckStep } from "./check-step";
+import { TemplateStep, type SetupData } from "./setup-steps";
 import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
 
 const SET_LABEL = "Set template";
@@ -131,7 +132,14 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
                 template={template}
                 answers={answers}
                 showMissing={showMissing}
-                onAnswer={(id, value) => setAnswers({ ...answers, [id]: value })}
+                onAnswers={(next) => setAnswers((current) => {
+                  const merged: Answers = { ...current };
+                  for (const [id, value] of Object.entries(next)) {
+                    if (value === undefined) delete merged[id];
+                    else merged[id] = value;
+                  }
+                  return merged;
+                })}
                 facilityId={facilityId}
               />
             )}

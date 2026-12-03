@@ -1,0 +1,243 @@
+/**
+ * The Check step of Removal template setup: what changes (now → After, the
+ * credit batches that switch) under the choices noma cannot make. The choices
+ * are blocks by source ("Delivery transport legs", "Diesel from production
+ * runs"): what noma records on the left, an arrow, the Isometric component it
+ * fills on the right. Nothing here blocks Set template except an unanswered
+ * source or clash; a vehicle type with no component waits.
+ */
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
+import { FormSelect } from "@/components/forms";
+import { LedgerBeforeAfter } from "@/components/storage-locations/stock-ledger";
+import { Notice } from "@/components/ui/notice";
+import { InfoHint } from "@/components/ui/tooltip";
+import { formatCount, MISSING_VALUE } from "@/lib/copy-utils";
+import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, shortSource, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
+import { type Answers, decisionSituation, entryCount, optionLabel, sourceLabel } from "@/lib/certification/removal-template-setup-copy";
+import type { SetupDecision } from "@/lib/certification/removal-template-setup-plan";
+import { DELIVERY_HINT, NO_COMPONENT_HINT, NO_COMPONENT_LABEL } from "@/lib/certification/removal-template-setup-vehicles";
+import { formatVehicleType } from "@/schemas/vehicles";
+import { ImpactLines, type SetupData, type SetupTemplate } from "./setup-steps";
+
+// Phones stack the label over the select, so long component names keep their width.
+const COLUMNS = "sm:grid-cols-[minmax(0,1fr)_16px_minmax(0,2fr)]";
+const ROW = `grid grid-cols-1 gap-4 py-8 sm:items-center sm:gap-12 ${COLUMNS}`;
+const QUIET = "body-small text-[var(--color-text-secondary)]";
+const NONE = "none";
+
+const ISOMETRIC_COMPONENT = "Isometric component";
+const FROM_NOMA = "From noma";
+const FILLED_BY = "Filled by";
+const PICK_COMPONENT = "Pick a component";
+const entryLine = (names: string[]) => `${joinWords(names)} ${names.length === 1 ? "takes" : "take"} a manual entry.`;
+
+const idFor = (id: string) => `check-${id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+const componentName = (decision: SetupDecision) => decision.components[0].component.displayName;
+
+export type AnswerChange = Record<string, string | undefined>;
+
+function WireRow({ id, label, quiet, hint, children, below }: { id: string; label: string; quiet?: boolean; hint?: string; children: ReactNode; below?: ReactNode }) {
+  return (
+    <li>
+      <div className={ROW}>
+        <div className="flex items-center gap-4">
+          <label htmlFor={id} className={`body-small ${quiet ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text-primary)]"}`}>{label}</label>
+          {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
+        </div>
+        <ArrowRightIcon size={16} aria-hidden className="hidden text-[var(--color-text-tertiary)] sm:block" />
+        {children}
+      </div>
+      {below}
+    </li>
+  );
+}
+
+function Block({ title, hint, left, right, children }: { title: string; hint?: string; left: string; right: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={`${idFor(title)}-title`} className="flex flex-col gap-4">
+      <h3 id={`${idFor(title)}-title`} className="body-lead font-medium text-[var(--color-text-primary)]">
+        {title}
+        {hint && <InfoHint label={`About ${title}`} className="ml-4">{hint}</InfoHint>}
+      </h3>
+      <div aria-hidden className={`hidden gap-12 pt-4 text-[var(--color-text-tertiary)] body-small sm:grid ${COLUMNS}`}>
+        <span>{left}</span>
+        <span />
+        <span>{right}</span>
+      </div>
+      <ul className="flex flex-col">{children}</ul>
+    </section>
+  );
+}
+
+/** Sits under the select, in the select's column. */
+const WarningLine = () => (
+  <div className={`grid pb-8 sm:gap-12 ${COLUMNS}`}>
+    <Notice tone="warning" className="sm:col-start-3">{MASS_DISTANCE_WARNING}</Notice>
+  </div>
+);
+
+/** One row per vehicle type in the fleet. A row with no component is allowed: its Removals wait until it is mapped. */
+function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; decision: SetupDecision; answers: Answers; onAnswers: (next: AnswerChange) => void }) {
+  const rows = decision.vehicleRows ?? [];
+  const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? row.unsetOptionId ?? "");
+  const allSet = rows.every((row) => valueOf(row) !== (row.unsetOptionId ?? ""));
+  const chosen = new Set(rows.map(valueOf));
+  const unfed = allSet ? decision.components.filter((line) => !chosen.has(line.component.id)) : [];
+  return (
+    <Block title={title} hint={DELIVERY_HINT} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
+      {rows.map((row) => {
+        const id = idFor(row.id);
+        const value = valueOf(row);
+        const unset = value === (row.unsetOptionId ?? "");
+        const line = decision.components.find((candidate) => candidate.component.id === value);
+        return (
+          <WireRow key={row.id} id={id} label={formatVehicleType(row.vehicleType)} quiet={unset} hint={unset ? NO_COMPONENT_HINT : undefined}
+            below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
+            <FormSelect
+              id={id}
+              value={value}
+              onChange={(event) => onAnswers({ [row.id]: event.target.value })}
+              options={[
+                ...decision.options.map((option) => ({ value: option.id, label: option.label })),
+                { value: row.unsetOptionId ?? "", label: NO_COMPONENT_LABEL },
+              ]}
+            />
+          </WireRow>
+        );
+      })}
+      {unfed.length > 0 && <li className={`${QUIET} pt-4`}>{entryLine(unfed.map((line) => line.component.displayName))}</li>}
+    </Block>
+  );
+}
+
+/** A figure several components ask for: one row, the winner is the component. */
+function ClashBlock({ title, decision, answers, showMissing, onAnswers }: { title: string; decision: SetupDecision; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+  const id = idFor(decision.id);
+  const line = decision.components.find((candidate) => candidate.component.id === answers[decision.id]);
+  const losers = line ? decision.components.filter((candidate) => candidate !== line) : [];
+  return (
+    <Block title={title} hint={decisionSituation(decision)} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
+      <WireRow id={id} label={shortSource(decision.id.replace("clash:", ""))} below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
+        <FormSelect
+          id={id}
+          value={answers[decision.id] ?? ""}
+          onChange={(event) => onAnswers({ [decision.id]: event.target.value || undefined })}
+          placeholder={PICK_COMPONENT}
+          error={showMissing && !answers[decision.id]}
+          options={decision.options.map((option) => ({ value: option.id, label: option.label }))}
+        />
+      </WireRow>
+      {losers.length > 0 && <li className={`${QUIET} pt-4`}>{entryLine(losers.map((candidate) => candidate.component.displayName))}</li>}
+    </Block>
+  );
+}
+
+type Picks = Record<string, string | undefined>;
+
+/** The answers as one pick per source; a "No component" pick is stored as the components' manual entry, so it reads back once every decision is answered. */
+function picksFrom(sources: string[], decisions: SetupDecision[], answers: Answers): Picks {
+  const answered = decisions.every((decision) => answers[decision.id]);
+  return Object.fromEntries(sources.map((source) => [source, decisions.find((decision) => answers[decision.id] === source)?.id ?? (answered ? NONE : undefined)]));
+}
+
+/** Sources that share the same components: each source picks one component, a component takes one source. */
+function SourceBlock({ title, sources, decisions, answers, showMissing, onAnswers }: { title: string; sources: string[]; decisions: SetupDecision[]; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+  const [picks, setPicks] = useState<Picks>(() => picksFrom(sources, decisions, answers));
+  const complete = sources.every((source) => picks[source]);
+  const unfed = complete ? decisions.filter((decision) => !sources.some((source) => picks[source] === decision.id)) : [];
+  const hint = `noma keeps ${joinWords(sources.map((source) => sourceLabel(source).toLowerCase()))} separately. Each fills at most one component, and a component without one takes a manual entry.`;
+
+  const pick = (source: string, value: string) => {
+    const next: Picks = { ...picks, [source]: value || undefined };
+    // A component takes one source, so picking it here frees it from the other.
+    for (const other of sources) if (other !== source && value && value !== NONE && next[other] === value) next[other] = undefined;
+    setPicks(next);
+    const done = sources.every((candidate) => next[candidate]);
+    onAnswers(Object.fromEntries(decisions.map((decision) => [decision.id, sources.find((candidate) => next[candidate] === decision.id) ?? (done ? "entry" : undefined)])));
+  };
+
+  return (
+    <Block title={title} hint={hint} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
+      {sources.map((source) => {
+        const id = idFor(`source-${source}`);
+        return (
+          <WireRow key={source} id={id} label={shortSource(source)}>
+            <FormSelect
+              id={id}
+              value={picks[source] ?? ""}
+              onChange={(event) => pick(source, event.target.value)}
+              placeholder={PICK_COMPONENT}
+              error={showMissing && !picks[source]}
+              options={[...decisions.map((decision) => ({ value: decision.id, label: componentName(decision) })), { value: NONE, label: NO_COMPONENT_LABEL }]}
+            />
+          </WireRow>
+        );
+      })}
+      {unfed.length > 0 && <li className={`${QUIET} pt-4`}>{entryLine(unfed.map(componentName))}</li>}
+    </Block>
+  );
+}
+
+/** A component added since the last setup has no source yet: the component leads, noma's figure fills it. */
+function AddedBlock({ decisions, answers, showMissing, onAnswers }: { decisions: SetupDecision[]; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+  return (
+    <Block title={ADDED_TITLE} left={ISOMETRIC_COMPONENT} right={FILLED_BY}>
+      {decisions.map((decision) => {
+        const id = idFor(decision.id);
+        return (
+          <WireRow key={decision.id} id={id} label={componentName(decision)} hint={decisionSituation(decision)}>
+            <FormSelect
+              id={id}
+              value={answers[decision.id] ?? ""}
+              onChange={(event) => onAnswers({ [decision.id]: event.target.value || undefined })}
+              placeholder="Pick what fills it"
+              error={showMissing && !answers[decision.id]}
+              options={decision.options.map((option) => ({ value: option.id, label: optionLabel(option) }))}
+            />
+          </WireRow>
+        );
+      })}
+    </Block>
+  );
+}
+
+function GroupBlock({ group, answers, showMissing, onAnswers }: { group: CheckGroup; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+  switch (group.kind) {
+    case "vehicles": return <VehicleBlock title={group.title} decision={group.decision} answers={answers} onAnswers={onAnswers} />;
+    case "clash": return <ClashBlock title={group.title} decision={group.decision} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
+    case "sources": return <SourceBlock title={group.title} sources={group.sources} decisions={group.decisions} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
+    case "added": return <AddedBlock decisions={group.decisions} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
+  }
+}
+
+export function CheckStep({ data, template, answers, showMissing, onAnswers, facilityId }: {
+  data: SetupData;
+  template: SetupTemplate;
+  answers: Answers;
+  showMissing: boolean;
+  onAnswers: (next: AnswerChange) => void;
+  facilityId: string;
+}) {
+  const { plan } = template;
+  const entries = entryCount(plan, answers, {});
+  return (
+    <div className="flex flex-col gap-24">
+      {checkGroups(plan).map((group) => <GroupBlock key={group.key} group={group} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />)}
+      <LedgerBeforeAfter
+        labels={["Removal template now", "After"]}
+        before={data.currentTemplateName ?? MISSING_VALUE.notSet}
+        after={template.name}
+      />
+      <ImpactLines template={template} facilityId={facilityId} />
+      <p className="body-small text-[var(--color-text-secondary)]">
+        {`${formatCount(entries, "component")} ${entries === 1 ? "needs" : "need"} a manual entry on each credit batch.`}
+        <InfoHint label="What changes" className="ml-4">
+          Emissions lists them as Not recorded until someone records a value or a zero.
+        </InfoHint>
+      </p>
+    </div>
+  );
+}

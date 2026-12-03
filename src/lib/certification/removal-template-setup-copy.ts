@@ -80,8 +80,9 @@ export function blockedReasonLine(reason: string): string {
   return BLOCKED_COPY[reason]?.reason ?? reason;
 }
 
-const ENTRY_EACH_BATCH = "an emissions entry on each credit batch";
-export const ENTRY_LABEL = "Emissions entry";
+const ENTRY_EACH_BATCH = "a manual entry on each credit batch";
+/** On screen an emissions entry is a "manual entry" (GLOSSARY.md). */
+export const ENTRY_LABEL = "Manual entry";
 export const PROJECT_LABEL = "Project level (not sent)";
 
 export function sourceLabel(source: string): string {
@@ -102,7 +103,7 @@ export function optionSource(option: SetupOption): AutomaticSourceId | undefined
 
 /** A human label for one offered option; the server may send a raw source id. */
 export function optionLabel(option: SetupOption): string {
-  if (option.id === "entry") return option.label === "Entry" ? ENTRY_LABEL : "Neither, entry";
+  if (option.id === "entry") return ENTRY_LABEL;
   return SOURCE_LABELS[option.label as AutomaticSourceId] ?? option.label;
 }
 
@@ -155,7 +156,7 @@ function takesEntry(assignment: EntryLike | undefined): boolean {
   return !!assignment && assignment.scope === "operating" && !assignment.automaticSource && assignment.entryPolicy !== "none";
 }
 
-/** Components that take an emissions entry on each credit batch, given the choices so far. */
+/** Components that need a manual entry on each credit batch, given the choices so far. */
 export function entryCount(plan: RemovalTemplateSetupPlan, answers: Answers, overrides: Answers): number {
   const assignments: Record<string, EntryLike | undefined> = Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract]));
   for (const decision of plan.decisions) {

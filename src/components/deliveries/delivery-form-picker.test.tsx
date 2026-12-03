@@ -84,7 +84,8 @@ it("opens the existing delivery's order picker with only Edit and preserves the 
   const menu = screen.getByTestId("entity-select-listbox");
   expect(menu.children).toHaveLength(1);
   expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  expect(screen.queryByTestId("entity-select-clear")).toBeNull();
+  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(trigger.textContent).toContain("Order one");
 });
@@ -99,7 +100,8 @@ it("opens the existing delivery's source bin picker with only Edit and preserves
   expect(within(menu).getByTestId("entity-select-edit").textContent).toBe("Edit Source bin");
   expect(menu.children).toHaveLength(1);
   expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  expect(screen.queryByTestId("entity-select-clear")).toBeNull();
+  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(trigger.textContent).toBe("Source bin");
@@ -239,4 +241,15 @@ it("turns dirty once the operator picks an order", async () => {
   fireEvent.click(screen.getByRole("combobox", { name: /Order/ }));
   fireEvent.click(await screen.findByTestId("entity-option-order-two"));
   await waitFor(() => expect(states.at(-1)).toBe(true));
+});
+
+it("asks for the vehicle on a new delivery, with the required marker and the CERT chip, and refuses a save without one", async () => {
+  const onSubmit = vi.fn();
+  render(<DeliveryForm onSubmit={onSubmit} />, { wrapper });
+  const label = screen.getByText("Vehicle", { selector: "label" });
+  expect(within(label).getByText("Required")).toBeTruthy();
+  expect(screen.getAllByText(/Required for certification/).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: /Create delivery/ }));
+  expect(await screen.findAllByText("Select a vehicle.")).not.toHaveLength(0);
+  expect(onSubmit).not.toHaveBeenCalled();
 });

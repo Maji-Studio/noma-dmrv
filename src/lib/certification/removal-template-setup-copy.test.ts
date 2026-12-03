@@ -5,7 +5,7 @@ import { decisionQuestion, decisionSituation, entryCount, openDecisions, notOffe
 describe("removal template setup copy", () => {
   it("maps raw source ids to labels and writes the question in operator words", () => {
     expect(optionLabel(dieselSource.options[0])).toBe("Generator diesel from production runs");
-    expect(optionLabel(dieselSource.options[2])).toBe("Neither, entry");
+    expect(optionLabel(dieselSource.options[2])).toBe("Manual entry");
     expect(decisionQuestion(electricityClash)).toBe("Which component gets electricity from production runs?");
     expect(decisionQuestion(dieselSource)).toBe("Which source fills Biomass processing fuel usage?");
   });

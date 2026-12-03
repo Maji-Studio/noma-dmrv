@@ -34,7 +34,34 @@ export const dieselSource: SetupDecision = {
   ],
 };
 
-/** noma already gave startup diesel to this component, so the fuel decision cannot also take it. */
+const deliveryAssignment = (vehicleTypes: string[]): SetupAssignment => ({ ...operating("delivery-transport"), vehicleTypes });
+/** A delivery component as Isometric ships it: the Mass-distance blueprint, in the biochar transport group. */
+const deliveryComponent = (id: string, displayName: string): SetupComponent => ({
+  component: { id, displayName, blueprintKey: "mass_distance_based_ci_emissions", inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] } as SetupComponent["component"],
+  groupKey: "biochar-transport", contract: undefined,
+});
+/** The old `transport` blueprint: separate mass and distance inputs. */
+export const oldTransport = (line: SetupComponent): SetupComponent => ({
+  ...line,
+  component: { ...line.component, blueprintKey: "transport", inputs: [{ key: "mass", type: "monitored", quantityKind: "mass" }, { key: "distance", type: "monitored", quantityKind: "distance" }] } as SetupComponent["component"],
+});
+export const TRIKE_LEGS = deliveryComponent("trike-legs", "Biochar transport by trike");
+export const TRUCK_LEGS = deliveryComponent("truck-legs", "Biochar transport by truck");
+
+/** Two delivery components compete for the fleet's vehicle types; Trike is mapped, Truck and Van are not. */
+export const vehicleDecision: SetupDecision = {
+  id: "vehicles:delivery-transport", kind: "vehicles", components: [TRIKE_LEGS, TRUCK_LEGS],
+  vehicleRows: [
+    { id: "vehicle:trike", vehicleType: "trike", currentComponentId: "trike-legs", unsetOptionId: "vehicle:unset" },
+    { id: "vehicle:truck", vehicleType: "truck", unsetOptionId: "vehicle:unset" },
+    { id: "vehicle:van", vehicleType: "van", unsetOptionId: "vehicle:unset" },
+  ],
+  options: [
+    option("trike-legs", "Biochar transport by trike", { "trike-legs": deliveryAssignment(["trike"]) }),
+    option("truck-legs", "Biochar transport by truck", { "truck-legs": deliveryAssignment(["truck"]) }),
+  ],
+};
+
 /** A component added after setup: noma's proposal first, nothing preselected. */
 export const addedComponent: SetupDecision = {
   id: "added", kind: "added", components: [component("added", "Staff transport")],

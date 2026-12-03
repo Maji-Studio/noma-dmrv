@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaleVersionError } from "@/lib/stale-version";
 import { RemovalTemplateSetupFlow } from "./setup-flow";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "@/lib/certification/removal-template-blockers";
-import { addedComponent, dieselSource, electricityClash, setupData, startupDefault, template } from "./test-support";
+import { addedComponent, dieselSource, electricityClash, setupData, startupDefault, template, TRIKE_LEGS, TRUCK_LEGS, oldTransport, vehicleDecision } from "./test-support";
 
 const onClose = vi.fn();
 const mutateAsync = vi.fn();
@@ -74,26 +74,44 @@ describe("RemovalTemplateSetupFlow", () => {
     expect((screen.getByRole("radio", { name: /Sandbox template/ }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it("asks the questions first on Check and holds Set template until they are answered", () => {
+  it("groups the choices by source, with From noma and Isometric component headings, and holds Set template until they are answered", () => {
     renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
-    expect(screen.getByText("noma keeps one electricity figure per production run. Two components in this template ask for it, and one figure cannot fill both.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Diesel from production runs" })).toBeTruthy();
+    expect(screen.getAllByText("From noma").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Isometric component").length).toBeGreaterThan(0);
+    expect((screen.getByLabelText("Generator diesel") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Startup diesel") as HTMLSelectElement).value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Set template" }));
     expect(screen.getByText(/2 to decide: Which component gets electricity from production runs\? Which source fills Biomass processing fuel usage\?/)).toBeTruthy();
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("disables an option another component already holds and says why", () => {
+  it("offers a No component choice per source and says which component then takes a manual entry", () => {
     renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
-    const startup = screen.getByRole("radio", { name: /Startup diesel from production runs/ }) as HTMLInputElement;
-    expect(startup.disabled).toBe(true);
-    expect(screen.getByText(/Already used by another component\./)).toBeTruthy();
-    expect(screen.queryByText("run-genset-diesel")).toBeNull();
+    expect(screen.queryByText(/takes a manual entry\./)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "none" } });
+    fireEvent.change(screen.getByLabelText("Startup diesel"), { target: { value: "none" } });
+    expect(screen.getByText("Biomass processing fuel usage takes a manual entry.")).toBeTruthy();
+    expect(screen.queryByText(/Neither, entry|Emissions entry/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Electricity"), { target: { value: "pyrolyzer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    expect(screen.queryByText(/to decide/)).toBeNull();
+    expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "clash:run-electricity": "pyrolyzer", fuel: "entry" });
+  });
+
+  it("frees a component from its other source when it is picked again", () => {
+    renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "fuel" } });
+    fireEvent.change(screen.getByLabelText("Startup diesel"), { target: { value: "fuel" } });
+    expect((screen.getByLabelText("Generator diesel") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Startup diesel") as HTMLSelectElement).value).toBe("fuel");
   });
 
   it("sends fingerprints, answers and the batch snapshot, no overrides, then closes the dialog", async () => {
     renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
-    fireEvent.click(screen.getByRole("radio", { name: /^Pyrolyzer electricity usage/ }));
-    fireEvent.click(screen.getByRole("radio", { name: /Generator diesel from production runs/ }));
+    fireEvent.change(screen.getByLabelText("Electricity"), { target: { value: "pyrolyzer" } });
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "fuel" } });
+    fireEvent.change(screen.getByLabelText("Startup diesel"), { target: { value: "none" } });
     fireEvent.click(screen.getByRole("button", { name: "Set template" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mutateAsync).toHaveBeenCalledWith({
@@ -108,6 +126,56 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(success).toHaveBeenCalled();
   });
 
+  describe("vehicle rows", () => {
+    const withVehicles = template("tpl-vehicles", "Vehicle template", { decisions: [vehicleDecision] });
+    const renderVehicles = (plan = withVehicles) => renderFlow(setupData({ fitting: [plan] }), { step: "check", templateId: plan.id });
+
+    it("shows one row per vehicle type under Delivery transport legs; the mapped one keeps its component", () => {
+      renderVehicles();
+      expect(screen.getByRole("heading", { name: "Delivery transport legs" })).toBeTruthy();
+      expect((screen.getByLabelText("Trike") as HTMLSelectElement).value).toBe("trike-legs");
+      expect((screen.getByLabelText("Truck") as HTMLSelectElement).value).toBe("vehicle:unset");
+      expect((screen.getByLabelText("Van") as HTMLSelectElement).value).toBe("vehicle:unset");
+      expect(screen.getAllByRole("option", { name: "No component" })).toHaveLength(3);
+    });
+
+    it("sends the answered rows by row id, and an unset row does not hold Set template", async () => {
+      renderVehicles();
+      fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "truck-legs" } });
+      fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      // Van stays unset and unanswered; the save goes through.
+      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "vehicle:truck": "truck-legs" });
+      expect(screen.queryByText(/to decide/)).toBeNull();
+    });
+
+    it("lets the operator unset a mapped row and sends the unset option", async () => {
+      renderVehicles();
+      fireEvent.change(screen.getByLabelText("Trike"), { target: { value: "vehicle:unset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "vehicle:trike": "vehicle:unset" });
+    });
+
+    it("says which component takes a manual entry once every row is set", () => {
+      renderVehicles();
+      expect(screen.queryByText(/takes a manual entry\./)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "trike-legs" } });
+      fireEvent.change(screen.getByLabelText("Van"), { target: { value: "trike-legs" } });
+      expect(screen.getByText("Biochar transport by truck takes a manual entry.")).toBeTruthy();
+    });
+
+    it("warns, without blocking, when the picked component still uses the old transport blueprint", async () => {
+      const decision = { ...vehicleDecision, components: [TRIKE_LEGS, oldTransport(TRUCK_LEGS)] };
+      renderVehicles(template("tpl-old", "Old transport", { decisions: [decision] }));
+      expect(screen.queryByText(/needs Mass-distance in Isometric/)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "truck-legs" } });
+      expect(screen.getByText("This component needs Mass-distance in Isometric before a Removal can be sent.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+      await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    });
+  });
+
   it("shows Now to After with Not set when nothing is set, and no default or batch checkboxes", () => {
     renderFlow(setupData({ fitting: [nothingToDecide] }), { step: "check", templateId: "tpl-ready" });
     expect(screen.getByText("Removal template now")).toBeTruthy();
@@ -117,7 +185,7 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByText(/default/i)).toBeNull();
     expect(screen.queryByText(/noma decided/)).toBeNull();
-    expect(screen.getByText(/emissions entry on each credit batch\./)).toBeTruthy();
+    expect(screen.getByText(/manual entry on each credit batch\./)).toBeTruthy();
   });
 
   it("names the credit batches that switch and those that keep their template, leaving archived ones out", () => {
@@ -224,8 +292,9 @@ describe("RemovalTemplateSetupFlow", () => {
   it("asks an added component explicitly, with nothing preselected", () => {
     const added = template("tpl-added", "Changed template", { decisions: [addedComponent] });
     renderFlow(setupData({ fitting: [added] }), { step: "check", templateId: "tpl-added" });
-    expect(screen.getByRole("heading", { name: /How should noma fill Staff transport\?/ })).toBeTruthy();
-    expect(screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+    expect(screen.getByRole("heading", { name: "Added to the template" })).toBeTruthy();
+    expect(screen.getByText("Filled by")).toBeTruthy();
+    expect((screen.getByLabelText("Staff transport") as HTMLSelectElement).value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Set template" }));
     expect(screen.getByText(/1 to decide/)).toBeTruthy();
   });
