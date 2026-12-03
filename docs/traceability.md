@@ -238,10 +238,12 @@ fit controls. Geometry, columns and the group threshold live in
   share still shows. Sums are strict: an edge whose contributions include an
   unknown figure reads unknown on that side, never the known part as a total.
   Bins add records and edges only: record totals, the Sankey and Removal
-  figures are unchanged. Only the chain endpoint that feeds the Flow, the
-  Map's record rows and the sheet reads bins (`getChainOfCustodyData`); the
-  Map's geography and the Trail's evidence take the record-only read
-  (`getChainOfCustodyRecords`), so they neither pay for nor fail on the bin
+  figures are unchanged. The Traceability chain endpoint reads bins for the
+  Flow, the Map's record rows and the sheet through `getChainOfCustodyData`
+  for applications and `getCreditBatchChainData` with `includeStorageBins: true`
+  for batches. Removal records and batch geography use the default batch read.
+  The Map's application geography and the Trail's evidence take the record-only
+  read (`getChainOfCustodyRecords`), so they neither pay for nor fail on the bin
   and stock read. Archiving or restoring a bin, and every stock write
   (`invalidateStockEntityQueries`), drops cached traces
   (`chainOfCustodyKeys.all`), so the Archived tag (the shared `archived`

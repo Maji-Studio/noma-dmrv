@@ -61,7 +61,7 @@ export async function getCreditBatchChainFn(
   return withAction(
     async (ctx) => {
       const validatedId = creditBatchIdSchema.parse(creditBatchId);
-      return getCreditBatchChainData(ctx, validatedId);
+      return getCreditBatchChainData(ctx, validatedId, { includeStorageBins: true });
     },
     {
       zodErrorPrefix: "Invalid credit batch ID",

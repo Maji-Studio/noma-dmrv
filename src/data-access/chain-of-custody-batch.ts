@@ -146,14 +146,14 @@ function mergeLineageWarnings(lineages: CreditBatchChainLineage[]): string[] {
 export async function getCreditBatchChainData(
   ctx: OrgContext,
   creditBatchId: string,
-  options: { removalId?: string } = {},
+  { removalId, includeStorageBins = false }: { removalId?: string; includeStorageBins?: boolean } = {},
 ): Promise<CreditBatchChainData> {
   requireOrgScope(ctx);
 
   const { batch, lineages, rollForwards } = await resolveBatchScope(
     ctx,
     creditBatchId,
-    { ...options, includeStorageBins: true },
+    { removalId, includeStorageBins },
   );
 
   const warnings = mergeLineageWarnings(lineages);
