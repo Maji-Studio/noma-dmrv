@@ -19,11 +19,10 @@ import { getStaleVersionConflict } from "@/lib/stale-version";
 import {
   type Answers,
   notOfferedReason,
-  openDecisions,
   startState,
   type SetupStepKey,
 } from "@/lib/certification/removal-template-setup-copy";
-import { answersForServer, unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
+import { answersForServer, outstandingDecisions, unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
 import { SETUP_GUTTER_CLASS } from "./layout";
 import { CheckStep } from "./check-step";
 import { TemplateStep, type SetupData } from "./setup-steps";
@@ -65,7 +64,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
   const [error, setError] = useState<ApplyError | null>(null);
 
   const template = data.fitting.find((candidate) => candidate.id === templateId) ?? null;
-  const open = template ? openDecisions(template.plan, answers) : [];
+  const open = template ? outstandingDecisions(template.plan, answers) : [];
   const allBlocked = data.fitting.every((candidate) => candidate.blockedReason);
 
   const go = (next: number) => {

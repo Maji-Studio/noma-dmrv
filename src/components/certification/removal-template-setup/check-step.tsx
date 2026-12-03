@@ -20,9 +20,9 @@ import { LedgerBeforeAfter } from "@/components/storage-locations/stock-ledger";
 import { Notice } from "@/components/ui/notice";
 import { InfoHint } from "@/components/ui/tooltip";
 import { formatCount, MISSING_VALUE } from "@/lib/copy-utils";
-import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, NO_SOURCE_COMPONENT, ownedOutside, pickKey, shortSource, sourcePicks, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
-import { type Answers, decisionSituation, entryCount, optionLabel, sourceLabel } from "@/lib/certification/removal-template-setup-copy";
-import type { RemovalTemplateSetupPlan, SetupDecision } from "@/lib/certification/removal-template-setup-plan";
+import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, NO_SOURCE_COMPONENT, blankSources, ownedOutside, pickKey, shortSource, sourcePicks, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
+import { type Answers, decisionSituation, entryCount, optionLabel } from "@/lib/certification/removal-template-setup-copy";
+import { vehicleAssignments, type RemovalTemplateSetupPlan, type SetupDecision } from "@/lib/certification/removal-template-setup-plan";
 import { DELIVERY_HINT, NO_COMPONENT_HINT, NO_COMPONENT_LABEL } from "@/lib/certification/removal-template-setup-vehicles";
 import { VEHICLES_HREF } from "@/lib/settings/links";
 import { formatVehicleType } from "@/schemas/vehicles";
@@ -45,13 +45,16 @@ const componentName = (decision: SetupDecision) => decision.components[0].compon
 
 export type AnswerChange = Record<string, string | undefined>;
 
-function WireRow({ id, label, quiet, hint, arrow = true, children, below }: { id: string; label?: string; quiet?: boolean; hint?: string; /** Only a row whose left side fills the right side has one; the Added block reads the other way round. */ arrow?: boolean; children: ReactNode; below?: ReactNode }) {
+function WireRow({ id, label, quiet, hint, arrow = true, labelFor = true, children, below }: { id: string; label?: string; /** False when the right side is plain text, not a control: the label is then plain text too. */ labelFor?: boolean; quiet?: boolean; hint?: string; /** Only a row whose left side fills the right side has one; the Added block reads the other way round. */ arrow?: boolean; children: ReactNode; below?: ReactNode }) {
+  const labelClass = `body-small ${quiet ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text-primary)]"}`;
   return (
     <li>
       <div className={ROW}>
         {label ? (
           <div className="flex items-center gap-4">
-            <label htmlFor={id} className={`body-small ${quiet ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text-primary)]"}`}>{label}</label>
+            {labelFor
+              ? <label htmlFor={id} className={labelClass}>{label}</label>
+              : <span className={labelClass}>{label}</span>}
             {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
           </div>
         ) : <span aria-hidden className="hidden sm:block" />}
@@ -83,7 +86,9 @@ function Block({ title, hint, left, right, columns = true, children }: { title: 
 }
 
 /** Sits under the select, in the select's column. */
-const WarningLine = () => (
+const WarningLine = ({ bare }: { bare?: boolean }) => bare ? (
+  <div className="pb-8"><Notice tone="warning">{MASS_DISTANCE_WARNING}</Notice></div>
+) : (
   <div className={`grid pb-8 sm:gap-12 ${COLUMNS}`}>
     <Notice tone="warning" className="sm:col-start-3">{MASS_DISTANCE_WARNING}</Notice>
   </div>
@@ -94,8 +99,9 @@ function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; 
   const rows = decision.vehicleRows ?? [];
   const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? row.unsetOptionId ?? "");
   const allSet = rows.every((row) => valueOf(row) !== (row.unsetOptionId ?? ""));
-  const chosen = new Set(rows.map(valueOf));
-  const unfed = allSet && rows.length > 0 ? decision.components.filter((line) => !chosen.has(line.component.id)) : [];
+  // The same rule as the total and the save: a historic mapping a component keeps still feeds it.
+  const assignments = allSet && rows.length > 0 ? vehicleAssignments(decision, answers) : {};
+  const unfed = decision.components.filter((line) => assignments[line.component.id]?.vehicleMappingEntry);
   // One component on the old blueprint can be picked by several rows; its warning shows once, on the first.
   const warned = new Set<string>();
   const warnRows = new Set<string>();
@@ -148,8 +154,9 @@ function ClashBlock({ title, decision, answers, showMissing, onAnswers }: { titl
   const line = decision.components.find((candidate) => candidate.component.id === answers[decision.id]);
   const losers = line ? decision.components.filter((candidate) => candidate !== line) : [];
   return (
-    <Block title={title} hint={decisionSituation(decision)} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
-      <WireRow id={id} below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
+    <Block title={title} hint={decisionSituation(decision)} left={FROM_NOMA} right={ISOMETRIC_COMPONENT} columns={false}>
+      {/* One row has nothing to put in a left column: the select sits full width under the heading. */}
+      <li className="py-8">
         <FormSelect
           id={id}
           aria-labelledby={`${idFor(title)}-name`}
@@ -159,7 +166,8 @@ function ClashBlock({ title, decision, answers, showMissing, onAnswers }: { titl
           error={showMissing && !answers[decision.id]}
           options={decision.options.map((option) => ({ value: option.id, label: option.label }))}
         />
-      </WireRow>
+        {line && needsMassDistance(line) && <div className="pt-8"><WarningLine bare /></div>}
+      </li>
       {losers.length > 0 && <li className={`${QUIET} pt-4`}>{entryLine(losers.map((candidate) => candidate.component.displayName))}</li>}
     </Block>
   );
@@ -169,7 +177,8 @@ function ClashBlock({ title, decision, answers, showMissing, onAnswers }: { titl
 function SourceBlock({ title, plan, sources, decisions, answers, showMissing, onAnswers }: { title: string; plan: RemovalTemplateSetupPlan; sources: string[]; decisions: SetupDecision[]; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
   const owners = ownedOutside(plan, answers, decisions);
   const { free, picks } = sourcePicks(plan, answers, sources, decisions);
-  const complete = free.every((source) => picks[source]);
+  const blank = blankSources(free, picks);
+  const complete = blank.length === 0;
   const unfed = complete ? decisions.filter((decision) => !free.some((source) => picks[source] === decision.id)) : [];
   const hint = `noma keeps ${joinWords(sources.map((source) => shortSource(source).toLowerCase()))} separately. Each fills at most one component.`;
 
@@ -191,8 +200,8 @@ function SourceBlock({ title, plan, sources, decisions, answers, showMissing, on
         const owner = owners.get(source);
         if (owner) {
           return (
-            <WireRow key={source} id={id} label={shortSource(source)} quiet>
-              <span id={id} className={QUIET}><span className="sr-only">Filled by </span>{owner}</span>
+            <WireRow key={source} id={id} label={shortSource(source)} quiet labelFor={false}>
+              <span className={QUIET}><span className="sr-only">fills </span>{owner}</span>
             </WireRow>
           );
         }
@@ -203,7 +212,7 @@ function SourceBlock({ title, plan, sources, decisions, answers, showMissing, on
               value={picks[source] ?? ""}
               onChange={(event) => pick(source, event.target.value)}
               placeholder={PICK_COMPONENT}
-              error={showMissing && !picks[source]}
+              error={showMissing && blank.includes(source)}
               options={[...decisions.map((decision) => ({ value: decision.id, label: componentName(decision) })), { value: NONE, label: NO_COMPONENT_LABEL }]}
             />
           </WireRow>

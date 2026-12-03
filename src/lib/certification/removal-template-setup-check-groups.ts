@@ -115,15 +115,33 @@ export function sourcePicks(plan: RemovalTemplateSetupPlan, answers: Answers, so
   return { free, picks };
 }
 
+/** The rows of a source block nobody has answered: the red rows and the notice read this one list. */
+export const blankSources = (free: readonly string[], picks: Record<string, string | undefined>): string[] => free.filter((source) => !picks[source]);
+
+/**
+ * What still blocks Set template. A source block is complete only when every
+ * free row has a component or "No component", so its decisions stay
+ * outstanding until then, even when one of them is already answered.
+ */
+export function outstandingDecisions(plan: RemovalTemplateSetupPlan, answers: Answers): SetupDecision[] {
+  const open = new Set(openDecisions(plan, answers).map((decision) => decision.id));
+  for (const group of checkGroups(plan)) {
+    if (group.kind !== "sources") continue;
+    const { free, picks } = sourcePicks(plan, answers, group.sources, group.decisions);
+    if (blankSources(free, picks).length > 0) for (const decision of group.decisions) open.add(decision.id);
+  }
+  return plan.decisions.filter((decision) => open.has(decision.id));
+}
+
 /** The notice under Set template, worded from the rows that show a field error: their labels, not the old per-component questions. */
 export function unansweredNotice(plan: RemovalTemplateSetupPlan, answers: Answers): string {
-  const open = new Set(openDecisions(plan, answers).map((decision) => decision.id));
+  const open = new Set(outstandingDecisions(plan, answers).map((decision) => decision.id));
   const lines: string[] = [];
   for (const group of checkGroups(plan)) {
     if (group.kind === "clash" && open.has(group.decision.id)) lines.push(`Pick a component for ${group.title}.`);
     if (group.kind === "sources" && group.decisions.some((decision) => open.has(decision.id))) {
       const { free, picks } = sourcePicks(plan, answers, group.sources, group.decisions);
-      const blank = free.filter((source) => !picks[source]);
+      const blank = blankSources(free, picks);
       if (blank.length > 0) lines.push(`Pick a component or ${NO_COMPONENT_LABEL} for ${joinWords(blank.map(shortSource))}.`);
     }
     if (group.kind === "added") {

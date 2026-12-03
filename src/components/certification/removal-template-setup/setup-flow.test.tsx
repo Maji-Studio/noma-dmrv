@@ -47,6 +47,14 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(screen.getByRole("heading", { name: "Check what changes" })).toBeTruthy();
   });
 
+  it("counts only the choices still open on the template card, not mapped vehicle rows", () => {
+    const mapped = { ...vehicleDecision, vehicleRows: [vehicleDecision.vehicleRows![0]] };
+    renderFlow(setupData({ fitting: [template("tpl-mapped", "All mapped", { decisions: [mapped] })] }));
+    expect(screen.getByText("2 components. Nothing to decide.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect((screen.getByLabelText("Trike") as HTMLSelectElement).value).toBe("trike-legs");
+  });
+
   it("has two steps, Template and Check, and no Apply or Decisions step", () => {
     renderFlow(setupData({ fitting: [nothingToDecide] }));
     expect(screen.queryByRole("button", { name: /^Decisions/ })).toBeNull();
@@ -158,6 +166,43 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "clash:run-electricity": "pyrolyzer", fuel: "run-startup-diesel" });
   });
 
+  it("blocks Set template while one diesel row is blank, even when the only component is picked for the other", async () => {
+    const onlyDiesel = template("tpl-diesel", "Diesel only", { decisions: [dieselSource] });
+    renderFlow(setupData({ fitting: [onlyDiesel] }), { step: "check", templateId: "tpl-diesel" });
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "fuel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    expect(await screen.findByText("Pick a component or No component for Startup diesel.")).toBeTruthy();
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Startup diesel") as HTMLSelectElement).getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Startup diesel"), { target: { value: "none" } });
+    expect((screen.getByLabelText("Startup diesel") as HTMLSelectElement).getAttribute("aria-invalid")).not.toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+  });
+
+  it("names the clash and the blank diesel row together in the notice", async () => {
+    renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "fuel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    expect(await screen.findByText("Pick a component for Electricity from production runs. Pick a component or No component for Startup diesel.")).toBeTruthy();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("shows a single-row clash without column headers, the heading naming its select", () => {
+    renderFlow(setupData({ fitting: [template("tpl-clash", "Clash only", { decisions: [electricityClash] })] }), { step: "check", templateId: "tpl-clash" });
+    expect(screen.queryByText("From noma")).toBeNull();
+    expect(screen.queryByText("Isometric component")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Electricity from production runs" })).toBeTruthy();
+  });
+
+  it("shows a source another component owns as plain text that reads in the arrow's direction", () => {
+    const taken = template("tpl-taken", "Startup default", { decisions: [dieselSource], defaults: [startupDefault] });
+    renderFlow(setupData({ fitting: [taken] }), { step: "check", templateId: "tpl-taken" });
+    const label = screen.getByText("Startup diesel");
+    expect(label.tagName).not.toBe("LABEL");
+    expect(label.closest("li")?.textContent).toContain("Startup dieselfills Startup fuel usage");
+  });
+
   it("treats a diesel decision whose sources are all owned elsewhere as answered, with no red row or notice", async () => {
     const gensetDefault = { ...startupDefault, ...component("genset", "Generator fuel usage"), proposal: option("run-genset-diesel", "run-genset-diesel", { genset: operating("run-genset-diesel") }), options: [option("run-genset-diesel", "run-genset-diesel", { genset: operating("run-genset-diesel") })] };
     const allTaken = template("tpl-all-taken", "All taken", { decisions: [dieselSource], defaults: [startupDefault, gensetDefault] });
@@ -216,6 +261,13 @@ describe("RemovalTemplateSetupFlow", () => {
       fireEvent.change(screen.getByLabelText("Truck"), { target: { value: "trike-legs" } });
       fireEvent.change(screen.getByLabelText("Van"), { target: { value: "trike-legs" } });
       expect(screen.getByText("Biochar transport by truck takes a manual entry.")).toBeTruthy();
+    });
+
+    it("does not say a component takes a manual entry when it keeps a historic vehicle mapping", () => {
+      const keeper = { ...TRIKE_LEGS, contract: { ...operating("delivery-transport"), vehicleTypes: ["trike"] } } as typeof TRIKE_LEGS;
+      const decision = { ...vehicleDecision, components: [keeper, TRUCK_LEGS], vehicleRows: [{ id: "vehicle:truck", vehicleType: "truck", currentComponentId: "truck-legs", unsetOptionId: "vehicle:unset" }] };
+      renderVehicles(template("tpl-history", "History", { decisions: [decision] }));
+      expect(screen.queryByText(/takes a manual entry/)).toBeNull();
     });
 
     it("warns, without blocking, when the picked component still uses the old transport blueprint", async () => {

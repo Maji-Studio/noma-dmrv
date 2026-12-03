@@ -16,6 +16,7 @@ import {
   blockedCopy,
   keptCopy,
   NO_SWITCH_COPY,
+  openDecisions,
   switchLead,
   switchTail,
   toDecideLabel,
@@ -40,7 +41,7 @@ export function TemplateStep({ data, templateId, onChange, invalid, notOffered, 
 }) {
   const describe = (template: SetupTemplate) => template.blockedReason
     ? blockedCopy(template.blockedReason)
-    : `${formatCount(template.componentCount, "component")}. ${toDecideLabel(template.plan.decisions.length)}.`;
+    : `${formatCount(template.componentCount, "component")}. ${toDecideLabel(openDecisions(template.plan, {}).length)}.`;
   const project = data.projectName ?? "this project";
   // Every Removal template in the project is listed; the ones that do not fit stay disabled with their reason.
   const options = [
