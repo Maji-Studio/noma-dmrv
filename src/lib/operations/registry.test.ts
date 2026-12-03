@@ -27,7 +27,7 @@ const UPDATE_INPUTS: Record<string, unknown> = {
   update_customer: { customerId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
   update_formulation: { formulationId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
   update_application: { applicationId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
-  update_delivery: { deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
+  update_delivery: { deliveryId: FEEDSTOCK_ID, vehicleId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
   update_order: { orderId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
   update_production_run: { productionRunId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
   update_feedstock: { feedstockId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION },
@@ -66,11 +66,11 @@ it("publishes delivery create and metadata PATCH, keeping corrections and custom
   expect(getOperation("refresh_feedstock_distance")).toBeUndefined();
   expect(getOperation("refresh_delivery_distance")).toBeUndefined();
   expect(getOperation("delete_delivery")).toBeUndefined();
-  const input = { orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
+  const input = { vehicleId: FEEDSTOCK_ID, orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
   expect(record?.input.safeParse(input).success).toBe(true);
   for (const field of ["idempotencyKey", "code"]) expect(record?.input.safeParse({ ...input, [field]: "custom" }).success).toBe(false);
   for (const field of ["deliveredWetMassKg", "moisturePercent", "sources", "deliveredAt", "orderId", "storageLocationId", "idempotencyKey", "correctsMovementId"]) {
-    expect(update?.input.safeParse({ deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION, [field]: null }).success).toBe(false);
+    expect(update?.input.safeParse({ deliveryId: FEEDSTOCK_ID, vehicleId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION, [field]: null }).success).toBe(false);
   }
 });
 
@@ -105,4 +105,11 @@ it.each(["supplier", "customer"])("registers restricted %s commands", (party) =>
     expect(getOperation(`update_${party}`)!.input.safeParse({ [`${party}Id`]: FEEDSTOCK_ID, expectedVersion: 1, [field]: "Private" }).success).toBe(false);
   }
   expect(create.input.safeParse({ name: "Party", locations: [{ ...location, address: "Private" }] }).success).toBe(false);
+});
+
+it("refuses a delivery create or update without a vehicle", () => {
+  const input = { orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
+  expect(getOperation("record_delivery")?.input.safeParse(input).success).toBe(false);
+  expect(getOperation("record_delivery")?.input.safeParse({ ...input, vehicleId: null }).success).toBe(false);
+  expect(getOperation("update_delivery")?.input.safeParse({ deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION }).success).toBe(false);
 });

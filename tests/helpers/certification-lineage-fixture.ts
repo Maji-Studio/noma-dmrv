@@ -199,7 +199,7 @@ export async function createLineageFixture(
       }))
       .returning({ id: orders.id });
 
-    const [vehicle] = await tx.insert(vehicles).values({ organizationId: TEST_ORG_ID, code: `VH-CLG-${tag}`, name: "Lineage truck", vehicleType: "truck" }).returning();
+    const [vehicle] = await tx.insert(vehicles).values({ organizationId: TEST_ORG_ID, code: `VH-CLG-${tag}`, name: `Lineage truck ${tag}`, vehicleType: "truck" }).returning();
     const [delivery] = await insertOutputDeliveryFixture(tx, {
         organizationId: TEST_ORG_ID,
         vehicleId: vehicle.id, code: `DL-CLG-${tag}`,

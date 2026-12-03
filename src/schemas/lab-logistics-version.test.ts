@@ -12,7 +12,7 @@ const cases = [
   ["delete Sample", deleteSampleSchema, { sampleId: ID }],
   ["update Order", updateOrderSchema, { orderId: ID }],
   ["delete Order", deleteOrderSchema, { orderId: ID }],
-  ["update Delivery", updateDeliverySchema, { deliveryId: ID }],
+  ["update Delivery", updateDeliverySchema, { deliveryId: ID, vehicleId: ID }],
   ["delete Delivery", deleteDeliverySchema, { deliveryId: ID }],
   ["update TransportLeg", updateTransportLegSchema, { id: ID, distanceKm: 10, loadMassKg: 1 }],
   ["delete TransportLeg", deleteTransportLegSchema, { id: ID }],

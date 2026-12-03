@@ -179,7 +179,7 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
   it("changes the ETag on update_delivery but keeps it stable on an unrelated order update", async () => {
     const before = await get(first.id);
     const updated = await runOperationInProcess(updateDeliveryOperation, a.ctx, {
-      deliveryId: first.id, expectedVersion: first.version, distanceNote: "Route recorded",
+      vehicleId: a.vehicle.id, deliveryId: first.id, expectedVersion: first.version, distanceNote: "Route recorded",
     });
     const after = await get(first.id);
     expect(after.status).toBe(200);
@@ -199,13 +199,13 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
       massKg: 1000, moistureContentPercent: 10, waterAddedKg: 0, idempotencyKey: randomUUID(),
       composition: { ingredients: [{ formulationIngredientId: a.ingredient.id, feedstockTypeId: a.ingredientType.id, massKg: 200, moistureContentPercent: 60 }] },
     });
-    const posted = await runOperationInProcess(recordDelivery, a.ctx, { orderId: first.orderId,
+    const posted = await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, orderId: first.orderId,
       storageLocationId: a.bin.id, deliveredAt: AT, deliveredWetMassKg: WET_KG, moisturePercent: 20 });
     const response = await get(posted.delivery.id);
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual(representDelivery({ ...posted.delivery, orderCustomerLocationId: a.location.id }));
     expect(posted.allocations.length).toBeGreaterThan(0);
-    await runOperationInProcess(recordDelivery, a.ctx, { orderId: first.orderId,
+    await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, orderId: first.orderId,
       storageLocationId: a.bin.id, deliveredAt: LATER, deliveredWetMassKg: WET_KG, moisturePercent: 20 });
     const afterPosting = await get(posted.delivery.id);
     expect(afterPosting.headers.get("etag")).toBe(response.headers.get("etag"));

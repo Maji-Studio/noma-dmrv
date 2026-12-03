@@ -98,14 +98,14 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     expect(changed.structuredContent.data).toMatchObject({ driverId: a.driver.id, vehicleId: a.vehicle.id, distanceNote: "Road evidence", version: row.version + 1 });
     const current = (await readDelivery(a, row.id)).data;
     expect(changed.structuredContent).toEqual({ data: current });
-    expect(await write("update_delivery", { deliveryId: row.id, expectedVersion: row.version })).toMatchObject({ isError: true, structuredContent: { code: "stale_version", current } });
+    expect(await write("update_delivery", { deliveryId: row.id, expectedVersion: row.version, vehicleId: a.vehicle.id })).toMatchObject({ isError: true, structuredContent: { code: "stale_version", current } });
     expect((await deliveryAudits(a)).map(audit => audit.source)).toEqual(["mcp", "mcp"]);
   });
   it("requires requestKey on real writes and expectedVersion on update", async () => {
     expect(await call("record_delivery", deliveryInput(a))).toMatchObject({ isError: true, structuredContent: { code: "idempotency_key_required", issues: [{ pointer: "/requestKey" }] } });
     await noWrites();
     const row = await saved();
-    expect(await call("update_delivery", { deliveryId: row.id, expectedVersion: row.version })).toMatchObject({ isError: true, structuredContent: { code: "idempotency_key_required" } });
+    expect(await call("update_delivery", { deliveryId: row.id, expectedVersion: row.version, vehicleId: a.vehicle.id })).toMatchObject({ isError: true, structuredContent: { code: "idempotency_key_required" } });
     expect(await write("update_delivery", { deliveryId: row.id })).toMatchObject({ isError: true, structuredContent: { code: "validation_failed", issues: expect.arrayContaining([expect.objectContaining({ pointer: "/expectedVersion" })]) } });
     expect((await readDelivery(a, row.id)).data).toEqual(row);
     expect(await deliveryRecords(a)).toHaveLength(1);
@@ -130,7 +130,7 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     expect(restUpdate.status).toBe(200);
     const restUpdateBody = await restUpdate.json();
     for (const requestKey of [undefined, randomUUID()]) {
-      const result = await call("update_delivery", { deliveryId: row.id, expectedVersion: row.version, distanceNote: "Preview", dryRun: true, requestKey });
+      const result = await call("update_delivery", { deliveryId: row.id, expectedVersion: row.version, vehicleId: a.vehicle.id, distanceNote: "Preview", dryRun: true, requestKey });
       expect(result.isError).toBeUndefined();
       expect({ ...result.structuredContent, data: { ...result.structuredContent.data, updatedAt: null } }).toEqual({ ...restUpdateBody, data: { ...restUpdateBody.data, updatedAt: null } });
       expect(result.structuredContent.data).toMatchObject({ ...row, distanceNote: "Preview", version: row.version + 1, updatedAt: expect.any(String) });
@@ -153,7 +153,7 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     const replay = await call("record_delivery", { ...Object.fromEntries(Object.entries(deliveryInput(a)).reverse()), requestKey: key });
     expect(replay.structuredContent).toEqual(original);
     expect(replay.content[0].text).toMatch(/^Replayed:/);
-    const patchReplay = await call("update_delivery", { deliveryId: original.data.id, expectedVersion: original.data.version, distanceNote: "First edit", requestKey: patchKey });
+    const patchReplay = await call("update_delivery", { deliveryId: original.data.id, expectedVersion: original.data.version, vehicleId: a.vehicle.id, distanceNote: "First edit", requestKey: patchKey });
     expect(patchReplay.structuredContent).toEqual(updated);
     expect(patchReplay.content[0].text).toMatch(/^Replayed:/);
     expect(await call("record_delivery", { ...deliveryInput(a), requestKey: key, dryRun: true })).toMatchObject({ isError: true, structuredContent: { code: "key_already_used" } });
@@ -167,14 +167,14 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
       for (const id of [foreign, randomUUID()]) {
         const refusal = { isError: true, structuredContent: { code: "not_found", issues: expect.arrayContaining([expect.objectContaining({ pointer: `/${field}` })]) } };
         expect(await write("record_delivery", deliveryInput(a, { [field]: id }))).toMatchObject(refusal);
-        if (field === "driverId" || field === "vehicleId") expect(await write("update_delivery", { deliveryId: row.id, expectedVersion: row.version, [field]: id })).toMatchObject(refusal);
+        if (field === "driverId" || field === "vehicleId") expect(await write("update_delivery", { deliveryId: row.id, expectedVersion: row.version, vehicleId: a.vehicle.id, [field]: id })).toMatchObject(refusal);
       }
     }
     for (const layerId of [b.product.id, randomUUID()]) expect(await write("record_delivery", deliveryInput(a, { sources: [{ layerId, moisturePercent: 20 }] }))).toMatchObject({ isError: true, structuredContent: { code: "not_found", issues: [{ pointer: "/sources/0/layerId" }] } });
     const foreign = (await (await postDelivery(b)).json()).data;
     for (const id of [foreign.id, randomUUID()]) {
       expect(await call("get_delivery", { idOrCode: id }, a.readKey)).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
-      expect(await write("update_delivery", { deliveryId: id, expectedVersion: row.version })).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
+      expect(await write("update_delivery", { deliveryId: id, expectedVersion: row.version, vehicleId: a.vehicle.id })).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
     }
     for (const args of [{ orderId: b.order.id }, { storageLocationId: b.bin.id }, { facilityId: b.facility.id }]) expect(await call("find_deliveries", args, a.readKey)).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
     expect((await readDelivery(a, row.id)).data).toEqual(row);

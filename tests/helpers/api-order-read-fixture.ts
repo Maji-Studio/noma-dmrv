@@ -34,7 +34,7 @@ export async function insertReadOrder(f: OrderFixture, code: string, values: Omi
 
 export async function insertReadDelivery(f: OrderFixture, orderId: string, massKg: number, archived = false) {
   const [row] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
-    orderId, code: `E2E-READ-D-${randomUUID()}`, storageLocationId: f.bin.id,
+    orderId, vehicleId: f.vehicle.id, code: `E2E-READ-D-${randomUUID()}`, storageLocationId: f.bin.id,
     deliveryDate: new Date("2026-09-14T12:00:00Z"), deliveredWetMassKg: massKg, massDryKg: massKg,
     archivedAt: archived ? READ_ARCHIVE_AT : null }).returning();
   return row;
