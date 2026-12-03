@@ -9,16 +9,18 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
-import { FormSelect } from "@/components/forms";
+import { FormSelect } from "@/components/forms/form-select";
 import { LedgerBeforeAfter } from "@/components/storage-locations/stock-ledger";
 import { Notice } from "@/components/ui/notice";
 import { InfoHint } from "@/components/ui/tooltip";
 import { formatCount, MISSING_VALUE } from "@/lib/copy-utils";
-import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, shortSource, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
+import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, ownedOutside, shortSource, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
 import { type Answers, decisionSituation, entryCount, optionLabel, sourceLabel } from "@/lib/certification/removal-template-setup-copy";
-import type { SetupDecision } from "@/lib/certification/removal-template-setup-plan";
+import type { RemovalTemplateSetupPlan, SetupDecision } from "@/lib/certification/removal-template-setup-plan";
 import { DELIVERY_HINT, NO_COMPONENT_HINT, NO_COMPONENT_LABEL } from "@/lib/certification/removal-template-setup-vehicles";
+import { VEHICLES_HREF } from "@/lib/settings/links";
 import { formatVehicleType } from "@/schemas/vehicles";
 import { ImpactLines, type SetupData, type SetupTemplate } from "./setup-steps";
 
@@ -39,15 +41,17 @@ const componentName = (decision: SetupDecision) => decision.components[0].compon
 
 export type AnswerChange = Record<string, string | undefined>;
 
-function WireRow({ id, label, quiet, hint, children, below }: { id: string; label: string; quiet?: boolean; hint?: string; children: ReactNode; below?: ReactNode }) {
+function WireRow({ id, label, quiet, hint, children, below }: { id: string; label?: string; quiet?: boolean; hint?: string; children: ReactNode; below?: ReactNode }) {
   return (
     <li>
       <div className={ROW}>
-        <div className="flex items-center gap-4">
-          <label htmlFor={id} className={`body-small ${quiet ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text-primary)]"}`}>{label}</label>
-          {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
-        </div>
-        <ArrowRightIcon size={16} aria-hidden className="hidden text-[var(--color-text-tertiary)] sm:block" />
+        {label ? (
+          <div className="flex items-center gap-4">
+            <label htmlFor={id} className={`body-small ${quiet ? "text-[var(--color-text-secondary)]" : "text-[var(--color-text-primary)]"}`}>{label}</label>
+            {hint && <InfoHint label={`About ${label}`}>{hint}</InfoHint>}
+          </div>
+        ) : <span aria-hidden className="hidden sm:block" />}
+        {label ? <ArrowRightIcon size={16} aria-hidden className="hidden text-[var(--color-text-tertiary)] sm:block" /> : <span aria-hidden className="hidden sm:block" />}
         {children}
       </div>
       {below}
@@ -55,18 +59,20 @@ function WireRow({ id, label, quiet, hint, children, below }: { id: string; labe
   );
 }
 
-function Block({ title, hint, left, right, children }: { title: string; hint?: string; left: string; right: string; children: ReactNode }) {
+function Block({ title, hint, left, right, columns = true, children }: { title: string; hint?: string; left: string; right: string; columns?: boolean; children: ReactNode }) {
   return (
     <section aria-labelledby={`${idFor(title)}-title`} className="flex flex-col gap-4">
       <h3 id={`${idFor(title)}-title`} className="body-lead font-medium text-[var(--color-text-primary)]">
-        {title}
+        <span id={`${idFor(title)}-name`}>{title}</span>
         {hint && <InfoHint label={`About ${title}`} className="ml-4">{hint}</InfoHint>}
       </h3>
-      <div aria-hidden className={`hidden gap-12 pt-4 text-[var(--color-text-tertiary)] body-small sm:grid ${COLUMNS}`}>
-        <span>{left}</span>
-        <span />
-        <span>{right}</span>
-      </div>
+      {columns && (
+        <div aria-hidden className={`hidden gap-12 pt-4 text-[var(--color-text-tertiary)] body-small sm:grid ${COLUMNS}`}>
+          <span>{left}</span>
+          <span />
+          <span>{right}</span>
+        </div>
+      )}
       <ul className="flex flex-col">{children}</ul>
     </section>
   );
@@ -85,17 +91,29 @@ function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; 
   const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? row.unsetOptionId ?? "");
   const allSet = rows.every((row) => valueOf(row) !== (row.unsetOptionId ?? ""));
   const chosen = new Set(rows.map(valueOf));
-  const unfed = allSet ? decision.components.filter((line) => !chosen.has(line.component.id)) : [];
+  const unfed = allSet && rows.length > 0 ? decision.components.filter((line) => !chosen.has(line.component.id)) : [];
+  // One component on the old blueprint can be picked by several rows; its warning shows once, on the first.
+  const warned = new Set<string>();
+  const warnRows = new Set<string>();
+  for (const row of rows) {
+    const line = decision.components.find((candidate) => candidate.component.id === valueOf(row));
+    if (line && needsMassDistance(line) && !warned.has(line.component.id)) {
+      warned.add(line.component.id);
+      warnRows.add(row.id);
+    }
+  }
   return (
-    <Block title={title} hint={DELIVERY_HINT} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
+    <Block title={title} hint={DELIVERY_HINT} left={FROM_NOMA} right={ISOMETRIC_COMPONENT} columns={rows.length > 0}>
+      {rows.length === 0 && (
+        <li className={QUIET}>Add a vehicle on the <Link href={VEHICLES_HREF} className="underline underline-offset-2">Vehicles page</Link> and its type appears here.</li>
+      )}
       {rows.map((row) => {
         const id = idFor(row.id);
         const value = valueOf(row);
         const unset = value === (row.unsetOptionId ?? "");
-        const line = decision.components.find((candidate) => candidate.component.id === value);
         return (
           <WireRow key={row.id} id={id} label={formatVehicleType(row.vehicleType)} quiet={unset} hint={unset ? NO_COMPONENT_HINT : undefined}
-            below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
+            below={warnRows.has(row.id) ? <WarningLine /> : undefined}>
             <FormSelect
               id={id}
               value={value}
@@ -120,9 +138,10 @@ function ClashBlock({ title, decision, answers, showMissing, onAnswers }: { titl
   const losers = line ? decision.components.filter((candidate) => candidate !== line) : [];
   return (
     <Block title={title} hint={decisionSituation(decision)} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
-      <WireRow id={id} label={shortSource(decision.id.replace("clash:", ""))} below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
+      <WireRow id={id} below={line && needsMassDistance(line) ? <WarningLine /> : undefined}>
         <FormSelect
           id={id}
+          aria-labelledby={`${idFor(title)}-name`}
           value={answers[decision.id] ?? ""}
           onChange={(event) => onAnswers({ [decision.id]: event.target.value || undefined })}
           placeholder={PICK_COMPONENT}
@@ -143,26 +162,36 @@ function picksFrom(sources: string[], decisions: SetupDecision[], answers: Answe
   return Object.fromEntries(sources.map((source) => [source, decisions.find((decision) => answers[decision.id] === source)?.id ?? (answered ? NONE : undefined)]));
 }
 
-/** Sources that share the same components: each source picks one component, a component takes one source. */
-function SourceBlock({ title, sources, decisions, answers, showMissing, onAnswers }: { title: string; sources: string[]; decisions: SetupDecision[]; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
-  const [picks, setPicks] = useState<Picks>(() => picksFrom(sources, decisions, answers));
-  const complete = sources.every((source) => picks[source]);
-  const unfed = complete ? decisions.filter((decision) => !sources.some((source) => picks[source] === decision.id)) : [];
+/** Sources that share the same components: each source picks one component, a component takes one source. A source another component already owns is shown as taken, never offered. */
+function SourceBlock({ title, plan, sources, decisions, answers, showMissing, onAnswers }: { title: string; plan: RemovalTemplateSetupPlan; sources: string[]; decisions: SetupDecision[]; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+  const owners = ownedOutside(plan, answers, decisions);
+  const free = sources.filter((source) => !owners.has(source));
+  const [picks, setPicks] = useState<Picks>(() => picksFrom(free, decisions, answers));
+  const complete = free.every((source) => picks[source]);
+  const unfed = complete ? decisions.filter((decision) => !free.some((source) => picks[source] === decision.id)) : [];
   const hint = `noma keeps ${joinWords(sources.map((source) => sourceLabel(source).toLowerCase()))} separately. Each fills at most one component, and a component without one takes a manual entry.`;
 
   const pick = (source: string, value: string) => {
     const next: Picks = { ...picks, [source]: value || undefined };
     // A component takes one source, so picking it here frees it from the other.
-    for (const other of sources) if (other !== source && value && value !== NONE && next[other] === value) next[other] = undefined;
+    for (const other of free) if (other !== source && value && value !== NONE && next[other] === value) next[other] = undefined;
     setPicks(next);
-    const done = sources.every((candidate) => next[candidate]);
-    onAnswers(Object.fromEntries(decisions.map((decision) => [decision.id, sources.find((candidate) => next[candidate] === decision.id) ?? (done ? "entry" : undefined)])));
+    const done = free.every((candidate) => next[candidate]);
+    onAnswers(Object.fromEntries(decisions.map((decision) => [decision.id, free.find((candidate) => next[candidate] === decision.id) ?? (done ? "entry" : undefined)])));
   };
 
   return (
     <Block title={title} hint={hint} left={FROM_NOMA} right={ISOMETRIC_COMPONENT}>
       {sources.map((source) => {
         const id = idFor(`source-${source}`);
+        const owner = owners.get(source);
+        if (owner) {
+          return (
+            <WireRow key={source} id={id} label={shortSource(source)} quiet>
+              <span id={id} className={QUIET}>{`${owner} fills it.`}</span>
+            </WireRow>
+          );
+        }
         return (
           <WireRow key={source} id={id} label={shortSource(source)}>
             <FormSelect
@@ -204,11 +233,11 @@ function AddedBlock({ decisions, answers, showMissing, onAnswers }: { decisions:
   );
 }
 
-function GroupBlock({ group, answers, showMissing, onAnswers }: { group: CheckGroup; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
+function GroupBlock({ plan, group, answers, showMissing, onAnswers }: { plan: RemovalTemplateSetupPlan; group: CheckGroup; answers: Answers; showMissing: boolean; onAnswers: (next: AnswerChange) => void }) {
   switch (group.kind) {
     case "vehicles": return <VehicleBlock title={group.title} decision={group.decision} answers={answers} onAnswers={onAnswers} />;
     case "clash": return <ClashBlock title={group.title} decision={group.decision} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
-    case "sources": return <SourceBlock title={group.title} sources={group.sources} decisions={group.decisions} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
+    case "sources": return <SourceBlock title={group.title} plan={plan} sources={group.sources} decisions={group.decisions} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
     case "added": return <AddedBlock decisions={group.decisions} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />;
   }
 }
@@ -225,7 +254,7 @@ export function CheckStep({ data, template, answers, showMissing, onAnswers, fac
   const entries = entryCount(plan, answers, {});
   return (
     <div className="flex flex-col gap-24">
-      {checkGroups(plan).map((group) => <GroupBlock key={group.key} group={group} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />)}
+      {checkGroups(plan).map((group) => <GroupBlock key={group.key} plan={plan} group={group} answers={answers} showMissing={showMissing} onAnswers={onAnswers} />)}
       <LedgerBeforeAfter
         labels={["Removal template now", "After"]}
         before={data.currentTemplateName ?? MISSING_VALUE.notSet}

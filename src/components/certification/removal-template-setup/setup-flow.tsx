@@ -18,13 +18,12 @@ import { facilityCertificationSettingsHref } from "@/lib/certification/links";
 import { getStaleVersionConflict } from "@/lib/stale-version";
 import {
   type Answers,
-  decisionQuestion,
   notOfferedReason,
   openDecisions,
   startState,
-  toDecideLabel,
   type SetupStepKey,
 } from "@/lib/certification/removal-template-setup-copy";
+import { unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
 import { SETUP_GUTTER_CLASS } from "./layout";
 import { CheckStep } from "./check-step";
 import { TemplateStep, type SetupData } from "./setup-steps";
@@ -156,7 +155,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
         )}
         {showMissing && step === 0 && !allBlocked && <Notice tone="error">Pick a template to continue.</Notice>}
         {showMissing && step === 1 && open.length > 0 && (
-          <Notice tone="error">{`${toDecideLabel(open.length)}: ${open.map((decision) => decisionQuestion(decision)).join(" ")}`}</Notice>
+          <Notice tone="error">{template && unansweredNotice(template.plan, answers)}</Notice>
         )}
         <ServerError
           message={error?.message}

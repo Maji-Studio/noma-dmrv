@@ -5,10 +5,11 @@
  * production runs"), and components added since the last setup. Pure, so the
  * step and its tests share it.
  */
-import { optionSource, sourceLabel } from "./removal-template-setup-copy";
+import { openDecisions, optionSource, sourceLabel, type Answers } from "./removal-template-setup-copy";
 import { DELIVERY_TRANSPORT_SOURCE } from "./removal-template-setup-vehicles";
 import { TRANSPORT_BLUEPRINT_KEY } from "@/lib/isometric/emission-line-constants";
-import type { RemovalTemplateSetupPlan, SetupComponent, SetupDecision } from "./removal-template-setup-plan";
+import { sourcesTakenElsewhere, type RemovalTemplateSetupPlan, type SetupComponent, type SetupDecision } from "./removal-template-setup-plan";
+import { NO_COMPONENT_LABEL } from "./removal-template-setup-vehicles";
 
 export type CheckGroup =
   | { kind: "vehicles"; key: string; title: string; decision: SetupDecision }
@@ -56,4 +57,47 @@ export const MASS_DISTANCE_WARNING = "This component needs Mass-distance in Isom
 /** Joined "A, B and C". */
 export function joinWords(words: readonly string[]): string {
   return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/**
+ * Sources a block cannot offer because a component outside it already owns
+ * them (a default, a decided line, another block's pick), with that
+ * component's name. The block's own answers do not count, so reassigning
+ * inside the block keeps working.
+ */
+export function ownedOutside(plan: RemovalTemplateSetupPlan, answers: Answers, block: readonly SetupDecision[]): Map<string, string> {
+  const blockIds = new Set(block.map((decision) => decision.id));
+  const rest = Object.fromEntries(Object.entries(answers).filter(([id]) => !blockIds.has(id)));
+  const taken = sourcesTakenElsewhere(plan, rest, {}, block[0].id);
+  const owners = new Map<string, string>();
+  const note = (line: SetupComponent, source: string | undefined) => {
+    if (source && taken.has(source as never) && !owners.has(source)) owners.set(source, line.component.displayName);
+  };
+  for (const line of plan.decided) note(line, line.contract?.automaticSource);
+  for (const line of plan.defaults) note(line, line.proposal.assignments[line.component.id]?.automaticSource);
+  for (const decision of plan.decisions) {
+    if (blockIds.has(decision.id) || decision.kind === "vehicles") continue;
+    const chosen = decision.options.find((option) => option.id === rest[decision.id]);
+    for (const line of decision.components) note(line, chosen?.assignments[line.component.id]?.automaticSource);
+  }
+  for (const source of taken) if (!owners.has(source)) owners.set(source, "Another component");
+  return owners;
+}
+
+/** The notice under Set template, worded from the rows on screen: their labels, not the old per-component questions. */
+export function unansweredNotice(plan: RemovalTemplateSetupPlan, answers: Answers): string {
+  const open = new Set(openDecisions(plan, answers).map((decision) => decision.id));
+  const lines: string[] = [];
+  for (const group of checkGroups(plan)) {
+    if (group.kind === "clash" && open.has(group.decision.id)) lines.push(`Pick a component for ${group.title}.`);
+    if (group.kind === "sources" && group.decisions.some((decision) => open.has(decision.id))) {
+      const owned = ownedOutside(plan, answers, group.decisions);
+      lines.push(`Pick a component or ${NO_COMPONENT_LABEL} for ${joinWords(group.sources.filter((source) => !owned.has(source)).map(shortSource))}.`);
+    }
+    if (group.kind === "added") {
+      const names = group.decisions.filter((decision) => open.has(decision.id)).map((decision) => decision.components[0].component.displayName);
+      if (names.length > 0) lines.push(`Pick what fills ${joinWords(names)}.`);
+    }
+  }
+  return lines.join(" ");
 }
