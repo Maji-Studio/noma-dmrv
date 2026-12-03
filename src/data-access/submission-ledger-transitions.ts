@@ -13,6 +13,7 @@ import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
 import type { OrgContext } from "@/lib/auth/server";
 import { SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { SafeError } from "@/lib/errors";
+import { DELIVERY_TRANSPORT_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { pluralize } from "@/lib/copy-utils";
 import { requireOrgScope } from "./utils";
 import { nextVersion } from "./row-version";
@@ -20,7 +21,6 @@ import { withCertificationStatusActivity, type CertificationActivityOrigin } fro
 import { rejectDraftSubmission } from "./submission-rejection";
 import type { Tx } from "./certification";
 
-const DELIVERY_CLAIM_CHANGED = "The deliveries counted for transport have changed. Refresh the Removal review.";
 
 export async function markSubmissionSubmitted(
   ctx: OrgContext,
@@ -93,7 +93,7 @@ export async function markSubmissionSubmitted(
           eq(deliveries.transportReservedBySubmissionId, id),
           or(isNull(deliveries.transportClaimedByRemovalId), eq(deliveries.transportClaimedByRemovalId, removalId)),
         )!, { transportClaimedByRemovalId: removalId, transportReservedBySubmissionId: null });
-        if (claimed !== deliveryIds.length) throw new DomainError("conflict", DELIVERY_CLAIM_CHANGED);
+        if (claimed !== deliveryIds.length) throw new DomainError("conflict", DELIVERY_TRANSPORT_CHANGED);
       }
       const stamped = await tx.update(emissionEntries).set({
         sentByRemovalId: args.productionEmissionsClaim.removalId, sendReservedBySubmissionId: null,

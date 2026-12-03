@@ -729,7 +729,7 @@ A later reporting destination needs a separate product decision.
 
 When one delivery contains several batches, the Emissions tab previews each
 batch's delivered wet share. The first Removal to send the trip claims the
-whole load, including the other batches' shares. This is an accepted limit for #1724 pending Kenji's confirmation.
+whole load, including the other batches' shares. Kenji accepted this for #1724 on 2026-12-03 (answer page q10): the tab keeps the batch share, as long as nothing is undercounted.
 A delivery with no application never enters a Removal. The batch preview uses
 [`src/data-access/batch-emission-automatic-figures.ts:loadBatchesEmissionAutomaticFacts`](../src/data-access/batch-emission-automatic-figures.ts).
 The Removal uses [`src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs`](../src/data-access/biochar-delivery-transport.ts).

@@ -7,7 +7,7 @@ import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
-import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
+import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
@@ -216,7 +216,7 @@ export async function reserveProductionEmissionsClaims(
     const changed = deliveryRows.filter(row => countedDeliveryIds.has(row.id) !== availableIds.has(row.id));
     if (checkedRows.length !== expectedIds.size || availableIds.size !== countedDeliveryIds.size || changed.length) {
       const detail = changed.length ? ` Check ${deliveryCodes(changed)}.` : "";
-      throw new DomainError("conflict", `The deliveries counted for transport have changed. Refresh the Removal review.${detail}`);
+      throw new DomainError("conflict", `${DELIVERY_TRANSPORT_CHANGED}${detail}`);
     }
     const disputed = available.filter(delivery => {
       const owner = delivery.transportReservedBySubmissionId;

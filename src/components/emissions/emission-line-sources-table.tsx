@@ -121,7 +121,7 @@ function AmountText({ text, figureNote }: { text: string; figureNote?: string | 
   return (
     <span className="flex flex-col items-end md:flex-row md:flex-wrap md:justify-end">
       <span className="order-1">{figure}</span>
-      {co2e && <span className="order-3 hidden md:inline">{CO2E_SEPARATOR}</span>}
+      {co2e && <span className="order-3 hidden whitespace-pre md:inline">{CO2E_SEPARATOR}</span>}
       <span className="body-caption order-2 text-[var(--color-text-tertiary)] md:order-4 md:basis-full">{figureNote}</span>
       {co2e && <span className="order-3">{co2e}</span>}
     </span>
