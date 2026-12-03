@@ -7,7 +7,7 @@ import { START_FILL } from "@/components/ui/chart-tokens";
 import { buildBatchSankey } from "@/lib/chain-of-custody/sankey";
 import { buildCo2eBalance } from "./co2e-balance-model";
 import { buildChartModel } from "./co2e-chart-model";
-import { Co2eWaterfallChart } from "./co2e-waterfall-chart";
+import { Co2eWaterfallChart, chartFits, valueLines } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
 import { makeLine } from "./emission-line-test-fixtures";
 
@@ -110,4 +110,56 @@ it("draws chart hatches and step colors from the shared waterfall tokens", () =>
   const bar = row.querySelector<HTMLElement>("[style*='width']");
   expect(bar?.style.background).toBe(chartTokens.STEP_FILL);
   expect(bar?.style.border).toContain(chartTokens.STEP_STROKE);
+});
+
+it("dims the other steps' bars but keeps their figures and gap labels at full ink", () => {
+  const power = makeLine({
+    componentId: "power", displayName: "Power",
+    total: { magnitude: "20", unit: "kWh" },
+    co2eFactor: { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 },
+  });
+  const unconvertible = makeLine({ componentId: "ch4", displayName: "Methane", total: { magnitude: "1", unit: "kg" }, co2eFactor: null });
+  const model = buildChartModel(buildCo2eBalance([power, unconvertible], { tonnes: 4, gap: null }), { perGroup: false, breakAxis: false });
+  const { container } = render(
+    <Co2eWaterfallChart model={model} width={800} plotHeight={200} descending activeKey="net" pinnedKey={null}
+      onHover={onSelect} onSelect={onSelect} ariaLabel="CO₂e chart" />,
+  );
+  const dimmed = [...container.querySelectorAll("svg [opacity]")].filter((node) => node.getAttribute("opacity") !== "1");
+  expect(dimmed.length).toBeGreaterThan(0);
+  for (const node of dimmed) expect(node.querySelector("text")).toBeNull();
+  for (const label of ["−10 kg", "Not in preview"]) {
+    const text = [...container.querySelectorAll("svg text")].find((node) => node.textContent === label);
+    expect(text).toBeDefined();
+    expect(text?.closest("[opacity]")?.getAttribute("opacity") ?? "1").toBe("1");
+  }
+});
+
+const FIT_COLUMNS = 13;
+const FIT_WIDTH_STEP = 1;
+const PARTIAL_PREFIX = "at least ";
+
+function powerLine(index: number, partial: boolean) {
+  return makeLine({
+    componentId: `line-${index}`,
+    displayName: `Power ${index}`,
+    label: `Power ${index}`,
+    groupKey: "pyrolysis",
+    total: { magnitude: "10", unit: "kWh" },
+    automaticFigure: { magnitude: "10", unit: "kWh" },
+    records: partial ? { source: "productionRuns", count: 2, figure: { magnitude: "10", unit: "kWh" }, hasMissingReadings: true } : null,
+    co2eFactor: { magnitude: "0.1", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.1 },
+  });
+}
+
+it("keeps a chart of 13 columns with one partial step at the width it fits with that step's plain label", () => {
+  const lines = Array.from({ length: FIT_COLUMNS - 2 }, (_, index) => powerLine(index, index === 0));
+  const partial = buildChartModel(buildCo2eBalance(lines, { tonnes: 4, gap: null }), { perGroup: false, breakAxis: true });
+  const partialColumn = partial.columns.find((column) => column.incomplete);
+  expect(partialColumn?.value).toMatch(/^at least /);
+  expect(valueLines(partialColumn!, 0)).toEqual([PARTIAL_PREFIX.trim(), partialColumn!.value.slice(PARTIAL_PREFIX.length)]);
+  // Same chart with the step's label as the plain figure the other steps show.
+  const plain = { columns: partial.columns.map((column) => (column.incomplete ? { ...column, value: partialColumn!.value.slice(PARTIAL_PREFIX.length) } : column)) };
+  let width = FIT_WIDTH_STEP;
+  while (!chartFits(plain, width)) width += FIT_WIDTH_STEP;
+  expect(chartFits(partial, width)).toBe(true);
 });

@@ -1,14 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
-import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "./emission-co2e-preview";
+import { co2ePreviewKg, hasValuesToReview, lineCo2eKg, sumBatchCo2ePreview } from "./emission-co2e-preview";
 
 const factor: Co2eFactor = { magnitude: "0.5", unit: "kgCO2e / kWh", inputKind: "energy", inputUnit: "kWh", kgPerInputUnit: 0.5 };
 const automaticFigure = { magnitude: "3", unit: "kWh" };
-const entry = { kind: "value" as const, counts: true, total: { magnitude: "0.002", unit: "MWh" } };
-const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const };
+const entry = { kind: "value" as const, counts: true, canConfirm: true, total: { magnitude: "0.002", unit: "MWh" } };
+const noSources = { automaticFigure: null, records: null, entries: [], state: "empty" as const, entryPolicy: "additive" as const };
 const electricity = {
   ...noSources, componentId: "electricity", total: { magnitude: "5", unit: "kWh" }, co2eFactor: factor, automaticFigure, entries: [entry],
 };
+
+describe("hasValuesToReview", () => {
+  it("requires a line under review with a non-counting value entry", () => {
+    const pending = { ...entry, counts: false };
+    expect(hasValuesToReview({ state: "needsReview", entries: [pending] })).toBe(true);
+    expect(hasValuesToReview({ state: "filled", entries: [pending] })).toBe(false);
+    expect(hasValuesToReview({ state: "needsReview", entries: [entry, { kind: "zero", counts: false }] })).toBe(false);
+  });
+});
 
 describe("lineCo2eKg", () => {
   it("previews the line total and can convert each source figure on its own", () => {
@@ -24,16 +33,16 @@ describe("lineCo2eKg", () => {
       ...noSources, componentId: "diesel", total: null, automaticFigure: records, records: { count: 1 }, state: "needsReview" as const,
       co2eFactor: { magnitude: "2", unit: "kgCO2e / L", inputKind: "volume" as const, inputUnit: "L", kgPerInputUnit: 2 },
       entries: [
-        { kind: "value" as const, counts: true, total: { magnitude: "0.1", unit: "m^3" } },
-        { kind: "value" as const, counts: true, total: { magnitude: "50", unit: "L" } },
-        { kind: "value" as const, counts: false, total: { magnitude: "10", unit: "kg" } },
+        { ...entry, total: { magnitude: "0.1", unit: "m^3" } },
+        { ...entry, total: { magnitude: "50", unit: "L" } },
+        { ...entry, counts: false, canConfirm: false, total: { magnitude: "10", unit: "kg" } },
       ],
     };
 
     expect(lineCo2eKg(line)).toBe(500);
     expect(sumBatchCo2ePreview([line])).toMatchObject({ kg: 500, previewedLines: 1, missing: [] });
-    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: { magnitude: "10", unit: "kg" } }] })).toBeNull();
-    expect(lineCo2eKg({ ...line, entries: [...line.entries, { kind: "value", counts: true, total: null }] })).toBeNull();
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { ...entry, total: { magnitude: "10", unit: "kg" } }] })).toBeNull();
+    expect(lineCo2eKg({ ...line, entries: [...line.entries, { ...entry, total: null }] })).toBeNull();
   });
 });
 

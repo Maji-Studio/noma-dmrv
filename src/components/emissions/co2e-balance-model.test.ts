@@ -148,6 +148,72 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(balance)).toMatch(/One component has no preview and 1 component has records without a reading, so the net can only be lower\.$/);
   });
 
+  it("names a manual entry awaiting confirmation, not a missing reading, when every reading is present", () => {
+    const awaiting = makeLine({ ...power, state: "needsReview", entries: [makeEntry({ counts: false })] });
+    const balance = buildCo2eBalance([awaiting], { tonnes: 4, gap: null });
+    expect(balance).toMatchObject({ incompleteCount: 1, missingReadingCount: 0, awaitingConfirmationCount: 1 });
+    const sentence = balanceSentence(balance);
+    expect(sentence).toMatch(/One component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
+    expect(sentence).not.toContain("without a reading");
+    expect(stepNote(balance.groups[0].lines[0])).toBe("A manual entry awaits confirmation, so this is a partial amount.");
+  });
+
+  it("names each reason only when it applies and both when a line has both", () => {
+    const figure = { magnitude: "20", unit: "kWh" };
+    const both = makeLine({
+      ...power, total: figure, automaticFigure: figure, state: "needsReview", entries: [makeEntry({ counts: false })],
+      records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true },
+    });
+    const balance = buildCo2eBalance([both], { tonnes: 4, gap: null });
+    expect(balanceSentence(balance)).toMatch(/One component has records without a reading and 1 component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
+    expect(stepNote(balance.groups[0])).toBe("Some records have no reading and a manual entry awaits confirmation, so this is a partial amount.");
+  });
+
+  it("names the re-entry needed for an incompatible manual entry alongside a valid automatic reading", () => {
+    const figure = { magnitude: "200", unit: "kWh" };
+    const invalid = makeLine({
+      ...power, state: "needsReview", automaticFigure: figure,
+      records: { source: "productionRuns", count: 1, figure },
+      entries: [makeEntry({ counts: false, canConfirm: false, total: { magnitude: "5", unit: "L" } })],
+    });
+    const stored = { tonnes: 4, gap: null };
+    const balance = buildCo2eBalance([invalid], stored);
+    const [group] = balance.groups;
+    expect(balance).toMatchObject({ emissionsKg: 100, incompleteCount: 1, needsReentryCount: 1, awaitingConfirmationCount: 0, missingReadingCount: 0 });
+    expect(group).toMatchObject({ incomplete: true, needsReentry: true, awaitingConfirmation: false });
+    expect(group.lines[0]).toMatchObject({ incomplete: true, needsReentry: true, awaitingConfirmation: false });
+    expect(stepNote(group.lines[0])).toBe("A manual entry must be entered again, so this is a partial amount.");
+    expect(balanceSentence(balance)).toMatch(/One component has a manual entry that must be entered again, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([invalid, makeLine({ ...invalid, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have manual entries that must be entered again, so the net can only be lower\.$/);
+  });
+
+  it("keeps the preview partial when a manual entry can no longer count", () => {
+    const stopped = makeLine({
+      ...power, state: "needsReview", entryPolicy: "none",
+      entries: [makeEntry({ counts: false, canConfirm: false })],
+    });
+    const stored = { tonnes: 4, gap: null };
+    const balance = buildCo2eBalance([stopped], stored);
+    expect(balance).toMatchObject({ emissionsKg: 100, netIsUpperBound: true, incompleteCount: 1, stoppedEntryCount: 1, needsReentryCount: 0 });
+    expect(stepNote(balance.groups[0].lines[0])).toBe("A manual entry no longer counts, so this is a partial amount.");
+    expect(balanceSentence(balance)).toMatch(/One component has a manual entry that no longer counts, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([stopped, makeLine({ ...stopped, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have manual entries that no longer count, so the net can only be lower\.$/);
+  });
+
+  it("names unresolved automatic sources separately from other gaps in a partial preview", () => {
+    const unresolved = makeLine({ ...empty, hasUnresolvedAutomaticSource: true });
+    const stored = { tonnes: 4, gap: null };
+    const mixed = buildCo2eBalance([diesel, direct, unresolved], stored);
+    expect(balanceSentence(mixed)).toMatch(/One component has no preview and 1 component's automatic source needs review, so the net can only be lower\.$/);
+
+    const two = buildCo2eBalance([diesel, unresolved, makeLine({ ...unresolved, componentId: "second" })], stored);
+    expect(balanceSentence(two)).toMatch(/2 components have automatic sources that need review, so the net can only be lower\.$/);
+  });
+
   it("keeps registry-calculated sequestration out of the balance even when a comment makes it visible", () => {
     const sequestration = makeLine({
       componentId: "sequestration", state: "filled",
@@ -201,7 +267,13 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(buildCo2eBalance([missingReading, incompatibleReading, direct], stored)))
       .toBe("One component has records without a reading and 2 components cannot be converted.");
     const awaiting = makeLine({ ...empty, state: "needsReview", entries: [makeEntry({ counts: false })] });
-    expect(balanceSentence(buildCo2eBalance([awaiting], stored))).toBe("One component has no preview.");
+    const manualOnly = buildCo2eBalance([awaiting], stored);
+    expect(balanceSentence(manualOnly)).toBe("One component has a manual entry awaiting confirmation.");
+    expect(manualOnly.groups[0].notInPreview[0]).toMatchObject({ awaitingConfirmation: true, kg: null });
+    expect(notInPreviewReason(awaiting)).toBe("A manual entry awaits confirmation.");
+    // With another previewed line the headline names the reason once, in place of "no preview".
+    expect(balanceSentence(buildCo2eBalance([power, awaiting], { tonnes: 4, gap: null })))
+      .toMatch(/\.\ One component has a manual entry awaiting confirmation, so the net can only be lower\.$/);
   });
 
   it("has no net without a stored figure or without activity", () => {
@@ -313,6 +385,30 @@ describe("buildChartModel", () => {
     expect(model.columns.map((column) => [column.key, column.kind])).toEqual([["stored", "start"], ["diesel", "step"], ["ch4", "gap"], ["net", "end"]]);
     expect(model.columns.at(-1)?.value).toBe("≤ 3.73 t");
     expect(model.columns.find((column) => column.key === "ch4")?.value).toBe("Not in preview");
+  });
+
+  it("says at least on a step with records without a reading, in its label and accessible value", () => {
+    const figure = { magnitude: "200", unit: "kWh" };
+    const partialPower = makeLine({ ...power, automaticFigure: figure, records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true } });
+    const balance = buildCo2eBalance([diesel, partialPower], { tonnes: 4, gap: null });
+    const columns = buildChartModel(balance, { perGroup: false, breakAxis: false }).columns;
+    expect(columns.find((column) => column.key === "diesel")?.value).toBe("−270 kg");
+    expect(columns.find((column) => column.key === "power")?.value).toBe("at least 100 kg");
+  });
+
+  it("rounds a partial step's label down, never up", () => {
+    // 0.399 kWh at 0.5 kg per kWh is 0.1995 kg: the nearest tenth is 0.2, the floor is 0.1.
+    const figure = { magnitude: "0.399", unit: "kWh" };
+    const floor = makeLine({ ...power, total: figure, automaticFigure: figure, records: { source: "productionRuns", count: 2, figure, hasMissingReadings: true } });
+    const model = buildChartModel(buildCo2eBalance([floor], { tonnes: 4, gap: null }), { perGroup: false, breakAxis: false });
+    expect(model.columns.find((column) => column.key === "power")?.value).toBe("at least 0.1 kg");
+  });
+
+  it("uses the same words, not a trailing plus, for a group with a component left out", () => {
+    const leftOut = makeLine({ ...direct, componentId: "leftout", groupKey: "pyrolysis", groupName: "Pyrolysis" } as never);
+    const together = buildChartModel(buildCo2eBalance([diesel, leftOut], { tonnes: 4, gap: null }), { perGroup: true, breakAxis: false });
+    expect(together.columns.find((column) => column.key === "group:pyrolysis")?.value).toBe("at least 270 kg");
+    expect(together.columns.find((column) => column.key === "group:pyrolysis")?.value).not.toContain("+");
   });
 
   it("uses the same wording for a group without a preview", () => {

@@ -12,6 +12,11 @@ import { formatCo2eFactor } from "@/components/emissions/emission-line-display";
 import { useRemovalTemplateFactors } from "@/hooks/use-removal-template-setup";
 import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 
+const NOT_USED_COPY = {
+  severalInputs: "Not used in the preview: several inputs",
+  unusable: "Not used in the preview",
+};
+
 const NO_FACTOR_COPY = {
   noSingleFixedFactor: "No single fixed factor",
   unreadableFactor: "Factor could not be read",
@@ -45,6 +50,7 @@ export function RemovalTemplateFactors({ facilityId }: { facilityId: string }) {
                 <span className="body-small">{component.name}</span>
                 <span className={component.factor ? "body-small tabular-nums sm:text-right" : "body-small text-[var(--color-text-tertiary)] sm:text-right"}>
                   {component.factor ? formatCo2eFactor(component.factor) : NO_FACTOR_COPY[component.reason]}
+                  {component.notUsedInPreview && <span className="block text-[var(--color-text-tertiary)]">{NOT_USED_COPY[component.notUsedInPreview]}</span>}
                 </span>
               </dd>
             ))}

@@ -236,7 +236,7 @@ describe("Removal delivery transport", () => {
         await reserve(first);
         expect(await deliveryVersion()).toBe(reservedVersion);
         await expect(reserve(rival)).rejects.toMatchObject({
-          code: "conflict", message: `Another Removal is claiming this delivery. Refresh the review before submitting. Check ${trip.code}.`,
+          code: "conflict", message: `Another Removal is claiming delivery ${trip.code}. Refresh the Removal review before submitting.`,
         });
         await expect(finalizeTransport(rival)).rejects.toMatchObject({ code: "conflict" });
         const [rolledBack] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, rival.id));

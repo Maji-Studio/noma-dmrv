@@ -1,14 +1,16 @@
 import { factorEmissionKg, type Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
+import type { deriveEmissionEntryFacts } from "./emission-entry-facts";
 import type { BatchEmissionLine, EmissionFigure, EmissionLineEntryFact, EmissionLineRecords } from "./emission-lines";
 
 interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">> {
   co2eFactor: Co2eFactor | null;
 }
 
-interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state"> {
-  entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts" | "total">[];
+interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
+  entries: readonly Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total">[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
+  hasUnresolvedAutomaticSource?: boolean;
 }
 
 /** Convert a records, entry, or total figure at the line's fixed factor. */
@@ -18,6 +20,7 @@ export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure |
 
 /** When the activity has no single total, every counting source must convert. */
 export function lineCo2eKg(line: BatchPreviewLine): number | null {
+  if (line.hasUnresolvedAutomaticSource) return null;
   if (line.state === "confirmedZero") return 0;
   if (line.total) return co2ePreviewKg(line, line.total);
 
@@ -35,8 +38,29 @@ export function lineCo2eKg(line: BatchPreviewLine): number | null {
   return Number.isFinite(kg) ? kg : null;
 }
 
-function hasValuesToReview(line: BatchPreviewLine): boolean {
+export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts">[] }): boolean {
   return line.state === "needsReview" && line.entries.some((entry) => entry.kind === "value" && !entry.counts);
+}
+
+export interface Co2eFloorReasons {
+  missingReading: boolean;
+  awaitingConfirmation: boolean;
+  needsReentry: boolean;
+  stoppedEntry: boolean;
+}
+
+/** Reasons a line's known amount is only a floor. */
+export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
+  const outstanding = line.state === "needsReview"
+    ? line.entries.filter((entry) => entry.kind === "value" && !entry.counts)
+    : [];
+  const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
+  return {
+    missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
+    awaitingConfirmation: outstanding.some((entry) => entry.canConfirm),
+    needsReentry: hasNonConfirmableEntry && line.entryPolicy !== "none",
+    stoppedEntry: hasNonConfirmableEntry && line.entryPolicy === "none",
+  };
 }
 
 /** Current lines with source activity or a confirmed zero belong in coverage. */
@@ -44,7 +68,7 @@ export function countsInBatchCo2ePreview(line: BatchPreviewLine): boolean {
   return !line.removedFromTemplate && line.records?.calculatedBy !== "isometric" && (
     line.state === "confirmedZero" || line.total !== null || line.automaticFigure !== null
     || line.records?.hasMissingReadings || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0
-    || hasValuesToReview(line)
+    || line.hasUnresolvedAutomaticSource || hasValuesToReview(line)
   );
 }
 
@@ -59,7 +83,7 @@ export function sumBatchCo2ePreview(lines: readonly BatchPreviewLine[]) {
     if (preview !== null) {
       kg += preview;
       previewedLines++;
-      if (line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count) || hasValuesToReview(line)) {
+      if (Object.values(co2eFloorReasons(line)).some(Boolean)) {
         incomplete.push(line.componentId);
       }
     } else {

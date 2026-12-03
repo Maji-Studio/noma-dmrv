@@ -33,6 +33,7 @@ import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, LIT_FILL, LIT_INK, START_FIL
 import { TOUCH_TARGET_PX } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { axisFraction, levelAfter, tickLabel, type Co2eChartModel, type Co2eColumn, type IconKind } from "./co2e-chart-model";
+import { isKeyboardClick } from "./co2e-parts";
 
 const AXIS_W = 56;
 const MAX_COL_W = 48;
@@ -89,8 +90,11 @@ function splitInTwo(text: string): [string, string] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-/** The label lines above a column at this pitch: a gap label wraps onto two lines when one would reach its neighbours. */
+const PARTIAL_PREFIX = "at least ";
+
+/** The label lines above a column at this pitch: a partial step always puts "at least" above its figure; a gap label wraps onto two lines when one would reach its neighbours. */
 export function valueLines(column: Pick<Co2eColumn, "kind" | "value">, pitch: number): string[] {
+  if (column.kind === "step" && column.value.startsWith(PARTIAL_PREFIX)) return [PARTIAL_PREFIX.trim(), column.value.slice(PARTIAL_PREFIX.length)];
   if (column.kind !== "gap" || textPx(column.value, VALUE_SIZE_GAP) + LABEL_SIDE_GAP <= pitch) return [column.value];
   const [first, second] = splitInTwo(column.value);
   return second ? [first, second] : [first];
@@ -176,7 +180,8 @@ interface Co2eWaterfallChartProps {
   activeKey: string | null;
   pinnedKey: string | null;
   onHover: (key: string | null) => void;
-  onSelect: (key: string) => void;
+  /** `viaKeyboard` is true when Enter or Space activated the column (a click event with no pointer detail). */
+  onSelect: (key: string, viaKeyboard: boolean) => void;
   ariaLabel: string;
 }
 
@@ -238,8 +243,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           const tall = isTall(column);
           if (column.kind === "gap") {
             return (
-              <g key={column.key} opacity={dim ? DIM_OPACITY : 1}>
-                <rect x={colX(index)} y={top} width={colW} height={GAP_MARK_H} fill={`url(#${gapId})`} stroke={STEP_STROKE} strokeWidth={1} strokeDasharray={GAP_DASH} />
+              <g key={column.key}>
+                {/* Only the mark dims: the label keeps its text colour so the comparison stays readable. */}
+                <rect x={colX(index)} y={top} width={colW} height={GAP_MARK_H} fill={`url(#${gapId})`} stroke={STEP_STROKE} strokeWidth={1} strokeDasharray={GAP_DASH} opacity={dim ? DIM_OPACITY : 1} />
                 <text x={centerX(index)} y={top - VALUE_LIFT} textAnchor="middle" className="text-[11px]" fill="var(--color-text-tertiary)">
                   {valueLines(column, pitch).map((line, lineIndex, all) => (
                     <tspan key={line} x={centerX(index)} dy={lineIndex === 0 ? -(all.length - 1) * GAP_LABEL_LINE_H : GAP_LABEL_LINE_H}>{line}</tspan>
@@ -252,9 +258,11 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           const fill = column.kind === "step" ? STEP_FILL : column.kind === "end" ? LIT_FILL : START_FILL;
           const stroke = column.kind === "step" ? STEP_STROKE : column.kind === "end" ? LIT_FILL : START_STROKE;
           return (
-            <g key={column.key} opacity={dim ? DIM_OPACITY : 1}>
-              <rect x={colX(index)} y={top} width={colW} height={h} fill={fill} stroke={isActive && column.kind !== "end" ? "var(--clr-dark-purple-100)" : stroke} strokeWidth={STROKE_WIDTH} />
-              {broken && tall && h > BREAK_FROM_BOTTOM + BREAK_H ? <BreakMark x={colX(index)} width={colW} y={base - BREAK_FROM_BOTTOM} /> : null}
+            <g key={column.key}>
+              <g opacity={dim ? DIM_OPACITY : 1}>
+                <rect x={colX(index)} y={top} width={colW} height={h} fill={fill} stroke={isActive && column.kind !== "end" ? "var(--clr-dark-purple-100)" : stroke} strokeWidth={STROKE_WIDTH} />
+                {broken && tall && h > BREAK_FROM_BOTTOM + BREAK_H ? <BreakMark x={colX(index)} width={colW} y={base - BREAK_FROM_BOTTOM} /> : null}
+              </g>
               <text
                 x={centerX(index)}
                 y={top - VALUE_LIFT}
@@ -262,7 +270,9 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
                 className={cn("font-light tabular-nums", tall ? "text-[16px]" : "text-[12px]")}
                 fill={column.kind === "end" ? LIT_INK : column.kind === "step" ? "var(--color-text-secondary)" : "var(--color-text-primary)"}
               >
-                {column.value}
+                {valueLines(column, pitch).map((line, lineIndex, all) => (
+                  <tspan key={line} x={centerX(index)} dy={lineIndex === 0 ? -(all.length - 1) * GAP_LABEL_LINE_H : GAP_LABEL_LINE_H}>{line}</tspan>
+                ))}
               </text>
             </g>
           );
@@ -319,7 +329,7 @@ export function Co2eWaterfallChart({ model, width, plotHeight, descending, activ
           onPointerLeave={() => onHover(null)}
           onFocus={() => onHover(column.key)}
           onBlur={() => onHover(null)}
-          onClick={() => onSelect(column.key)}
+          onClick={(event) => onSelect(column.key, isKeyboardClick(event))}
         />
       ))}
     </div>
