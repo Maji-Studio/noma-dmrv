@@ -340,6 +340,22 @@ describe("buildRemovalSubmissionBuild", () => {
     })).rejects.toThrow("Removal submission blocked:\nFeedstock FS-2 has no usable transport leg.");
   });
 
+  it("refuses to rebuild a sent trip after its component is replaced", async () => {
+    const owner = { automaticSource: "delivery-transport", scope: "operating", origin: "reviewed", entryPolicy: "additive" } as const;
+    const ctx = { facilityId: "facility", entityReadinessGaps: [], submissionLineageBlockers: [],
+      lineages: [{ delivery: { id: "delivery", code: "DL-12" } }],
+      transportLegs: { biochar: [{ id: "delivery", countedComponentId: "original", vehicleType: "truck" }] },
+    } as unknown as RemovalSubmissionContext;
+    const changed = structuredClone(production) as IsometricGhgEntryTemplate;
+    changed.groups.find(group => group.key === "biochar-transport")!.components[0].id = "replacement";
+    await expect(buildRemovalSubmissionBuild({ orgCtx: TEST_ORG_CONTEXT, removalId: "R1", ctx,
+      prepared: { lineSources: { original: owner, replacement: owner }, removalTemplate: changed,
+        blueprintsByKey: new Map(), externalProjectId: "project", hasDurabilityComponents: false },
+    })).rejects.toMatchObject({ blockers: [expect.objectContaining({
+      fact: expect.stringContaining("Delivery DL-12 was sent"), fixTarget: "certificationTemplates",
+    })] });
+  });
+
   it("refuses missing delivery proof even without transport inputs", async () => {
     const lineages = [{ application: { id: "app-1", code: "AP-1" }, delivery: {
       id: "delivery-1", code: "D-0012", customerLocationId: "location-1", proofOfDeliveryCount: 0,

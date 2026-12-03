@@ -57,5 +57,12 @@ it.each(["remap", "retype"])("rebuilds an unsplit send after a %s using the subm
     '["truck"]': { magnitude: "480", count: 1 }, '["trike"]': { magnitude: "0", count: 0 },
   });
   expect(deliveryComponentTrips(sources, rebuilt)).toEqual(snapshot);
+  const replacement = { replacement: sources.original, other: sources.other };
+  const lineages = [{ delivery: { id: DELIVERY_ID, code: "DL-1", proofOfDeliveryCount: 1, customerLocationId: "site" }, application: {} }] as unknown as Parameters<typeof buildSubmissionLineageBlockers>[0];
+  expect(buildSubmissionLineageBlockers(lineages, [], {}, ["biochar"], undefined, {
+    sources: replacement, legs: rebuilt, facilityId: "f",
+  })).toContainEqual(expect.objectContaining({ kind: "deliveryVehicle", fixTarget: "certificationTemplates", record: {
+    id: DELIVERY_ID, code: "DL-1", href: "/settings/removal-templates?facility=f",
+  } }));
   expect(buildSubmissionLineageBlockers([], [], {}, ["biochar"], undefined, { sources, legs: rebuilt, facilityId: "f" })).toEqual([]);
 });

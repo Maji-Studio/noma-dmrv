@@ -68,7 +68,7 @@ export function resolveRemovalTemplate(
   const emissionLines = !facts.observation ? null : Object.values(resolvedLines).flat();
   return {
     emissionLines, emissionLinesByBatchId, undecidedLineIds,
-    removalTemplate: facts.template, lineSources: facts.observation?.lineSources ?? {}, templateBlockers,
+    removalTemplate: facts.template, lineSources: withTemplateOrder(facts.template, sources ?? {}), templateBlockers,
     blueprintsForTemplate: facts.blueprintsForTemplate, unresolvedBlueprintKeys: facts.unresolvedBlueprintKeys,
     fixedInputValues: fixedInputValues(definition, facts.observation?.enrichment),
     unbindableTemplateInputs: contributions ? findUnbindableTemplateInputs(facts.template, { lineSources: facts.observation?.lineSources, entriesCanSubmit: true, enrichmentComplete: facts.enrichmentProblems.length === 0 }) : facts.unbindableTemplateInputs, requiredTransportCategories: facts.requiredTransportCategories,

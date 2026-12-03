@@ -243,3 +243,19 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
   expect(a.automaticFigures["delivery-transport"]).toBeNull();
   expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
 });
+
+it("leaves a remapped manual component empty for R2 when only R1 sent a trip on it", async () => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
+    id: "delivery", vehicleType: "truck", distanceKm: 10,
+    countedComponentId: "A", transportClaimedByRemovalId: "R1",
+  }] as never);
+  const sourcesByBatch = { a: { A: { scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleMappingEntry: true } } } as const;
+  const figures = async (removalId?: string) =>
+    (await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId, sourcesByBatch })).a.deliveryComponentFigures;
+  expect(await figures()).toMatchObject({ A: { count: 1 } });
+  expect(await figures("R1")).toMatchObject({ A: { count: 1 } });
+  expect(await figures("R2")).toEqual({});
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: "R2" });
+  expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+  expect(a.automaticRecordCounts?.["delivery-transport"]).toBe(0);
+});

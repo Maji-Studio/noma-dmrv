@@ -8,7 +8,7 @@
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
 import type { RemovalTemplateSetupPlan, SetupDecision, SetupOption } from "./removal-template-setup-plan";
-import { vehicleAssignments, sourcesTakenElsewhere } from "./removal-template-setup-plan";
+import { resolvedDecisionOption, vehicleAssignments, sourcesTakenElsewhere } from "./removal-template-setup-plan";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "./removal-template-blockers";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
 
@@ -138,7 +138,7 @@ export function optionDescription(decision: SetupDecision, option: SetupOption):
 export type Answers = Record<string, string>;
 
 export function openDecisions(plan: RemovalTemplateSetupPlan, answers: Answers): SetupDecision[] {
-  return plan.decisions.filter((decision) => decision.kind !== "vehicles" && !decision.options.some((option) => option.id === answers[decision.id]));
+  return plan.decisions.filter((decision) => decision.kind !== "vehicles" && !resolvedDecisionOption(plan, decision, answers, {}));
 }
 
 export function toDecideLabel(count: number): string {
@@ -161,7 +161,7 @@ export function entryCount(plan: RemovalTemplateSetupPlan, answers: Answers, ove
   const assignments: Record<string, EntryLike | undefined> = Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract]));
   for (const decision of plan.decisions) {
     Object.assign(assignments, decision.kind === "vehicles" ? vehicleAssignments(decision, answers)
-      : decision.options.find((option) => option.id === answers[decision.id])?.assignments);
+      : resolvedDecisionOption(plan, decision, answers, overrides)?.assignments);
   }
   for (const line of plan.defaults) {
     Object.assign(assignments, line.options.find((option) => option.id === (overrides[line.component.id] ?? line.proposal.id))?.assignments);

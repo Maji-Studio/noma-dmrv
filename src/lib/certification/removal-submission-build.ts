@@ -1,6 +1,8 @@
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
+import { displacedTripBlockers } from "./certify-lineage-blockers";
+import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
 import { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
 export { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
 import type { SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -673,6 +675,8 @@ export async function buildRemovalSubmissionBuild(args: {
   assertSubmissionLineageResolved(ctx.submissionLineageBlockers);
   assertEntityReadinessGapsResolved(ctx.entityReadinessGaps);
   assertSequestrationTemplateBindings(removalTemplate);
+  const currentSources = withTemplateOrder(removalTemplate, args.prepared.lineSources ?? {});
+  assertSubmissionLineageResolved(displacedTripBlockers(ctx.lineages, currentSources, ctx.transportLegs.biochar, ctx.facilityId));
 
   const compiledBiocharApplicationIntents =
     await compileBiocharApplicationIntents({
@@ -745,7 +749,7 @@ export async function buildRemovalSubmissionBuild(args: {
     );
   }
 
-  const agg = { ...transportAgg, deliveryComponentFigures: deliveryComponentFigures(args.prepared.lineSources ?? {}, ctx.transportLegs.biochar) };
+  const agg = { ...transportAgg, deliveryComponentFigures: deliveryComponentFigures(currentSources, ctx.transportLegs.biochar) };
   const latestApplicationTime = resolveLatestApplicationTime(ctx.lineages);
   assertReportingWindowNotInverted({
     facilityTimezone: ctx.facilityTimezone,
@@ -837,7 +841,7 @@ export async function buildRemovalSubmissionBuild(args: {
     : [];
 
   const carriedEntriesForHash = normalizeCarriedEntriesForHash(ctx.removalEntryContext?.contributions.carriedEntries) ?? [];
-  const countedTrips = deliveryComponentTrips(args.prepared.lineSources ?? {}, ctx.transportLegs.biochar);
+  const countedTrips = deliveryComponentTrips(currentSources, ctx.transportLegs.biochar);
   const semanticPayload = {
     ...(countsDeliveryTransport && countedTrips.length ? { deliveryComponentTrips: countedTrips } : {}),
     removalId,

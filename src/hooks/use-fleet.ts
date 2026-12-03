@@ -33,6 +33,7 @@ import type {
 import type { ActionResult } from "@/types/actions";
 import type { EntityOption } from "@/components/forms/entity-select/types";
 import { formatVehicleType } from "@/schemas/vehicles";
+import { creditBatchKeys } from "./credit-batch-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { chainOfCustodyKeys } from "./use-chain-of-custody";
 import { deliveryKeys } from "./use-deliveries";
@@ -66,6 +67,7 @@ const DEPENDENT_KEYS: Record<FleetKind, readonly QueryKey[]> = {
     transportLegKeys.all,
     chainOfCustodyKeys.all,
     certificationKeys.all,
+    creditBatchKeys.all,
   ],
   driver: [deliveryKeys.all],
   operator: [productionRunKeys.all, productionIncidentKeys.all, productionSampleKeys.all],

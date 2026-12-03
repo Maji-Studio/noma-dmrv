@@ -186,6 +186,7 @@ export function batchHealthFixLinkFor(
         href: `/deliveries?${query(creditBatchId ? { creditBatch: creditBatchId } : undefined)}`,
       };
     case "deliveries":
+      if (affectedCount === 1 && locationHref) return { label: `Edit ${check.affectedRecords![0].code}`, href: locationHref };
       return {
         label: "Review deliveries",
         href: `/deliveries?${query(

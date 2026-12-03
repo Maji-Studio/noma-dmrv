@@ -1,3 +1,4 @@
+import { deliveryTripCountsForRemoval } from "@/lib/certification/delivery-vehicle-types";
 import { componentTransportMagnitude, deliveryComponentLegs } from "@/lib/certification/delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
@@ -39,12 +40,9 @@ export async function loadBatchesEmissionAutomaticFacts(
     const lineage = rollups[id]?.lineageFacts;
     if (!lineage) throw new SafeError("Credit batch accounting could not be loaded");
     const deliveries = emissionDeliveryShares(lineage.runForwards);
-    const missing = deliveries.find((delivery) => delivery.exactWetMassKg == null);
-    if (missing && options.requireDeliveryMass)
-      throw new SafeError(`Delivery ${missing.code} has no load mass. Add it before submitting.`);
     const emissionRuns = [...lineage.runs, ...(contributors[id]?.failedContributors ?? [])
       .map(run => ({ id: run.runId, feedstocks: run.feedstockIds.map(feedstockId => ({ id: feedstockId, ownsTransport: owners.get(feedstockId) === run.runId })) }))];
-    return { id, lineage, deliveries, missing, emissionRuns };
+    return { id, lineage, deliveries, emissionRuns };
   });
   const runIds = unique(batches.flatMap(({ emissionRuns }) => emissionRuns.map((run) => run.id)));
   const feedstockIds = unique(batches.flatMap(({ emissionRuns }) =>
@@ -63,15 +61,24 @@ export async function loadBatchesEmissionAutomaticFacts(
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
   const exact = await getEmissionAutomaticMasses(ctx, runIds, feedstock.map((leg) => leg.id), executor);
-  return Object.fromEntries(batches.map(({ id, lineage, deliveries, missing, emissionRuns }) => {
+  return Object.fromEntries(batches.map(({ id, lineage, deliveries, emissionRuns }) => {
     const memberRuns = new Set(lineage.runs.map((run) => run.id));
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
     const memberDeliveries = new Map(deliveries.map(delivery => [delivery.id, delivery.exactWetMassKg == null ? null : Number(delivery.exactWetMassKg)]));
     const batchRuns = runs.filter((run) => memberRuns.has(run.id));
+    const batchLegs = biochar.filter(leg => memberDeliveries.has(leg.id));
+    const removalId = options.removalId;
+    const countedLegs = removalId === undefined ? batchLegs : batchLegs.filter(leg =>
+      deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId));
+    if (options.requireDeliveryMass) {
+      const incomplete = countedLegs.find(leg => memberDeliveries.get(leg.id) == null);
+      if (incomplete) throw new SafeError(`Delivery ${deliveryById.get(incomplete.id)!.code} has no load mass. Add it before submitting.`);
+    }
     const legs = {
       feedstockTransportOwnedElsewhere: linkedFeedstockIdsOwnedElsewhere(emissionRuns).length > 0,
       feedstock: feedstock.filter((leg) => memberFeedstocks.has(leg.entityId)),
-      biochar: biochar.filter((leg) => memberDeliveries.has(leg.id)).map(leg => ({ ...leg, loadMassKg: memberDeliveries.get(leg.id) ?? null })),
+      biocharTransportOwnedElsewhere: batchLegs.length > 0 && countedLegs.length === 0,
+      biochar: countedLegs.map(leg => ({ ...leg, loadMassKg: memberDeliveries.get(leg.id) ?? null })),
       sample: [],
     };
     // A delivery can contain several batches. Retain each batch's exact load share.
@@ -87,8 +94,6 @@ export async function loadBatchesEmissionAutomaticFacts(
     if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
       automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
     }
-    // Unknown load mass makes the whole delivery figure unknown, never a partial sum.
-    if (missing) automatic.automaticFigures["delivery-transport"] = null;
     const sources = options.sourcesByBatch?.[id];
     const deliveryComponentFigures = sources && Object.fromEntries([...deliveryComponentLegs(sources, legs.biochar)].map(([key, selected]) => {
       const magnitude = componentTransportMagnitude(selected, masses.legs);
@@ -104,7 +109,7 @@ export async function loadBatchesEmissionAutomaticFacts(
         "run-electricity": count, "run-genset-diesel": count, "run-startup-diesel": count,
         "feedstock-dry-mass": count, "biochar-dry-mass": memberDeliveries.size, "safety-margin": applicationCount,
         "feedstock-transport": legs.feedstock.length, "sample-transport": legs.sample.length,
-        "delivery-transport": memberDeliveries.size,
+        "delivery-transport": countedLegs.length,
         sequestration: applicationCount,
       },
     }];

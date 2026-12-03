@@ -40,7 +40,7 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
   figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" })));
   for (const category of ["feedstock", "biochar"] as const) {
     const categoryLegs = legs[category];
-    const ownedElsewhereZero = category === "feedstock" && categoryLegs.length === 0 && legs.feedstockTransportOwnedElsewhere === true;
+    const ownedElsewhereZero = categoryLegs.length === 0 && (category === "feedstock" ? legs.feedstockTransportOwnedElsewhere : legs.biocharTransportOwnedElsewhere) === true;
     const valid = ownedElsewhereZero || transportMassDistanceAvailable(categoryLegs, category === "biochar");
     if (!valid) {
       figures[sourceForCategory(category)] = null;

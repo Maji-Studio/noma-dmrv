@@ -18,7 +18,7 @@ export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
   scope: readonly { deliveryId: string; loadMassKg: number | null }[] | { deliveryIds: readonly string[]; removalId: string | null },
   executor: Executor = db,
-): Promise<(TransportLegWithEvidence & { countedComponentId?: string })[]> {
+): Promise<(TransportLegWithEvidence & { countedComponentId?: string; transportClaimedByRemovalId?: string })[]> {
   requireOrgScope(ctx);
   const massByDelivery = new Map<string, number | null>();
   const removal = "deliveryIds" in scope ? scope : null;
@@ -67,6 +67,7 @@ export async function loadBiocharDeliveryTransportLegs(
     });
     const sent = delivery.transportClaimedByRemovalId && sentTrips.get(delivery.id);
     return {
+      ...(delivery.transportClaimedByRemovalId && { transportClaimedByRemovalId: delivery.transportClaimedByRemovalId }),
       ...(sent && { countedComponentId: sent.componentId }),
       originGpsLatitude: derived.originGpsLatitude,
       originGpsLongitude: derived.originGpsLongitude,

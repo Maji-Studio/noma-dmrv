@@ -159,6 +159,11 @@ describe("aggregateTransportMassDistance", () => {
     },
   );
 
+  it("allows mixed vehicle types on derived delivery legs", () => {
+    expect(transportVehicleAdvisories(["truck", "trike"].map(vehicleType =>
+      leg(vehicleType, { vehicleType, entityType: "biochar", isDerived: true })), "Biochar")).toEqual([]);
+  });
+
   it("names only legs missing a vehicle type, with route and ID labels", () => {
     expect(transportVehicleAdvisories([
       leg("01", { vehicleType: null, originName: "Farm A", destinationName: "Plant Gate" }),

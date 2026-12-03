@@ -150,7 +150,7 @@ export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Rec
       Object.assign(assignments, vehicleAssignments(decision, answers));
       continue;
     }
-    const option = decision.options.find((candidate) => candidate.id === answers[decision.id]);
+    const option = resolvedDecisionOption(plan, decision, answers, overrides);
     if (!option) throw new SafeError("Answer every component decision before applying setup.");
     Object.assign(assignments, option.assignments);
   }
@@ -177,17 +177,29 @@ export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Rec
   return assignments;
 }
 
-/** Includes decided sources and current defaults; unanswered decisions take nothing. */
+export function resolvedDecisionOption(plan: RemovalTemplateSetupPlan, decision: SetupDecision, answers: Record<string, string>, overrides: Record<string, string>) {
+  if (decision.kind !== "source" || Object.hasOwn(answers, decision.id)) {
+    return decision.options.find(option => option.id === answers[decision.id]);
+  }
+  const taken = sourcesTakenElsewhere(plan, answers, overrides, decision.id);
+  if (decision.options.every(option => option.id === "entry" || taken.has(option.id as AutomaticSourceId))) {
+    return decision.options.find(option => option.id === "entry");
+  }
+}
+
+/** An unresolved clash already owns its source regardless of which component wins. */
 export function sourcesTakenElsewhere(plan: RemovalTemplateSetupPlan, answers: Record<string, string>, overrides: Record<string, string>, componentOrDecisionId: string): Set<AutomaticSourceId> {
   const assignments: Record<string, SetupAssignment | undefined> = Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract]));
   for (const decision of plan.decisions) {
     Object.assign(assignments, decision.kind === "vehicles" ? vehicleAssignments(decision, answers)
-      : decision.options.find((option) => option.id === answers[decision.id])?.assignments);
+      : decision.options.find(option => option.id === answers[decision.id])?.assignments);
   }
   for (const line of plan.defaults) {
     Object.assign(assignments, line.options.find((option) => option.id === (overrides[line.component.id] ?? line.proposal.id))?.assignments);
   }
   const excluded = new Set(plan.decisions.find((decision) => decision.id === componentOrDecisionId)?.components.map((line) => line.component.id) ?? [componentOrDecisionId]);
-  return new Set(Object.entries(assignments).flatMap(([componentId, assignment]) =>
-    !excluded.has(componentId) && assignment?.automaticSource ? [assignment.automaticSource] : []));
+  const reserved = plan.decisions.flatMap(decision => decision.kind === "clash" && decision.id !== componentOrDecisionId && !answers[decision.id]
+    ? Object.values(decision.options[0].assignments).flatMap(assignment => assignment.automaticSource ?? []) : []);
+  return new Set([...reserved, ...Object.entries(assignments).flatMap(([componentId, assignment]) =>
+    !excluded.has(componentId) && assignment?.automaticSource ? [assignment.automaticSource] : [])]);
 }

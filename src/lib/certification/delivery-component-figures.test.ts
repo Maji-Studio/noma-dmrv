@@ -1,3 +1,4 @@
+import { batchHealthFixLinkFor } from "./batch-health-links";
 import { storedEntryCount } from "./removal-template-setup-copy";
 import { deriveBatchEmissionLines } from "./emission-lines";
 import { buildCreateDatapointRequest } from "@/lib/isometric/transformers/datapoint";
@@ -68,6 +69,10 @@ it("links missing vehicles to the delivery and unmapped types to facility settin
   const blocked = (mapping: typeof sources | { one: LineContract }) => buildSubmissionLineageBlockers(lineages, [], {}, [], undefined, { sources: mapping, legs, facilityId: "facility" })
     .filter(blocker => blocker.kind === "deliveryVehicle");
   expect(blocked(sources).map(b => b.record.code)).toEqual(["DL-2", "DL-3"]);
+  for (const blocker of blocked(sources)) {
+    const link = batchHealthFixLinkFor({ key: "transport", fixTarget: blocker.fixTarget, affectedRecords: [{ ...blocker.record, missing: [blocker.detail] }] }, "facility");
+    expect(link.href).toBe(blocker.record.href);
+  }
   expect(blocked(sources)[0].record.href).toContain("mode=edit");
   expect(blocked({ one: owner }).map(b => b.record.code)).toEqual(["DL-2"]);
   expect(blocked(sources)[1]).toMatchObject({ fact: expect.stringContaining("Van"), record: { href: "/settings/removal-templates?facility=facility" } });

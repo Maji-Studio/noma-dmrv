@@ -141,16 +141,15 @@ export function transportVehicleAdvisories(
 ): string[] {
   if (legs.length === 0) return [];
   const advisories: string[] = [];
-  const recordedTypes = new Set(legs.flatMap((leg) => leg.vehicleType == null ? [] : [leg.vehicleType]));
+  const vehicleLegs = legs.filter(leg => !(leg.isDerived && leg.entityType === "biochar"));
+  const recordedTypes = new Set(vehicleLegs.flatMap((leg) => leg.vehicleType == null ? [] : [leg.vehicleType]));
   if (recordedTypes.size > 1) {
     advisories.push(
       `${categoryLabel} transport uses more than one vehicle type. ${TRANSPORT_FACTOR_REVIEW}`,
     );
   }
   // Split delivery templates identify missing vehicles through delivery readiness blockers.
-  const missingVehicleTypeLegs = legs.filter((leg) =>
-    leg.vehicleType == null && !(leg.isDerived && leg.entityType === "biochar"),
-  );
+  const missingVehicleTypeLegs = vehicleLegs.filter(leg => leg.vehicleType == null);
   if (missingVehicleTypeLegs.length > 0) {
     advisories.push(
       `${categoryLabel} transport has ${formatCount(missingVehicleTypeLegs.length, "leg")} without a vehicle type (${missingVehicleTypeLegs.map(transportLegLabel).join(", ")}). Record the vehicle type on each leg when it is known.`,

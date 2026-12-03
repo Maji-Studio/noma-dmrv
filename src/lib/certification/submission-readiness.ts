@@ -157,6 +157,6 @@ export interface SubmissionLineageBlocker {
   instruction: string;
   fact: string;
   detail: string;
-  fixTarget: "feedstocks" | "deliveryEvidence" | "deliveryDistances" | "orders" | "deliveries";
+  fixTarget: "feedstocks" | "deliveryEvidence" | "deliveryDistances" | "orders" | "deliveries" | "certificationTemplates";
   record: { id: string; code: string; href?: string };
 }

@@ -44,7 +44,7 @@ export function postDelivery(f: ApiDeliveryWriteFixture, body: unknown = deliver
   return collection.POST(request("POST", `/deliveries${query}`, credential, body, key ? { "idempotency-key": key } : {}));
 }
 export function patchDelivery(f: ApiDeliveryWriteFixture, id: string, body: unknown, etag?: string, key: string | null = null, query = "", credential = f.writeKey) {
-  return detail.PATCH(request("PATCH", `/deliveries/${id}${query}`, credential, body && typeof body === "object" && !Array.isArray(body) ? { vehicleId: f.vehicle.id, ...body } : body, { ...(etag ? { "if-match": etag } : {}), ...(key ? { "idempotency-key": key } : {}) }), readParams(id));
+  return detail.PATCH(request("PATCH", `/deliveries/${id}${query}`, credential, body, { ...(etag ? { "if-match": etag } : {}), ...(key ? { "idempotency-key": key } : {}) }), readParams(id));
 }
 export async function readDelivery(f: ApiDeliveryWriteFixture, id: string) {
   const response = await detail.GET(readRequest(`/deliveries/${id}`, f.readKey), readParams(id));

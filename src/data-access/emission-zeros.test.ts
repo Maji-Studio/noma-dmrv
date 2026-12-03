@@ -63,6 +63,20 @@ it("records a zero with the pinned binding and trimmed note, capturing the persi
     observationId: "observation", occurredOn: "2026-01-01", inputShape: shape, lineRule: "additive", note: "no emissions" }));
   expect(mocks.activity).toHaveBeenCalledWith(ctx, expect.anything(), "created", null, expect.objectContaining({ id: "zero", values: [] }));
 });
+it("records a zero for a remapped delivery line when the batch trip belongs to another Removal", async () => {
+  const line = { ...observation.lineSources.line, vehicleMappingEntry: true };
+  const component = { id: "line", displayName: "Delivery transport", blueprintKey: "mass_distance_based_ci_emissions",
+    inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] };
+  const current = { ...observation, definition: { groups: [{ id: "transport", key: "biochar-transport", components: [component] }] },
+    lineSources: { line }, enrichment: { line: { mass_distance: { unit: "km * tonne" } } } };
+  mocks.batch.mockResolvedValue({ batch: { id: creditBatchId, startDate: "2026-01-01" }, observation: current });
+  mocks.automatic.mockImplementation(async (_ctx, _ids, options) => ({ [creditBatchId]: {
+    automaticFigures: {}, deliveryComponentFigures: options.removalId === removalId ? {} : { line: { count: 1, magnitude: "2.002" } },
+  } }));
+  await expect(recordEmissionZeros(ctx, input)).resolves.toEqual({ entryIds: ["zero"] });
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ componentId: "line", confirmedForRemovalId: removalId }));
+});
+
 it("scopes the carry read to the entries on the member batches", async () => {
   mocks.facts.mockResolvedValue({ entries: [{ id: "held", componentId: "line", kind: "value", counts: true, creditBatchId, occurredOn: "2026-01-02", values: [], evidenceDocumentIds: [] }] });
   await expect(recordEmissionZeros(ctx, input)).rejects.toThrow("Only empty components");

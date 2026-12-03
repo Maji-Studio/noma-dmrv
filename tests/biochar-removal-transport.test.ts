@@ -229,8 +229,10 @@ describe("Removal delivery transport", () => {
       const attempt = await draftTransport(scope.removalId, 1, scope.deliveryIds, snapshot);
       await reserveTransport(attempt, scope.deliveryIds, scope.deliveryIds);
       const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
+      const [delivery] = await db.select({ code: deliveries.code }).from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+      const [removal] = await db.select({ code: certifierRemovals.code }).from(certifierRemovals).where(eq(certifierRemovals.id, fixture.removalId));
       await expect(updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version))
-        .rejects.toMatchObject({ code: "certification_locked" });
+        .rejects.toMatchObject({ code: "certification_locked", message: `Delivery ${delivery.code} using this vehicle is in Removal ${removal.code}, so its type cannot change. Add a new vehicle for the other type.` });
       await finalizeTransport(attempt);
       // Model a changed fleet independently of the write guard tested above.
       if (change === "retype") await db.update(vehicles).set({ vehicleType: "van" }).where(eq(vehicles.id, vehicle.id));

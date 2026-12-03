@@ -445,8 +445,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           allowEdit
           placeholder="Select vehicle..."
           required
-          // Not in the certify registry: the schema always carries a vehicle, so there is no readiness gap to derive.
-          certifyRequired
+          certifyRequired={isDeliveryCertifyField("vehicleId")}
           certifyStatus={certStatus("vehicleId")}
           disabled={isSubmitting}
           allowCreate

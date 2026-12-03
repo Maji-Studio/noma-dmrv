@@ -4,6 +4,8 @@ import sandbox from "../../../tests/fixtures/isometric/sandbox-template-2026-10-
 import { normalizeTemplateDefinition, resolveLineSources, validateLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
 import { SafeError } from "@/lib/errors";
 import { assignmentsFromPlan, setupPlan, sourcesTakenElsewhere, templateFitsFacility } from "./removal-template-setup-plan";
+import { entryCount, openDecisions } from "./removal-template-setup-copy";
+import { ownedOutside } from "./removal-template-setup-check-groups";
 import { reviewLineSources } from "./removal-template-review-sources";
 import { protocolDefaultFixture } from "./removal-template-setup-test-fixtures";
 
@@ -179,6 +181,37 @@ describe("sources shared by independent decisions", () => {
     const assignments = assignmentsFromPlan(plan, { [first.id]: "run-genset-diesel", [second.id]: otherSource }, {});
     expect(assignments[first.id].automaticSource).toBe("run-genset-diesel");
     expect(assignments[second.id].automaticSource).toBe(otherSource === "entry" ? undefined : otherSource);
+  });
+
+  function namedDieselPlan(secondName: string) {
+    const candidate = protocolDefaultFixture();
+    const group = candidate.groups.find(group => group.key === "pyrolysis")!;
+    const fuel = group.components.find(component => component.blueprint_key === "fuel_usage_by_volume")!;
+    candidate.groups = [{ ...group, components: ["Generator diesel usage", secondName, "Other fuel"].map((display_name, index) =>
+      ({ ...fuel, id: `fuel-${index}`, display_name })) }];
+    return planFor(candidate);
+  }
+
+  it("applies the generic third fuel component as manual when both defaults own its sources", () => {
+    const plan = namedDieselPlan("Startup diesel usage");
+    expect(openDecisions(plan, {})).toEqual([]);
+    expect(entryCount(plan, {}, {})).toBe(1);
+    expect(assignmentsFromPlan(plan, {}, {})).toMatchObject({
+      "fuel-0": { automaticSource: "run-genset-diesel" }, "fuel-1": { automaticSource: "run-startup-diesel" },
+      "fuel-2": { entryPolicy: "additive" },
+    });
+  });
+
+  it("reserves the generator source while the generic source is answered before its clash", () => {
+    const plan = namedDieselPlan("Generator diesel usage");
+    const generic = plan.decisions.find(decision => decision.kind === "source")!;
+    const clash = plan.decisions.find(decision => decision.kind === "clash")!;
+    expect([...ownedOutside(plan, {}, [generic]).keys()]).toEqual(["run-genset-diesel"]);
+    const answers = { [generic.id]: "run-startup-diesel" };
+    expect(openDecisions(plan, answers)).toEqual([clash]);
+    expect(assignmentsFromPlan(plan, { ...answers, [clash.id]: "fuel-1" }, {})).toMatchObject({
+      "fuel-1": { automaticSource: "run-genset-diesel" }, "fuel-2": { automaticSource: "run-startup-diesel" },
+    });
   });
 
   it("checks selections against already decided components", () => {

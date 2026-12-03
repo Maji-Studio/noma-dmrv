@@ -628,6 +628,7 @@ describe("isCertifyFormField", () => {
   });
 
   it("badges the delivery distance override and no chip-only descriptor", () => {
+    expect(isCertifyFormField("delivery", "vehicleId")).toBe(true);
     expect(isCertifyFormField("delivery", "distanceKmOverride")).toBe(true);
     expect(isCertifyFormField("delivery", "proofOfDelivery")).toBe(false);
   });
