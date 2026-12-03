@@ -170,7 +170,7 @@ describe("sources shared by independent decisions", () => {
     const answers = Object.fromEntries(plan.decisions.map((decision) => [decision.id, source]));
     const apply = () => assignmentsFromPlan(plan, answers, {});
     expect(apply).toThrow(SafeError);
-    expect(apply).toThrow(`${label} is selected more than once. Each source can fill only one component. Choose a different source or Neither, entry.`);
+    expect(apply).toThrow(`${label} is selected more than once. Each source can fill only one component. Choose a different source or Manual entry.`);
   });
 
   it.each(["run-startup-diesel", "entry"])("accepts %s for the other diesel component", (otherSource) => {

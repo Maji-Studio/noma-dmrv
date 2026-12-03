@@ -30,7 +30,7 @@ export const dieselSource: SetupDecision = {
   options: [
     option("run-genset-diesel", "run-genset-diesel", { fuel: operating("run-genset-diesel") }),
     option("run-startup-diesel", "run-startup-diesel", { fuel: operating("run-startup-diesel") }),
-    option("entry", "Neither, entry", { fuel: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { fuel: operating(undefined, "additive") }),
   ],
 };
 
@@ -66,7 +66,7 @@ export const vehicleDecision: SetupDecision = {
 export const addedComponent: SetupDecision = {
   id: "added", kind: "added", components: [component("added", "Staff transport")],
   options: [
-    option("entry", "Entry", { added: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { added: operating(undefined, "additive") }),
     option("run-electricity", "run-electricity", { added: operating("run-electricity") }),
   ],
 };
@@ -76,7 +76,7 @@ export const startupDefault: SetupDefault = {
   proposal: option("run-startup-diesel", "run-startup-diesel", { startup: operating("run-startup-diesel") }),
   options: [
     option("run-startup-diesel", "run-startup-diesel", { startup: operating("run-startup-diesel") }),
-    option("entry", "Entry", { startup: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { startup: operating(undefined, "additive") }),
   ],
 };
 

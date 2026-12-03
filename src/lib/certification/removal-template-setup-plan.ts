@@ -35,7 +35,7 @@ function componentOptions(line: SetupComponent): SetupOption[] {
     id: source, label: source,
     assignments: { [component.id]: { scope: "operating", automaticSource: source, entryPolicy: entryPolicy === "single" ? "none" : entryPolicy } },
   }));
-  options.push({ id: "entry", label: options.length ? "Neither, entry" : "Entry", assignments: { [component.id]: { scope: "operating", entryPolicy } } });
+  options.push({ id: "entry", label: "Manual entry", assignments: { [component.id]: { scope: "operating", entryPolicy } } });
   return options;
 }
 
@@ -167,7 +167,7 @@ export function assignmentsFromPlan(plan: RemovalTemplateSetupPlan, answers: Rec
     if (source === "delivery-transport" && deliveryDisjoint) continue;
     if (usedSources.has(source)) {
       const label = SOURCE_LABELS[source];
-      throw new SafeError(`${label ? `${label} is selected more than once. ` : ""}Each source can fill only one component. Choose a different source or Neither, entry.`);
+      throw new SafeError(`${label ? `${label} is selected more than once. ` : ""}Each source can fill only one component. Choose a different source or Manual entry.`);
     }
     usedSources.add(source);
   }
