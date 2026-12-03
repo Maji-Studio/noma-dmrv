@@ -352,7 +352,7 @@ describe("buildRemovalSubmissionBuild", () => {
       prepared: { lineSources: { original: owner, replacement: owner }, removalTemplate: changed,
         blueprintsByKey: new Map(), externalProjectId: "project", hasDurabilityComponents: false },
     })).rejects.toMatchObject({ blockers: [expect.objectContaining({
-      fact: expect.stringContaining("Delivery DL-12 was sent"), fixTarget: "certificationTemplates",
+      fact: expect.stringContaining("Delivery DL-12's trip was sent to Isometric"), fixTarget: "certificationTemplates",
     })] });
   });
 

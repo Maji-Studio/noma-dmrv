@@ -19,8 +19,9 @@ const TONNE_DISPLAY_INCREMENT_KG = KG_PER_TONNE / 10 ** CO2E_TONNES_MAX_FRACTION
 const PERCENT = 100;
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 const UNRESOLVED_SOURCE_REASON = "The component's automatic source needs review.";
+const UNMAPPED_TRIP_REASON = "A delivery's vehicle type has no component. Map it in the Removal template setup.";
 const NO_FLOOR_REASONS: Co2eFloorReasons = {
-  missingReading: false, awaitingConfirmation: false, needsReentry: false, stoppedEntry: false,
+  unmappedTrips: false, missingReading: false, awaitingConfirmation: false, needsReentry: false, stoppedEntry: false,
 };
 
 /** What the batch page knows about CO₂e stored: the figure, or why there is none. */
@@ -107,6 +108,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     const reasons = { ...floor, missingReading: incomplete && floor.missingReading };
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
+    group.unmappedTrips ||= reasons.unmappedTrips;
     group.missingReading ||= reasons.missingReading;
     group.awaitingConfirmation ||= reasons.awaitingConfirmation;
     group.needsReentry ||= reasons.needsReentry;
@@ -159,7 +161,8 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.needsReentry && "a manual entry must be entered again",
     step.stoppedEntry && "a manual entry no longer counts",
   ].filter(Boolean).join(" and ");
-  return reasons ? `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.` : null;
+  return [reasons && `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.`,
+    step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
 }
 
 type Co2eBound = "lower" | "upper";
@@ -306,7 +309,8 @@ function noPreviewSentence(balance: Co2eBalance): string {
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
 export function balanceSentence(balance: Co2eBalance): string | null {
   if (balance.countedLines === 0) return "No emissions recorded yet.";
-  if (!balance.hasPreview) return noPreviewSentence(balance);
+  const mappingReason = balance.groups.some(group => group.unmappedTrips) ? ` ${UNMAPPED_TRIP_REASON}` : "";
+  if (!balance.hasPreview) return noPreviewSentence(balance) + mappingReason;
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
   const { unresolvedSourceCount } = balance;
@@ -323,8 +327,8 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   pushManualEntryReasons(reasons, balance);
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
-  if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;
-  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
+  if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}${mappingReason}`;
+  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}${mappingReason}`;
 }
 
 /** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */
@@ -332,6 +336,7 @@ export function notInPreviewReason(line: EmissionLine): string | null {
   const { awaitingConfirmation, needsReentry, stoppedEntry } = co2eFloorReasons(line);
   return [
     gapReason(line),
+    line.records?.hasUnmappedTrips && UNMAPPED_TRIP_REASON,
     awaitingConfirmation && "A manual entry awaits confirmation.",
     needsReentry && "A manual entry must be entered again.",
     stoppedEntry && "A manual entry no longer counts.",

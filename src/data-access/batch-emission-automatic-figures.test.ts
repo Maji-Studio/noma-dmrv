@@ -275,12 +275,14 @@ it("excludes a delivery claimed elsewhere from both prospective Removal figures"
   expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
 });
 
-it("shows a gap for a van delivery when the components take trucks and trikes", async () => {
-  const vehicles = ["truck", "trike"];
+it.each([
+  { vehicleType: "van", vehicles: ["truck", "trike"], split: true },
+  { vehicleType: null, vehicles: ["all"], split: false },
+])("shows a gap for $vehicleType with owners $vehicles", async ({ vehicleType, vehicles, split }) => {
   const lineSources = Object.fromEntries(vehicles.map(id => [id, {
-    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", vehicleTypes: [id] as string[],
+    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", ...(split && { vehicleTypes: [id] }),
   } as const]));
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType: "van", distanceKm: 10 }] as never);
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType, distanceKm: 10 }] as never);
   const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: { a: lineSources } });
   expect(a.unmappedDeliveryCount).toBe(1);
   const makeLines = (facts: typeof a) => deriveBatchEmissionLines({ ...facts, lineSources, problems: [], enrichmentComplete: true, entries: [],
@@ -289,12 +291,14 @@ it("shows a gap for a van delivery when the components take trucks and trikes", 
         inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] },
   });
   const lines = makeLines(a);
-  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, hasMissingReadings: true })));
+  expect(lines.map(line => line.state)).toEqual(vehicles.map(() => "empty"));
+  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, hasUnmappedTrips: true })));
   expect(sumBatchCo2ePreview(lines.map(line => ({ ...line, entries: [], co2eFactor: null })))).toMatchObject({ missing: vehicles, previewedLines: 0 });
 
   const known = makeLines({ ...a, deliveryComponentFigures: {
-    ...a.deliveryComponentFigures, '["truck"]': { count: 1, magnitude: "4" },
+    ...a.deliveryComponentFigures, [split ? '["truck"]' : "all"]: { count: 1, magnitude: "4" },
   } });
-  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, hasMissingReadings: true });
-  expect(known[1].records?.figure).toBeNull();
+  expect(known[0].state).toBe("needsReview");
+  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, hasUnmappedTrips: true });
+  if (split) expect(known[1].records?.figure).toBeNull();
 });

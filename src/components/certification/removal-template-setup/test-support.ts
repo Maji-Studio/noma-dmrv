@@ -1,3 +1,4 @@
+import { VEHICLE_DECISION_ID, VEHICLE_UNSET_OPTION_ID, vehicleRowId } from "@/lib/certification/removal-template-setup-vehicles";
 import type { SetupAssignment, SetupComponent, SetupDecision, SetupDefault, SetupOption, RemovalTemplateSetupPlan } from "@/lib/certification/removal-template-setup-plan";
 import type { SetupData, SetupTemplate } from "./setup-steps";
 import { SEMANTIC_BINDING_CATALOG } from "@/lib/isometric/semantic-binding-catalog";
@@ -54,11 +55,11 @@ export const TRUCK_LEGS = deliveryComponent("truck-legs", "Biochar transport by 
 
 /** Two delivery components compete for the fleet's vehicle types; Trike is mapped, Truck and Van are not. */
 export const vehicleDecision: SetupDecision = {
-  id: "vehicles:delivery-transport", kind: "vehicles", components: [TRIKE_LEGS, TRUCK_LEGS],
+  id: VEHICLE_DECISION_ID, kind: "vehicles", components: [TRIKE_LEGS, TRUCK_LEGS],
   vehicleRows: [
-    { id: "vehicle:trike", vehicleType: "trike", currentComponentId: "trike-legs", unsetOptionId: "vehicle:unset" },
-    { id: "vehicle:truck", vehicleType: "truck", unsetOptionId: "vehicle:unset" },
-    { id: "vehicle:van", vehicleType: "van", unsetOptionId: "vehicle:unset" },
+    { id: vehicleRowId("trike"), vehicleType: "trike", currentComponentId: "trike-legs", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
+    { id: vehicleRowId("truck"), vehicleType: "truck", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
+    { id: vehicleRowId("van"), vehicleType: "van", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
   ],
   options: [
     option("trike-legs", "Biochar transport by trike", { "trike-legs": deliveryAssignment(["trike"]) }),

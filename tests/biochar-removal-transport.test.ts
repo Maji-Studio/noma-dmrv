@@ -1,3 +1,4 @@
+import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { deliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
 import { buildSubmissionLineageBlockers } from "@/lib/certification/certify-lineage-blockers";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
@@ -216,6 +217,19 @@ describe("Removal delivery transport", () => {
       } finally {
         await db.delete(transportLegs).where(eq(transportLegs.entityId, fixture.productId));
       }
+    }, "none");
+  });
+
+  it("holds a delivery without a vehicle on a single unfiltered owner", async () => {
+    await withLineageFixture(async fixture => {
+      await preparePureOutputProductFixture(db, fixture.productId);
+      await db.update(deliveries).set({ vehicleId: null }).where(eq(deliveries.id, fixture.deliveryId));
+      const sources = { owner: { scope: "operating", entryPolicy: "additive", origin: "reviewed", automaticSource: "delivery-transport" } } as const;
+      const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { sourcesByBatch: { [fixture.batchId]: sources } });
+      expect(facts[fixture.batchId]).toMatchObject({ unmappedDeliveryCount: 1, deliveryComponentFigures: { owner: { count: 0, magnitude: "0" } } });
+      const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: fixture.removalId });
+      expect(buildSubmissionLineageBlockers([], [], {}, [], undefined, { facilityId: fixture.facilityId, sources, legs }))
+        .toMatchObject([{ kind: "deliveryVehicle", fixTarget: "deliveries", record: { id: fixture.deliveryId } }]);
     }, "none");
   });
 

@@ -442,3 +442,22 @@ it.each(["stale", "rejected", "correction", "closed", "other-removal", "other-ba
   expect(resolveRemovalTemplate(batches, facts, batchFacts).emissionLinesByBatchId.one[0].blocker?.code)
     .toBe(locked ? undefined : "lineMissingEvidence");
 });
+
+it("keeps the unmapped delivery gap on the Removal review", async () => {
+  const facts = structuredClone(facilityFacts);
+  const current = facts.templatesById.template!;
+  const group = current.template.groups[0];
+  group.key = "biochar-transport";
+  Object.assign(group.components[0], { blueprint_key: "mass_distance_based_ci_emissions",
+    inputs: [{ input_key: "mass_distance", type: "monitored", quantity_kind: "mass_distance" }] });
+  current.observation!.definition = normalizeTemplateDefinition(current.template);
+  current.observation!.lineSources.line = { scope: "operating", entryPolicy: "additive", origin: "reviewed",
+    automaticSource: "delivery-transport", vehicleTypes: ["truck"] };
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ one: { automaticFigures: {}, unmappedDeliveryCount: 1,
+    deliveryComponentFigures: { '["truck"]': { count: 0, magnitude: "0" } } } });
+  const batches = [{ id: "one", removalTemplateId: "template" }];
+  const { batchFacts } = await loadBatchEmissionContext(makeTestOrgContext(), "facility", batches, facts);
+  expect(resolveRemovalTemplate(batches, facts, batchFacts).emissionLines).toMatchObject([{
+    state: "empty", automaticFigure: null, records: { count: 0, hasUnmappedTrips: true },
+  }]);
+});

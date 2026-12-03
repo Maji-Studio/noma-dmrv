@@ -1,7 +1,9 @@
+import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
+import { unownedDeliveryTrips } from "./delivery-vehicle-types";
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
-import { displacedTripBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, displacedTripBlockers } from "./certify-lineage-blockers";
 import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
 import { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
 export { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
@@ -678,7 +680,7 @@ export async function buildRemovalSubmissionBuild(args: {
   const currentSources = withTemplateOrder(removalTemplate, args.prepared.lineSources ?? {});
   assertSubmissionLineageResolved(displacedTripBlockers(ctx.lineages, {
     sources: currentSources, legs: ctx.transportLegs.biochar, facilityId: ctx.facilityId, templateId: removalTemplate.id,
-    components: removalTemplate.groups.flatMap(group => group.components),
+    components: deliveryRepairComponents(removalTemplate),
   }));
 
   const compiledBiocharApplicationIntents =
@@ -752,7 +754,8 @@ export async function buildRemovalSubmissionBuild(args: {
     );
   }
 
-  const agg = { ...transportAgg, deliveryComponentFigures: deliveryComponentFigures(currentSources, ctx.transportLegs.biochar) };
+  const agg = { ...transportAgg, unmappedDeliveryCount: unownedDeliveryTrips(Object.values(currentSources).map(effectiveContract), ctx.transportLegs.biochar).length,
+    deliveryComponentFigures: deliveryComponentFigures(currentSources, ctx.transportLegs.biochar) };
   const latestApplicationTime = resolveLatestApplicationTime(ctx.lineages);
   assertReportingWindowNotInverted({
     facilityTimezone: ctx.facilityTimezone,
@@ -812,7 +815,7 @@ export async function buildRemovalSubmissionBuild(args: {
     agg,
     externalProjectId,
     sourceIds: datapointSourceIds,
-    sourceBindingPlan,
+    sourceBindingPlan: args.sourceIds && !args.sourceBindingCandidates ? undefined : sourceBindingPlan,
     omitProductionComponents: !hasProductionContribution,
   });
   const hasOnly1000YearBatches =

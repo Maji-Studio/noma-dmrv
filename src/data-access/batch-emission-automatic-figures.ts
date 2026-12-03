@@ -1,5 +1,5 @@
-import { deliveryTripCountsForRemoval } from "@/lib/certification/delivery-vehicle-types";
-import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
+import { deliveryTripCountsForRemoval, unownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
+import { componentTransportMagnitude, deliveryComponentLegs } from "@/lib/certification/delivery-component-figures";
 import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
@@ -97,10 +97,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const sources = options.sourcesByBatch?.[id];
     const componentLegs = sources && deliveryComponentLegs(sources, legs.biochar);
     const contracts = Object.values(sources ?? {}).map(effectiveContract);
-    const splitMapping = contracts.some(contract => contract.vehicleTypes || contract.vehicleMappingEntry);
-    const assignedIds = new Set(splitMapping && sources
-      ? deliveryComponentTrips(sources, legs.biochar).map(trip => trip.deliveryId) : []);
-    const unmappedDeliveryCount = splitMapping ? legs.biochar.filter(leg => !assignedIds.has(leg.id)).length : 0;
+    const unmappedDeliveryCount = unownedDeliveryTrips(contracts, legs.biochar).length;
     const deliveryComponentFigures = componentLegs && Object.fromEntries([...componentLegs].map(([key, selected]) => {
       const magnitude = componentTransportMagnitude(selected, masses.legs);
       return [key, { count: selected.length, magnitude }];

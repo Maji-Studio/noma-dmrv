@@ -444,3 +444,16 @@ describe("buildChartModel", () => {
     expect(co2eContributionText(50, { storedKg: 1000 }, { partial: true, short: true })).toBe("at least 50 kg");
   });
 });
+
+it("explains an unmapped delivery in both missing and partial previews", () => {
+  const reason = "A delivery's vehicle type has no component. Map it in the Removal template setup.";
+  const gap = makeLine({ ...power, total: null, automaticFigure: null,
+    records: { source: "deliveries", count: 0, figure: null, hasUnmappedTrips: true } });
+  expect(notInPreviewReason(gap)).toBe(reason);
+  const figure = power.total!;
+  const partial = makeLine({ ...gap, total: figure, automaticFigure: figure,
+    records: { source: "deliveries", count: 1, figure, hasUnmappedTrips: true } });
+  const balance = buildCo2eBalance([partial], { tonnes: null, gap: null });
+  expect(stepNote(balance.groups[0].lines[0])).toBe(reason);
+  expect(balanceSentence(balance)).toContain(reason);
+});

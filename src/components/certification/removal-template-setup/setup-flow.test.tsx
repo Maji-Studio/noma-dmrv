@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { VEHICLE_UNSET_OPTION_ID, vehicleRowId } from "@/lib/certification/removal-template-setup-vehicles";
 import { errorBox } from "../../../../tests/helpers/error-box-text";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -232,8 +233,8 @@ describe("RemovalTemplateSetupFlow", () => {
       renderVehicles();
       expect(screen.getByRole("heading", { name: "Delivery transport legs" })).toBeTruthy();
       expect((screen.getByLabelText("Trike") as HTMLSelectElement).value).toBe("trike-legs");
-      expect((screen.getByLabelText("Truck") as HTMLSelectElement).value).toBe("vehicle:unset");
-      expect((screen.getByLabelText("Van") as HTMLSelectElement).value).toBe("vehicle:unset");
+      expect((screen.getByLabelText("Truck") as HTMLSelectElement).value).toBe(VEHICLE_UNSET_OPTION_ID);
+      expect((screen.getByLabelText("Van") as HTMLSelectElement).value).toBe(VEHICLE_UNSET_OPTION_ID);
       expect(screen.getAllByRole("option", { name: "No component" })).toHaveLength(3);
     });
 
@@ -243,16 +244,16 @@ describe("RemovalTemplateSetupFlow", () => {
       fireEvent.click(screen.getByRole("button", { name: "Set template" }));
       await waitFor(() => expect(onClose).toHaveBeenCalled());
       // Van stays unset and unanswered; the save goes through.
-      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "vehicle:truck": "truck-legs" });
+      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ [vehicleRowId("truck")]: "truck-legs" });
       expect(screen.queryByText(/to decide/)).toBeNull();
     });
 
     it("lets the operator unset a mapped row and sends the unset option", async () => {
       renderVehicles();
-      fireEvent.change(screen.getByLabelText("Trike"), { target: { value: "vehicle:unset" } });
+      fireEvent.change(screen.getByLabelText("Trike"), { target: { value: VEHICLE_UNSET_OPTION_ID } });
       fireEvent.click(screen.getByRole("button", { name: "Set template" }));
       await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
-      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "vehicle:trike": "vehicle:unset" });
+      expect(mutateAsync.mock.calls[0][0].answers).toEqual({ [vehicleRowId("trike")]: VEHICLE_UNSET_OPTION_ID });
     });
 
     it("says which component takes a manual entry once every row is set", () => {
@@ -265,7 +266,7 @@ describe("RemovalTemplateSetupFlow", () => {
 
     it("does not say a component takes a manual entry when it keeps a historic vehicle mapping", () => {
       const keeper = { ...TRIKE_LEGS, contract: { ...operating("delivery-transport"), vehicleTypes: ["trike"] } } as typeof TRIKE_LEGS;
-      const decision = { ...vehicleDecision, components: [keeper, TRUCK_LEGS], vehicleRows: [{ id: "vehicle:truck", vehicleType: "truck", currentComponentId: "truck-legs", unsetOptionId: "vehicle:unset" }] };
+      const decision = { ...vehicleDecision, components: [keeper, TRUCK_LEGS], vehicleRows: [{ id: vehicleRowId("truck"), vehicleType: "truck", currentComponentId: "truck-legs", unsetOptionId: VEHICLE_UNSET_OPTION_ID }] };
       renderVehicles(template("tpl-history", "History", { decisions: [decision] }));
       expect(screen.queryByText(/takes a manual entry/)).toBeNull();
     });

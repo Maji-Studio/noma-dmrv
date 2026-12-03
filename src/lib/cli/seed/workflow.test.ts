@@ -1,3 +1,4 @@
+import { VEHICLE_DECISION_ID } from "@/lib/certification/removal-template-setup-vehicles";
 import { APPLICATION, CUSTOMER_LOCATION, RUN, RUN_DATES, SHIPMENT } from "./constants";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -285,7 +286,7 @@ describe("Mafinga operator-action seed", () => {
       "load-template", "apply-template", "load-emissions", "attach-component-file", "upload-bytes", "confirm-upload",
       "emission-entry", "request-upload", "upload-bytes", "confirm-upload", "check-todos", "draft-removal", "load-empty", "record-zeros",
     ]);
-    expect(calls.inputs.get("apply-template")?.[0]).not.toHaveProperty("answers.vehicles:delivery-transport");
+    expect(calls.inputs.get("apply-template")?.[0]).not.toHaveProperty(["answers", VEHICLE_DECISION_ID]);
     expect(calls.inputs.get("apply-template")?.[0]).toMatchObject({ overrides: {}, removalTemplateId: sandboxTemplate.id });
     expect(calls.inputs.get("emission-entry")?.[0]).toMatchObject({ componentId: "ch4", occurredOn: RUN_DATES.at(-1), values: [{ inputKey: "time", magnitude: "24", unit: "h" }] });
     expect(calls.inputs.get("draft-removal")).toEqual([{ facilityId, creditBatchIds: [batchId] }]);

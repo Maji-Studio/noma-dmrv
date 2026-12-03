@@ -28,7 +28,7 @@ export interface EntryTemplateContext {
 }
 
 export type BatchEmissionContext = Record<string,
-  Pick<BatchEmissionLineFacts, "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
+  Pick<BatchEmissionLineFacts, "unmappedDeliveryCount" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
 
 export interface LoadedBatchEmissionContext {
   batchFacts: BatchEmissionContext;
@@ -116,7 +116,7 @@ export async function loadBatchEmissionContext(
     ));
     const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, previousObservations), carryContext.entries);
     result[id] = { lineFiles: groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === id)),
-      recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
+      recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, unmappedDeliveryCount: automatic[id].unmappedDeliveryCount, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
       entriesWithoutRemoval: entriesWithoutRemoval(entries, contenders, liveReservationIds, availableApplications) };
   }
   for (const contender of contenders.filter((item) => loadCorrection && item.contenderKind === "correction")) {

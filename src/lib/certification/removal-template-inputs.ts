@@ -56,7 +56,7 @@ export function resolveTemplateInputs(args: {
   agg: AggregatedProductionData;
   externalProjectId: string;
   sourceIds: string[];
-  sourceBindingPlan: RemovalSourceBindingPlanEntry[];
+  sourceBindingPlan?: RemovalSourceBindingPlanEntry[];
   omitProductionComponents: boolean;
 }): ResolvedTemplateInputs {
   const {
@@ -73,7 +73,7 @@ export function resolveTemplateInputs(args: {
   // Revalidate capabilities independently from the loaded line states.
   const lineDecisions = [...(args.emissionLines ?? []), ...deriveBatchEmissionLines({
     definition: normalizeTemplateDefinition(template), lineSources: withTemplateOrder(template, lineSources), problems: [],
-    enrichmentComplete: args.enrichmentComplete ?? true, automaticFigures: {}, deliveryComponentFigures: agg.deliveryComponentFigures, entries: [],
+    enrichmentComplete: args.enrichmentComplete ?? true, automaticFigures: {}, unmappedDeliveryCount: agg.unmappedDeliveryCount, deliveryComponentFigures: agg.deliveryComponentFigures, entries: [],
     entriesCanSubmit: !!args.entryContributions,
   }).filter((line) => !args.entryContributions || line.blocker?.code !== "lineHasNoSource")];
 
@@ -164,7 +164,7 @@ export function resolveTemplateInputs(args: {
           projectId: externalProjectId,
           supplierRefId: "__placeholder__",
           sourceIds:
-            sourceBindingPlan.length > 0
+            sourceBindingPlan
               ? sourceIdsForDatapointTarget(sourceBindingPlan, {
                   componentId: component.id,
                   inputKey: rtcInput.input_key,

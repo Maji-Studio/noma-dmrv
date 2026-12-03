@@ -8,7 +8,7 @@ interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">
 
 interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
   entries: readonly Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total">[];
-  records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
+  records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "hasUnmappedTrips" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
 }
@@ -43,6 +43,7 @@ export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entr
 }
 
 export interface Co2eFloorReasons {
+  unmappedTrips: boolean;
   missingReading: boolean;
   awaitingConfirmation: boolean;
   needsReentry: boolean;
@@ -56,6 +57,7 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
     : [];
   const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
   return {
+    unmappedTrips: !!line.records?.hasUnmappedTrips,
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
     awaitingConfirmation: outstanding.some((entry) => entry.canConfirm),
     needsReentry: hasNonConfirmableEntry && line.entryPolicy !== "none",
@@ -67,7 +69,7 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
 export function countsInBatchCo2ePreview(line: BatchPreviewLine): boolean {
   return !line.removedFromTemplate && line.records?.calculatedBy !== "isometric" && (
     line.state === "confirmedZero" || line.total !== null || line.automaticFigure !== null
-    || line.records?.hasMissingReadings || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0
+    || line.records?.hasMissingReadings || line.records?.hasUnmappedTrips || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0
     || line.hasUnresolvedAutomaticSource || hasValuesToReview(line)
   );
 }

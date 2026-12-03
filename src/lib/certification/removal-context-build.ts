@@ -32,7 +32,7 @@ import {
 } from "@/lib/isometric/utils/durability-aggregation";
 import { loadBatchEmissionContext, type BatchEmissionContextOptions } from "./batch-emission-context";
 import { buildCertifyEntityReadiness } from "./certify-entity-readiness";
-import { buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
 import {
   buildTransportCoverage,
   EMPTY_TRANSPORT_COVERAGE,
@@ -342,7 +342,7 @@ export async function buildRemovalContext(
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
   const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
-  const components = templateFacts.removalTemplate?.groups.flatMap(group => group.components) ?? [];
+  const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
   const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
     leg.countedComponentId && !currentIds.has(leg.countedComponentId) ? [leg.countedComponentId] : []);

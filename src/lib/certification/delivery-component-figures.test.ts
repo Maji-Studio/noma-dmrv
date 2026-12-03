@@ -1,3 +1,4 @@
+import { vehicleRowId } from "@/lib/certification/removal-template-setup-vehicles";
 import { batchHealthFixLinkFor } from "./batch-health-links";
 import { storedEntryCount } from "./removal-template-setup-copy";
 import { deriveBatchEmissionLines } from "./emission-lines";
@@ -8,7 +9,7 @@ import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation"
 import { resolveLineSources, validateLineSources, type TemplateDefinition, type LineContract } from "@/lib/isometric/template-observations";
 import { assignmentsFromPlan, setupPlan } from "./removal-template-setup-plan";
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
-import { buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
 
 const definition: TemplateDefinition = { groups: [{ id: "group", description: "", key: "biochar-transport", displayName: "Biochar transport", components: ["one", "two"].map(id => ({
   id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
@@ -35,18 +36,18 @@ it("offers normalized fleet rows, accepts only offered IDs and permits unassigne
   const [decision] = plan.decisions;
   expect(decision.kind).toBe("vehicles");
   expect(decision.vehicleRows?.map(row => row.vehicleType)).toEqual(["trike", "truck", "van"]);
-  expect(assignmentsFromPlan(plan, { "vehicle:trike": "one", "vehicle:truck": "two" }, {})).toMatchObject({
+  expect(assignmentsFromPlan(plan, { [vehicleRowId("trike")]: "one", [vehicleRowId("truck")]: "two" }, {})).toMatchObject({
     one: { vehicleTypes: ["trike"] }, two: { vehicleTypes: ["truck"] },
   });
-  expect(assignmentsFromPlan(plan, { "vehicle:van": "two" }, {}).one).toMatchObject({ entryPolicy: "additive", vehicleMappingEntry: true });
-  expect(() => assignmentsFromPlan(plan, { "vehicle:bus": "one" }, {})).toThrow();
-  expect(() => assignmentsFromPlan(plan, { "vehicle:truck": "unknown" }, {})).toThrow();
+  expect(assignmentsFromPlan(plan, { [vehicleRowId("van")]: "two" }, {}).one).toMatchObject({ entryPolicy: "additive", vehicleMappingEntry: true });
+  expect(() => assignmentsFromPlan(plan, { [vehicleRowId("bus")]: "one" }, {})).toThrow();
+  expect(() => assignmentsFromPlan(plan, { [vehicleRowId("truck")]: "unknown" }, {})).toThrow();
 });
 
 it("preserves reviewed and historic assignments on reapply and accepts an explicit unset", () => {
-  const current = { ...sources, one: { ...sources.one, vehicleTypes: ["cycle", "trike"] } };
+  const current = { ...sources, one: { ...sources.one, entryPolicy: "none" as const, vehicleTypes: ["cycle", "trike"] } };
   const plan = setupPlan(definition, current, [], ["trike", "truck"]);
-  expect(assignmentsFromPlan(plan, {}, {})).toMatchObject({ one: { vehicleTypes: ["cycle", "trike"] }, two: { vehicleTypes: ["truck"] } });
+  expect(assignmentsFromPlan(plan, {}, {})).toMatchObject({ one: { entryPolicy: "none", vehicleTypes: ["cycle", "trike"] }, two: { vehicleTypes: ["truck"] } });
   const row = plan.decisions[0].vehicleRows!.find(row => row.vehicleType === "trike")!;
   expect(assignmentsFromPlan(plan, { [row.id]: row.unsetOptionId! }, {}).one.vehicleTypes).toEqual(["cycle"]);
 });
@@ -95,22 +96,26 @@ it("checks eligible delivery legs even when compilation requires no delivery tra
     return buildSubmissionLineageBlockers(lineages, [], {}, [], new Set(), { facilityId: "f", sources, legs: [truck] });
   };
   expect(check({})).toMatchObject([{ kind: "deliveryVehicle", fact: expect.stringContaining("DL-TRUCK") }]);
-  expect(check({ "vehicle:truck": "two" })).toEqual([]);
+  expect(check({ [vehicleRowId("truck")]: "two" })).toEqual([]);
 });
 
 it.each([
-  { present: true, instruction: "Map a vehicle type to Truck transport in the Removal template setup.", label: "Map vehicle types" },
-  { present: false, instruction: "Add Truck transport back to the template in Isometric, or ask Isometric support.", label: "Review Removal templates" },
-])("repairs the frozen component when present is $present", ({ present, instruction, label }) => {
+  { present: true, eligible: false, instruction: "Restore the delivery transport input on Truck transport in Isometric.", label: "Review Removal templates" },
+  { present: true, eligible: true, instruction: "Map a vehicle type to Truck transport in the Removal template setup.", label: "Map vehicle types" },
+  { present: false, eligible: false, instruction: "Add Truck transport back to the template in Isometric, or ask Isometric support.", label: "Review Removal templates" },
+])("repairs the frozen component when present is $present", ({ present, eligible, instruction, label }) => {
   const [blocker] = buildSubmissionLineageBlockers([], [], {}, [], undefined, {
     facilityId: "f", sources: {}, legs: [{ id: "DL-1", countedComponentId: "old", vehicleType: "truck" }],
-    components: present ? [{ id: "old", display_name: "Truck transport" }] : [],
+    components: present ? deliveryRepairComponents({ groups: [{ key: "biochar-transport", components: [{
+      id: "old", display_name: "Truck transport", blueprint_key: "mass_distance_based_ci_emissions",
+      inputs: [{ input_key: "mass_distance", quantity_kind: "mass_distance", type: eligible ? "monitored" : "fixed" }],
+    }] }] } as never) : [],
     previousNames: new Map([["old", "Truck transport"]]),
   });
   expect(blocker.instruction).toBe(instruction);
-  expect(blocker.fact).toBe(present ? "Delivery DL-1 was sent on Truck transport."
-    : "Delivery DL-1 was sent on Truck transport, which the Removal template no longer has.");
-  const href = present ? "/settings/removal-templates?facility=f&setup=check" : "/settings/removal-templates?facility=f";
+  expect(blocker.fact).toBe(present ? "Delivery DL-1's trip was sent to Isometric on Truck transport."
+    : "Delivery DL-1's trip was sent to Isometric on Truck transport, which the Removal template no longer has.");
+  const href = eligible ? "/settings/removal-templates?facility=f&setup=check" : "/settings/removal-templates?facility=f";
   expect(blocker.record.href).toBe(href);
   expect(batchHealthFixLinkFor({ key: "transport", fixTarget: blocker.fixTarget,
     affectedRecords: [{ ...blocker.record, missing: [blocker.detail] }] }, "f")).toEqual({ label, href });
@@ -154,7 +159,7 @@ it("keeps vehicle rows editable when only one filtered owner remains", () => {
     { vehicleType: "trike", currentComponentId: "one" }, { vehicleType: "van", currentComponentId: undefined },
   ] });
   expect(assignmentsFromPlan(plan, {}, {}).one.vehicleTypes).toEqual(["trike"]);
-  expect(assignmentsFromPlan(plan, { "vehicle:van": "one" }, {}).one.vehicleTypes).toEqual(["trike", "van"]);
+  expect(assignmentsFromPlan(plan, { [vehicleRowId("van")]: "one" }, {}).one.vehicleTypes).toEqual(["trike", "van"]);
 });
 
 it("counts stored decisions and manual entries while offering vehicle rows on reopen", () => {

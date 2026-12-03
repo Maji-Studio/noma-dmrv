@@ -25,6 +25,7 @@ export interface EmissionLineRecords {
   figure: EmissionFigure | null;
   producedDryMass?: EmissionFigure | null;
   hasMissingReadings?: boolean;
+  hasUnmappedTrips?: boolean;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
   /** A recorded zero whose legs another credit batch counts: those batches, linked in place of the count. */
@@ -97,7 +98,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const values = counting.filter((entry) => entry.kind === "value");
     const componentFigure = componentAutomaticFigure(facts, component.id, contract);
     const { filteredDelivery } = componentFigure;
-    const hasUnmappedTrips = !!facts.unmappedDeliveryCount && !!(contract?.vehicleTypes || contract?.vehicleMappingEntry);
+    const hasUnmappedTrips = !!facts.unmappedDeliveryCount && !!(contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry);
     const automaticFigure = hasUnmappedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnmappedTrips ? "delivery-transport" : undefined);
@@ -109,7 +110,8 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
         producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
           ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
       } : {}),
-      ...((hasUnmappedTrips || facts.automaticSourcesWithMissingReadings?.includes(recordSource)) &&
+      ...(hasUnmappedTrips ? { hasUnmappedTrips: true } : {}),
+      ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
         !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
       ...(recordSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
@@ -128,7 +130,8 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       const instruction = LINE_FILE_MISSING_INSTRUCTION;
       blocker = { code: "lineMissingEvidence", message: instruction, copy: { instruction }, fixTarget: "emissions",
         lineRef: { componentId: component.id, displayName: component.displayName } };
-    } else if (automaticFigure || values.length) state = "filled";
+    } else if (hasUnmappedTrips && (automaticFigure || counting.length)) state = "needsReview";
+    else if (automaticFigure || values.length) state = "filled";
     else if (counting.some((entry) => entry.kind === "zero")) state = "confirmedZero";
     // Display completeness only: preserve the binding decision's submission blocker.
     else if (calculatedByIsometric) state = "filled";

@@ -52,6 +52,7 @@ export interface AggregatedProductionData {
   // earlier runs; that production scope contributes a real zero.
   feedstockTransportMassDistanceTonneKm: number | null;
   biocharTransportMassDistanceTonneKm: number | null;
+  unmappedDeliveryCount?: number;
   deliveryComponentFigures?: DeliveryComponentFigures;
   // Legacy sample shipment is optional: 0 when no legs exist.
   // Once entries are enabled the retired automatic source is null.

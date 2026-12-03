@@ -1,3 +1,5 @@
+import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
+
 export function normalizeVehicleTypes(types: readonly string[]): string[] {
   return [...new Set(types.map(type => type.trim().toLowerCase()).filter(Boolean))].sort();
 }
@@ -9,6 +11,15 @@ export function acceptsDeliveryVehicle(types: readonly string[] | undefined, veh
 /** A draft can count a trip only when its recorded vehicle type has an owner. */
 export function hasDeliveryVehicleOwner(filters: readonly (readonly string[] | undefined)[], vehicleType: string | null) {
   return !!vehicleType?.trim() && filters.some(types => acceptsDeliveryVehicle(types, vehicleType));
+}
+
+export function unownedDeliveryTrips<T extends { vehicleType: string | null; countedComponentId?: string }>(
+  contracts: readonly LineContract[], legs: readonly T[],
+): T[] {
+  const owners = contracts.filter(contract => contract.automaticSource === "delivery-transport");
+  if (!owners.length && !contracts.some(contract => contract.vehicleMappingEntry)) return [];
+  const filters = owners.map(contract => contract.vehicleTypes);
+  return legs.filter(leg => !leg.countedComponentId && !hasDeliveryVehicleOwner(filters, leg.vehicleType));
 }
 
 export function disjointDeliveryOwners(owners: readonly { vehicleTypes?: string[] }[]) {

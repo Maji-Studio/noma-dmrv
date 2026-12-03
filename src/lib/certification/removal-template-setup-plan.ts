@@ -1,10 +1,11 @@
+import { VEHICLE_DECISION_ID, VEHICLE_UNSET_OPTION_ID, vehicleRowId, isDeliveryTransportCandidate } from "@/lib/certification/removal-template-setup-vehicles";
 import type { IsometricGhgEntryTemplate } from "@/lib/isometric";
 import { SafeError } from "@/lib/errors";
 import { expectedSequestrationBlueprintKeys, isSequestrationBlueprintFamily, isStorageBlueprintKey, type DurabilityTier } from "@/lib/isometric/storage-blueprints";
 import { sequestrationTemplateSelectionError } from "@/lib/isometric/sequestration-template-selection";
 import { catalogCandidates, namedCatalogSource, hasCatalogDisambiguation, type AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import { allowedEntryPolicies } from "@/lib/isometric/template-observations/entry-policies";
-import { isAcceptableProposal, lineNeedsReview, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
+import { effectiveContract, isAcceptableProposal, lineNeedsReview, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateComponent, TemplateDefinition } from "@/lib/isometric/template-observations";
 import { acceptsDeliveryVehicle, disjointDeliveryOwners, normalizeVehicleTypes } from "./delivery-vehicle-types";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
@@ -48,7 +49,7 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
     (lineNeedsReview(component.id, line.contract, problems) ? pending : plan.decided).push(line);
   }
   const deliveryCandidates = [...pending, ...plan.decided].filter(line =>
-    catalogCandidates(line.component, line.groupKey).includes("delivery-transport"));
+    isDeliveryTransportCandidate(line.component, line.groupKey));
   const hasVehicleMapping = deliveryCandidates.some(line => line.contract?.vehicleTypes || line.contract?.vehicleMappingEntry);
   if (hasVehicleMapping || deliveryCandidates.length > 1) {
     for (const line of deliveryCandidates) {
@@ -77,9 +78,9 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
       if (preferred === "delivery-transport") {
         const unfilteredOwner = competitors.find(line => plan.decided.includes(line) &&
           line.contract?.automaticSource === "delivery-transport" && !line.contract.vehicleTypes);
-        plan.decisions.push({ id: "vehicles:delivery-transport", kind: "vehicles", components: competitors,
-          vehicleRows: normalizeVehicleTypes(fleetTypes).map(vehicleType => ({ id: `vehicle:${vehicleType}`, vehicleType,
-            unsetOptionId: "vehicle:unset",
+        plan.decisions.push({ id: VEHICLE_DECISION_ID, kind: "vehicles", components: competitors,
+          vehicleRows: normalizeVehicleTypes(fleetTypes).map(vehicleType => ({ id: vehicleRowId(vehicleType), vehicleType,
+            unsetOptionId: VEHICLE_UNSET_OPTION_ID,
             currentComponentId: competitors.find(line => line.contract?.vehicleTypes && acceptsDeliveryVehicle(line.contract.vehicleTypes, vehicleType))?.component.id
               ?? unfilteredOwner?.component.id })),
           options: competitors.map(line => ({ id: line.component.id, label: line.component.displayName,
@@ -133,7 +134,12 @@ export function vehicleAssignments(decision: SetupDecision, answers: Record<stri
     const types = assignedTypes.get(id)!;
     const source = types.length ? "delivery-transport" : "entry";
     const option = componentOptions(line).find(option => option.id === source)!;
-    assignments[id] = { ...option.assignments[id], ...(types.length ? { vehicleTypes: normalizeVehicleTypes(types) } : { vehicleMappingEntry: true }) };
+    const stored = line.contract && effectiveContract(line.contract);
+    // Automatic components can keep manual entry disabled when their vehicle rows change.
+    const entryPolicy = stored?.automaticSource === source && stored.entryPolicy === "none"
+      ? stored.entryPolicy : option.assignments[id].entryPolicy;
+    assignments[id] = { ...option.assignments[id], entryPolicy,
+      ...(types.length ? { vehicleTypes: normalizeVehicleTypes(types) } : { vehicleMappingEntry: true }) };
   }
   return assignments;
 }

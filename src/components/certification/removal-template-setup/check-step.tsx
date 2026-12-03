@@ -23,7 +23,7 @@ import { formatCount, MISSING_VALUE } from "@/lib/copy-utils";
 import { ADDED_TITLE, checkGroups, joinWords, MASS_DISTANCE_WARNING, needsMassDistance, NO_SOURCE_COMPONENT, blankSources, ownedOutside, pickKey, shortSource, sourcePicks, type CheckGroup } from "@/lib/certification/removal-template-setup-check-groups";
 import { type Answers, decisionSituation, entryCount, optionLabel } from "@/lib/certification/removal-template-setup-copy";
 import { vehicleAssignments, type RemovalTemplateSetupPlan, type SetupDecision } from "@/lib/certification/removal-template-setup-plan";
-import { DELIVERY_HINT, NO_COMPONENT_HINT, NO_COMPONENT_LABEL } from "@/lib/certification/removal-template-setup-vehicles";
+import { DELIVERY_HINT, NO_COMPONENT_HINT, NO_COMPONENT_LABEL, VEHICLE_UNSET_OPTION_ID } from "@/lib/certification/removal-template-setup-vehicles";
 import { VEHICLES_HREF } from "@/lib/settings/links";
 import { formatVehicleType } from "@/schemas/vehicles";
 import { ImpactLines, type SetupData, type SetupTemplate } from "./setup-steps";
@@ -97,8 +97,8 @@ const WarningLine = ({ bare }: { bare?: boolean }) => bare ? (
 /** One row per vehicle type in the fleet. A row with no component is allowed: its Removals wait until it is mapped. */
 function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; decision: SetupDecision; answers: Answers; onAnswers: (next: AnswerChange) => void }) {
   const rows = decision.vehicleRows ?? [];
-  const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? row.unsetOptionId ?? "");
-  const allSet = rows.every((row) => valueOf(row) !== (row.unsetOptionId ?? ""));
+  const valueOf = (row: (typeof rows)[number]) => Object.hasOwn(answers, row.id) ? answers[row.id] : (row.currentComponentId ?? VEHICLE_UNSET_OPTION_ID);
+  const allSet = rows.every((row) => valueOf(row) !== VEHICLE_UNSET_OPTION_ID);
   // The same rule as the total and the save: a historic mapping a component keeps still feeds it.
   const assignments = allSet && rows.length > 0 ? vehicleAssignments(decision, answers) : {};
   const unfed = decision.components.filter((line) => assignments[line.component.id]?.vehicleMappingEntry);
@@ -127,7 +127,7 @@ function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; 
       {rows.map((row) => {
         const id = idFor(row.id);
         const value = valueOf(row);
-        const unset = value === (row.unsetOptionId ?? "");
+        const unset = value === VEHICLE_UNSET_OPTION_ID;
         return (
           <WireRow key={row.id} id={id} label={formatVehicleType(row.vehicleType)} quiet={unset} hint={unset ? NO_COMPONENT_HINT : undefined}
             below={warnRows.has(row.id) ? <WarningLine /> : undefined}>
@@ -137,7 +137,7 @@ function VehicleBlock({ title, decision, answers, onAnswers }: { title: string; 
               onChange={(event) => onAnswers({ [row.id]: event.target.value })}
               options={[
                 ...decision.options.map((option) => ({ value: option.id, label: option.label })),
-                { value: row.unsetOptionId ?? "", label: NO_COMPONENT_LABEL },
+                { value: VEHICLE_UNSET_OPTION_ID, label: NO_COMPONENT_LABEL },
               ]}
             />
           </WireRow>

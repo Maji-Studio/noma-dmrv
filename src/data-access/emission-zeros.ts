@@ -122,6 +122,7 @@ export async function recordEmissionZeros(ctx: OrgContext, input: z.input<typeof
     const batchFacts = Object.fromEntries(memberBatches.map((member) => [member.id, {
       definition: observation.definition, lineSources: observation.lineSources, problems,
       enrichmentComplete: isEnrichmentComplete(observation.definition, observation.enrichment),
+      unmappedDeliveryCount: automatic[member.id].unmappedDeliveryCount,
       deliveryComponentFigures: automatic[member.id].deliveryComponentFigures,
       automaticFigures: automatic[member.id].automaticFigures,
       omittedAutomaticSources: omittedProductionSources(member.productionEmissionsClaimedByRemovalId, data.removalId),
