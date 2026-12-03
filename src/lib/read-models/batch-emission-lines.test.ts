@@ -17,6 +17,7 @@ vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertificat
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
 vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn() }));
 vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
+vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({
   getLatestTemplateObservations: vi.fn(),
   getTemplateObservationsByIds: vi.fn(),
@@ -29,6 +30,7 @@ import { getProductionRunsForCertification } from "@/data-access/production-runs
 import { getSamplesByCreditBatchIds } from "@/data-access/credit-batch-samples";
 import { getTransportLegsForEntities } from "@/data-access/transport-legs";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
+import { loadBatchDeliveryCarriers } from "@/data-access/batch-delivery-carriers";
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
@@ -144,8 +146,8 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
           run: [
             {
               deliveries: [
-                { id: "complete", code: "DL-1", wetMassKg: 10 },
-                { id: "missing", code: "DL-2", wetMassKg: null },
+                { id: "complete", code: "DL-1", wetMassKg: 10, deliveredWetMassKg: 10 },
+                { id: "missing", code: "DL-2", wetMassKg: null, deliveredWetMassKg: null },
               ],
             },
           ],
@@ -156,9 +158,11 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
+  const carrier = { removalId: "removal", creditBatchId: "batch", code: "CB-1" };
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["complete", carrier], ["missing", carrier]]), awaiting: new Set() });
   const lines = await loadReadyLines();
   expect(lines.length).toBeGreaterThan(0);
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), [{ deliveryId: "complete", loadMassKg: 10 }], expect.anything());
+  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), { removalId: "removal", deliveryIds: ["complete", "missing"] }, expect.anything());
   const delivery = lines.filter((line) => line.contract?.automaticSource === "delivery-transport");
   expect(delivery.length).toBeGreaterThan(0);
   for (const line of delivery) expect(line.automaticFigure).toBeNull();

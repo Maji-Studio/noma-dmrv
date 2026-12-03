@@ -397,6 +397,22 @@ it("avoids all reads for an empty set", async () => {
   expect(loadBatchesEmissionAutomaticFacts).not.toHaveBeenCalled();
 });
 
+it.each(["receiver", "reportedIn"])("moves an entry to its %s batch even when each tab is read alone", async kind => {
+  const carryingBatch = { creditBatchId: "sibling", code: "CB-002" };
+  const destination = { removalId: "removal", removalCode: "RM-002", creditBatchCodes: ["CB-002"], creditBatchIds: ["sibling"], anotherCreditBatch: true };
+  const entry = { id: "late", creditBatchId: "ready", observationId: observation.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValueOnce([entry] as never).mockResolvedValueOnce([]);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, carryingBatch, entryObservation: observation,
+    carry: { receiver: kind === "receiver" ? destination : null, waitingReason: null }, reportedIn: kind === "reportedIn" ? destination : null }] as never);
+  for (const id of ["ready", "sibling"]) {
+    const result = (await loadBatchesEmissionLines(ctx, [{ id, removalTemplateId: "template" }])).get(id)!;
+    assert(result.status === "ready");
+    expect(result.lines[0].total).toEqual({ magnitude: id === "ready" ? "0" : "120", unit: "kWh" });
+    expect(result.lines[0].entries[0].countedOn).toEqual(id === "ready" ? carryingBatch : undefined);
+  }
+});
+
 it("exposes carry destinations, revisions, waiting reasons and actual senders on the existing batch lines", async () => {
   const destination = { removalId: "receiver", removalCode: "RM-010", creditBatchCodes: ["CB-010"], creditBatchIds: ["cb-010"], anotherCreditBatch: true };
   const carry = { receiver: destination, waitingReason: null };

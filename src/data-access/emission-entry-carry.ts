@@ -73,6 +73,6 @@ export async function loadBatchEmissionEntryCarry(ctx: OrgContext, batchIds: str
     eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.id, batchIds),
   ));
   const contexts = await Promise.all([...new Set(batches.map(batch => batch.facilityId))]
-    .map(facilityId => loadFacilityEmissionEntryCarry(ctx, facilityId, db, undefined, { ownedBatchIds: batchIds })));
-  return contexts.flatMap(context => context.entries).filter(entry => batchIds.includes(entry.creditBatchId));
+    .map(facilityId => loadFacilityEmissionEntryCarry(ctx, facilityId, db, undefined, { ownedBatchIds: batchIds, includeIncoming: true })));
+  return contexts.flatMap(context => context.entries).filter(entry => batchIds.includes(entry.creditBatchId) || !!entry.carryingBatch && batchIds.includes(entry.carryingBatch.creditBatchId));
 }

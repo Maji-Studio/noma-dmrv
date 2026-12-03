@@ -747,9 +747,9 @@ A later reporting destination needs a separate product decision.
 
 ## Delivery transport across credit batches
 
-When one delivery contains several batches, the Emissions tab previews each
-batch's delivered wet share. The first Removal to send the trip claims the
-whole load, including the other batches' shares. Kenji accepted this for #1724 on 2026-12-03 (answer page q10): the tab keeps the batch share, as long as nothing is undercounted.
+Resolved 2026-12-03 (#1749, answer page round 5): the Emissions tab shows what
+the batch's Removals send. The whole trip sits on the earliest batch of the
+Removal that holds the delivery; other batches on the load show 0 and link to it.
 A delivery with no application never enters a Removal. The batch preview uses
 [`src/data-access/batch-emission-automatic-figures.ts:loadBatchesEmissionAutomaticFacts`](../src/data-access/batch-emission-automatic-figures.ts).
 The Removal uses [`src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs`](../src/data-access/biochar-delivery-transport.ts).

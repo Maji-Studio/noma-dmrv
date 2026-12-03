@@ -92,7 +92,7 @@ describe("buildRemovalLedgerPreview", () => {
 
     expect(aggregateProductionRuns).toHaveBeenCalledWith(
       expect.anything(),
-      expect.any(Map),
+      RUN_SUMMARY.appliedDryKg,
       { productionRunIds: new Set(["run-1"]) },
     );
     expect(preview.claims[1].claimingRemovalCode).toBe("RM-26-001");

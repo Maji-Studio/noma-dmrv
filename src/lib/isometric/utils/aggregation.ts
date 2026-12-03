@@ -257,7 +257,7 @@ export function clampFactor(value: number | null | undefined): number {
 // is fully attributed).
 export function aggregateProductionRuns(
   runs: ProductionRunForCertification[],
-  attributionByRunId?: Map<string, number>,
+  appliedDryKgOrAttribution?: number | Map<string, number>,
   options?: { productionRunIds?: ReadonlySet<string>; failedContributors?: ProductionRunForCertification[] },
 ): AggregatedProductionRunData {
   if (runs.length === 0) {
@@ -269,7 +269,10 @@ export function aggregateProductionRuns(
   const uniqueRuns = [...new Map([...runs, ...failed].map(run => [run.id, run])).values()];
   const sourceProductionRunIds = uniqueRuns.map(run => run.id);
 
-  let totalBiocharDryMassKg = 0;
+  // Removal callers have the frozen slice total. Other aggregation callers can supply run fractions.
+  const appliedDryKg = typeof appliedDryKgOrAttribution === "number" ? appliedDryKgOrAttribution : undefined;
+  const attributionByRunId = appliedDryKgOrAttribution instanceof Map ? appliedDryKgOrAttribution : undefined;
+  let totalBiocharDryMassKg = appliedDryKg ?? 0;
   let totalFeedstockDryMassKg = 0;
   let totalStartupDieselLitres = 0;
   let totalGensetDieselLitres = 0;
@@ -289,11 +292,10 @@ export function aggregateProductionRuns(
       );
     }
     const runEndTime = run.endTime;
-    const factor = clampFactor(attributionByRunId?.get(run.id));
     const includeProduction =
       emissionsOnly || options?.productionRunIds == null || options.productionRunIds.has(run.id);
     // STORED bucket: only the applied share is credited (ex-post, unchanged).
-    if (!emissionsOnly) totalBiocharDryMassKg += nz(run.biocharDryMassKg) * factor;
+    if (!emissionsOnly && appliedDryKg === undefined) totalBiocharDryMassKg += nz(run.biocharDryMassKg) * clampFactor(attributionByRunId?.get(run.id));
     // PRODUCTION bucket (§8.6.2, ADR 0020): full run totals — front-loaded on
     // the batch's claiming entry, no applied-mass weighting. See SOURCE_BUCKETS.
     if (includeProduction) {

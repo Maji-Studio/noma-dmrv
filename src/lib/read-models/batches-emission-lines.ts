@@ -22,7 +22,7 @@ import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { withRemovedEntryComponents } from "@/lib/certification/emission-line-definition";
 import { isEnrichmentComplete, validateLineSources } from "@/lib/isometric/template-observations";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
-import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
+import type { BatchEmissionLineFacts, CountedOnBatch } from "@/lib/certification/emission-lines";
 
 export type BatchEmissionLinesResult =
   | { status: "ready"; lines: ReturnType<typeof buildBatchEmissionLines>; storedEntries: StoredEntries }
@@ -64,6 +64,8 @@ export async function loadBatchesEmissionLines(
   // A file Isometric already holds cannot be removed; the slot offers Replace for it instead.
   const claimedFileIds = lineFiles.flatMap((row) => row.document && claimedReadyIds.includes(row.anchor.creditBatchId) ? [row.document.id] : []);
   const sentDocumentIds = new Set((await listDocumentUploadsForDocuments(ctx, ISOMETRIC_PROVIDER, claimedFileIds)).map((upload) => upload.documentId));
+  const carrierByEntry = new Map(carryEntries.map(entry => [entry.id, entry.carryingBatch]));
+  for (const entry of carryEntries) if (entry.entryObservation) byId.set(entry.observationId, entry.entryObservation);
   for (const observation of previous) byId.set(observation.id, observation);
   const entriesByBatch = new Map<string, typeof storedEntries>();
   for (const entry of storedEntries) {
@@ -82,7 +84,13 @@ export async function loadBatchesEmissionLines(
     const stored = entriesByBatch.get(batch.id) ?? [];
     if (!batch.removalTemplateId) return [batch.id, { status: "blocked", blocker: "unpinnedTemplate", storedEntries: stored }];
     if (!observation) return [batch.id, { status: "blocked", blocker: "templateNotFullyRead", storedEntries: stored }];
-    const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, byId), carryEntries);
+    const incoming = carryEntries.filter(entry => entry.creditBatchId !== batch.id && entry.carryingBatch?.creditBatchId === batch.id);
+    const facts = deriveEmissionEntryFacts([...stored, ...incoming], observation, byId);
+    const entries = mergeEntryCarryFacts(facts, carryEntries).map(entry => {
+      const carrier = carrierByEntry.get(entry.id);
+      const countedOn = carrier && carrier.creditBatchId !== batch.id ? carrier : undefined;
+      return { ...entry, countedOn, carriedFromBatchId: carrier?.creditBatchId === batch.id && entry.creditBatchId !== batch.id ? entry.creditBatchId : undefined, total: countedOn && entry.total ? { ...entry.total, magnitude: "0" } : entry.total };
+    });
     const recordsFileLocked = batchComponentFileLocked(batch, fileReservations, contenders);
     // A claimed batch that is not locked is open through its Removal's correction window.
     const recordsFileReplaceable = !!batch.productionEmissionsClaimedByRemovalId && !recordsFileLocked;
@@ -95,9 +103,9 @@ export async function loadBatchesEmissionLines(
 /** The same display derivation is used by the detail page and facility overview. */
 export function buildBatchEmissionLines(
   observation: EntryObservation,
-  entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts)[],
+  entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts & { countedOn?: CountedOnBatch; carriedFromBatchId?: string })[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
-  automaticFacts: Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
+  automaticFacts: Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "deliveryTransportCountedOn" | "deliveryNotHeld" | "deliveryAwaitingFirstSend" | "applicationNotHeld" | "feedstockTripsCountedOn" | "producedDryMass" | "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],
   lineFiles: NonNullable<BatchEmissionLineFacts["lineFiles"]> = [],
   sentDocumentIds: ReadonlySet<string> = new Set(),

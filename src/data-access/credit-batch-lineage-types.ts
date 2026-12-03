@@ -34,6 +34,7 @@ export interface BatchLineageRunFact {
 }
 
 export interface BatchLineageApplicationFact {
+  removalId?: string | null;
   id: string;
   code: string;
   status: string | null;

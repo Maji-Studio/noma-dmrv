@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  biocharProductSourceAllocations, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries,
+  applicationOutputAllocations, biocharProductSourceAllocations, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries,
   emissionEntries, emissionEntryValues, removalTemplateObservations,
   outputStockAllocations, outputStockRunAllocations, productionRunFeedstockDraws,
   productionRunFeedstocks, productionRuns, transportLegs,
@@ -17,7 +17,11 @@ import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-
 import type { EmissionAllocation, GroupKey } from "@/types/emission-allocation";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
-import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
+import { buildCreateDatapointRequest } from "@/lib/isometric/transformers/datapoint";
+import { getProductionRunsForCertification } from "@/data-access/production-runs";
+import { projectChainOfCustodyFromBatchFacts } from "@/data-access/chain-of-custody";
+import { buildMassAccounting } from "@/lib/certification/mass-accounting";
+import { aggregateProductionRuns, enrichWithTransportLegs, aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { NOT_YET } from "@/types/emission-allocation";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
@@ -50,7 +54,7 @@ function batchTransport(allocation: EmissionAllocation, creditBatchId: string, g
 }
 
 describe("allocation transport parity with the Emissions tab (real database)", () => {
-  it("counts the first batch's whole feedstock leg and splits a shared delivery across both batches", async () => {
+  it("keeps the shared load basis and reconciles the tab with each Removal’s whole-trip and held-mass inputs", async () => {
     await withLineageFixture(async fixture => {
       await expect(db.transaction(async tx => {
         const org = { organizationId: TEST_ORG_ID };
@@ -97,15 +101,74 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         expect(allocation.records.find(record => record.id === fixture.feedstockId)?.feedstock?.used)
           .toEqual(expect.arrayContaining([expect.objectContaining({ creditBatchId: laterBatch.id, kg: SECOND_DRAW_KG })]));
         for (const [index, batchId] of batchIds.entries()) {
-          for (const [group, source] of [["feedstockTransport", "feedstock-transport"], ["deliveryTransport", "delivery-transport"]] as const) {
-            const figure = automatic[batchId].automaticFigures[source];
-            expect(figure).not.toBeNull();
-            expect(batchTransport(allocation, batchId, group)).toBeCloseTo(Number(figure!.magnitude));
-          }
-          expect(batchTransport(allocation, batchId, "feedstockTransport")).toBe(index === 0 ? EXPECTED_FEEDSTOCK_TONNE_KM : 0);
+          const feedstock = batchTransport(allocation, batchId, "feedstockTransport");
+          expect(Number(automatic[batchId].automaticFigures["feedstock-transport"]?.magnitude)).toBe(feedstock);
+          expect(feedstock).toBe(index === 0 ? EXPECTED_FEEDSTOCK_TONNE_KM : 0);
           expect(batchTransport(allocation, batchId, "deliveryTransport")).toBe(EXPECTED_DELIVERY_PART_TONNE_KM);
         }
         expect(await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx)).toEqual(allocation);
+        const [secondRemoval] = await insertRemovalFixture(tx, site);
+        const templateId = crypto.randomUUID();
+        await tx.insert(removalTemplateObservations).values({ ...org, provider: "isometric", externalProjectId: "parity",
+          externalTemplateId: templateId, semanticFingerprint: "template", fullFingerprint: "template",
+          definition: normalizeTemplateDefinition(sandbox as GhgEntryTemplate), enrichment: {}, lineSources: {} });
+        await tx.update(creditBatches).set({ removalTemplateId: templateId }).where(eq(creditBatches.facilityId, fixture.facilityId));
+        const slice = { allocatedWetMassKg: 100, allocatedDryMassKg: 95 };
+        await tx.update(applicationOutputAllocations).set({ wetMassKg: "100", dryMassKg: "95" })
+          .where(eq(applicationOutputAllocations.applicationId, fixture.applicationId));
+        await tx.insert(applicationOutputAllocations).values({ ...org, applicationId: fixture.applicationId, deliveryId: fixture.deliveryId,
+          biocharProductId: fixture.productId, productionRunId: laterRun.id, wetMassKg: "100", dryMassKg: "95" });
+        await tx.update(creditBatchApplications).set({ ...slice, removalId: null }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+        await tx.insert(creditBatchApplications).values({ ...org, ...slice, creditBatchId: laterBatch.id, applicationId: fixture.applicationId });
+        const unheld = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
+        for (const batchId of batchIds) {
+          expect(unheld[batchId].deliveryNotHeld).toEqual([fixture.deliveryId]);
+          expect(unheld[batchId].deliveryTransportCountedOn).toEqual([]);
+          for (const key of ["safety-margin", "biochar-dry-mass", "delivery-transport"] as const)
+            expect(unheld[batchId].automaticFigures[key]?.magnitude).toBe("0");
+        }
+        await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, laterBatch.id));
+        const soleDraft = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
+        expect(soleDraft[fixture.batchId].deliveryTransportCountedOn).toEqual([{ deliveryId: fixture.deliveryId, creditBatchId: laterBatch.id, code: laterBatch.code }]);
+        expect(soleDraft[fixture.batchId].automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+        expect(soleDraft[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+        // Both batches belong to the same draft. Read the later batch alone to exercise sibling discovery.
+        await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+        await tx.update(creditBatches).set({ startDate: "2026-06-02" }).where(eq(creditBatches.id, laterBatch.id));
+        const shared = (await loadBatchesEmissionAutomaticFacts(ctx, [laterBatch.id], {}, tx))[laterBatch.id];
+        expect(shared.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+        expect(shared.deliveryTransportCountedOn?.map(owner => owner.creditBatchId)).toEqual([fixture.batchId]);
+        await tx.update(creditBatchApplications).set({ removalId: fixture.removalId }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+        for (const holder of [fixture.removalId, secondRemoval.id]) {
+          await tx.update(deliveries).set({ transportClaimedByRemovalId: holder }).where(eq(deliveries.id, fixture.deliveryId));
+          for (const [batchId, removalId] of [[fixture.batchId, fixture.removalId], [laterBatch.id, secondRemoval.id]]) {
+            const tab = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
+            const { lineageFacts } = (await loadCreditBatchRollups(ctx, [batchId], { removalId }, tx))[batchId];
+            const runs = await getProductionRunsForCertification(ctx, lineageFacts.productionRunIds, tx);
+            const lineages = lineageFacts.applications.map(app => projectChainOfCustodyFromBatchFacts(app,
+              lineageFacts.runs.find(run => run.id === app.biocharProduct.linkedProductionRunId)));
+            const { runSummary } = buildMassAccounting(lineages, runs);
+            const trips = await loadBiocharDeliveryTransportLegs(ctx, { removalId, deliveryIds: [fixture.deliveryId] }, tx);
+            const agg = { ...enrichWithTransportLegs(aggregateProductionRuns(runs, runSummary.appliedDryKg), {
+              feedstock: [], sample: [], biochar: trips, biocharTransportOwnedElsewhere: !trips.length,
+            }), weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null };
+            for (const [source, groupKey, componentBlueprintKey, inputKey, unit] of [
+              ["delivery-transport", "biochar-transport", "mass_distance_based_ci_emissions", "mass_distance", "tonne * km"],
+              ["biochar-dry-mass", "biochar-transport", "specific_volume_based_emissions", "feedstock_mass", "kg"],
+              ["safety-margin", "miscellaneous", "mass_based_ci_emissions", "mass", "kg"],
+            ] as const) {
+              const quantityKind = source === "delivery-transport" ? "mass_distance" : "mass";
+              const payload = buildCreateDatapointRequest({ groupKey, componentBlueprintKey,
+                lineContract: { scope: "operating", automaticSource: source, entryPolicy: "none", origin: "reviewed" },
+                componentDisplayName: source === "safety-margin" ? "Safety margin" : source,
+                rtcInput: { input_key: inputKey, display_name: inputKey, datapoint_id: null, type: "monitored", quantity_kind: quantityKind },
+                blueprintInput: { input_key: inputKey, compatible_unit: unit, quantity_kind: quantityKind, data_shape: "SCALAR", description: "" },
+                agg, projectId: "parity", supplierRefId: removalId });
+              expect(payload.quantity.magnitude).toBe(source === "delivery-transport" ? (holder === removalId ? 6 : 0) : slice.allocatedDryMassKg);
+              expect(tab.automaticFigures[source]?.magnitude).toBe(String(payload.quantity.magnitude));
+            }
+          }
+        }
         await expect(getEmissionAllocation({ ...ctx, organizationId: `foreign-${crypto.randomUUID()}` }, { creditBatchId: fixture.batchId }, tx))
           .rejects.toThrow("Credit batch or Removal was not found.");
         throw ROLLBACK;

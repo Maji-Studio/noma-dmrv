@@ -113,7 +113,7 @@ export function buildRemovalLedgerPreview(args: {
   try {
     if (args.runs.length > 0) {
       const aggregate = enrichWithTransportLegs(
-        aggregateProductionRuns(args.runs, args.attributionByRunId, {
+        aggregateProductionRuns(args.runs, args.runSummary.appliedDryKg, {
           productionRunIds,
         }),
         args.transportLegs,

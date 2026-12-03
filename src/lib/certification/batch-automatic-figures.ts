@@ -17,7 +17,7 @@ const KG_TO_TONNES = "0.001";
 const RUN_SOURCE_FIELDS = {
   "run-genset-diesel": ["dieselGensetLiters", "preprocessingFuelLiters"],
   "run-startup-diesel": ["dieselOperationLiters"], "run-electricity": ["electricityKwh"],
-  "feedstock-dry-mass": ["feedstockMassDryKg"], "biochar-dry-mass": ["biocharDryMassKg"],
+  "feedstock-dry-mass": ["feedstockMassDryKg"],
 } as const;
 export interface ExactEmissionMasses {
   runs: Record<string, { feedstockMassDryKg: string | null; biocharDryMassKg: string | null }>;
@@ -29,12 +29,11 @@ export interface ExactEmissionMasses {
 export function batchAutomaticFigures(runs: ProductionRunForCertification[], legs: TransportLegsByCategory, exact?: ExactEmissionMasses, failedContributors: ProductionRunForCertification[] = [], appliedDryMassKg: readonly (number | null)[] = []) {
   const figures: BatchEmissionLineFacts["automaticFigures"] = { sequestration: null, "sample-transport": null };
   const automaticSourcesWithMissingReadings: AutomaticSourceId[] = [];
+  const sourceRuns = [...runs, ...failedContributors];
   for (const [source, fields] of Object.entries(RUN_SOURCE_FIELDS)) {
     const unit = SOURCE_UNITS[source as keyof typeof RUN_SOURCE_FIELDS];
-    const sourceRuns = source === "biochar-dry-mass" ? runs : [...runs, ...failedContributors];
     const values = sourceRuns.flatMap((run) => fields.flatMap((field) => {
-      const mass = field === "feedstockMassDryKg" || field === "biocharDryMassKg";
-      const value = mass && exact ? exact.runs[run.id]?.[field] : run[field];
+      const value = field === "feedstockMassDryKg" && exact ? exact.runs[run.id]?.[field] : run[field];
       return value == null ? [] : [{ magnitude: String(value), unit }];
     }));
     if (values.length < sourceRuns.length * fields.length) {
@@ -42,9 +41,12 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
     }
     figures[source as keyof typeof RUN_SOURCE_FIELDS] = sumFigures(values);
   }
+  const produced = runs.map(run => exact ? exact.runs[run.id]?.biocharDryMassKg : run.biocharDryMassKg);
+  const producedDryMass = produced.some(mass => mass == null) ? null : sumFigures(produced.map(mass => ({ magnitude: String(mass), unit: "kg" })));
   const missingAppliedMass = appliedDryMassKg.some(mass => mass == null);
-  if (missingAppliedMass) automaticSourcesWithMissingReadings.push("safety-margin");
-  figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" })));
+  if (missingAppliedMass) automaticSourcesWithMissingReadings.push("safety-margin", "biochar-dry-mass");
+  figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" }))) ?? { magnitude: "0", unit: "kg" };
+  figures["biochar-dry-mass"] = figures["safety-margin"];
   for (const category of ["feedstock", "biochar"] as const) {
     const categoryLegs = legs[category];
     const ownedElsewhereZero = category === "feedstock" && categoryLegs.length === 0 && legs.feedstockTransportOwnedElsewhere === true;
@@ -55,8 +57,8 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
     }
     const source = sourceForCategory(category);
     const values: EmissionFigure[] = categoryLegs.map((leg) => {
-      // Biochar legs are projections of allocated delivery loads, not persisted legs.
-      const mass = exact && Object.hasOwn(exact.legs, leg.id) ? exact.legs[leg.id] : leg.loadMassKg;
+      // Delivery legs carry the whole recorded wet load.
+      const mass = category === "feedstock" && exact && Object.hasOwn(exact.legs, leg.id) ? exact.legs[leg.id] : leg.loadMassKg;
       return {
         magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), multiplyEntryDecimals(String(leg.distanceKm), String(ROUND_TRIP_DISTANCE_FACTOR))),
         unit: SOURCE_UNITS[source],
@@ -64,5 +66,5 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
     });
     figures[source] = ownedElsewhereZero ? { magnitude: "0", unit: SOURCE_UNITS[source] } : sumFigures(values);
   }
-  return { automaticFigures: figures, automaticSourcesWithMissingReadings };
+  return { producedDryMass, automaticFigures: figures, automaticSourcesWithMissingReadings };
 }

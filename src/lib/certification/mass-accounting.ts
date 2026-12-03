@@ -24,6 +24,7 @@
  * free of any data-access / "use server" coupling.
  */
 
+import { sumFigures } from "./emission-lines";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
 
 export interface RemovalRunSummary {
@@ -61,7 +62,7 @@ export const EMPTY_RUN_SUMMARY: RemovalRunSummary = {
 // `ChainOfCustodyData` / `ProductionRunForCertification` at the call site.
 interface AppliedLineage {
   productionRun: { id: string } | null;
-  application: { biocharAppliedDryTons: number | null };
+  application: { biocharAppliedDryTons: number | null; allocatedDryMassKg?: number | null };
 }
 
 interface RunOutput {
@@ -81,13 +82,13 @@ export function buildMassAccounting(
   // Applied dry kg reaching this removal's applications, accumulated per run
   // and totalled. Lineages with no resolved run carry no run mass.
   const appliedKgByRun = new Map<string, number>();
-  let appliedDryKg = 0;
+  const appliedMasses = [];
   for (const lineage of lineages) {
     const runId = lineage.productionRun?.id;
     if (!runId) continue;
-    const appliedKg = tonnesToKg(lineage.application.biocharAppliedDryTons ?? 0);
+    const appliedKg = lineage.application.allocatedDryMassKg ?? tonnesToKg(lineage.application.biocharAppliedDryTons ?? 0);
     appliedKgByRun.set(runId, (appliedKgByRun.get(runId) ?? 0) + appliedKg);
-    appliedDryKg += appliedKg;
+    appliedMasses.push({ magnitude: String(appliedKg), unit: "kg" });
   }
 
   let totalBiocharOutputKg = 0;
@@ -104,7 +105,7 @@ export function buildMassAccounting(
     runSummary: {
       runCount: runs.length,
       totalBiocharOutputKg,
-      appliedDryKg,
+      appliedDryKg: Number(sumFigures(appliedMasses)?.magnitude ?? 0),
     },
   };
 }

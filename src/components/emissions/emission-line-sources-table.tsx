@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { CountedOnLink } from "./emission-source-chips";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
 import { LateEntryStatus } from "./late-entry-status";
@@ -37,8 +38,9 @@ const RECORDS_DATE = "Whole credit batch";
 
 /** One records row per counting batch, so each link is its own target; any other source is one row. */
 function recordRows(records: LineRecords): LineRecords[] {
-  if (!isCountedElsewhere(records) || !records.countedOn) return [records];
-  return records.countedOn.map((batch) => ({ ...records, countedOn: [batch] }));
+  if (!records.countedOn?.length) return [records];
+  return [...(records.count || records.notHeld?.length ? [{ ...records, countedOn: undefined }] : []),
+    ...records.countedOn.map(batch => ({ ...records, count: 0, figure: records.figure && { ...records.figure, magnitude: "0" }, countedOn: [batch] }))];
 }
 
 interface SourcesTableProps {
@@ -73,7 +75,7 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
           entry={entry}
           scope={scope}
           groupLabel={index === 0 ? groupLabel : null}
-          readOnly={readOnly}
+          readOnly={readOnly || !!entry.carriedFromBatchId}
           onEdit={() => onForm({ kind: "edit", entry })}
           onDelete={() => onDeleteEntry(line, entry)}
         />
@@ -85,8 +87,8 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
           entry={entry}
           scope={scope}
           groupLabel={!model.values.length && index === 0 ? groupLabel : null}
-          canEnterAgain={model.takesEntries && !readOnly}
-          readOnly={readOnly}
+          canEnterAgain={model.takesEntries && !readOnly && !entry.carriedFromBatchId}
+          readOnly={readOnly || !!entry.carriedFromBatchId}
           onEnterAgain={() => onForm({ kind: "again", entry })}
           onDelete={() => onDeleteEntry(line, entry)}
         />
@@ -205,6 +207,7 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
       <span role="cell" className={DATE_CELL}>{dateText}</span>
       <span role="cell" className={DETAIL_CELL}>
         <EntryEvidence entry={entry} filePolicy={line.filePolicy} scope={scope} actions={actions} readOnly={readOnly} />
+        {entry.countedOn && <CountedOnLink batch={entry.countedOn} facilityId={scope.facilityId} wrap />}
         <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} />
       </span>
       <span role="cell" className={AMOUNT_CELL}>

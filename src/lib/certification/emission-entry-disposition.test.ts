@@ -139,6 +139,7 @@ it.each(["held", "retained", "sent"])("%s destination in another batch", kind =>
   const destination = { removalId: "receiver", removalCode: "RM-receiver", creditBatchCodes: ["CB-next"], creditBatchIds: ["next"], anotherCreditBatch: true };
   expect(entry.carry.receiver).toEqual(kind === "sent" ? null : destination);
   expect(entry.reportedIn).toEqual(kind === "sent" ? destination : null);
+  expect(entry.carryingBatch).toEqual({ creditBatchId: "next", code: "CB-next" });
 });
 
 it.each<Case>([

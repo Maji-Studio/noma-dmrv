@@ -182,6 +182,26 @@ start → latest application).
    Fresh attempts must match current claims, while an attempt with a possible or confirmed registry write reserves only its frozen counted deliveries on resume.
    A replacement must include every delivery already claimed by its Removal or it is refused before any registry write.
    The evidence ledger and Removal review use the same delivery legs.
+
+   **Amended 2026-12-03 (#1749): the credit batch Emissions tab shows what its
+   Removals send.** Kenji: "in general it should always be aligned". A batch
+   carries a source in full, or shows 0 and links the batch that carries it.
+   - Delivery transport: the delivery's owner Removal (its claim, else a live
+     reservation, else the sole eligible draft;
+     `src/data-access/delivery-removal-ownership.ts`) decides. Among that
+     Removal's credit batches with biochar on the load, the earliest start date
+     carries the whole trip (then code, then ID). A delivery no Removal holds
+     counts 0 on every batch, and so does one that several eligible drafts use
+     until one of them reserves or sends it. This replaces the per-batch load
+     share #1724 kept on the tab.
+   - Safety margin and `biochar-dry-mass`: the tab sums the dry mass of the
+     batch's Application slices that a Removal holds, drafts included. The
+     Removal sends the exact sum of its slices for both inputs
+     (`runSummary.appliedDryKg`), not run mass times a clamped share.
+   - A late manual entry carried to another credit batch's Removal counts on that
+     Removal's earliest batch. Its own batch shows 0 and links to it.
+   - Archived failed runs count on neither side, matching the live Removal
+     manifest.
 5. **`bucket` lives on `INPUT_MAPPING`, not the blueprint.** A deliberate
    deviation from "attribute on the blueprint": the remote OpenAPI blueprint
    types have no attribute mechanism, so the classification rides noma's

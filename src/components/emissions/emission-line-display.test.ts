@@ -28,6 +28,8 @@ import {
   recordsText,
   recordsFigureText,
   recordsMassNote,
+  AWAITING_FIRST_SEND,
+  isCountedElsewhere,
 } from "./emission-line-display";
 import fixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
 import { normalizeTemplateDefinition, resolveLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
@@ -372,12 +374,25 @@ describe("recordsMassNote", () => {
     expect(recordsMassNote(margin, { figure: kg("5000"), producedDryMass: kg("5000") })?.inline).toBeNull();
   });
 
-  it("explains on delivery transport that the whole delivery counts once", () => {
+  it("explains on delivery transport which credit batch carries the whole trip", () => {
     const note = recordsMassNote(delivery, { figure: { magnitude: "100", unit: "km * tonne" } });
     expect(note?.inline).toBeNull();
-    expect(note?.hint).toContain("first Removal that sends its transport");
-    expect(note?.hint).toContain("this credit batch's share of the delivered load");
-    expect(note?.hint).not.toContain("Later Removals");
+    expect(note?.hint).toContain("whole transport counts once, on the credit batch of the Removal that sends it");
+    expect(note?.hint).toContain("the earliest one carries it");
+    expect(note?.hint).not.toContain("share");
+  });
+
+  it("reads a delivery several drafts use as counted with the first one sent", () => {
+    const records = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["d"] };
+    expect(recordsText(records)).toBe("Not in any Removal.");
+    expect(recordsText({ ...records, awaitingFirstSend: true })).toBe(AWAITING_FIRST_SEND);
+  });
+
+  it("keeps its own count when the batch carries some trips and another batch the rest", () => {
+    const records = { source: "deliveries" as const, count: 1, figure: { magnitude: "480", unit: "km * tonne" }, countedOn: [{ creditBatchId: "b", code: "CB-2" }] };
+    expect(isCountedElsewhere(records)).toBe(false);
+    expect(recordsChipText(records)).not.toContain("Counted on");
+    expect(isCountedElsewhere({ ...records, count: 0 })).toBe(true);
   });
 
   it("says nothing on other lines", () => {

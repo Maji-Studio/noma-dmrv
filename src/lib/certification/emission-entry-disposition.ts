@@ -6,6 +6,8 @@ import type { loadEmissionEntryReservations } from "@/data-access/emission-entry
 import type { getTemplateObservationsByIds, getLatestTemplateObservations } from "@/data-access/removal-template-observations";
 import type { readRecordLockLineage } from "@/data-access/record-lock-lineage";
 import type { loadPersistedEmissionCorrectionLineages } from "@/data-access/emission-entry-revisions";
+import { compareCarryingBatches } from "./delivery-transport-ownership";
+import type { CountedOnBatch } from "./emission-lines";
 import { facilityToday } from "@/lib/date-utils";
 import { creditBatchApplicationMass, isCreditBatchFullyApplied } from "@/lib/credit-batches/application-mass";
 import { removalEntryCarryOwner, type CarryContender, type EntryCarryDestination, type EntryRevisionDestination } from "@/lib/certification/emission-entry-carry";
@@ -105,7 +107,11 @@ export function deriveEmissionEntryDisposition({
       !retained && resolved.reservationKnownInactive && ownerSentBefore && ownerLineage && readsAsCorrectionWindowOpenFromPersisted(owner.removalId, ownerLineage)
       ? removals.find(removal => removal.id === owner.removalId) : null;
     const revisionOf = revisionRemoval ? { removalId: revisionRemoval.id, removalCode: revisionRemoval.code } : null;
-    return [{ ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
+    const receiver = (entry.sentByRemovalId ? destination : carry.receiver);
+    const first = receiver?.anotherCreditBatch ? memberships.filter(row => row.removalId === receiver.removalId)
+      .map(row => row.batch).sort(compareCarryingBatches)[0] : undefined;
+    const carryingBatch = first ? { creditBatchId: first.id, code: first.code } : undefined;
+    return [{ carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
       earlierRemovalCode: removals.find(removal => removal.id === earlier?.localEntityId)?.code,
       earlierRemovalId: removals.find(removal => removal.id === earlier?.localEntityId)?.id,
       creditBatchCode: batch.code, entryObservation: observation }];
@@ -114,6 +120,7 @@ export function deriveEmissionEntryDisposition({
 }
 
 export type CarryEntry = ReturnType<typeof deriveEmissionEntryFacts>[number] & {
+  carryingBatch?: CountedOnBatch;
   ownerRemovalId: string | null;
   reservedByRemovalId: string | null; reservationKnownInactive: boolean;
   carry: ReturnType<typeof removalEntryCarryOwner>; reportedIn: EntryCarryDestination | null;

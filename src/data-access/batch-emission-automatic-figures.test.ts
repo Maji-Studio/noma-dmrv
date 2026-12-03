@@ -1,3 +1,5 @@
+import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
+vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 vi.mock("./certification-lineage-guards", () => ({ getTransportFeedstockCountedRemovals: vi.fn() }));
 import { beforeEach, expect, it, vi } from "vitest";
@@ -25,15 +27,16 @@ import { loadBatchesEmissionAutomaticFacts } from "./batch-emission-automatic-fi
 const ctx = makeTestOrgContext();
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A" }]]), awaiting: new Set() });
   vi.mocked(getTransportFeedstockCountedRemovals).mockResolvedValue(new Map());
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map((id) => [id, {
     batch: { id, productionEmissionsClaimedByRemovalId: null },
     lineageFacts: {
       runs: [{ id, feedstocks: [{ id: "feedstock", ownsTransport: true }, { id: "feedstock", ownsTransport: true }] }],
-      applications: [{ id: "application", sourceAllocation: { allocatedDryMassKg: 1.1 } },
-        { id: "application", sourceAllocation: { allocatedDryMassKg: 2.2 } },
-        { id: "second-application", sourceAllocation: { allocatedDryMassKg: 3.3 } }],
+      applications: [{ id: "application", removalId: "r", sourceAllocation: { allocatedDryMassKg: 1.1 } },
+        { id: "application", removalId: "r", sourceAllocation: { allocatedDryMassKg: 2.2 } },
+        { id: "second-application", removalId: "r", sourceAllocation: { allocatedDryMassKg: 3.3 } }],
       runForwards: { [id]: [{ id: "product", deliveries: [{ id: "delivery", code: "DL-1", wetMassKg: id === "a" ? "100.1" : "200.2" }] }] },
     },
   }])) as never);
@@ -50,14 +53,14 @@ beforeEach(() => {
   vi.mocked(getFeedstockTransportOwnerBatches).mockResolvedValue(new Map());
 });
 
-it("counts unique records and retains batch delivery shares with a constant number of reads", async () => {
+it("counts unique records and assigns the whole trip to its carrying batch", async () => {
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
-  expect(facts.a.automaticRecordCounts).toMatchObject({ "run-electricity": 1, "feedstock-transport": 1, "delivery-transport": 1, sequestration: 2, "safety-margin": 2, "biochar-dry-mass": 1 });
+  expect(facts.a.automaticRecordCounts).toMatchObject({ "run-electricity": 1, "feedstock-transport": 1, "delivery-transport": 1, sequestration: 2, "safety-margin": 2, "biochar-dry-mass": 2 });
   expect(facts.a.automaticFigures["safety-margin"]).toEqual({ magnitude: "6.6", unit: "kg" });
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
-  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "2.002", unit: "km * tonne" });
-  expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "4.004", unit: "km * tonne" });
+  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "19.98", unit: "km * tonne" });
+  expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], { includeRunForwards: true }, expect.anything());
   expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything());
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock"], expect.anything());
@@ -85,7 +88,7 @@ it("keeps known feedstock transport when another owned feedstock lacks a leg", a
 it("keeps delivery counts when their figure is unknown and leaves other figures readable", async () => {
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a", productionEmissionsClaimedByRemovalId: null }, lineageFacts: {
     runs: [{ id: "a", feedstocks: [] }], applications: [],
-    runForwards: { a: [{ id: "product", deliveries: [{ id: "delivery", code: "DL-1", wetMassKg: null }] }] },
+    runForwards: { a: [{ id: "product", deliveries: [{ id: "delivery", code: "DL-1", deliveredWetMassKg: null, wetMassKg: null }] }] },
   } } } as never);
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
   expect(facts.a.automaticRecordCounts?.["delivery-transport"]).toBe(1);
@@ -96,7 +99,7 @@ it("keeps delivery counts when their figure is unknown and leaves other figures 
 it("threads the supplied transaction to every automatic-facts reader", async () => {
   const tx = {} as Parameters<typeof loadBatchesEmissionAutomaticFacts>[3];
   await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], {}, tx);
-  expect(loadBatchEmissionContributors).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], tx, { failedOnly: true, includeArchived: true });
+  expect(loadBatchEmissionContributors).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], tx, { failedOnly: true });
   for (const reader of [loadCreditBatchRollups, getProductionRunsForCertification, getSamplesByCreditBatchIds,
     getTransportLegsForEntities, loadBiocharDeliveryTransportLegs, getEmissionAutomaticMasses]) {
     for (const call of vi.mocked(reader).mock.calls) expect(call.at(-1)).toBe(tx);
@@ -147,12 +150,13 @@ it("adds failed production inputs without adding failed output to material figur
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
   expect(facts.a.automaticFigures["run-electricity"]?.magnitude).toBe("17");
   expect(facts.a.automaticFigures["feedstock-dry-mass"]?.magnitude).toBe("30");
-  expect(facts.a.automaticFigures["biochar-dry-mass"]?.magnitude).toBe("3");
+  expect(facts.a.automaticFigures["biochar-dry-mass"]?.magnitude).toBe("6.6");
+  expect(facts.a.producedDryMass?.magnitude).toBe("3");
   expect(facts.a.automaticRecordCounts?.["run-electricity"]).toBe(2);
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "failed-feedstock"], expect.anything());
 });
 
-it("retains failed-run electricity for an archived batch", async () => {
+it("uses the live manifest selection for an archived batch", async () => {
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
     batch: { id: "a", archivedAt: new Date("2026-11-01"), productionEmissionsClaimedByRemovalId: null },
     lineageFacts: { runs: [{ id: "a", feedstocks: [] }], applications: [], runForwards: {} },
@@ -168,8 +172,8 @@ it("retains failed-run electricity for an archived batch", async () => {
 
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
 
-  expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "17", unit: "kWh" });
-  expect(facts.a.automaticRecordCounts?.["run-electricity"]).toBe(2);
+  expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
+  expect(facts.a.automaticRecordCounts?.["run-electricity"]).toBe(1);
 });
 
 
