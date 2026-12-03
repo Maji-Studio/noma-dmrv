@@ -27,7 +27,7 @@ vi.mock("@/lib/certification/linked-ghg-statement-status", () => ({ loadLinkedGh
 vi.mock("@/lib/certification/evidence-mirror-summary", () => ({ loadEvidenceMirrorSummaryForScope: vi.fn(async () => []) }));
 vi.mock("@/lib/certification/durability-readiness", () => ({ loadDurabilityBatchData: vi.fn(async () => ({ batchesWithSamples: [], blockers: [], warnings: [], blockersByBatchId: {} })) }));
 vi.mock("@/lib/certification/certify-entity-readiness", () => ({ buildCertifyEntityReadiness: vi.fn(async () => ({ gaps: [], warnings: [], issues: [] })) }));
-vi.mock("@/lib/certification/certify-lineage-blockers", () => ({ buildSubmissionLineageBlockers: vi.fn(() => []) }));
+vi.mock("@/lib/certification/certify-lineage-blockers", () => ({ buildSubmissionLineageBlockers: vi.fn(() => []), deliveryRepairComponents: vi.fn(() => []) }));
 vi.mock("@/lib/certification/future-dated-measurements", () => ({ collectFutureDatedMeasurements: vi.fn(() => []) }));
 vi.mock("@/lib/certification/production-readiness-from-lineage", () => ({ productionReadinessGapForScope: vi.fn(() => null) }));
 vi.mock("@/lib/certification/mass-accounting", () => ({ buildMassAccounting: vi.fn(() => ({ attributionByRunId: new Map(), runSummary: {} })), EMPTY_RUN_SUMMARY: {} }));
