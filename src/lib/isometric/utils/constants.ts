@@ -10,5 +10,6 @@ export const REMOVAL_ENTITY_TYPE = "removal" as const;
 // GHG-statement constants. A GHG Statement is an independent, period-anchored
 // artifact (ADR 0003 / Phase 4.5); its ledger row is keyed
 // (provider, 'ghg_statement', 'ghgStatement', certifierGhgStatements.id).
+export const GHG_STATEMENT_SYNC_OPERATION = "ghg_statement:sync";
 export const GHG_STATEMENT_SUBMISSION_TYPE = "ghg_statement" as const;
 export const GHG_STATEMENT_ENTITY_TYPE = "ghgStatement" as const;
