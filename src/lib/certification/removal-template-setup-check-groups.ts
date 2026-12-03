@@ -84,15 +84,47 @@ export function ownedOutside(plan: RemovalTemplateSetupPlan, answers: Answers, b
   return owners;
 }
 
-/** The notice under Set template, worded from the rows on screen: their labels, not the old per-component questions. */
+/** A "No component" pick in a source block; it is stored as the components' manual entry once every row is set. */
+export const NO_SOURCE_COMPONENT = "none";
+
+/**
+ * A source block keeps one pick per row in the flow's answers, under ids that
+ * are never decision ids, so the red rows and the notice read the same picks.
+ * `answersForServer` drops them before anything is sent.
+ */
+const PICK_PREFIX = "pick:";
+export const pickKey = (source: string): string => `${PICK_PREFIX}${source}`;
+export function answersForServer(answers: Answers): Answers {
+  return Object.fromEntries(Object.entries(answers).filter(([id]) => !id.startsWith(PICK_PREFIX)));
+}
+
+/**
+ * The rows a source block shows as pickable (the sources no outside component
+ * owns) and the pick on each. A row with no stored pick reads back from the
+ * decisions' answers; an empty value is a row nobody has answered.
+ */
+export function sourcePicks(plan: RemovalTemplateSetupPlan, answers: Answers, sources: readonly string[], decisions: readonly SetupDecision[]): { free: string[]; picks: Record<string, string | undefined> } {
+  const owners = ownedOutside(plan, answers, decisions);
+  const free = sources.filter((source) => !owners.has(source));
+  const answered = decisions.every((decision) => answers[decision.id]);
+  const picks = Object.fromEntries(free.map((source) => {
+    const stored = answers[pickKey(source)];
+    const read = decisions.find((decision) => answers[decision.id] === source)?.id ?? (answered ? NO_SOURCE_COMPONENT : undefined);
+    return [source, (Object.hasOwn(answers, pickKey(source)) ? stored : read) || undefined];
+  }));
+  return { free, picks };
+}
+
+/** The notice under Set template, worded from the rows that show a field error: their labels, not the old per-component questions. */
 export function unansweredNotice(plan: RemovalTemplateSetupPlan, answers: Answers): string {
   const open = new Set(openDecisions(plan, answers).map((decision) => decision.id));
   const lines: string[] = [];
   for (const group of checkGroups(plan)) {
     if (group.kind === "clash" && open.has(group.decision.id)) lines.push(`Pick a component for ${group.title}.`);
     if (group.kind === "sources" && group.decisions.some((decision) => open.has(decision.id))) {
-      const owned = ownedOutside(plan, answers, group.decisions);
-      lines.push(`Pick a component or ${NO_COMPONENT_LABEL} for ${joinWords(group.sources.filter((source) => !owned.has(source)).map(shortSource))}.`);
+      const { free, picks } = sourcePicks(plan, answers, group.sources, group.decisions);
+      const blank = free.filter((source) => !picks[source]);
+      if (blank.length > 0) lines.push(`Pick a component or ${NO_COMPONENT_LABEL} for ${joinWords(blank.map(shortSource))}.`);
     }
     if (group.kind === "added") {
       const names = group.decisions.filter((decision) => open.has(decision.id)).map((decision) => decision.components[0].component.displayName);

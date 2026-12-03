@@ -23,7 +23,7 @@ import {
   startState,
   type SetupStepKey,
 } from "@/lib/certification/removal-template-setup-copy";
-import { unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
+import { answersForServer, unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
 import { SETUP_GUTTER_CLASS } from "./layout";
 import { CheckStep } from "./check-step";
 import { TemplateStep, type SetupData } from "./setup-steps";
@@ -94,7 +94,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
         removalTemplateId: template.id,
         fingerprints: { semanticFingerprint: template.semanticFingerprint, fullFingerprint: template.fullFingerprint },
         planFingerprint: template.planFingerprint,
-        answers,
+        answers: answersForServer(answers),
         overrides: {},
         // The read the flow started from; the server checks each version, it is not a selector.
         batchVersions: data.batchVersions,

@@ -6,7 +6,7 @@ import { assignmentsFromPlan } from "@/lib/certification/removal-template-setup-
 import { StaleVersionError } from "@/lib/stale-version";
 import { RemovalTemplateSetupFlow } from "./setup-flow";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "@/lib/certification/removal-template-blockers";
-import { addedComponent, dieselSource, electricityClash, setupData, startupDefault, template, TRIKE_LEGS, TRUCK_LEGS, oldTransport, vehicleDecision } from "./test-support";
+import { addedComponent, component, dieselSource, electricityClash, operating, option, setupData, startupDefault, template, TRIKE_LEGS, TRUCK_LEGS, oldTransport, vehicleDecision } from "./test-support";
 
 const onClose = vi.fn();
 const mutateAsync = vi.fn();
@@ -131,7 +131,8 @@ describe("RemovalTemplateSetupFlow", () => {
     const taken = template("tpl-taken", "Startup default", { decisions: [dieselSource], defaults: [startupDefault] });
     renderFlow(setupData({ fitting: [taken] }), { step: "check", templateId: "tpl-taken" });
     expect(screen.queryByLabelText("Startup diesel")).toBeNull();
-    expect(screen.getByText("Startup fuel usage fills it.")).toBeTruthy();
+    expect(screen.getByText("Startup fuel usage")).toBeTruthy();
+    expect(screen.queryByText(/fills it/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Set template" }));
     expect(await screen.findByText("Pick a component or No component for Generator diesel.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "fuel" } });
@@ -142,7 +143,34 @@ describe("RemovalTemplateSetupFlow", () => {
     expect(() => assignmentsFromPlan(taken.plan, answers, {})).not.toThrow();
   });
 
-  it("with no vehicles shows one quiet line linking to Vehicles, no column headers, and Set template stays available", async () => {
+  it("names only the blank row when another diesel row already has No component", async () => {
+    renderFlow(setupData({ fitting: [withDecisions] }), { step: "check", templateId: "tpl-protocol" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Electricity from production runs" }), { target: { value: "pyrolyzer" } });
+    fireEvent.change(screen.getByLabelText("Generator diesel"), { target: { value: "none" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    expect(await screen.findByText("Pick a component or No component for Startup diesel.")).toBeTruthy();
+    expect(screen.queryByText(/for Generator diesel/)).toBeNull();
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Generator diesel") as HTMLSelectElement).value).toBe("none");
+    fireEvent.change(screen.getByLabelText("Startup diesel"), { target: { value: "fuel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].answers).toEqual({ "clash:run-electricity": "pyrolyzer", fuel: "run-startup-diesel" });
+  });
+
+  it("treats a diesel decision whose sources are all owned elsewhere as answered, with no red row or notice", async () => {
+    const gensetDefault = { ...startupDefault, ...component("genset", "Generator fuel usage"), proposal: option("run-genset-diesel", "run-genset-diesel", { genset: operating("run-genset-diesel") }), options: [option("run-genset-diesel", "run-genset-diesel", { genset: operating("run-genset-diesel") })] };
+    const allTaken = template("tpl-all-taken", "All taken", { decisions: [dieselSource], defaults: [startupDefault, gensetDefault] });
+    renderFlow(setupData({ fitting: [allTaken] }), { step: "check", templateId: "tpl-all-taken" });
+    expect(screen.queryByLabelText("Generator diesel")).toBeNull();
+    expect(screen.getByText("Generator fuel usage")).toBeTruthy();
+    expect(screen.getByText("Biomass processing fuel usage takes a manual entry.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Set template" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(screen.queryByText(/Pick a component/)).toBeNull();
+  });
+
+  it("with no vehicles shows the nested empty state linking to Vehicles, no column headers, and Set template stays available", async () => {
     const empty = template("tpl-empty", "No fleet", { decisions: [{ ...vehicleDecision, vehicleRows: [] }] });
     renderFlow(setupData({ fitting: [empty] }), { step: "check", templateId: "tpl-empty" });
     expect(screen.queryByText("From noma")).toBeNull();
