@@ -153,7 +153,7 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     const replay = await call("record_delivery", { ...Object.fromEntries(Object.entries(deliveryInput(a)).reverse()), requestKey: key });
     expect(replay.structuredContent).toEqual(original);
     expect(replay.content[0].text).toMatch(/^Replayed:/);
-    const patchReplay = await call("update_delivery", { deliveryId: original.data.id, expectedVersion: original.data.version, vehicleId: a.vehicle.id, distanceNote: "First edit", requestKey: patchKey });
+    const patchReplay = await call("update_delivery", { deliveryId: original.data.id, expectedVersion: original.data.version, distanceNote: "First edit", requestKey: patchKey });
     expect(patchReplay.structuredContent).toEqual(updated);
     expect(patchReplay.content[0].text).toMatch(/^Replayed:/);
     expect(await call("record_delivery", { ...deliveryInput(a), requestKey: key, dryRun: true })).toMatchObject({ isError: true, structuredContent: { code: "key_already_used" } });
