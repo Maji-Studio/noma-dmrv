@@ -13,7 +13,7 @@ describe("basisSentence", () => {
     expect(basisSentence(byId("fs-1"), batch.owner)).toBe("First completed run PR-26-001");
     expect(basisSentence(byId("dl-1"), batch.owner)).toBe("3,000 kg on the load");
     expect(basisSentence(byId("fs-2"), batch.notYet)).toBe("No completed run has drawn from it");
-    expect(basisSentence(byId("dl-1"), removal.owner)).toBe("2,500 kg of the load applied in it");
+    expect(basisSentence(byId("dl-1"), removal.owner)).toBe("Would be sent with RM-26-001, whole delivery");
   });
 
   it("leaves the line out when it would repeat the row or show a raw code", () => {

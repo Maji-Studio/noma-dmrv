@@ -28,7 +28,7 @@ const ctx = makeTestOrgContext();
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(listFeedstockTripIds).mockResolvedValue([]);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A" }]]), awaiting: new Set() });
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }]]), notHeld: new Set(), awaiting: new Set() });
   vi.mocked(getTransportFeedstockCountedRemovals).mockResolvedValue(new Map());
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map((id) => [id, {
@@ -122,7 +122,7 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
     runs: [{ id: "b", feedstocks: [{ id: "f1", ownsTransport: false }, { id: "f2", ownsTransport: false }] }],
     applications: [], runForwards: {},
   } } } as never);
-  vi.mocked(listFeedstockTripIds).mockResolvedValue(["one", "two"].map(id => ({ id, feedstockId: "f1" })));
+  vi.mocked(listFeedstockTripIds).mockResolvedValue(["one", "two"].map(id => ({ id, feedstockId: "f1", code: "FS-1", deliveryDate: new Date("2026-06-14T23:00Z"), timezone: "Europe/Zurich" })));
   vi.mocked(getFeedstockTransportOwnerBatches).mockResolvedValue(new Map([
     ["f1", [{ creditBatchId: "x", code: "CB-26-002" }]],
     ["f2", [{ creditBatchId: "y", code: "CB-26-001" }]],
@@ -130,7 +130,7 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["b"]);
   expect(getFeedstockTransportOwnerBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["f1", "f2"], expect.anything());
   expect(facts.b.feedstockTripsCountedOn).toEqual(["one", "two"].map(key => ({
-    key, feedstockId: "f1", creditBatchId: "x", code: "CB-26-002", figure: { magnitude: "0", unit: "km * tonne" },
+    key, feedstockId: "f1", recordKind: "feedstock", recordId: "f1", label: "FS-1", date: "2026-06-15", creditBatchId: "x", code: "CB-26-002", figure: { magnitude: "0", unit: "km * tonne" },
   })));
   expect(facts.b.feedstockTransportCountedOn).toEqual([
     { creditBatchId: "y", code: "CB-26-001" }, { creditBatchId: "x", code: "CB-26-002" },
@@ -214,8 +214,8 @@ it.each([undefined, "reviewing-removal", null])("resolves failed transport relat
 });
 
 it("requests both carrying Removals in one leg read and projects each whole trip to its batch", async () => {
-  const carriers = new Map(["a", "b"].map(id => [id, { removalId: `removal-${id}`, creditBatchId: id, code: id }]));
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers, awaiting: new Set() });
+  const carriers = new Map(["a", "b"].map(id => [id, { removalId: `removal-${id}`, creditBatchId: id, code: id, date: "2026-06-15" }]));
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers, notHeld: new Set(), awaiting: new Set() });
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map(id => [id, {
     batch: { id, productionEmissionsClaimedByRemovalId: null },
     lineageFacts: { runs: [], applications: [], runForwards: { run: [{ deliveries: [{ id, deliveredWetMassKg: 1000 }] }] } },
@@ -228,4 +228,23 @@ it("requests both carrying Removals in one leg read and projects each whole trip
     { removalByDelivery: new Map([["a", "removal-a"], ["b", "removal-b"]]) }, expect.anything());
   expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
   expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("4");
+});
+
+it("retains local, unheld, contested and other-batch records together", async () => {
+  const deliveries = ["own", "other", "free", "contested"].map(id => ({ id, code: "DL-" + id, deliveredWetMassKg: 1000 }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
+    batch: { id: "a", productionEmissionsClaimedByRemovalId: null },
+    lineageFacts: { runs: [], applications: [{ id: "held", removalId: "r", sourceAllocation: { allocatedDryMassKg: 4 } },
+      { id: "loose", removalId: null }], runForwards: { run: [{ deliveries }] } },
+  } } as never);
+  const carrier = { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" };
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
+    carriers: new Map([["own", carrier], ["other", { ...carrier, creditBatchId: "b", code: "CB-B" }]]),
+    notHeld: new Set(["free"]), awaiting: new Set(["contested"]),
+  });
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
+  expect(a).toMatchObject({ deliveryNotHeld: ["free"], deliveryAwaitingFirstSend: ["contested"], applicationNotHeld: ["loose"],
+    automaticRecordCounts: { "delivery-transport": 1, "safety-margin": 1, "biochar-dry-mass": 1 },
+    deliveryTransportCountedOn: [{ key: "other", creditBatchId: "b", code: "CB-B", recordId: "other",
+      recordKind: "delivery", label: "DL-other", date: "2026-06-15" }] });
 });

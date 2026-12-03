@@ -22,7 +22,7 @@ import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { withRemovedEntryComponents } from "@/lib/certification/emission-line-definition";
 import { isEnrichmentComplete, validateLineSources } from "@/lib/isometric/template-observations";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
-import type { BatchEmissionAutomaticFacts, BatchEmissionLineFacts, CountedOnBatch } from "@/lib/certification/emission-lines";
+import type { BatchEmissionAutomaticFacts, BatchEmissionLineFacts, CountedOnBatch, EntryOrigin } from "@/lib/certification/emission-lines";
 
 export type BatchEmissionLinesResult =
   | { status: "ready"; lines: ReturnType<typeof buildBatchEmissionLines>; storedEntries: StoredEntries }
@@ -90,10 +90,11 @@ export async function loadBatchesEmissionLines(
       const disposition = carryByEntry.get(entry.id);
       const carrier = disposition?.carryingBatch;
       const countedOn = carrier && carrier.creditBatchId !== batch.id ? carrier : undefined;
-      return { ...entry, countedOn, waitingAfterClaim: disposition?.waitingAfterClaim,
-        ...(carrier?.creditBatchId === batch.id && entry.creditBatchId !== batch.id
-          ? { carriedFromBatchId: entry.creditBatchId, carriedFromBatchCode: disposition?.creditBatchCode } : {}),
+      const contribution = { ...entry, countedOn, waitingAfterClaim: disposition?.waitingAfterClaim,
         total: (countedOn || disposition?.waitingAfterClaim) && entry.total ? { ...entry.total, magnitude: "0" } : entry.total };
+      return disposition && carrier?.creditBatchId === batch.id && entry.creditBatchId !== batch.id
+        ? { ...contribution, carriedFromBatchId: entry.creditBatchId, carriedFromBatchCode: disposition.creditBatchCode }
+        : contribution;
     });
     const recordsFileLocked = batchComponentFileLocked(batch, fileReservations, contenders);
     // A claimed batch that is not locked is open through its Removal's correction window.
@@ -107,7 +108,7 @@ export async function loadBatchesEmissionLines(
 /** The same display derivation is used by the detail page and facility overview. */
 export function buildBatchEmissionLines(
   observation: EntryObservation,
-  entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts & { waitingAfterClaim?: boolean; countedOn?: CountedOnBatch; carriedFromBatchId?: string; carriedFromBatchCode?: string })[],
+  entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts & EntryOrigin & { waitingAfterClaim?: boolean; countedOn?: CountedOnBatch })[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
   automaticFacts: BatchEmissionAutomaticFacts & Pick<BatchEmissionLineFacts, "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],

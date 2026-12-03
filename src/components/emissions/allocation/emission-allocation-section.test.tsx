@@ -35,7 +35,12 @@ describe("EmissionAllocationSection, Flow view (share bars)", () => {
     expect(["feedstock", "delivery", "diesel", "electricity"].map((key) => rowOf(key) !== null)).toEqual([true, true, true, true]);
     expect(rowOf("manual")).toBeNull();
     expect(screen.getByRole("button", { name: (name) => name.startsWith("Feedstock transport: 1,000 t·km \u00b7 81%") })).toBeTruthy();
-    expect(screen.getByRole("button", { name: (name) => name.startsWith("Biochar delivery transport: 216 t·km \u00b7 60%") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: (name) => name.startsWith("Biochar delivery transport: 360 t·km \u00b7 100%") })).toBeTruthy();
+  });
+
+  it("shows zero trip emissions on the other batch with biochar on the load", () => {
+    show({ creditBatchId: BATCH_B });
+    expect(screen.getByRole("button", { name: /^Biochar delivery transport: 0 t·km · 0%/ })).toBeTruthy();
   });
 
   it("has no quantity tabs, no second Open table link and keeps the records closed at rest", () => {
@@ -167,10 +172,10 @@ describe("EmissionAllocationSection, Table view on a batch", () => {
 describe("EmissionAllocationSection, Removal surface", () => {
   it("shows server-owned Removal shares and their unassigned remainder", () => {
     show({ removalId: REMOVAL_1 }, "?allocation=table");
-    // Half the delivery belongs to this Removal despite membership in both batches.
+    // The Removal would send the whole delivery.
     const delivery = screen.getAllByText("DL-26-001")[0].closest("tr")!;
-    expect(within(delivery).getAllByText("180 t·km").length).toBeGreaterThan(0);
-    expect(within(delivery).getAllByText("50%").length).toBeGreaterThan(0);
+    expect(within(delivery).getAllByText("360 t·km").length).toBeGreaterThan(0);
+    expect(within(delivery).getAllByText("100%").length).toBeGreaterThan(0);
     // A run on a batch no Removal lists, and an untouched delivery, are not allocated to RM-26-001.
     expect(screen.getAllByText("not yet allocated").length).toBeGreaterThan(0);
   });
@@ -211,12 +216,12 @@ describe("EmissionAllocationSection, a second Removal that only counts", () => {
 });
 
 describe("EmissionAllocationSection, Flow on a Removal", () => {
-  it("reads Removal parts: half of the split delivery is this Removal's, the rest not yet allocated", () => {
+  it("reads the whole delivery from its Removal parts", () => {
     show({ removalId: REMOVAL_1 });
-    expect(screen.getByRole("button", { name: (name) => name.startsWith("Biochar delivery transport: 180 t·km \u00b7 50%") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: (name) => name.startsWith("Biochar delivery transport: 360 t·km \u00b7 100%") })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Biochar delivery transport:/ }));
     const row = document.querySelector('[data-share-row="delivery"]') as HTMLElement;
-    expect(within(row).getByText("not yet allocated")).toBeTruthy();
+    expect(within(row).queryByText("not yet allocated")).toBeNull();
     expect(within(row).getAllByText("RM-26-001").length).toBeGreaterThan(0);
   });
 });

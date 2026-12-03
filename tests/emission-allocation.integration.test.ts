@@ -140,7 +140,7 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         }
         await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, laterBatch.id));
         const soleDraft = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
-        expect(soleDraft[fixture.batchId].deliveryTransportCountedOn).toEqual([{ key: fixture.deliveryId, deliveryId: fixture.deliveryId, figure: { magnitude: "0", unit: "km * tonne" }, creditBatchId: laterBatch.id, code: laterBatch.code }]);
+        expect(soleDraft[fixture.batchId].deliveryTransportCountedOn).toEqual([{ key: fixture.deliveryId, deliveryId: fixture.deliveryId, recordId: fixture.deliveryId, recordKind: "delivery", label: firstTrip.code, date: "2026-06-15", figure: { magnitude: "0", unit: "km * tonne" }, creditBatchId: laterBatch.id, code: laterBatch.code }]);
         expect(soleDraft[fixture.batchId].automaticFigures["delivery-transport"]?.magnitude).toBe("0");
         expect(soleDraft[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("6");
         // Both batches belong to the same draft. Read the later batch alone to exercise sibling discovery.
@@ -182,6 +182,17 @@ describe("allocation transport parity with the Emissions tab (real database)", (
             }
           }
         }
+        // Both runs reach this product. Its earlier batch has zero grams on this shipment.
+        await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+        await tx.update(outputStockRunAllocations).set({ dryMassKg: "0" }).where(and(
+          eq(outputStockRunAllocations.allocationId, layer.id), eq(outputStockRunAllocations.productionRunId, fixture.productionRunId)));
+        await tx.update(outputStockRunAllocations).set({ dryMassKg: String(layer.dryMassKg) }).where(and(
+          eq(outputStockRunAllocations.allocationId, layer.id), eq(outputStockRunAllocations.productionRunId, laterRun.id)));
+        const zeroShare = await getEmissionAllocation(ctx, { creditBatchId: fixture.batchId }, tx);
+        expect(batchTransport(zeroShare, fixture.batchId, "deliveryTransport")).toBe(0);
+        expect(batchTransport(zeroShare, laterBatch.id, "deliveryTransport")).toBe(6);
+        const carried = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
+        expect(carried[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("6");
         await expect(getEmissionAllocation({ ...ctx, organizationId: `foreign-${crypto.randomUUID()}` }, { creditBatchId: fixture.batchId }, tx))
           .rejects.toThrow("Credit batch or Removal was not found.");
         throw ROLLBACK;

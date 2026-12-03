@@ -48,7 +48,7 @@ export async function loadAllocationManualEntries(
   const [current, previous, carry, contenders, reservations] = await Promise.all([
     getLatestTemplateObservations(ctx, "isometric", [...new Set(entries.map(entry => entry.removalTemplateId))], reader),
     getTemplateObservationsByIds(ctx, entries.map(entry => entry.observationId), reader),
-    loadFacilityEmissionEntryCarry(ctx, facilityId, reader, undefined, { ownedBatchIds: batchIds }),
+    loadFacilityEmissionEntryCarry(ctx, facilityId, reader, undefined, { ownedBatchIds: batchIds, includeClaimedBatchDrafts: true }),
     listEmissionEntryDraftContenders(ctx, batchIds, reader),
     loadEmissionEntryReservations(ctx, entries.flatMap(entry => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []), reader),
   ]);

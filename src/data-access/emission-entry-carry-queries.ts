@@ -14,6 +14,8 @@ export interface CarryReadScope {
   ownedBatchIds?: string[];
   ownedRemovalId?: string;
   includeIncoming?: boolean;
+  /** Batch and Allocation previews resolve local drafts even when cross-batch carry is ineligible. */
+  includeClaimedBatchDrafts?: boolean;
 }
 
 /** Organization-scoped ledger identity shared by sent and retained carry queries. */

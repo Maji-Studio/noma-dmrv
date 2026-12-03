@@ -230,8 +230,9 @@ export const AWAITING_FIRST_SEND = "Counted with the first Removal sent";
 
 /** Why the not-held records are not counted, or null when every record is held (or the row counts something). */
 export function notHeldText(records: LineRecords, readOnly = false): string | null {
-  if (records.count || !records.notHeld?.length) return null;
-  if (records.awaitingFirstSend) return AWAITING_FIRST_SEND;
+  if (records.count) return null;
+  if (records.awaitingFirstSend?.length) return AWAITING_FIRST_SEND;
+  if (!records.notHeld?.length) return null;
   return readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
 }
 
@@ -303,13 +304,13 @@ export function recordsText(records: LineRecords, readOnly = false): string {
 /** The records row's amount, including figures calculated by the registry. */
 export function recordsFigureText(records: LineRecords): string {
   if (isCalculatedByRegistry(records)) return CALCULATED_BY_ISOMETRIC;
-  return records.figure && (records.notHeld?.length || showsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
+  return records.figure && (records.notHeld?.length || records.awaitingFirstSend?.length || showsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
 }
 
 /** "1 delivery": the source count of records no Removal holds. */
 function notHeldCount(records: LineRecords): string {
   const words = SOURCE_WORDS[records.source];
-  return countWords(records.notHeld?.length ?? 0, words.one, words.many);
+  return countWords(records.awaitingFirstSend?.length || records.notHeld?.length || 0, words.one, words.many);
 }
 
 /** The status beside the source link of a not-held row ("Not in a Removal yet"), or null. */

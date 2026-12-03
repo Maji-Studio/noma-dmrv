@@ -207,7 +207,10 @@ export async function getTransportLegsForEntities(
 export async function listFeedstockTripIds(ctx: OrgContext, feedstockIds: string[], executor: Executor = db) {
   requireOrgScope(ctx);
   if (!feedstockIds.length) return [];
-  return executor.select({ id: transportLegs.id, feedstockId: transportLegs.entityId }).from(transportLegs)
+  return executor.select({ id: transportLegs.id, feedstockId: transportLegs.entityId, code: feedstocks.code,
+    deliveryDate: feedstocks.deliveryDate, timezone: facilities.timezone }).from(transportLegs)
+    .innerJoin(feedstocks, and(eq(feedstocks.id, transportLegs.entityId), eq(feedstocks.organizationId, ctx.organizationId)))
+    .innerJoin(facilities, and(eq(facilities.id, feedstocks.facilityId), eq(facilities.organizationId, ctx.organizationId)))
     .where(and(eq(transportLegs.organizationId, ctx.organizationId), eq(transportLegs.entityType, "feedstock"),
       inArray(transportLegs.entityId, feedstockIds))).orderBy(asc(transportLegs.id));
 }

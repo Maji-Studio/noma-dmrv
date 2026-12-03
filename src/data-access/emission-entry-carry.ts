@@ -35,7 +35,7 @@ export async function loadFacilityEmissionEntryCarry(
   const correctionOriginIds = scope.ownedBatchIds?.length ? allOriginIds : originIds;
   const [stored, draftMembers, rollups, slices, previous, originMembers] = await Promise.all([
     hydrateEmissionEntries(ctx, selected.map(row => row.entry), executor),
-    candidates.length ? listCarryRemovalMembers(ctx, facilityId, executor) : [],
+    candidates.length || scope.includeClaimedBatchDrafts && unsent.some(row => row.batch.productionEmissionsClaimedByRemovalId) ? listCarryRemovalMembers(ctx, facilityId, executor) : [],
     loadCreditBatchRollups(ctx, originIds, undefined, executor),
     executor.select().from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.creditBatchId, allOriginIds))),
     getTemplateObservationsByIds(ctx, selected.map(row => row.entry.observationId), executor),
@@ -74,6 +74,6 @@ export async function loadBatchEmissionEntryCarry(ctx: OrgContext, batchIds: str
     eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.id, batchIds),
   ));
   const contexts = await Promise.all([...new Set(batches.map(batch => batch.facilityId))]
-    .map(facilityId => loadFacilityEmissionEntryCarry(ctx, facilityId, db, undefined, { ownedBatchIds: batchIds, includeIncoming: true })));
+    .map(facilityId => loadFacilityEmissionEntryCarry(ctx, facilityId, db, undefined, { ownedBatchIds: batchIds, includeIncoming: true, includeClaimedBatchDrafts: true })));
   return contexts.flatMap(context => context.entries).filter(entry => batchIds.includes(entry.creditBatchId) || !!entry.carryingBatch && batchIds.includes(entry.carryingBatch.creditBatchId));
 }

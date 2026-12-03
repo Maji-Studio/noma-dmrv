@@ -1,3 +1,4 @@
+import { formatFacilityDate } from "@/lib/date-utils";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -45,7 +46,7 @@ export async function loadBatchesEmissionAutomaticFacts(
   const feedstockIds = unique(batches.flatMap(({ emissionRuns }) =>
     ownedTransportFeedstockIds(emissionRuns),
   ));
-  const { carriers, awaiting } = await loadBatchDeliveryCarriers(ctx, unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id))), executor);
+  const { carriers, awaiting, notHeld } = await loadBatchDeliveryCarriers(ctx, unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id))), executor);
   const removalByDelivery = new Map([...carriers].filter(([, carrier]) => ids.includes(carrier.creditBatchId))
     .map(([deliveryId, carrier]) => [deliveryId, carrier.removalId]));
   const [runs, feedstock, biochar] = await Promise.all([
@@ -63,11 +64,11 @@ export async function loadBatchesEmissionAutomaticFacts(
     const carried = deliveries.filter(delivery => carriers.get(delivery.id)?.creditBatchId === id);
     const missing = carried.find(delivery => delivery.deliveredWetMassKg === null);
     if (missing && options.requireDeliveryMass) throw new SafeError(`Delivery ${missing.code} has no load mass. Add it before submitting.`);
-    const deliveryNotHeld = deliveries.filter(delivery => !carriers.has(delivery.id)).map(delivery => delivery.id);
-    const deliveryAwaitingFirstSend = deliveryNotHeld.filter(deliveryId => awaiting.has(deliveryId));
+    const deliveryNotHeld = deliveries.filter(delivery => notHeld.has(delivery.id)).map(delivery => delivery.id);
+    const deliveryAwaitingFirstSend = deliveries.filter(delivery => awaiting.has(delivery.id)).map(delivery => delivery.id);
     const deliveryTransportCountedOn = deliveries.flatMap(delivery => {
       const carrier = carriers.get(delivery.id);
-      return carrier && carrier.creditBatchId !== id ? [{ key: delivery.id, figure: zeroFigure("delivery-transport"), deliveryId: delivery.id, creditBatchId: carrier.creditBatchId, code: carrier.code }] : [];
+      return carrier && carrier.creditBatchId !== id ? [{ key: delivery.id, recordKind: "delivery" as const, recordId: delivery.id, label: delivery.code, date: carrier.date, figure: zeroFigure("delivery-transport"), deliveryId: delivery.id, creditBatchId: carrier.creditBatchId, code: carrier.code }] : [];
     });
     const batchRuns = runs.filter((run) => memberRuns.has(run.id));
     const legs = {
@@ -79,7 +80,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const otherFeedstocks = linkedFeedstockIdsOwnedElsewhere(emissionRuns).flatMap(feedstockId =>
       (ownerBatches.get(feedstockId) ?? []).filter(owner => owner.creditBatchId !== id).map(owner => ({ feedstockId, ...owner })));
     const feedstockTripsCountedOn = otherFeedstocks.flatMap(owner => linkedLegs.filter(leg => leg.feedstockId === owner.feedstockId)
-      .map(leg => ({ ...owner, key: leg.id, figure: zeroFigure("feedstock-transport") })));
+      .map(leg => ({ ...owner, key: leg.id, recordKind: "feedstock" as const, recordId: owner.feedstockId, label: leg.code, date: formatFacilityDate(leg.deliveryDate, leg.timezone), figure: zeroFigure("feedstock-transport") })));
     const countedOn = [...new Map(otherFeedstocks.map(({ creditBatchId, code }) => [creditBatchId, { creditBatchId, code }])).values()]
       .sort((a, b) => a.code.localeCompare(b.code));
     const held = (lineage.applications ?? []).filter(application => application.removalId != null);

@@ -5,7 +5,7 @@ import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
 import { getLatestTemplateObservations } from "./removal-template-observations";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
-import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries } from "@/db/schema";
+import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, facilities as facilityTable } from "@/db/schema";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { requireOrgScope, type Executor } from "./utils";
@@ -70,7 +70,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
 export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader: Executor) {
   requireOrgScope(ctx);
   if (!ids.length) return [];
-  const rows = await reader.select({ delivery: deliveries, reservation: {
+  const rows = await reader.select({ delivery: deliveries, timezone: facilityTable.timezone, reservation: {
     provider: certificationSubmissions.provider,
     submissionType: certificationSubmissions.submissionType,
     localEntityType: certificationSubmissions.localEntityType,
@@ -79,11 +79,12 @@ export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader:
     lockedAt: certificationSubmissions.lockedAt,
     metadata: certificationSubmissions.metadata,
   } }).from(deliveries)
+    .innerJoin(facilityTable, and(eq(facilityTable.id, deliveries.facilityId), eq(facilityTable.organizationId, ctx.organizationId)))
     .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
     .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids)));
   const now = Date.now();
-  return rows.map(({ delivery: row, reservation }) => ({ row, claimedBy: row.transportClaimedByRemovalId,
+  return rows.map(({ delivery: row, timezone, reservation }) => ({ row, timezone, claimedBy: row.transportClaimedByRemovalId,
     hasReservation: !!row.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
     reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
   }));

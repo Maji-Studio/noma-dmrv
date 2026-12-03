@@ -111,7 +111,7 @@ export function deriveEmissionEntryDisposition({
     const first = receiver?.anotherCreditBatch ? memberships.filter(row => row.removalId === receiver.removalId)
       .map(row => row.batch).sort(compareCarryingBatches)[0] : undefined;
     const carryingBatch = first ? { creditBatchId: first.id, code: first.code } : undefined;
-    const waitingAfterClaim = !!carry.waitingReason && !carry.receiver && !holdingId && !revisionOf &&
+    const waitingAfterClaim = entry.kind === "value" && !ownerId && !carry.receiver && !holdingId && resolved.reservationKnownInactive && !revisionOf &&
       attempts.some(attempt => attempt.localEntityId === batch.productionEmissionsClaimedByRemovalId &&
         attempt.submittedAt && attempt.submittedAt <= entry.createdAt);
     return [{ waitingAfterClaim, carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,

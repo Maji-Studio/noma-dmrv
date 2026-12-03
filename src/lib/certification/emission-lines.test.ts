@@ -16,7 +16,7 @@ function facts(): BatchEmissionLineFacts {
   definition.groups = [group];
   return { definition, lineSources: resolveLineSources({ definition }), problems: [], enrichmentComplete: true, automaticFigures: {}, entries: [] };
 }
-function entry(f: BatchEmissionLineFacts, overrides: Partial<EmissionLineEntryFact> = {}): EmissionLineEntryFact {
+function entry(f: BatchEmissionLineFacts, overrides: Partial<Omit<EmissionLineEntryFact, "carriedFromBatchId" | "carriedFromBatchCode">> = {}): EmissionLineEntryFact {
   return { componentId: f.definition.groups[0].components[0].id, counts: true, kind: "value", hasEvidence: true, total: { magnitude: "0.2", unit: "kWh" }, ...overrides };
 }
 it("returns the raw template order and group names without changing the normalized definition", () => {
@@ -336,10 +336,14 @@ it("keeps each counted-on delivery at zero even when the local reading is missin
   component.inputs = [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }];
   f.lineSources[component.id] = { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "delivery-transport" };
   f.automaticFigures = { "delivery-transport": null };
-  f.deliveryTransportCountedOn = ["first", "second"].map(key => ({ key, deliveryId: key,
+  f.automaticRecordCounts = { "delivery-transport": 1 };
+  f.deliveryNotHeld = ["free"];
+  f.deliveryAwaitingFirstSend = ["contested"];
+  f.deliveryTransportCountedOn = ["first", "second"].map(key => ({ key, deliveryId: key, recordId: key, recordKind: "delivery", label: "DL-" + key, date: "2026-06-15",
     creditBatchId: "carrier", code: "CB-1", figure: { magnitude: "0", unit: "km * tonne" } }));
   const [{ records }] = deriveBatchEmissionLines(f);
   expect(records?.figure).toBeNull();
+  expect(records).toMatchObject({ count: 1, notHeld: ["free"], awaitingFirstSend: ["contested"] });
   expect(records?.tripsCountedOn).toEqual(f.deliveryTransportCountedOn);
   expect(records?.countedOn?.map(batch => batch.creditBatchId)).toEqual(["carrier"]);
 });

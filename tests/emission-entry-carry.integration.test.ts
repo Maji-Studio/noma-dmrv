@@ -124,6 +124,17 @@ it("counts a late value only on the receiving batch and matches the compiled Rem
     if (batch?.status !== "ready") throw new Error("Expected pinned batch lines");
     return batch.lines.find(line => line.componentId === "line")!;
   };
+  // This origin still has 95 dry kg available. Cross-batch carry is ineligible.
+  await db.update(productionRuns).set({ biocharDryMassKg: 285 }).where(eq(productionRuns.id, origin.productionRunId));
+  const partial = await lineFor(origin.batchId);
+  expect(partial.entries[0]).toMatchObject({ waitingAfterClaim: true, carry: { receiver: null, waitingReason: null },
+    recordedTotal: { magnitude: "120", unit: "kWh" } });
+  expect(partial.total).toEqual({ magnitude: "0", unit: "kWh" });
+  const unassigned = await getEmissionAllocation(ctx, { creditBatchId: origin.batchId });
+  expect(unassigned.records.find(record => record.id === entry.id)?.parts).toMatchObject([
+    { key: "notYet", fraction: 1 }, { key: origin.batchId, fraction: 0 },
+  ]);
+  await db.update(productionRuns).set({ biocharDryMassKg: 190 }).where(eq(productionRuns.id, origin.productionRunId));
   await db.update(creditBatchApplications).set({ removalId: null }).where(member);
   try {
     const waiting = await lineFor(origin.batchId);

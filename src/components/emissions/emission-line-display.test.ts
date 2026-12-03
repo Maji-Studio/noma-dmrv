@@ -395,8 +395,8 @@ describe("recordsMassNote", () => {
     expect(recordsChipText(records, true)).toBe(NOT_HELD_READ_ONLY);
     expect(recordsStatusText(records)).toBe("Not in a Removal yet");
     expect(recordsSourceText(records)).toBe("1 delivery");
-    expect(recordsText({ ...records, awaitingFirstSend: true })).toBe(`1 delivery, ${AWAITING_FIRST_SEND.replace("Counted", "counted")}`);
-    expect(recordsChipText({ ...records, awaitingFirstSend: true }, true)).toBe(AWAITING_FIRST_SEND);
+    expect(recordsText({ ...records, notHeld: undefined, awaitingFirstSend: ["contested"] })).toBe(`1 delivery, ${AWAITING_FIRST_SEND.replace("Counted", "counted")}`);
+    expect(recordsChipText({ ...records, notHeld: undefined, awaitingFirstSend: ["contested"] }, true)).toBe(AWAITING_FIRST_SEND);
     expect(AWAITING_FIRST_SEND).toBe("Counted with the first Removal sent");
   });
 

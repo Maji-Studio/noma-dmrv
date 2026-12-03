@@ -17,7 +17,7 @@ vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertificat
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
 vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listFeedstockTripIds: vi.fn(async () => []) }));
 vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
-vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), awaiting: new Set() })) }));
+vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), notHeld: new Set(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({
   getLatestTemplateObservations: vi.fn(),
   getTemplateObservationsByIds: vi.fn(),
@@ -158,8 +158,8 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
-  const carrier = { removalId: "removal", creditBatchId: "batch", code: "CB-1" };
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["complete", carrier], ["missing", carrier]]), awaiting: new Set() });
+  const carrier = { removalId: "removal", creditBatchId: "batch", code: "CB-1", date: "2026-06-15" };
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["complete", carrier], ["missing", carrier]]), notHeld: new Set(), awaiting: new Set() });
   const lines = await loadReadyLines();
   expect(lines.length).toBeGreaterThan(0);
   expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), { removalByDelivery: new Map([["complete", "removal"], ["missing", "removal"]]) }, expect.anything());

@@ -31,16 +31,21 @@ export interface EmissionLineRecords {
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
   tripsCountedOn?: readonly CountedOnTrip[];
-  /** Feedstock trips this batch links but another credit batch carries. */
-  feedstockTripsCountedOn?: readonly (CountedOnTrip & { feedstockId: string })[];
   /** Records no Removal holds yet, so the row does not count them. */
   notHeld?: readonly string[];
   /** Not-held deliveries that several draft Removals use: the first one sent carries the trip. */
-  awaitingFirstSend?: boolean;
+  awaitingFirstSend?: readonly string[];
   /** Other credit batches carrying records this batch links; with a count of 0, linked in place of the count. */
   countedOn?: readonly CountedOnBatch[];
 }
-export interface CountedOnTrip extends CountedOnBatch { key: string; figure: EmissionFigure }
+export interface CountedOnTrip extends CountedOnBatch {
+  key: string;
+  figure: EmissionFigure;
+  recordId: string;
+  recordKind: "delivery" | "feedstock";
+  label: string;
+  date: string;
+}
 export interface CountedOnBatch { creditBatchId: string; code: string }
 const RECORD_SOURCES: Record<AutomaticSourceId, EmissionRecordSource> = {
   "run-genset-diesel": "productionRuns", "run-startup-diesel": "productionRuns",
@@ -49,7 +54,10 @@ const RECORD_SOURCES: Record<AutomaticSourceId, EmissionRecordSource> = {
   "feedstock-transport": "transportLegs", "sample-transport": "transportLegs",
   "delivery-transport": "deliveries", sequestration: "applications",
 };
-export interface EmissionLineEntryFact {
+export type EntryOrigin =
+  | { carriedFromBatchId: string; carriedFromBatchCode: string }
+  | { carriedFromBatchId?: never; carriedFromBatchCode?: never };
+export type EmissionLineEntryFact = EntryOrigin & {
   carry?: EntryCarryDisposition;
   reportedIn?: EntryCarryDestination | null;
   revisionOf?: EntryRevisionDestination | null;
@@ -139,16 +147,16 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
         tripsCountedOn: facts.deliveryTransportCountedOn,
         countedOn: facts.deliveryTransportCountedOn?.filter((trip, i, trips) => trips.findIndex(other => other.creditBatchId === trip.creditBatchId) === i),
         notHeld: facts.deliveryNotHeld,
-        ...(facts.deliveryAwaitingFirstSend?.length ? { awaitingFirstSend: true } : {}),
+        ...(facts.deliveryAwaitingFirstSend?.length ? { awaitingFirstSend: facts.deliveryAwaitingFirstSend } : {}),
       } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
       ...(contract.automaticSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
-        ? { countedOn: facts.feedstockTransportCountedOn, tripsCountedOn: facts.feedstockTripsCountedOn, ...(facts.feedstockTripsCountedOn && { feedstockTripsCountedOn: facts.feedstockTripsCountedOn }) } : {}),
+        ? { countedOn: facts.feedstockTransportCountedOn, tripsCountedOn: facts.feedstockTripsCountedOn } : {}),
     } : null;
     let state: EmissionLineState;
     let blocker: (RemovalBlocker & { copy?: BlockerCopy }) | undefined = decision?.blocker;
     if (decision && decision.state !== "empty") { state = decision.state; blocker = decision.blocker; }
-    else if (values.some((entry) => entryFileMissing(filePolicy, entry))) {
+    else if (values.some((entry) => !entry.carriedFromBatchId && entryFileMissing(filePolicy, entry))) {
       state = "missingEvidence";
       blocker = { code: "entryMissingEvidence", message: ENTRY_FILE_MISSING_INSTRUCTION, copy: { instruction: ENTRY_FILE_MISSING_INSTRUCTION }, fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };
     } else if (recordsNeedFile(filePolicy, automaticFigure?.magnitude ?? "0") &&
@@ -172,12 +180,15 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const figures = [
       ...(automaticFigure ? [automaticFigure] : []), ...values.flatMap((entry) => entry.total ? [entry.total] : []),
     ];
-    const unitMismatch = entries.some((entry) => entry.unitMismatch) || figures.some((figure) => figure.unit !== figures[0]?.unit);
-    if (unitMismatch) {
+    const localEntries = entries.filter(entry => !entry.carriedFromBatchId);
+    const unitMismatch = entries.some(entry => entry.unitMismatch) || figures.some(figure => figure.unit !== figures[0]?.unit);
+    const localFigures = [...(automaticFigure ? [automaticFigure] : []), ...localEntries.flatMap(entry =>
+      entry.counts && entry.kind === "value" && entry.total ? [entry.total] : [])];
+    if (localEntries.some(entry => entry.unitMismatch) || localFigures.some(figure => figure.unit !== localFigures[0]?.unit)) {
       state = "needsReview";
       blocker = { code: "lineNeedsReview", message: UNIT_MISMATCH_MESSAGE, copy: UNIT_MISMATCH_COPY, fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };
     }
-    const stale = entries.find((entry) => !entry.counts);
+    const stale = localEntries.find((entry) => !entry.counts);
     if (stale) {
       state = "needsReview";
       blocker = { code: "lineNeedsReview", message: stale.reason ?? REENTER_EMISSION_ENTRY, ...(stale.reason == null ? { copy: { instruction: REENTER_EMISSION_ENTRY } } : {}), fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };

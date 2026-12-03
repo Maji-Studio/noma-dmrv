@@ -215,3 +215,21 @@ it("leaves held-mass and delivery transport unrecorded on an empty pinned batch"
   assert(detail.status === "ready");
   expect(sumBatchCo2ePreview(detail.lines)).toMatchObject({ countedLines: 0, previewedLines: 0 });
 });
+
+it.each([
+  { documentCount: 0, unit: "kWh", fileMissing: 1, needsReview: 0 },
+  { documentCount: 1, unit: "L", fileMissing: 0, needsReview: 1 },
+])("keeps carried entry work on the origin with $fileMissing missing file and $needsReview review", async test => {
+  const single = structuredClone(observation);
+  single.definition.groups[0].components = single.definition.groups[0].components.filter(component => component.id === "file");
+  single.lineSources = { file: single.lineSources.file };
+  const stored = entry("file", { documentCount: test.documentCount,
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: test.unit }] });
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([single] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([stored] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...stored, creditBatchCode: batch.code,
+    entryObservation: single, carryingBatch: { creditBatchId: "old", code: "CB-1" } }] as never);
+  const result = await loadFacilityEmissionsOverview(ctx, "facility");
+  expect(result.batches[0].lineCounts).toMatchObject({ open: 1, fileMissing: test.fileMissing, needsReview: test.needsReview });
+  expect(result.batches[1].lineCounts).toMatchObject({ open: 0, fileMissing: 0, needsReview: 0, recorded: 1 });
+});

@@ -1,3 +1,4 @@
+import { lateEntryRows } from "@/lib/certification/late-entry-list";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
 import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
@@ -405,15 +406,18 @@ it("avoids all reads for an empty set", async () => {
 it.each(["receiver", "reportedIn"])("moves an entry to its %s batch even when each tab is read alone", async kind => {
   const carryingBatch = { creditBatchId: "sibling", code: "CB-002" };
   const destination = { removalId: "removal", removalCode: "RM-002", creditBatchCodes: ["CB-002"], creditBatchIds: ["sibling"], anotherCreditBatch: true };
-  const entry = { id: "late", creditBatchId: "ready", observationId: observation.id, componentId: "electricity", kind: "value",
+  const entry = { id: "late", occurredOn: "2026-06-10", creditBatchId: "ready", observationId: observation.id, componentId: "electricity", kind: "value",
     values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
   vi.mocked(listEmissionEntriesForBatches).mockResolvedValueOnce([entry] as never).mockResolvedValueOnce([]);
-  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, carryingBatch, entryObservation: observation,
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, carryingBatch, creditBatchCode: "CB-001", entryObservation: observation,
     carry: { receiver: kind === "receiver" ? destination : null, waitingReason: null }, reportedIn: kind === "reportedIn" ? destination : null }] as never);
   for (const id of ["ready", "sibling"]) {
     const result = (await loadBatchesEmissionLines(ctx, [{ id, removalTemplateId: "template" }])).get(id)!;
     assert(result.status === "ready");
     expect(result.lines[0].total).toEqual({ magnitude: id === "ready" ? "0" : "120", unit: "kWh" });
+    expect(lateEntryRows(result.lines, "facility").map(row => [row.id, row.total])).toEqual(
+      id === "ready" ? [["late", { magnitude: "120", unit: "kWh" }]] : [],
+    );
     expect(result.lines[0].entries[0].countedOn).toEqual(id === "ready" ? carryingBatch : undefined);
   }
 });

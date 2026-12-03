@@ -71,7 +71,7 @@ describe("one Counted on row per trip another credit batch carries", () => {
     { key: "t1", creditBatchId: "b1", code: "CB-26-001", figure: zero },
     { key: "t2", creditBatchId: "b1", code: "CB-26-001", figure: zero },
     { key: "t3", creditBatchId: "b2", code: "CB-26-002", figure: zero },
-  ];
+  ].map(trip => ({ ...trip, recordKind: "delivery" as const, recordId: trip.key, label: "DL-" + trip.key, date: "2026-06-15" }));
 
   it("lists each trip with its own zero, even with no local reading, beside the batch's own row", () => {
     renderLines([deliveries({
