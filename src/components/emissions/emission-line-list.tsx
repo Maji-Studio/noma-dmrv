@@ -238,6 +238,7 @@ function LineRow({ line, showGroup, scope, actions, expanded, editingComment, un
                 line={line}
                 ids={scope}
                 onEntries={() => !expanded && actions.toggle(line)}
+                readOnly={actions.readOnly}
                 emptyAction={!actions.readOnly && !addEntryRefusal(line) ? <AddEntryLink line={line} onAdd={() => actions.form(line, { kind: "add" })} /> : undefined}
               />
             )}

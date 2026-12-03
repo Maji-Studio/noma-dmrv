@@ -13,6 +13,9 @@ const SOURCE_UNITS: Record<AutomaticSourceId, string> = {
   "feedstock-transport": "km * tonne", "delivery-transport": "km * tonne",
   "sample-transport": "km * tonne", sequestration: "kg",
 };
+export function zeroFigure(source: AutomaticSourceId): EmissionFigure {
+  return { magnitude: "0", unit: SOURCE_UNITS[source] };
+}
 const KG_TO_TONNES = "0.001";
 const RUN_SOURCE_FIELDS = {
   "run-genset-diesel": ["dieselGensetLiters", "preprocessingFuelLiters"],
@@ -45,7 +48,7 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
   const producedDryMass = produced.some(mass => mass == null) ? null : sumFigures(produced.map(mass => ({ magnitude: String(mass), unit: "kg" })));
   const missingAppliedMass = appliedDryMassKg.some(mass => mass == null);
   if (missingAppliedMass) automaticSourcesWithMissingReadings.push("safety-margin", "biochar-dry-mass");
-  figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" }))) ?? { magnitude: "0", unit: "kg" };
+  figures["safety-margin"] = missingAppliedMass ? null : sumFigures(appliedDryMassKg.map(mass => ({ magnitude: String(mass), unit: "kg" })));
   figures["biochar-dry-mass"] = figures["safety-margin"];
   for (const category of ["feedstock", "biochar"] as const) {
     const categoryLegs = legs[category];
@@ -64,7 +67,7 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
         unit: SOURCE_UNITS[source],
       };
     });
-    figures[source] = ownedElsewhereZero ? { magnitude: "0", unit: SOURCE_UNITS[source] } : sumFigures(values);
+    figures[source] = ownedElsewhereZero ? zeroFigure(source) : sumFigures(values);
   }
   return { producedDryMass, automaticFigures: figures, automaticSourcesWithMissingReadings };
 }

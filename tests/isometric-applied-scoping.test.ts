@@ -16,6 +16,9 @@ import {
   type ProductionRunForCertification,
 } from "@/lib/isometric/utils/aggregation";
 
+import { buildCreateDatapointRequest } from "@/lib/isometric/transformers/datapoint";
+import { buildMassAccounting } from "@/lib/certification/mass-accounting";
+
 function run(
   overrides: Partial<Record<string, unknown>> = {},
 ): ProductionRunForCertification {
@@ -139,4 +142,24 @@ describe("aggregateProductionRuns — emission-input buckets (§8.6.2)", () => {
     expect(enriched).not.toHaveProperty("weightedHToCorgRatio");
     expect(enriched).not.toHaveProperty("weightedOToCorgRatio");
   });
+});
+
+it("caps submitted product mass at run output and uses the exact slice sum for safety margin", () => {
+  const material = run({ biocharDryMassKg: 100 });
+  const lineages = [75.1, 50.2].map(allocatedDryMassKg => ({
+    productionRun: material, application: { allocatedDryMassKg, biocharAppliedDryTons: null },
+  }));
+  const { runSummary, attributionByRunId } = buildMassAccounting(lineages, [material]);
+  const agg = { ...aggregateProductionRuns([material], attributionByRunId, { heldSliceDryMassKg: runSummary.appliedDryKg }),
+    weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null };
+  for (const [groupKey, componentBlueprintKey, inputKey, automaticSource, magnitude] of [
+    ["co2-stored", "carbon_rich_substance_sequestration", "product_mass", "sequestration", 100],
+    ["miscellaneous", "mass_based_ci_emissions", "mass", "safety-margin", 125.3],
+  ] as const) {
+    const payload = buildCreateDatapointRequest({ groupKey, componentBlueprintKey, agg, projectId: "project", supplierRefId: material.id,
+      lineContract: { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource },
+      rtcInput: { input_key: inputKey, display_name: inputKey, datapoint_id: null, type: "monitored", quantity_kind: "mass" },
+      blueprintInput: { input_key: inputKey, compatible_unit: "kg", quantity_kind: "mass", data_shape: "SCALAR", description: "" } });
+    expect(payload.quantity).toEqual({ magnitude, unit: "kg" });
+  }
 });

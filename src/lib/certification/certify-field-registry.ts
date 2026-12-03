@@ -91,6 +91,7 @@ export const AGGREGATED_PRODUCTION_DATA_KEYS = [
   "weightedHToCorgRatio",
   "weightedOToCorgRatio",
   "totalBiocharDryMassKg",
+  "heldSliceDryMassKg",
   "totalFeedstockDryMassKg",
   "totalStartupDieselLitres",
   "totalGensetDieselLitres",
@@ -404,7 +405,7 @@ export const CERTIFY_FIELD_REGISTRY: Record<
       key: "biocharAppliedTons",
       label: "Biochar product applied",
       kind: "entered",
-      mappings: [mapping("totalBiocharDryMassKg")],
+      mappings: [mapping("totalBiocharDryMassKg"), mapping("heldSliceDryMassKg")],
     },
     {
       key: "biocharAppliedDryTons",

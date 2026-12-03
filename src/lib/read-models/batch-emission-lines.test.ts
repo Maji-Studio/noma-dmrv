@@ -15,7 +15,7 @@ vi.mock("@/data-access/credit-batches", () => ({ getCreditBatchById: vi.fn() }))
 vi.mock("@/data-access/credit-batch-accounting", () => ({ loadCreditBatchRollups: vi.fn() }));
 vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
-vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn() }));
+vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listFeedstockTripIds: vi.fn(async () => []) }));
 vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
 vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({
@@ -162,7 +162,7 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["complete", carrier], ["missing", carrier]]), awaiting: new Set() });
   const lines = await loadReadyLines();
   expect(lines.length).toBeGreaterThan(0);
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), { removalId: "removal", deliveryIds: ["complete", "missing"] }, expect.anything());
+  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), { removalByDelivery: new Map([["complete", "removal"], ["missing", "removal"]]) }, expect.anything());
   const delivery = lines.filter((line) => line.contract?.automaticSource === "delivery-transport");
   expect(delivery.length).toBeGreaterThan(0);
   for (const line of delivery) expect(line.automaticFigure).toBeNull();

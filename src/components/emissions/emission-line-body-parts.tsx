@@ -31,11 +31,14 @@ import {
   lineTotalText,
   openSourceLabel,
   recordsHref,
+  recordsText,
   recordsSourceText,
+  recordsStatusText,
   stoppedEntries,
   valueEntries,
   withCo2ePreview,
   type EmissionEntry,
+  type EmissionFigure,
   type EmissionLine,
   type LineRecords,
 } from "./emission-line-display";
@@ -119,7 +122,7 @@ export function AddEntryLink({ line, onAdd, className }: { line: EmissionLine; o
 }
 
 /** "3 production runs" as the link to them, with the source icon (counted elsewhere: the first counting batch, so pass one batch per row); a source that holds nothing reads in warning ink. */
-export function RecordsSourceLink({ records, scope, className }: { records: LineRecords; scope: EmissionBatchScope; className?: string }) {
+export function RecordsSourceLink({ records, scope, className, readOnly = false }: { records: LineRecords; scope: EmissionBatchScope; className?: string; readOnly?: boolean }) {
   const SourceIcon = SOURCE_ICON[records.source];
   if (isCountedElsewhere(records)) {
     return (
@@ -131,15 +134,16 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
   }
   const gap = isRecordsGap(records);
   const text = recordsSourceText(records);
+  const status = recordsStatusText(records, readOnly);
   const split = text.lastIndexOf(" ") + 1;
-  return (
+  const link = (
     <Link
       href={recordsHref(records, scope)}
-      aria-label={`${text}. ${openSourceLabel(records.source)}`}
+      aria-label={`${status ? recordsText(records, readOnly) : text}. ${openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",
-        className,
+        !status && className,
       )}
     >
       <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
@@ -153,6 +157,13 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
       </span>
     </Link>
   );
+  if (!status) return link;
+  return (
+    <span className={cn("flex flex-wrap items-baseline gap-x-8", className)}>
+      {link}
+      <span className="body-caption text-[var(--color-text-tertiary)]">{status}</span>
+    </span>
+  );
 }
 
 /**
@@ -163,9 +174,16 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
 /** An entry's figures; pass the line to add the CO₂e preview to a counting one-figure entry. */
 export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2eFactor" | "contract">): { figures: string[]; detail: string | null } {
   const [first] = entry.values;
+  const total = (figure: EmissionFigure) => (line ? withCo2ePreview(line, figure) : formatFigure(figure));
+  // Another credit batch counts it, or no Removal holds it yet: this batch counts 0.
+  if (entry.countedOn || entry.waitingAfterClaim) {
+    const zero = entry.total ?? (first ? { magnitude: "0", unit: first.unit } : null);
+    const recorded = entry.waitingAfterClaim ? entry.values.map(({ magnitude, unit }) => formatFigure({ magnitude, unit })).join(", ") : null;
+    return { figures: [zero ? total(zero) : formatFigure(null)], detail: recorded ? `${recorded} recorded` : null };
+  }
   if (entry.total && entry.values.length === 1) {
     const md = first?.massDistanceDetail;
-    return { figures: [line ? withCo2ePreview(line, entry.total) : formatFigure(entry.total)], detail: md ? `${formatFigure(md.mass)} × ${formatFigure(md.distance)}` : null };
+    return { figures: [total(entry.total)], detail: md ? `${formatFigure(md.mass)} × ${formatFigure(md.distance)}` : null };
   }
   return { figures: entryFigures(entry).map(formatFigure), detail: null };
 }

@@ -1,5 +1,4 @@
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
-import { type RemovalRunSummary } from "@/lib/certification/mass-accounting";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import {
   aggregateProductionRuns,
@@ -87,7 +86,6 @@ export function buildRemovalLedgerPreview(args: {
   lineages: ChainOfCustodyData[];
   transportLegs: TransportLegsByCategory;
   attributionByRunId: Map<string, number>;
-  runSummary: RemovalRunSummary;
   requiredTransportCategories: readonly ("feedstock" | "biochar" | "sample")[];
 }): RemovalLedgerPreview {
   const claims: RemovalLedgerClaim[] = args.memberBatchClaims.map((batch) => ({
@@ -113,7 +111,7 @@ export function buildRemovalLedgerPreview(args: {
   try {
     if (args.runs.length > 0) {
       const aggregate = enrichWithTransportLegs(
-        aggregateProductionRuns(args.runs, args.runSummary.appliedDryKg, {
+        aggregateProductionRuns(args.runs, args.attributionByRunId, {
           productionRunIds,
         }),
         args.transportLegs,

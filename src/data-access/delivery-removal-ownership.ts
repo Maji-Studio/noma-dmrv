@@ -10,16 +10,17 @@ import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from
 import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { requireOrgScope, type Executor } from "./utils";
 import type { OrgContext } from "@/lib/auth/server";
-import { deliveryTransportOwner, type DeliveryClaim } from "@/lib/certification/delivery-transport-ownership";
+import { deliveryDisposition, type DeliveryClaim } from "@/lib/certification/delivery-transport-ownership";
 
-export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilityId: string, executor: typeof db | DbTransaction) {
+export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: string | string[], executor: typeof db | DbTransaction) {
   requireOrgScope(ctx);
+  const facilityIds = typeof facilities === "string" ? [facilities] : facilities;
   const [removalRows, batches] = await Promise.all([
-    executor.select({ id: certifierRemovals.id, code: certifierRemovals.code }).from(certifierRemovals)
-      .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), eq(certifierRemovals.facilityId, facilityId)))
+    executor.select({ id: certifierRemovals.id, code: certifierRemovals.code, facilityId: certifierRemovals.facilityId }).from(certifierRemovals)
+      .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), inArray(certifierRemovals.facilityId, facilityIds)))
       .orderBy(asc(certifierRemovals.code), asc(certifierRemovals.id)),
     executor.select({ id: creditBatches.id, code: creditBatches.code, startDate: creditBatches.startDate, removalTemplateId: creditBatches.removalTemplateId })
-      .from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.facilityId, facilityId))),
+      .from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.facilityId, facilityIds))),
   ]);
   const removalIds = removalRows.map(row => row.id);
   const batchById = new Map(batches.map(batch => [batch.id, batch]));
@@ -35,7 +36,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilityId: 
   ]);
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
-      return { ...removal, status: latest?.status ?? "draft",
+      return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
         canSendProduction: !latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
@@ -57,10 +58,11 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilityId: 
     if (members) members.push(removalId);
     else membersByDelivery.set(deliveryId, [removalId]);
   }
-  function ownerFor(delivery: DeliveryClaim & { id: string }) {
-    const members = membersByDelivery.get(delivery.id) ?? [];
-    const ownerId = deliveryTransportOwner(delivery, members.filter(id => eligibleDraftIds.has(id)));
-    return { owner: ownerId ? removalById.get(ownerId) : undefined, awaitingFirstSend: !ownerId && members.length > 0 };
+  const facilityByRemoval = new Map(removalRows.map(row => [row.id, row.facilityId]));
+  function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string }) {
+    const members = (membersByDelivery.get(delivery.id) ?? []).filter(id => facilityByRemoval.get(id) === delivery.facilityId);
+    const { ownerId, awaitingFirstSend } = deliveryDisposition(delivery, members, eligibleDraftIds);
+    return { owner: ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined, awaitingFirstSend };
   }
   return { removals, ownerFor, batchById, deliveryMemberships };
 }

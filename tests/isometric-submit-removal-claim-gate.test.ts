@@ -32,6 +32,7 @@ vi.mock("@/fn/certification/production-batch-precheck", () => ({
   assertRegisteredProductionBatchesMatch: vi.fn(async () => undefined),
 }));
 
+const CHANGED_RUN_OUTPUT_MASS_KG = 500;
 const CHANGED_SLICE_DRY_MASS_KG = 500;
 const CHANGED_FEEDSTOCK_MASS_KG = 5000;
 const CHANGED_ORGANIC_CARBON_PERCENT = 75;
@@ -465,7 +466,25 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
 
   it.each([
     {
-      // The Removal sends its slices' exact dry mass (#1749), so a slice edit is what drifts the stored inputs.
+      label: "member production run biochar dry output mass",
+      drift: (ctx: ReturnType<typeof makePayloadDriftContext>) => {
+        const runs = ctx.runs.map((run) => ({
+          ...run,
+          biocharDryMassKg: CHANGED_RUN_OUTPUT_MASS_KG,
+        }));
+        return {
+          ...ctx,
+          runs,
+          batchesWithSamples: ctx.batchesWithSamples.map((batch) => ({
+            ...batch,
+            runs: batch.runs.map((run) => ({ ...run, biocharDryMassKg: CHANGED_RUN_OUTPUT_MASS_KG })),
+          })),
+          ...buildMassAccounting(ctx.lineages, runs),
+        };
+      },
+    },
+    {
+      // Editing the slice also changes the run's applied fraction.
       label: "application slice dry mass",
       drift: (ctx: ReturnType<typeof makePayloadDriftContext>) => {
         const lineages = ctx.lineages.map((lineage) => ({

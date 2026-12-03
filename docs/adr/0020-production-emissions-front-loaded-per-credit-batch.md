@@ -162,8 +162,8 @@ start → latest application).
 4. **Whole delivery transport (amended 2026-12-02, #1724, replacing #1021).**
    The whole-delivery rule applies to `biocharTransportMassDistanceTonneKm`.
    The mass-based `biochar-transport` binding in
-   `src/lib/isometric/semantic-binding-catalog.ts` still uses application-scoped
-   `totalBiocharDryMassKg`. Its treatment is a [follow-up](../open-questions.md#delivery-transport-across-credit-batches).
+   `src/lib/isometric/semantic-binding-catalog.ts` uses the held slices' dry mass
+   (`heldSliceDryMassKg`, #1749). Its treatment is a [follow-up](../open-questions.md#mass-based-biochar-transport-binding-1735).
    Application slices identify the deliveries a Removal uses. The first Removal
    to send transport for a delivery counts its whole delivered wet mass times
    its recorded one-way distance times two. A later Removal counts zero.
@@ -197,7 +197,10 @@ start → latest application).
    - Safety margin and `biochar-dry-mass`: the tab sums the dry mass of the
      batch's Application slices that a Removal holds, drafts included. The
      Removal sends the exact sum of its slices for both inputs
-     (`runSummary.appliedDryKg`), not run mass times a clamped share.
+     (`heldSliceDryMassKg`). Stored carbon (`product_mass`), chemistry
+     weighting and durability keep run mass times the clamped applied share.
+   - A late manual entry that no Removal holds after its batch's production
+     claim was sent counts 0 until a Removal takes it.
    - A late manual entry carried to another credit batch's Removal counts on that
      Removal's earliest batch. Its own batch shows 0 and links to it.
    - Archived failed runs count on neither side, matching the live Removal

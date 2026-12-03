@@ -19,9 +19,9 @@ import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, use
 import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
 import { CountedOnLink } from "./emission-source-chips";
+import { LateEntryStatus, useDestinationNamesBatch } from "./late-entry-status";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
-import { LateEntryStatus } from "./late-entry-status";
 import { LineFileDialogs, LineFileEvidence, useLineFileSlot, type LineFile } from "./emission-line-file-slot";
 import type { EntryFormMode } from "./manual-entry-form";
 
@@ -36,11 +36,20 @@ const DETAIL_CELL = cn("col-span-2 col-start-1 row-start-2 min-w-0 pb-10 md:col-
 const DIVIDER = "[border-top:var(--row-divider)]";
 const RECORDS_DATE = "Whole credit batch";
 
-/** One records row per counting batch, so each link is its own target; any other source is one row. */
-function recordRows(records: LineRecords): LineRecords[] {
-  if (!records.countedOn?.length) return [records];
-  return [...(records.count || records.notHeld?.length ? [{ ...records, countedOn: undefined }] : []),
-    ...records.countedOn.map(batch => ({ ...records, count: 0, figure: records.figure && { ...records.figure, magnitude: "0" }, countedOn: [batch] }))];
+/**
+ * The batch's own records row (when it has records or some no Removal holds), then one row per trip another
+ * batch carries: each trip keeps its own zero figure, in the transport unit, so a missing local reading never blanks it.
+ */
+function recordRows(records: LineRecords): { key: string; records: LineRecords }[] {
+  const trips = records.tripsCountedOn?.length
+    ? records.tripsCountedOn.map(trip => ({ key: trip.key, batch: trip, figure: trip.figure }))
+    : (records.countedOn ?? []).map(batch => ({ key: batch.creditBatchId, batch, figure: { magnitude: "0", unit: records.figure?.unit ?? "" } }));
+  if (!trips.length) return [{ key: "own", records }];
+  const own = records.count || records.notHeld?.length ? [{ key: "own", records: { ...records, countedOn: undefined, tripsCountedOn: undefined } }] : [];
+  return [...own, ...trips.map(({ key, batch, figure }) => ({
+    key: `trip-${key}`,
+    records: { ...records, count: 0, notHeld: undefined, awaitingFirstSend: undefined, figure: { ...figure, magnitude: "0" }, countedOn: [batch], tripsCountedOn: undefined },
+  }))];
 }
 
 interface SourcesTableProps {
@@ -65,8 +74,8 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
         <span role="columnheader" className="col-start-2 row-start-1 pb-6 text-right md:col-start-4">Amount</span>
         <span role="columnheader" className="col-start-3 row-start-1 md:col-start-5"><span className="sr-only">Actions</span></span>
       </div>
-      {records && recordRows(records).map((rowRecords, index) => (
-        <RecordsRow key={rowRecords.countedOn?.[0]?.creditBatchId ?? index} line={line} records={rowRecords} scope={scope} readOnly={readOnly} />
+      {records && recordRows(records).map((row) => (
+        <RecordsRow key={row.key} line={line} records={row.records} scope={scope} readOnly={readOnly} />
       ))}
       {model.values.map((entry, index) => (
         <EntryRow
@@ -134,7 +143,7 @@ function AmountText({ text, figureNote }: { text: string; figureNote?: string | 
 function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; records: LineRecords; scope: EmissionBatchScope; readOnly: boolean }) {
   // Counted elsewhere: the file belongs to the batch that counts the records.
   const lineFile = isCountedElsewhere(records) ? null : line.lineFile;
-  const note = hasRecordsFigure(records) ? recordsMassNote(line, records) : null;
+  const note = recordsMassNote(line, records);
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
       <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} figureNote={note?.inline} />
@@ -144,7 +153,7 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <span role="cell" className={SOURCE_CELL}>
         <span className="flex flex-wrap items-center gap-x-4">
-          <RecordsSourceLink records={records} scope={scope} className="self-start" />
+          <RecordsSourceLink records={records} scope={scope} className="self-start" readOnly={readOnly} />
           {note && <ExplanationInfo title={line.displayName} hint={note.hint} />}
         </span>
         <span className="body-small text-[var(--color-text-secondary)] md:hidden">{RECORDS_DATE}</span>
@@ -201,14 +210,22 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
   const actions = useEntryActions(onEdit, onDelete);
   const dateText = entryDateText(line, entry);
   const { figures, detail } = entryAmount(entry, line);
+  // The destination line may already name the batch that counts the entry: then only it shows.
+  const namedByStatus = useDestinationNamesBatch(entry, scope.facilityId, entry.countedOn?.code ?? "");
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <EntrySource groupLabel={groupLabel} dateText={dateText} />
       <span role="cell" className={DATE_CELL}>{dateText}</span>
       <span role="cell" className={DETAIL_CELL}>
         <EntryEvidence entry={entry} filePolicy={line.filePolicy} scope={scope} actions={actions} readOnly={readOnly} />
-        {entry.countedOn && <CountedOnLink batch={entry.countedOn} facilityId={scope.facilityId} wrap />}
-        <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} />
+        {entry.countedOn && !namedByStatus && <CountedOnLink batch={entry.countedOn} facilityId={scope.facilityId} wrap />}
+        {entry.carriedFromBatchId && (
+          <span className="body-caption text-[var(--color-text-secondary)]">
+            {/* The entry facts carry the origin batch id, not its code: the link reads "another credit batch" until they do. */}
+            <CountedOnLink batch={{ creditBatchId: entry.carriedFromBatchId, code: entry.carriedFromBatchCode ?? null }} facilityId={scope.facilityId} prefix="Recorded on" wrap />
+          </span>
+        )}
+        <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} withDestination={!entry.carriedFromBatchId} />
       </span>
       <span role="cell" className={AMOUNT_CELL}>
         {figures.map((figure) => <AmountText key={figure} text={figure} />)}

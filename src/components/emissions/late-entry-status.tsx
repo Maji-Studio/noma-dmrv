@@ -76,11 +76,21 @@ export function LateEntryDestinationLine({ destination, className, withAction = 
   );
 }
 
-/** Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report. */
-export function LateEntryStatus({ entry, facilityId, className, readOnly = false }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean }) {
+/** Whether the destination line already names this credit batch, so a "Counted on" line beside it would say the same thing twice. */
+export function useDestinationNamesBatch(entry: LateEntryFacts, facilityId: string, batchCode: string): boolean {
+  const canManage = useCanManageTemplates();
+  const destination = lateEntryView(entry, facilityId, { canManage })?.destination;
+  return !!destination && (destination.kind === "draft" || destination.kind === "reported") && destination.creditBatches.some((batch) => batch.code === batchCode);
+}
+
+/**
+ * Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report.
+ * `withDestination` off drops the destination line: on the receiving batch it would point at itself.
+ */
+export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean }) {
   const canManage = useCanManageTemplates();
   const view = lateEntryView(entry, facilityId, { canManage });
-  if (!view) return null;
+  if (!view || (!withDestination && !view.recordedAfter)) return null;
   return (
     <span className={cn("flex flex-col gap-2", className)} data-late-entry>
       {view.recordedAfter && (
@@ -88,7 +98,7 @@ export function LateEntryStatus({ entry, facilityId, className, readOnly = false
           Recorded after <CodeLink href={view.recordedAfter.removalHref}>{view.recordedAfter.removalCode}</CodeLink> was sent.
         </span>
       )}
-      <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} />
+      {withDestination && <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} />}
     </span>
   );
 }

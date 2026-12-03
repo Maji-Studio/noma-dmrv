@@ -8,7 +8,6 @@
  * entry). Records made on other pages are named by their origin ("3 production runs").
  */
 import type { EmissionEntry, EmissionLine, LineRecords, RecordsSource } from "@/hooks/use-emission-entries";
-import { READ_ONLY_WAITING_LEAD } from "@/lib/certification/emission-entry-carry";
 import { EMISSION_LINE_STATE_LABELS, type EmissionFigure, type EmissionLineState } from "@/lib/certification/emission-lines";
 import { canonicalDecimal, canonicalUnit } from "@/lib/isometric/template-observations/units";
 import { co2ePreviewKg } from "@/lib/certification/emission-co2e-preview";
@@ -21,7 +20,7 @@ import { entryFieldName, isDecimal } from "@/schemas/emission-entry-form";
 /* ---------- types ---------- */
 
 export type { EmissionEntry, EmissionInput, EmissionLine, LineRecords, RecordsSource } from "@/hooks/use-emission-entries";
-export type { EmissionLineState };
+export type { EmissionFigure, EmissionLineState };
 export { co2ePreviewKg };
 
 /** The credit batch facts the page shows and validates dates against. */
@@ -124,16 +123,24 @@ export interface RecordsMassNote {
 }
 
 const SAFETY_MARGIN_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. The margin is taken per tonne a Removal claims, so applied biochar not in a Removal adds nothing until a Removal holds it.";
-const DELIVERY_TRANSPORT_HINT = "A delivery's whole transport counts once, on the credit batch of the Removal that sends it. When that Removal holds several credit batches, the earliest one carries it. Other credit batches on the load show 0 and link to it.";
+const HELD_DRY_MASS_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. Applied biochar not in a Removal adds nothing until a Removal holds it.";
+const DELIVERY_TRANSPORT_HINT = "A delivery's whole transport counts once, with the Removal that sends it. Of that Removal's credit batches with biochar on this delivery, the one that starts first carries it. Other credit batches on the load show 0 and link to it. A delivery no Removal holds counts on no credit batch yet.";
 
-/** What the records row of the two applied-share lines tells beside its figure (#1724), or null for any other line. */
-export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: Pick<LineRecords, "figure" | "producedDryMass">): RecordsMassNote | null {
+type MassNoteRecords = Pick<LineRecords, "figure" | "producedDryMass"> & Partial<Pick<LineRecords, "count" | "notHeld" | "countedOn">>;
+
+/**
+ * What the records row of the delivery-transport, safety-margin and biochar-dry-mass lines tells beside its figure (#1724), or null for any other line.
+ * The (i) shows on every such row, Counted on and not-held rows included; the inline "of X produced" caption only where a held figure stands against production.
+ */
+export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: MassNoteRecords): RecordsMassNote | null {
   const source = line.contract?.automaticSource;
   if (source === "delivery-transport") return { inline: null, hint: DELIVERY_TRANSPORT_HINT };
+  if (source === "biochar-dry-mass") return { inline: null, hint: HELD_DRY_MASS_HINT };
   if (source !== "safety-margin") return null;
   const applied = records.figure;
   const produced = records.producedDryMass;
-  const differs = applied && produced && applied.unit === produced.unit && Number(applied.magnitude) !== Number(produced.magnitude);
+  const ownRow = !records.notHeld?.length && !records.countedOn?.length;
+  const differs = ownRow && applied && produced && applied.unit === produced.unit && Number(applied.magnitude) !== Number(produced.magnitude);
   return {
     inline: differs ? `of ${formatFigure(produced)} produced` : null,
     hint: SAFETY_MARGIN_HINT,
@@ -209,18 +216,39 @@ export function hasRecordsFigure(records: LineRecords | null): records is LineRe
   return !!records?.figure && Number(records.figure.magnitude) > 0;
 }
 
-/** A recorded zero whose legs other credit batches count. */
 /** Every record this row links is carried by another credit batch, so the row counts none of it. */
 export function isCountedElsewhere(records: LineRecords | null): records is LineRecords & { countedOn: NonNullable<LineRecords["countedOn"]> } {
   return !!records?.countedOn?.length && !records.count;
 }
 
+/** Records no Removal holds yet. Editable views say "yet": a Removal can still take them. */
+export const NOT_HELD = "Not in a Removal yet";
+/** Read-only views state the same fact without "yet": no Removal can start. */
+export const NOT_HELD_READ_ONLY = "Not in any Removal";
 /** Deliveries several draft Removals use count with whichever is sent first. */
 export const AWAITING_FIRST_SEND = "Counted with the first Removal sent";
 
-function notHeldText(records: LineRecords): string | null {
+/** Why the not-held records are not counted, or null when every record is held (or the row counts something). */
+export function notHeldText(records: LineRecords, readOnly = false): string | null {
   if (records.count || !records.notHeld?.length) return null;
-  return records.awaitingFirstSend ? AWAITING_FIRST_SEND : READ_ONLY_WAITING_LEAD;
+  if (records.awaitingFirstSend) return AWAITING_FIRST_SEND;
+  return readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
+}
+
+/** The status as a clause after the count: "Not in a Removal yet" reads "not in a Removal yet". */
+function clause(text: string): string {
+  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+}
+
+/** The records are known to be zero held while the credit batch produced some: a fact, not a gap. */
+function isKnownZeroHeld(records: LineRecords): boolean {
+  const produced = records.producedDryMass;
+  return !!records.figure && Number(records.figure.magnitude) === 0 && records.count > 0 && !!produced && Number(produced.magnitude) > 0;
+}
+
+/** A figure the row states: above zero, or the known zero held. */
+function showsFigure(records: LineRecords): records is LineRecords & { figure: EmissionFigure } {
+  return hasRecordsFigure(records) || isKnownZeroHeld(records);
 }
 
 export const COUNTED_ON_PREFIX = "Counted on";
@@ -237,7 +265,7 @@ export function isCalculatedByRegistry(records: LineRecords | null | undefined):
 
 /** The source exists but holds nothing for this line. */
 export function isRecordsGap(records: LineRecords | null): boolean {
-  return !!records && !hasRecordsFigure(records) && !isCountedElsewhere(records) && !isCalculatedByRegistry(records);
+  return !!records && !showsFigure(records) && !isCountedElsewhere(records) && !isCalculatedByRegistry(records);
 }
 
 function countWords(count: number, one: string, many: string): string {
@@ -248,26 +276,26 @@ export function openSourceLabel(source: RecordsSource): string {
   return SOURCE_WORDS[source].open;
 }
 
-/** Records chip label: "22 runs", "None on 22 runs", "No deliveries yet". */
-export function recordsChipText(records: LineRecords): string {
+/** Records chip label: "22 runs", "None on 22 runs", "No deliveries yet"; not-held records show the status in place of the count. */
+export function recordsChipText(records: LineRecords, readOnly = false): string {
   if (isCountedElsewhere(records)) return countedOnText(records);
-  const waiting = notHeldText(records);
+  const waiting = notHeldText(records, readOnly);
   if (waiting) return waiting;
   const words = SOURCE_WORDS[records.source];
-  if (hasRecordsFigure(records) || isCalculatedByRegistry(records)) return countWords(records.count, words.shortOne, words.shortMany);
+  if (showsFigure(records) || isCalculatedByRegistry(records)) return countWords(records.count, words.shortOne, words.shortMany);
   if (records.count > 0) return `None on ${countWords(records.count, words.shortOne, words.shortMany)}`;
   return `No ${words.many} yet`;
 }
 
-/** Full sentence: "120 L from 22 production runs", "Not recorded on 22 production runs", "No deliveries yet". */
-export function recordsText(records: LineRecords): string {
+/** Full sentence: "120 L from 22 production runs", "Not recorded on 22 production runs", "No deliveries yet", "1 delivery, not in a Removal yet". */
+export function recordsText(records: LineRecords, readOnly = false): string {
   if (isCountedElsewhere(records)) return countedOnText(records);
-  const waiting = notHeldText(records);
-  if (waiting) return waiting;
+  const waiting = notHeldText(records, readOnly);
+  if (waiting) return `${notHeldCount(records)}, ${clause(waiting)}`;
   const words = SOURCE_WORDS[records.source];
   const counted = countWords(records.count, words.one, words.many);
   if (isCalculatedByRegistry(records)) return counted;
-  if (hasRecordsFigure(records)) return `${formatFigure(records.figure)} from ${counted}`;
+  if (showsFigure(records)) return `${formatFigure(records.figure)} from ${counted}`;
   if (records.count === 0) return `No ${words.many} yet`;
   return `Not recorded on ${counted}`;
 }
@@ -275,16 +303,26 @@ export function recordsText(records: LineRecords): string {
 /** The records row's amount, including figures calculated by the registry. */
 export function recordsFigureText(records: LineRecords): string {
   if (isCalculatedByRegistry(records)) return CALCULATED_BY_ISOMETRIC;
-  return records.figure && (records.notHeld?.length || hasRecordsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
+  return records.figure && (records.notHeld?.length || showsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
 }
 
-/** Where the figure comes from, without repeating it: "3 production runs", "Not recorded on 22 production runs". */
+/** "1 delivery": the source count of records no Removal holds. */
+function notHeldCount(records: LineRecords): string {
+  const words = SOURCE_WORDS[records.source];
+  return countWords(records.notHeld?.length ?? 0, words.one, words.many);
+}
+
+/** The status beside the source link of a not-held row ("Not in a Removal yet"), or null. */
+export function recordsStatusText(records: LineRecords, readOnly = false): string | null {
+  return notHeldText(records, readOnly);
+}
+
+/** Where the figure comes from, without repeating it: "3 production runs", "1 delivery" (its status reads beside it), "Not recorded on 22 production runs". */
 export function recordsSourceText(records: LineRecords): string {
   if (isCountedElsewhere(records)) return countedOnText(records);
-  const waiting = notHeldText(records);
-  if (waiting) return waiting;
+  if (notHeldText(records)) return notHeldCount(records);
   const words = SOURCE_WORDS[records.source];
-  return hasRecordsFigure(records) ? countWords(records.count, words.one, words.many) : recordsText(records);
+  return showsFigure(records) ? countWords(records.count, words.one, words.many) : recordsText(records);
 }
 
 /** The credit batch that counts the legs, on its Emissions tab. */

@@ -29,6 +29,10 @@ import {
   recordsFigureText,
   recordsMassNote,
   AWAITING_FIRST_SEND,
+  NOT_HELD,
+  NOT_HELD_READ_ONLY,
+  recordsStatusText,
+  recordsSourceText,
   isCountedElsewhere,
 } from "./emission-line-display";
 import fixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
@@ -377,15 +381,40 @@ describe("recordsMassNote", () => {
   it("explains on delivery transport which credit batch carries the whole trip", () => {
     const note = recordsMassNote(delivery, { figure: { magnitude: "100", unit: "km * tonne" } });
     expect(note?.inline).toBeNull();
-    expect(note?.hint).toContain("whole transport counts once, on the credit batch of the Removal that sends it");
-    expect(note?.hint).toContain("the earliest one carries it");
+    expect(note?.hint).toContain("whole transport counts once, with the Removal that sends it");
+    expect(note?.hint).toContain("the one that starts first carries it");
+    expect(note?.hint).toContain("A delivery no Removal holds counts on no credit batch yet.");
     expect(note?.hint).not.toContain("share");
   });
 
   it("reads a delivery several drafts use as counted with the first one sent", () => {
     const records = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["d"] };
-    expect(recordsText(records)).toBe("Not in any Removal.");
-    expect(recordsText({ ...records, awaitingFirstSend: true })).toBe(AWAITING_FIRST_SEND);
+    expect(recordsText(records)).toBe("1 delivery, not in a Removal yet");
+    expect(recordsText(records, true)).toBe("1 delivery, not in any Removal");
+    expect(recordsChipText(records)).toBe(NOT_HELD);
+    expect(recordsChipText(records, true)).toBe(NOT_HELD_READ_ONLY);
+    expect(recordsStatusText(records)).toBe("Not in a Removal yet");
+    expect(recordsSourceText(records)).toBe("1 delivery");
+    expect(recordsText({ ...records, awaitingFirstSend: true })).toBe(`1 delivery, ${AWAITING_FIRST_SEND.replace("Counted", "counted")}`);
+    expect(recordsChipText({ ...records, awaitingFirstSend: true }, true)).toBe(AWAITING_FIRST_SEND);
+    expect(AWAITING_FIRST_SEND).toBe("Counted with the first Removal sent");
+  });
+
+  it("shows the hint on Counted on and not-held rows, with the inline caption only on a held figure", () => {
+    const heldOn = { source: "applications" as const, count: 0, figure: kg("0"), producedDryMass: kg("5000") };
+    expect(recordsMassNote(margin, { ...heldOn, notHeld: ["a"] })).toMatchObject({ inline: null, hint: expect.stringContaining("applied biochar not in a Removal") });
+    expect(recordsMassNote(margin, { ...heldOn, countedOn: [{ creditBatchId: "b", code: "CB-2" }] })?.inline).toBeNull();
+    const dryMass = makeLine({ contract: { scope: "operating", automaticSource: "biochar-dry-mass", entryPolicy: "none", origin: "reviewed" } });
+    expect(recordsMassNote(dryMass, heldOn)?.hint).toContain("drafts included");
+    expect(recordsMassNote(dryMass, heldOn)?.hint).not.toContain("margin");
+  });
+
+  it("states a known zero held against positive production as 0 kg, not Not recorded", () => {
+    const records = { source: "applications" as const, count: 2, figure: kg("0"), producedDryMass: kg("5000") };
+    expect(recordsFigureText(records)).toBe("0 kg");
+    expect(isRecordsGap(records)).toBe(false);
+    expect(recordsMassNote(margin, records)?.inline).toBe("of 5,000 kg produced");
+    expect(recordsFigureText({ ...records, producedDryMass: null })).not.toBe("0 kg");
   });
 
   it("keeps its own count when the batch carries some trips and another batch the rest", () => {

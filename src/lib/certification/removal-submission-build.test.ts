@@ -588,7 +588,7 @@ describe("buildRemovalSubmissionBuild", () => {
       expect(build.agg.latestEndTime).toEqual(run.endTime);
     }
     if (failed) {
-      expect(build.agg).toMatchObject({ totalBiocharDryMassKg: 600.001, totalFeedstockDryMassKg: followup ? 0 : 4123,
+      expect(build.agg).toMatchObject({ totalBiocharDryMassKg: 600, heldSliceDryMassKg: 600.001, totalFeedstockDryMassKg: followup ? 0 : 4123,
         totalStartupDieselLitres: followup ? 0 : 2, totalGensetDieselLitres: followup ? 0 : 7, totalElectricityKwh: followup ? 0 : 5 });
       expect(build.agg.sourceProductionRunIds).toEqual(followup ? [run.id] : [run.id, "failed-run"]);
       const snapshot = materializeRemovalSubmissionSnapshot({ compiled: build, template,

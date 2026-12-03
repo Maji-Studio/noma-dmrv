@@ -8,7 +8,7 @@ function run(values: Partial<ProductionRunForCertification>): ProductionRunForCe
 it("keeps absent facts null, including sample transport, and recorded zero non-null", () => {
   const { automaticFigures: absent } = batchAutomaticFigures([run({})], emptyLegs);
   const { "biochar-dry-mass": dry, "safety-margin": margin, ...other } = absent;
-  expect(dry).toEqual({ magnitude: "0", unit: "kg" });
+  expect(dry).toBeNull();
   expect(margin).toEqual(dry);
   expect(Object.values(other).every(figure => figure === null)).toBe(true);
   expect(batchAutomaticFigures([run({ electricityKwh: 0 })], emptyLegs).automaticFigures["run-electricity"]).toEqual({ magnitude: "0", unit: "kWh" });

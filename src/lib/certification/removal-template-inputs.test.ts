@@ -16,6 +16,7 @@ const production = productionFixture as GhgEntryTemplate;
 
 const agg: AggregatedProductionData = {
   weightedOrganicCarbonPercent: 70, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
+  heldSliceDryMassKg: 200,
   totalBiocharDryMassKg: 200, totalFeedstockDryMassKg: 500,
   totalStartupDieselLitres: 5, totalGensetDieselLitres: 10, totalDieselLitres: 15, totalElectricityKwh: 20,
   feedstockTransportMassDistanceTonneKm: 40, biocharTransportMassDistanceTonneKm: 30, sampleTransportMassDistanceTonneKm: 0,

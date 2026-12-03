@@ -111,7 +111,10 @@ export function deriveEmissionEntryDisposition({
     const first = receiver?.anotherCreditBatch ? memberships.filter(row => row.removalId === receiver.removalId)
       .map(row => row.batch).sort(compareCarryingBatches)[0] : undefined;
     const carryingBatch = first ? { creditBatchId: first.id, code: first.code } : undefined;
-    return [{ carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
+    const waitingAfterClaim = !!carry.waitingReason && !carry.receiver && !holdingId && !revisionOf &&
+      attempts.some(attempt => attempt.localEntityId === batch.productionEmissionsClaimedByRemovalId &&
+        attempt.submittedAt && attempt.submittedAt <= entry.createdAt);
+    return [{ waitingAfterClaim, carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
       earlierRemovalCode: removals.find(removal => removal.id === earlier?.localEntityId)?.code,
       earlierRemovalId: removals.find(removal => removal.id === earlier?.localEntityId)?.id,
       creditBatchCode: batch.code, entryObservation: observation }];
@@ -120,6 +123,7 @@ export function deriveEmissionEntryDisposition({
 }
 
 export type CarryEntry = ReturnType<typeof deriveEmissionEntryFacts>[number] & {
+  waitingAfterClaim: boolean;
   carryingBatch?: CountedOnBatch;
   ownerRemovalId: string | null;
   reservedByRemovalId: string | null; reservationKnownInactive: boolean;

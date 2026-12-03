@@ -17,7 +17,7 @@ export const SOURCE_IDS = {
   biocharTransportMassDistanceTonneKm: "delivery-transport",
   [RETIRED_SOURCE_FACT]: "sample-transport",
   totalFeedstockDryMassKg: "feedstock-dry-mass",
-  totalBiocharDryMassKg: "biochar-dry-mass",
+  heldSliceDryMassKg: "biochar-dry-mass",
   weightedOrganicCarbonPercent: "sequestration",
 } as const satisfies Partial<Record<SourceFactKey, string>>;
 
@@ -103,7 +103,7 @@ export function hasCatalogDisambiguation(blueprintKey: string): boolean {
 
 /** The stable contract ID selects a catalog fact, never a display label. */
 export function automaticSourceFact(source: AutomaticSourceId): SourceFactKey {
-  if (source === "safety-margin") return "totalBiocharDryMassKg";
+  if (source === "safety-margin") return "heldSliceDryMassKg";
   const match = Object.entries(SOURCE_IDS).find(([, id]) => id === source);
   if (!match) throw new Error("Unknown automatic source");
   return match[0] as SourceFactKey;

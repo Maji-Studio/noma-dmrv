@@ -164,6 +164,7 @@ describe("enrichWithTransportLegs", () => {
     weightedOrganicCarbonPercent: 80,
     weightedHToCorgRatio: 0.4,
     weightedOToCorgRatio: 0.2,
+    heldSliceDryMassKg: 1000,
     totalBiocharDryMassKg: 1000,
     totalFeedstockDryMassKg: 4000,
     totalStartupDieselLitres: 50,

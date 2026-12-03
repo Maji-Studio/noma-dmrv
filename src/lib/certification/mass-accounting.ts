@@ -1,27 +1,6 @@
-/**
- * Removal mass accounting — the single lineage/run walk behind everything the
- * certification flow says about *what mass a removal submits*. One pass over the
- * application lineages + the deduped production runs produces BOTH:
- *
- *   - `runSummary` — the focused aggregate the guided Review flow shows (run
- *     count, total biochar output, applied dry mass) so an operator sees what's
- *     being submitted at a glance.
- *   - `attributionByRunId` — the per-run applied-biochar fraction the submit
- *     pipeline scopes STORED/DELIVERY-bucket quantities by, so a
- *     partially-applied run contributes only its applied share of those.
- *     PRODUCTION-bucket inputs are exempt: they front-load in full on the
- *     batch's claiming GHG entry (§8.6.2, issue #349, ADR 0020).
- *
- * Computing both from one walk is deliberate: the Review summary and the submit
- * payload share the same applied-mass numerator and application-linked run
- * output denominator, so the two can never drift (ADR 0003 as narrowed by ADR
- * 0020 — a removal's stored quantity counts only the biochar that reached
- * soil). Transport uses immutable wet application loads per delivery instead of
- * this production-output ratio.
- *
- * Pure and dependency-light: it takes the two arrays the submission context
- * already resolves via narrow structural params, so it stays unit-testable and
- * free of any data-access / "use server" coupling.
+/** Held application slices supply exact dry mass for safety margin and mass-based delivery.
+ * Stored carbon uses each run’s clamped applied share. Production inputs count in full
+ * on the claiming Removal and distance-based delivery uses the whole wet load.
  */
 
 import { sumFigures } from "./emission-lines";

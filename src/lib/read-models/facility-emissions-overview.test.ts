@@ -22,6 +22,9 @@ import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-
 import { loadBatchesEmissionLines } from "./batches-emission-lines";
 import { loadFacilityEmissionsOverview } from "./facility-emissions-overview";
 
+import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
+import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+
 const ctx = makeTestOrgContext();
 const observation: EntryObservation & { id: string } = {
   id: "current", externalTemplateId: "template",
@@ -185,4 +188,30 @@ it.each(["claimed", "reserved"])("omits the fileMissing count for %s production 
   });
   const result = await loadFacilityEmissionsOverview(ctx, "facility");
   expect(result.batches[0].lineCounts).toMatchObject({ recorded: 1, open: 0, fileMissing: 0 });
+});
+
+it("leaves held-mass and delivery transport unrecorded on an empty pinned batch", async () => {
+  const sources = [
+    ["safety-margin", "miscellaneous", "mass_based_ci_emissions", "mass", "mass", "kg"],
+    ["biochar-dry-mass", "biochar-transport", "specific_volume_based_emissions", "feedstock_mass", "mass", "kg"],
+    ["delivery-transport", "biochar-transport", "mass_distance_based_ci_emissions", "mass_distance", "mass_distance", "tonne * km"],
+  ] as const;
+  const template: EntryObservation = {
+    ...observation,
+    definition: { groups: sources.map(([id, key, blueprintKey, inputKey, quantityKind]) => ({
+      id, key, displayName: key, description: "", components: [{ id, displayName: id, blueprintKey, description: "",
+        inputs: [{ key: inputKey, type: "monitored", quantityKind }] }],
+    })) },
+    enrichment: Object.fromEntries(sources.map(([id, , , key, , unit]) => [id, { [key]: { unit } }])),
+    lineSources: Object.fromEntries(sources.map(([id]) => [id, { scope: "operating", automaticSource: id, entryPolicy: "none", origin: "reviewed" }])),
+  };
+  vi.mocked(loadFacilityEmissionsOverviewScope).mockResolvedValue({ timezone: "UTC", batches: [batch] } as never);
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([]);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ new: batchAutomaticFigures([], { feedstock: [], biochar: [], sample: [] }) });
+  const result = await loadFacilityEmissionsOverview(ctx, "facility");
+  expect(result.batches[0].lineCounts).toMatchObject({ notRecorded: 3, recorded: 0 });
+  const detail = (await loadBatchesEmissionLines(ctx, [batch])).get(batch.id)!;
+  assert(detail.status === "ready");
+  expect(sumBatchCo2ePreview(detail.lines)).toMatchObject({ countedLines: 0, previewedLines: 0 });
 });

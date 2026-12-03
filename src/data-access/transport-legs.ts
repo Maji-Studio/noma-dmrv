@@ -203,6 +203,15 @@ export async function getTransportLegsForEntities(
     .orderBy(asc(transportLegs.createdAt), asc(transportLegs.id));
 }
 
+/** Linked feedstock trips shown at zero on batches outside the transport owner. */
+export async function listFeedstockTripIds(ctx: OrgContext, feedstockIds: string[], executor: Executor = db) {
+  requireOrgScope(ctx);
+  if (!feedstockIds.length) return [];
+  return executor.select({ id: transportLegs.id, feedstockId: transportLegs.entityId }).from(transportLegs)
+    .where(and(eq(transportLegs.organizationId, ctx.organizationId), eq(transportLegs.entityType, "feedstock"),
+      inArray(transportLegs.entityId, feedstockIds))).orderBy(asc(transportLegs.id));
+}
+
 // Same access contract as `getTransportLegsForEntities` (parents validated
 // upstream), plus the accepted transport-evidence document count each leg's
 // readiness check needs.

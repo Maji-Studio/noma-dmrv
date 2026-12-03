@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareCarryingBatches, deliveryTransportOwner } from "./delivery-transport-ownership";
+import { compareCarryingBatches, deliveryDisposition, deliveryTransportOwner } from "./delivery-transport-ownership";
 
 it("honors the claim, live reservation or single eligible draft in order", () => {
   const claim = { claimedBy: "claimed", reservedBy: "reserved", hasReservation: true };
@@ -19,4 +19,14 @@ it("orders carrying batches by start date, code and id", () => {
     { id: "c", code: "A", startDate: "2026-01-01" },
   ];
   expect(batches.sort(compareCarryingBatches).map(batch => batch.id)).toEqual(["c", "d", "b", "a"]);
+});
+
+it("waits for first send only when distinct eligible drafts compete for a free trip", () => {
+  const free = { claimedBy: null, reservedBy: null, hasReservation: false };
+  const eligible = new Set(["a", "b"]);
+  for (const members of [[], ["ineligible"], ["a", "a"]]) {
+    expect(deliveryDisposition(free, members, eligible).awaitingFirstSend).toBe(false);
+  }
+  expect(deliveryDisposition(free, ["a", "b"], eligible)).toEqual({ ownerId: null, awaitingFirstSend: true });
+  expect(deliveryDisposition({ ...free, hasReservation: true }, ["a", "b"], eligible).awaitingFirstSend).toBe(false);
 });

@@ -28,7 +28,7 @@ it("counts full failed production and transport with no material membership or s
       "run-electricity": { magnitude: "5", unit: "kWh" },
       "feedstock-dry-mass": { magnitude: "100", unit: "kg" },
       "feedstock-transport": { magnitude: "20", unit: "km * tonne" },
-      "biochar-dry-mass": { magnitude: "0", unit: "kg" }, "safety-margin": { magnitude: "0", unit: "kg" },
+      "biochar-dry-mass": null, "safety-margin": null,
     });
     expect(facts.automaticRecordCounts?.["run-electricity"]).toBe(1);
     expect((await getFeedstockTransportOwnerBatches(ctx, [fixture.stock.id], tx)).get(fixture.stock.id)).toEqual([

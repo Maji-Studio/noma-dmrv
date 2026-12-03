@@ -69,34 +69,38 @@ interface SourceChipsProps {
   quietText?: boolean;
   /** Shown in place of the quiet text when there are no chips, such as Add manual entry. */
   emptyAction?: ReactNode;
+  /** A read-only record: not-held records read "Not in any Removal", with no "yet". */
+  readOnly?: boolean;
 }
 
 /** "Counted on CB-26-001", the code a link to that credit batch's Emissions tab. */
-export function CountedOnLink({ batch, facilityId, interactive = true, wrap = false }: {
-  batch: { creditBatchId: string; code: string };
+export function CountedOnLink({ batch, facilityId, interactive = true, wrap = false, prefix = COUNTED_ON_PREFIX }: {
+  batch: { creditBatchId: string; code: string | null };
   facilityId: string;
   interactive?: boolean;
   /** Narrow cells let the code drop under "Counted on" rather than split the words. */
   wrap?: boolean;
+  /** The words before the code; "Recorded on" names where a carried entry was made. */
+  prefix?: string;
 }) {
   return (
     <span className={cn("inline-flex items-center gap-x-6", wrap && "flex-wrap")}>
-      <span className="whitespace-nowrap">{COUNTED_ON_PREFIX}</span>
+      <span className="whitespace-nowrap">{prefix}</span>
       {interactive ? (
         <Link
           href={countedOnHref(batch.creditBatchId, facilityId)}
           onClick={(event) => event.stopPropagation()}
-          aria-label={`Open credit batch ${batch.code}`}
+          aria-label={batch.code ? `Open credit batch ${batch.code}` : "Open the credit batch it was recorded on"}
           className={cn(RECORD_CODE_LINK, INLINE_HIT_AREA)}
         >
-          {batch.code}
+          {batch.code ?? "another credit batch"}
         </Link>
-      ) : <span className="font-mono whitespace-nowrap">{batch.code}</span>}
+      ) : <span className="font-mono whitespace-nowrap">{batch.code ?? "another credit batch"}</span>}
     </span>
   );
 }
 
-export function SourceChips({ line, ids, onEntries, interactive = true, quietText = true, emptyAction }: SourceChipsProps) {
+export function SourceChips({ line, ids, onEntries, interactive = true, quietText = true, emptyAction, readOnly = false }: SourceChipsProps) {
   if (line.state === "needsSetup") {
     return <span className="body-caption text-[var(--color-text-tertiary)]">{EMISSION_LINE_STATE_LABELS.needsSetup}</span>;
   }
@@ -111,13 +115,13 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
     const body = (
       <>
         <SourceIcon size={ICON_SIZE} aria-hidden="true" />
-        {recordsChipText(records)}
+        {recordsChipText(records, readOnly)}
         {interactive && !isCountedElsewhere(records) && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="text-[var(--color-text-tertiary)]" />}
       </>
     );
     chips.push(
       isCountedElsewhere(records) ? (
-        <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records)}>
+        <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records, readOnly)}>
           <SourceIcon size={ICON_SIZE} aria-hidden="true" />
           {records.countedOn.length === 1 ? (
             <CountedOnLink batch={records.countedOn[0]} facilityId={ids.facilityId} interactive={interactive} />
@@ -128,13 +132,13 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
           key="records"
           href={recordsHref(records, ids)}
           onClick={(event) => event.stopPropagation()}
-          aria-label={`${recordsText(records)}. ${openSourceLabel(records.source)}`}
+          aria-label={`${recordsText(records, readOnly)}. ${openSourceLabel(records.source)}`}
           className={cn(CHIP, look, CENTRED_HIT_AREA, PHONE_LINK, "md:hover:border-[var(--color-border-primary)]")}
         >
           {body}
         </Link>
       ) : (
-        <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records)}>{body}</span>
+        <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records, readOnly)}>{body}</span>
       ),
     );
   }

@@ -63,7 +63,8 @@ export async function loadAllocationManualEntries(
     };
     const removalId = removalEntryOwner(fact, contenders) ?? carried?.carry.receiver?.removalId ??
       (entry.kind === "zero" && fact.reservationKnownInactive ? entry.confirmedForRemovalId : null);
-    return [entry.id, { removalId, pending: !entry.sentByRemovalId }] as const;
+    return [entry.id, { removalId, pending: !entry.sentByRemovalId,
+      countingBatchId: carried?.waitingAfterClaim ? null : carried?.carryingBatch?.creditBatchId ?? entry.creditBatchId }] as const;
   }));
   return buildAllocationManualFacts(entries, current, previous).map(entry => ({ ...entry, ...owners.get(entry.id) }));
 }

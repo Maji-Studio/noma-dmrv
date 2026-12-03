@@ -16,6 +16,7 @@ export interface AggregatedProductionData {
   weightedHToCorgRatio: number | null;
   weightedOToCorgRatio: number | null;
   totalBiocharDryMassKg: number;
+  heldSliceDryMassKg: number | null;
   totalFeedstockDryMassKg: number;
   // Diesel is recorded split by use (startup/plant vs genset) but submits as
   // ONE combined `fuel_usage_by_volume` datapoint in litres (issue #319 —
@@ -77,7 +78,8 @@ export type EmissionInputBucket = "production" | "delivery" | "stored";
 
 export const SOURCE_BUCKETS = {
   weightedOrganicCarbonPercent: "stored",
-  totalBiocharDryMassKg: "stored", // also biochar-transport feedstock_mass (delivery) — both applied-scoped
+  totalBiocharDryMassKg: "stored",
+  heldSliceDryMassKg: "stored", // Also supplies the mass-based biochar delivery input.
   totalFeedstockDryMassKg: "production",
   totalStartupDieselLitres: "production",
   totalGensetDieselLitres: "production",
@@ -257,8 +259,8 @@ export function clampFactor(value: number | null | undefined): number {
 // is fully attributed).
 export function aggregateProductionRuns(
   runs: ProductionRunForCertification[],
-  appliedDryKgOrAttribution?: number | Map<string, number>,
-  options?: { productionRunIds?: ReadonlySet<string>; failedContributors?: ProductionRunForCertification[] },
+  attributionByRunId?: Map<string, number>,
+  options?: { heldSliceDryMassKg?: number; productionRunIds?: ReadonlySet<string>; failedContributors?: ProductionRunForCertification[] },
 ): AggregatedProductionRunData {
   if (runs.length === 0) {
     throw new Error("aggregateProductionRuns: no production runs supplied");
@@ -269,10 +271,7 @@ export function aggregateProductionRuns(
   const uniqueRuns = [...new Map([...runs, ...failed].map(run => [run.id, run])).values()];
   const sourceProductionRunIds = uniqueRuns.map(run => run.id);
 
-  // Removal callers have the frozen slice total. Other aggregation callers can supply run fractions.
-  const appliedDryKg = typeof appliedDryKgOrAttribution === "number" ? appliedDryKgOrAttribution : undefined;
-  const attributionByRunId = appliedDryKgOrAttribution instanceof Map ? appliedDryKgOrAttribution : undefined;
-  let totalBiocharDryMassKg = appliedDryKg ?? 0;
+  let totalBiocharDryMassKg = 0;
   let totalFeedstockDryMassKg = 0;
   let totalStartupDieselLitres = 0;
   let totalGensetDieselLitres = 0;
@@ -292,10 +291,11 @@ export function aggregateProductionRuns(
       );
     }
     const runEndTime = run.endTime;
+    const factor = clampFactor(attributionByRunId?.get(run.id));
     const includeProduction =
       emissionsOnly || options?.productionRunIds == null || options.productionRunIds.has(run.id);
     // STORED bucket: only the applied share is credited (ex-post, unchanged).
-    if (!emissionsOnly && appliedDryKg === undefined) totalBiocharDryMassKg += nz(run.biocharDryMassKg) * clampFactor(attributionByRunId?.get(run.id));
+    if (!emissionsOnly) totalBiocharDryMassKg += nz(run.biocharDryMassKg) * factor;
     // PRODUCTION bucket (§8.6.2, ADR 0020): full run totals — front-loaded on
     // the batch's claiming entry, no applied-mass weighting. See SOURCE_BUCKETS.
     if (includeProduction) {
@@ -333,6 +333,7 @@ export function aggregateProductionRuns(
 
   return {
     totalBiocharDryMassKg,
+    heldSliceDryMassKg: options?.heldSliceDryMassKg ?? null,
     totalFeedstockDryMassKg,
     totalStartupDieselLitres,
     totalGensetDieselLitres,

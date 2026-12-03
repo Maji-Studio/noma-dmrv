@@ -66,7 +66,7 @@ const delivery: AllocationRecord = {
   ],
   removalParts: [{ key: REMOVAL_1, fraction: 0.5, basis: [{ kind: "slice", label: "RM-26-001", kg: 2500 }] },
     { key: NOT_YET, fraction: 0.5, basis: [{ kind: "notYet", label: "DL-26-001", kg: 2500 }] }],
-  basisWord: "biochar on the load",
+  basisWord: "the first batch of the sending Removal with biochar on the load",
 };
 
 const manual: AllocationRecord = {
@@ -75,7 +75,7 @@ const manual: AllocationRecord = {
   quantities: [{ value: null, unit: "kWh", label: "Electricity" }],
   parts: [{ key: BATCH_A, fraction: 1, basis: [{ kind: "recordedOnBatch", label: "component-9", kg: null }] }],
   removalParts: [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "claim", label: "component-9", kg: null }] }],
-  basisWord: "the batch it was recorded on",
+  basisWord: "the batch that counts it",
 };
 
 export function allocationFixture(): EmissionAllocation {

@@ -18,7 +18,9 @@ import { activityEvents, certificationSubmissions, certifierGhgStatements, certi
   emissionEntries, emissionEntryValues, productionProcesses, productionRuns, removalTemplateObservations, users } from "@/db/schema";
 import { createEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
 import { listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
-import { loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
+import { loadBatchesEmissionLines } from "@/lib/read-models/batches-emission-lines";
+import { getEmissionAllocation } from "@/data-access/emission-allocation";
+import { loadBatchEmissionEntryCarry, loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
 import { lockEmissionCorrectionScope, revalidateEmissionCorrectionScope } from "@/data-access/emission-entry-corrections";
 import { reserveProductionEmissionsClaims, rejectSubmissionAndReleaseProductionClaims } from "@/data-access/production-claim-reservations";
 import { markSubmissionSubmitted } from "@/data-access/submission-ledger-transitions";
@@ -107,7 +109,43 @@ it("derives a receiver, refuses stock left under lock, then stamps the original 
   await markSubmissionSubmitted(ctx, row.id, { externalId: "carried", expectedLockedAt: row.lockedAt!,
     productionEmissionsClaim: { removalId: receiving.removalId, creditBatchIds: [] } });
   expect(await getEmissionEntry(ctx, entry.id)).toMatchObject({ sentByRemovalId: receiving.removalId, creditBatchId: origin.batchId, occurredOn: "2026-06-10", sendReservedBySubmissionId: null });
+  const incoming = await loadBatchEmissionEntryCarry(ctx, [receiving.batchId]);
+  expect(incoming.find(row => row.id === entry.id)).toMatchObject({ creditBatchId: origin.batchId, sentByRemovalId: receiving.removalId,
+    carryingBatch: { creditBatchId: receiving.batchId } });
 });
+it("counts a late value only on the receiving batch and matches the compiled Removal", async () => {
+  const pin = observation.externalTemplateId;
+  await db.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: origin.removalId }).where(eq(creditBatches.id, origin.batchId));
+  await db.update(certificationSubmissions).set({ submittedAt: new Date("2026-06-01") })
+    .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
+  const member = and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, receiving.batchId));
+  const lineFor = async (id: string) => {
+    const batch = (await loadBatchesEmissionLines(ctx, [{ id, removalTemplateId: pin }])).get(id);
+    if (batch?.status !== "ready") throw new Error("Expected pinned batch lines");
+    return batch.lines.find(line => line.componentId === "line")!;
+  };
+  await db.update(creditBatchApplications).set({ removalId: null }).where(member);
+  try {
+    const waiting = await lineFor(origin.batchId);
+    expect(waiting.total).toEqual({ magnitude: "0", unit: "kWh" });
+    expect(waiting.entries[0]).toMatchObject({ waitingAfterClaim: true, values: [{ magnitude: "120" }] });
+  } finally {
+    await db.update(creditBatchApplications).set({ removalId: receiving.removalId }).where(member);
+  }
+  const facility = { templatesById: { [pin]: { observation } } };
+  const scope = await resolveScopeForRemoval(ctx, receiving.removalId);
+  const facts = await loadBatchEmissionContext(ctx, scope.facilityId, scope.memberBatches, facility, { ownedRemovalId: receiving.removalId });
+  const compiled = await loadRemovalEntryContext(ctx, scope, facts, facility);
+  const value = compiled?.contributions.inputs.find(input => input.componentId === "line")?.value;
+  expect(value).toEqual({ magnitude: "120", unit: "kWh" });
+  expect((await lineFor(origin.batchId)).total).toEqual({ magnitude: "0", unit: "kWh" });
+  expect((await lineFor(receiving.batchId)).total).toEqual(value);
+  const allocation = await getEmissionAllocation(ctx, { creditBatchId: receiving.batchId });
+  expect(allocation.records.find(record => record.id === entry.id)?.parts).toMatchObject([
+    { key: receiving.batchId, fraction: 1 }, { key: origin.batchId, fraction: 0 },
+  ]);
+});
+
 it("releases a carried claim after a definitive failed attempt", async () => {
   const row = await attempt();
   await reserve(row);

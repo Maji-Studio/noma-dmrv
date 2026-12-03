@@ -1,3 +1,4 @@
+import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadAllocationProductionClaims } from "./emission-allocation-production";
 import { and, asc, eq } from "drizzle-orm";
@@ -63,8 +64,10 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
-      const { owner, awaitingFirstSend } = ownership.ownerFor(delivery);
-      return { ...delivery, awaitingFirstSend, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
+      const { owner, awaitingFirstSend } = ownership.ownerFor({ ...delivery, facilityId });
+      // loadAllocationDeliveries groups the positive run-forward shares for every facility batch.
+      const loaded = new Set(delivery.loads.map(load => load.creditBatchId));
+      return { ...delivery, carryingBatchId: deliveryCarryingBatch(owner, loaded, ownership.batchById)?.id, awaitingFirstSend, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
         kg: delivery.wetKg, pending: !delivery.claimedBy }] : [] };
     }), manual,
     runs: runs.map(({ run, reactorCode }) => ({ id: run.id, code: run.code, date: formatFacilityDate(run.startTime, facility.timezone),

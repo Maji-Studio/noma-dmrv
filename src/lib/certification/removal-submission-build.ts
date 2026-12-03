@@ -709,7 +709,8 @@ export async function buildRemovalSubmissionBuild(args: {
   const productionSourceManifest = ctx.productionSourceManifest && { ...ctx.productionSourceManifest,
     failedContributors: ctx.productionSourceManifest.failedContributors.filter(run => failedRunIds.has(run.runId)) };
   const baseAgg = {
-    ...aggregateProductionRuns(ctx.runs, ctx.runSummary.appliedDryKg, {
+    ...aggregateProductionRuns(ctx.runs, ctx.attributionByRunId, {
+      heldSliceDryMassKg: ctx.runSummary.appliedDryKg,
       failedContributors: failedEmissionRuns,
       productionRunIds: new Set(
         ctx.memberBatchClaims

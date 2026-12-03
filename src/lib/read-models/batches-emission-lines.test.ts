@@ -386,6 +386,11 @@ it.each([
   expect(margin.records?.producedDryMass).toEqual(produced);
   expect(margin.total).toEqual({ magnitude: "400", unit: "kg" });
   expect(co2ePreviewKg(margin, margin.total)).toBe(40);
+  const zero = { magnitude: "0", unit: "kg" };
+  const zeroLine = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic, automaticFigures: { "safety-margin": zero }, applicationNotHeld: ["application"],
+  }).find(line => line.componentId === "margin");
+  expect(zeroLine?.records).toMatchObject({ figure: zero, producedDryMass: produced });
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 60, previewedLines: 2, missing: [], incomplete: [] });
 });
 
@@ -411,6 +416,26 @@ it.each(["receiver", "reportedIn"])("moves an entry to its %s batch even when ea
     expect(result.lines[0].total).toEqual({ magnitude: id === "ready" ? "0" : "120", unit: "kWh" });
     expect(result.lines[0].entries[0].countedOn).toEqual(id === "ready" ? carryingBatch : undefined);
   }
+});
+
+it.each([true, false])("preserves the recorded reading and previews a waiting entry according to its late status (%s)", async waitingAfterClaim => {
+  const template = structuredClone(observation);
+  template.definition.groups[0].components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor",
+  });
+  template.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+  const entry = { id: "waiting", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim,
+    carry: { receiver: null, waitingReason: "noDraft" } }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const [line] = result.lines;
+  expect(line.entries[0].values).toEqual(entry.values);
+  expect(line.total).toEqual({ magnitude: waitingAfterClaim ? "0" : "120", unit: "kWh" });
+  expect(lineCo2eKg(line)).toBe(waitingAfterClaim ? 0 : 60);
 });
 
 it("exposes carry destinations, revisions, waiting reasons and actual senders on the existing batch lines", async () => {

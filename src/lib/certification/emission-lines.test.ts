@@ -327,3 +327,19 @@ it.each([
   f.lineFiles = [{ anchor: { id: "anchor", componentId, version: 2 }, documents: [{ id: "proof", fileName: "proof.pdf", version: 1 }] }];
   expect(deriveBatchEmissionLines(f)[0].lineFileDocuments ?? []).toHaveLength(count);
 });
+
+it("keeps each counted-on delivery at zero even when the local reading is missing", () => {
+  const f = facts();
+  const component = f.definition.groups[0].components[0];
+  f.definition.groups[0].key = "biochar-transport";
+  component.blueprintKey = "mass_distance_based_ci_emissions";
+  component.inputs = [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }];
+  f.lineSources[component.id] = { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "delivery-transport" };
+  f.automaticFigures = { "delivery-transport": null };
+  f.deliveryTransportCountedOn = ["first", "second"].map(key => ({ key, deliveryId: key,
+    creditBatchId: "carrier", code: "CB-1", figure: { magnitude: "0", unit: "km * tonne" } }));
+  const [{ records }] = deriveBatchEmissionLines(f);
+  expect(records?.figure).toBeNull();
+  expect(records?.tripsCountedOn).toEqual(f.deliveryTransportCountedOn);
+  expect(records?.countedOn?.map(batch => batch.creditBatchId)).toEqual(["carrier"]);
+});
