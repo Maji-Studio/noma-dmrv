@@ -80,7 +80,7 @@ async function lockZeroDraft(ctx: OrgContext, tx: DbTransaction, data: z.infer<t
   const draft = await loadZeroDraft(ctx, tx, data.removalId, { forUpdate: true });
   const { removal } = draft;
   const context = await lockedBatch(ctx, tx, data.creditBatchId);
-  const members = await tx.select({ batch: creditBatches }).from(creditBatchApplications)
+  const members = await tx.select({ batch: creditBatches, applicationId: creditBatchApplications.applicationId }).from(creditBatchApplications)
     .innerJoin(creditBatches, and(eq(creditBatches.id, creditBatchApplications.creditBatchId), eq(creditBatches.organizationId, ctx.organizationId))).where(and(
     eq(creditBatchApplications.organizationId, ctx.organizationId),
     eq(creditBatchApplications.removalId, data.removalId),
@@ -93,14 +93,16 @@ async function lockZeroDraft(ctx: OrgContext, tx: DbTransaction, data: z.infer<t
   }
   // Removals have no integer row version; use the persisted updatedAt millisecond token returned by the empty-lines read.
   if (expectedVersion !== undefined) assertRowVersion({ entity: "removal", id: removal.id, expectedVersion, actualVersion: removal.updatedAt.getTime() });
-  return { ...context, memberBatches: [...new Map(members.map(({ batch }) => [batch.id, batch])).values()] };
+  const applicationIdsByBatch: Record<string, string[]> = {};
+  for (const { batch, applicationId } of members) (applicationIdsByBatch[batch.id] ??= []).push(applicationId);
+  return { ...context, applicationIdsByBatch, memberBatches: [...new Map(members.map(({ batch }) => [batch.id, batch])).values()] };
 }
 
 export async function recordEmissionZeros(ctx: OrgContext, input: z.input<typeof recordEmissionZerosSchema>) {
   requireOrgScope(ctx);
   const data = recordEmissionZerosSchema.parse(input);
   return db.transaction(async (tx) => {
-    const { batch, observation, memberBatches } = await lockZeroDraft(ctx, tx, data, data.expectedRemovalVersion);
+    const { batch, observation, memberBatches, applicationIdsByBatch } = await lockZeroDraft(ctx, tx, data, data.expectedRemovalVersion);
     const memberBatchIds = memberBatches.map((member) => member.id);
     const entryFacts = Object.fromEntries(await Promise.all(memberBatchIds.map(async (id) =>
       [id, await loadBatchEmissionEntryFacts(ctx, id, observation, tx)] as const)));
@@ -114,7 +116,7 @@ export async function recordEmissionZeros(ctx: OrgContext, input: z.input<typeof
       .filter((entry) => !(entry.kind === "zero" && entry.confirmedForRemovalId === data.removalId))
       .map(entry => ({ ...entry, carry: carryContext.entries.find(carried => carried.id === entry.id)?.carry }));
     const reservations = await loadEmissionEntryReservations(ctx, candidates.flatMap((entry) => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []), tx);
-    const automatic = await loadBatchesEmissionAutomaticFacts(ctx, memberBatchIds, { removalId: data.removalId, sourcesByBatch: Object.fromEntries(memberBatchIds.map(id => [id, observation.lineSources])) }, tx);
+    const automatic = await loadBatchesEmissionAutomaticFacts(ctx, memberBatchIds, { removalId: data.removalId, applicationIdsByBatch, sourcesByBatch: Object.fromEntries(memberBatchIds.map(id => [id, observation.lineSources])) }, tx);
     const availableApplications = await listEmissionEntryAvailableApplications(ctx, memberBatchIds, tx);
     const nowMs = Date.now();
     const orphanIds = entriesWithoutRemoval(candidates, contenders, new Set(reservations.filter((row) => isLiveEntryReservation(row, nowMs)).map((row) => row.submissionId)), availableApplications);
@@ -122,7 +124,7 @@ export async function recordEmissionZeros(ctx: OrgContext, input: z.input<typeof
     const batchFacts = Object.fromEntries(memberBatches.map((member) => [member.id, {
       definition: observation.definition, lineSources: observation.lineSources, problems,
       enrichmentComplete: isEnrichmentComplete(observation.definition, observation.enrichment),
-      unmappedDeliveryCount: automatic[member.id].unmappedDeliveryCount,
+      unownedDeliveryCounts: automatic[member.id].unownedDeliveryCounts,
       deliveryComponentFigures: automatic[member.id].deliveryComponentFigures,
       automaticFigures: automatic[member.id].automaticFigures,
       omittedAutomaticSources: omittedProductionSources(member.productionEmissionsClaimedByRemovalId, data.removalId),

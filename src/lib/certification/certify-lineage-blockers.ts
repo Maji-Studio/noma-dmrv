@@ -55,7 +55,7 @@ export function displacedTripBlockers(
       : present ? `Restore the delivery transport input on ${name} in Isometric.`
       : `Add ${name} back to the template in Isometric, or ask Isometric support.`;
     const href = eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
-    return [{ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
+    return [{ kind: "deliveryVehicle", vehicleCause: "displacedTrip", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
       record: { id: leg.id, code, href } }];
   });
 }
@@ -91,7 +91,7 @@ export function buildSubmissionLineageBlockers(
       const code = codes.get(leg.id) ?? leg.id;
       const fact = type ? `Delivery ${code} has no component for its vehicle type (${formatVehicleType(type)}).` : `Delivery ${code} has no vehicle.`;
       const instruction = type ? "Map this vehicle type in the Removal template setup." : "Select a vehicle on the delivery.";
-      blockers.push({ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: type ? "certificationTemplates" : "deliveries", record: { id: leg.id, code, href: type ? removalTemplateSetupHref(vehicleMapping.facilityId, { step: "check", templateId: vehicleMapping.templateId }) : recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
+      blockers.push({ kind: "deliveryVehicle", vehicleCause: type ? "unmappedType" : "missingVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: type ? "certificationTemplates" : "deliveries", record: { id: leg.id, code, href: type ? removalTemplateSetupHref(vehicleMapping.facilityId, { step: "check", templateId: vehicleMapping.templateId }) : recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
     }
   }
   for (const { application, delivery, order } of lineages) {

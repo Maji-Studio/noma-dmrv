@@ -1,3 +1,4 @@
+import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
 import type { DeliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { positiveOrNull } from "@/lib/calculations/transport-leg";
@@ -52,7 +53,7 @@ export interface AggregatedProductionData {
   // earlier runs; that production scope contributes a real zero.
   feedstockTransportMassDistanceTonneKm: number | null;
   biocharTransportMassDistanceTonneKm: number | null;
-  unmappedDeliveryCount?: number;
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
   deliveryComponentFigures?: DeliveryComponentFigures;
   // Legacy sample shipment is optional: 0 when no legs exist.
   // Once entries are enabled the retired automatic source is null.

@@ -1,3 +1,5 @@
+import { updateDelivery } from "@/lib/operations/deliveries";
+import { getRecordLockViews } from "@/data-access/record-lock-views";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { deliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
 import { buildSubmissionLineageBlockers } from "@/lib/certification/certify-lineage-blockers";
@@ -226,11 +228,33 @@ describe("Removal delivery transport", () => {
       await db.update(deliveries).set({ vehicleId: null }).where(eq(deliveries.id, fixture.deliveryId));
       const sources = { owner: { scope: "operating", entryPolicy: "additive", origin: "reviewed", automaticSource: "delivery-transport" } } as const;
       const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { sourcesByBatch: { [fixture.batchId]: sources } });
-      expect(facts[fixture.batchId]).toMatchObject({ unmappedDeliveryCount: 1, deliveryComponentFigures: { owner: { count: 0, magnitude: "0" } } });
+      expect(facts[fixture.batchId]).toMatchObject({ unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 }, deliveryComponentFigures: { owner: { count: 0, magnitude: "0" } } });
       const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: fixture.removalId });
       expect(buildSubmissionLineageBlockers([], [], {}, [], undefined, { facilityId: fixture.facilityId, sources, legs }))
         .toMatchObject([{ kind: "deliveryVehicle", fixTarget: "deliveries", record: { id: fixture.deliveryId } }]);
     }, "none");
+  });
+
+  it.each([false, true])("limits a sent delivery lock to the claimed trip (claimed %s)", async claimed => {
+    await withLineageFixture(async fixture => {
+      const [delivery] = await db.update(deliveries).set({ vehicleId: null,
+        transportClaimedByRemovalId: claimed ? fixture.removalId : null }).where(eq(deliveries.id, fixture.deliveryId)).returning();
+      const assign = { vehicleId: fixture.vehicleId, expectedVersion: delivery.version };
+      const view = (await getRecordLockViews(ctx, "delivery", [delivery.id]))[delivery.id];
+      expect(view.level).toBe("sent");
+      expect(!!view.canAssignDeliveryVehicle).toBe(!claimed);
+      await expect(updateDelivery(ctx, delivery.id, { ...assign, code: "DL-OTHER" })).rejects.toMatchObject({ code: "certification_locked" });
+      if (claimed) {
+        await expect(updateDelivery(ctx, delivery.id, assign)).rejects.toMatchObject({ code: "certification_locked" });
+        await db.update(deliveries).set({ vehicleId: fixture.vehicleId }).where(eq(deliveries.id, delivery.id));
+      } else {
+        await expect(updateDelivery(ctx, delivery.id, assign)).resolves.toMatchObject({ vehicleId: fixture.vehicleId });
+      }
+      const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
+      const edit = updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version);
+      if (claimed) await expect(edit).rejects.toMatchObject({ code: "certification_locked" });
+      else await expect(edit).resolves.toMatchObject({ vehicleType: "van" });
+    }, "removal");
   });
 
   it("allows a vehicle type edit when only a rejected attempt still reserves the delivery", async () => {

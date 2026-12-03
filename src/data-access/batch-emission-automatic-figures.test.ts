@@ -1,3 +1,4 @@
+import { deriveRemovalEmissionLines } from "@/lib/certification/removal-emission-lines";
 import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { sumFigures } from "@/lib/certification/emission-figures";
@@ -284,7 +285,8 @@ it.each([
   } as const]));
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType, distanceKm: 10 }] as never);
   const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: { a: lineSources } });
-  expect(a.unmappedDeliveryCount).toBe(1);
+  const unownedDeliveryCounts = { missingVehicle: vehicleType ? 0 : 1, unmappedType: vehicleType ? 1 : 0 };
+  expect(a.unownedDeliveryCounts).toEqual(unownedDeliveryCounts);
   const makeLines = (facts: typeof a) => deriveBatchEmissionLines({ ...facts, lineSources, problems: [], enrichmentComplete: true, entries: [],
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
       components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
@@ -292,13 +294,38 @@ it.each([
   });
   const lines = makeLines(a);
   expect(lines.map(line => line.state)).toEqual(vehicles.map(() => "empty"));
-  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, hasUnmappedTrips: true })));
+  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, unownedDeliveryCounts })));
   expect(sumBatchCo2ePreview(lines.map(line => ({ ...line, entries: [], co2eFactor: null })))).toMatchObject({ missing: vehicles, previewedLines: 0 });
 
   const known = makeLines({ ...a, deliveryComponentFigures: {
     ...a.deliveryComponentFigures, [split ? '["truck"]' : "all"]: { count: 1, magnitude: "4" },
   } });
   expect(known[0].state).toBe("needsReview");
-  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, hasUnmappedTrips: true });
+  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, unownedDeliveryCounts });
   if (split) expect(known[1].records?.figure).toBeNull();
+});
+
+it("keeps a Removal's empty trike component at zero when an unapplied van shipped from its batch", async () => {
+  const vehicles = ["truck", "trike"];
+  const lineSources = Object.fromEntries(vehicles.map(id => [id, {
+    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", vehicleTypes: [id] as string[],
+  } as const]));
+  const shipments = ["truck", "van"].map(id => ({ id, code: id, deliveredWetMassKg: 100, wetMassKg: 100 }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
+    runs: [], applications: [{ id: "applied", delivery: { id: "truck" } }], runForwards: { a: [{ id: "product", deliveries: shipments }] },
+  } } } as never);
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(shipments.map(({ id }) => ({ id, vehicleType: id, distanceKm: 10 })) as never);
+  const options = { sourcesByBatch: { a: lineSources } };
+  const preview = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], options);
+  expect(preview.a.unownedDeliveryCounts).toEqual({ missingVehicle: 0, unmappedType: 1 });
+  const removal = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { ...options, removalId: "R1", applicationIdsByBatch: { a: ["applied"] } });
+  const { emissionLinesByBatchId, emptyLinesByBatchId } = deriveRemovalEmissionLines({ a: { ...removal.a, lineSources, problems: [], enrichmentComplete: true, entries: [],
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+      components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] },
+  } });
+  const lines = emissionLinesByBatchId.a;
+  expect(emptyLinesByBatchId.a).toEqual([]);
+  expect(lines[1]).toMatchObject({ state: "filled", automaticFigure: { magnitude: "0" }, entries: [] });
+  expect(lines[1].blocker).toBeUndefined();
 });

@@ -30,7 +30,6 @@ import { formatFleetDeleteBlocker } from "@/lib/fleet/messages";
 import {
   getLockedCertifiedLineageForTargetSet,
   getLineageUnderLockedArtifacts,
-  getSavedCertifiedLineage,
   isSubmittedLineageRow,
   type LockedCertifiedLineageRow,
 } from "./certification-lineage-guards";
@@ -92,7 +91,6 @@ export async function getVehicle(ctx: OrgContext, vehicleId: string): Promise<Ve
 interface VehicleReferences {
   feedstockIds: string[];
   deliveryIds: string[];
-  deliveryCodes: Map<string, string>;
 }
 
 /**
@@ -118,11 +116,10 @@ async function vehicleReferences(
   // but not the KEY SHARE a foreign-key insert takes (a production run adding
   // a feedstock draw while it holds the lineage's certification locks).
   const feedstockRows = await (lockFeedstocks ? feedstockQuery.for("no key update") : feedstockQuery);
-  const deliveryRows = includeDeliveries ? await tx.select({ id: deliveries.id, code: deliveries.code })
+  const deliveryRows = includeDeliveries ? await tx.select({ id: deliveries.id })
     .from(deliveries).where(and(eq(deliveries.vehicleId, vehicleId), eq(deliveries.organizationId, ctx.organizationId)))
     .orderBy(asc(deliveries.id)) : [];
   return {
-    deliveryCodes: new Map(deliveryRows.map(row => [row.id, row.code])),
     deliveryIds: deliveryRows.map(row => row.id),
     feedstockIds: feedstockRows.map((row) => row.id),
   };
@@ -206,6 +203,8 @@ async function unsubmittedFeedstocks(
 }
 
 /**
+ * A delivery freezes its vehicle type when its trip is claimed or its reservation is protected.
+ * Membership in a sent Removal alone leaves the type editable.
  * One attempt at the edit. Lock order, shared with every feedstock and
  * delivery save: record rows, then certification artifact locks, then the
  * vehicle row (a save takes KEY SHARE on it only when it points a record at
@@ -234,18 +233,6 @@ async function updateVehicleOnce(
   if (snapshotChanged) {
     references = await vehicleReferences(ctx, tx, vehicleId, true, typeChanged);
     const lineage = await getLockedCertifiedLineageForTargetSet(ctx, tx, references);
-    if (references.deliveryIds.length && lineage.some(isSubmittedLineageRow)) {
-      const lockedRemovals = new Set(lineage.filter(isSubmittedLineageRow).map(row => row.removalId));
-      for (const entityId of references.deliveryIds) {
-        const rows = await getSavedCertifiedLineage(ctx, tx, { entityType: "delivery", entityId });
-        const held = rows.find(row => lockedRemovals.has(row.removalId));
-        if (held) {
-          const [removal] = await tx.select({ code: certifierRemovals.code }).from(certifierRemovals)
-            .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), eq(certifierRemovals.id, held.removalId)));
-          throw vehicleDeliveryLock(references.deliveryCodes.get(entityId)!, removal?.code);
-        }
-      }
-    }
     const linkedRuns = references.feedstockIds.length ? await tx.selectDistinct({ id: productionRunFeedstocks.productionRunId })
       .from(productionRunFeedstocks).where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId),
         inArray(productionRunFeedstocks.feedstockId, references.feedstockIds))) : [];
@@ -260,10 +247,15 @@ async function updateVehicleOnce(
 
   // Delivery writes acquire their artifact locks before the delivery row.
   if (references?.deliveryIds.length) {
-    const rows = await tx.select({ code: deliveries.code, reservation: deliveries.transportReservedBySubmissionId }).from(deliveries)
+    const rows = await tx.select({ code: deliveries.code, claimedBy: deliveries.transportClaimedByRemovalId, reservation: deliveries.transportReservedBySubmissionId }).from(deliveries)
       .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, references.deliveryIds)))
       .orderBy(asc(deliveries.id)).for("no key update");
     for (const held of rows) {
+      if (held.claimedBy) {
+        const [removal] = await tx.select({ code: certifierRemovals.code }).from(certifierRemovals)
+          .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), eq(certifierRemovals.id, held.claimedBy)));
+        throw vehicleDeliveryLock(held.code, removal?.code);
+      }
       if (!held.reservation) continue;
       const [holder] = await tx.select({ owner: certificationSubmissions, code: certifierRemovals.code }).from(certificationSubmissions)
         .leftJoin(certifierRemovals, and(eq(certifierRemovals.id, certificationSubmissions.localEntityId), eq(certifierRemovals.organizationId, ctx.organizationId)))

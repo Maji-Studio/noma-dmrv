@@ -22,6 +22,17 @@ export function unownedDeliveryTrips<T extends { vehicleType: string | null; cou
   return legs.filter(leg => !leg.countedComponentId && !hasDeliveryVehicleOwner(filters, leg.vehicleType));
 }
 
+export interface UnownedDeliveryCounts {
+  missingVehicle: number;
+  unmappedType: number;
+}
+
+export function countUnownedDeliveryTrips(contracts: readonly LineContract[], legs: readonly { vehicleType: string | null; countedComponentId?: string }[]): UnownedDeliveryCounts {
+  const unowned = unownedDeliveryTrips(contracts, legs);
+  const missingVehicle = unowned.filter(leg => !leg.vehicleType?.trim()).length;
+  return { missingVehicle, unmappedType: unowned.length - missingVehicle };
+}
+
 export function disjointDeliveryOwners(owners: readonly { vehicleTypes?: string[] }[]) {
   if (!owners.length) return false;
   const used = new Set<string>();

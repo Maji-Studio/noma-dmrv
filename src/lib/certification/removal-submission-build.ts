@@ -1,5 +1,5 @@
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
-import { unownedDeliveryTrips } from "./delivery-vehicle-types";
+import { countUnownedDeliveryTrips } from "./delivery-vehicle-types";
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
@@ -754,7 +754,7 @@ export async function buildRemovalSubmissionBuild(args: {
     );
   }
 
-  const agg = { ...transportAgg, unmappedDeliveryCount: unownedDeliveryTrips(Object.values(currentSources).map(effectiveContract), ctx.transportLegs.biochar).length,
+  const agg = { ...transportAgg, unownedDeliveryCounts: countUnownedDeliveryTrips(Object.values(currentSources).map(effectiveContract), ctx.transportLegs.biochar),
     deliveryComponentFigures: deliveryComponentFigures(currentSources, ctx.transportLegs.biochar) };
   const latestApplicationTime = resolveLatestApplicationTime(ctx.lineages);
   assertReportingWindowNotInverted({

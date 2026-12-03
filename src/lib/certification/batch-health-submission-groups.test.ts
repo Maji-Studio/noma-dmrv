@@ -33,6 +33,17 @@ function unmet(blockers: SubmissionLineageBlocker[]) {
 }
 
 describe("submission blocker groups", () => {
+  it("shows a neutral group fact for different vehicle repairs and keeps their record links", () => {
+    const blockers = buildSubmissionLineageBlockers([], [], {}, [], undefined, {
+      facilityId: "f", sources: { trucks: { scope: "operating", automaticSource: "delivery-transport",
+        entryPolicy: "additive", origin: "reviewed", vehicleTypes: ["truck"] } },
+      legs: [{ id: "no-vehicle", vehicleType: null }, { id: "unmapped", vehicleType: "van" }],
+    });
+    const [check] = unmet(blockers);
+    expect(check.copy).toEqual({ detail: "2 deliveries have a delivery transport problem.", instruction: "Review the affected deliveries." });
+    expect(check.affectedRecords).toEqual(blockers.map(blocker => ({ ...blocker.record, missing: [blocker.detail] })));
+  });
+
   it("groups eleven proofs into one fact and instruction, retaining every record", () => {
     const blockers = buildSubmissionLineageBlockers(lineages, [], {}, []);
     const checks = unmet(blockers);

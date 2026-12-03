@@ -1,3 +1,4 @@
+import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
 import { deliveryContractForFigure, deliveryFigureFor, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
@@ -25,7 +26,7 @@ export interface EmissionLineRecords {
   figure: EmissionFigure | null;
   producedDryMass?: EmissionFigure | null;
   hasMissingReadings?: boolean;
-  hasUnmappedTrips?: boolean;
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
   /** A recorded zero whose legs another credit batch counts: those batches, linked in place of the count. */
@@ -62,7 +63,7 @@ export interface BatchEmissionLineFacts {
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
-  unmappedDeliveryCount?: number;
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
   deliveryComponentFigures?: DeliveryComponentFigures;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
@@ -98,19 +99,20 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const values = counting.filter((entry) => entry.kind === "value");
     const componentFigure = componentAutomaticFigure(facts, component.id, contract);
     const { filteredDelivery } = componentFigure;
-    const hasUnmappedTrips = !!facts.unmappedDeliveryCount && !!(contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry);
-    const automaticFigure = hasUnmappedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
+    const hasUnownedTrips = (contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry) &&
+      !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
+    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
-    const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnmappedTrips ? "delivery-transport" : undefined);
+    const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {
       source: RECORD_SOURCES[recordSource],
-      count: filteredDelivery?.count ?? (hasUnmappedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
+      count: filteredDelivery?.count ?? (hasUnownedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
       figure: automaticFigure,
       ...(contract?.automaticSource === "safety-margin" ? {
         producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
           ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
       } : {}),
-      ...(hasUnmappedTrips ? { hasUnmappedTrips: true } : {}),
+      ...(hasUnownedTrips ? { unownedDeliveryCounts: facts.unownedDeliveryCounts } : {}),
       ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
         !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
@@ -130,7 +132,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       const instruction = LINE_FILE_MISSING_INSTRUCTION;
       blocker = { code: "lineMissingEvidence", message: instruction, copy: { instruction }, fixTarget: "emissions",
         lineRef: { componentId: component.id, displayName: component.displayName } };
-    } else if (hasUnmappedTrips && (automaticFigure || counting.length)) state = "needsReview";
+    } else if (hasUnownedTrips && (automaticFigure || counting.length)) state = "needsReview";
     else if (automaticFigure || values.length) state = "filled";
     else if (counting.some((entry) => entry.kind === "zero")) state = "confirmedZero";
     // Display completeness only: preserve the binding decision's submission blocker.

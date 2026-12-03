@@ -1,4 +1,4 @@
-import { deliveryTripCountsForRemoval, unownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
+import { deliveryTripCountsForRemoval, countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { componentTransportMagnitude, deliveryComponentLegs } from "@/lib/certification/delivery-component-figures";
 import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
@@ -20,8 +20,8 @@ import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticFacts = Pick<BatchEmissionLineFacts, "unmappedDeliveryCount" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
-type AutomaticOptions = { sourcesByBatch?: Record<string, LineSources>; requireDeliveryMass?: boolean; removalId?: string | null };
+type AutomaticFacts = Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
+type AutomaticOptions = { applicationIdsByBatch?: Record<string, readonly string[]>; sourcesByBatch?: Record<string, LineSources>; requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** Set-based reads for all batches, including shipments not yet applied. */
@@ -97,7 +97,11 @@ export async function loadBatchesEmissionAutomaticFacts(
     const sources = options.sourcesByBatch?.[id];
     const componentLegs = sources && deliveryComponentLegs(sources, legs.biochar);
     const contracts = Object.values(sources ?? {}).map(effectiveContract);
-    const unmappedDeliveryCount = unownedDeliveryTrips(contracts, legs.biochar).length;
+    const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);
+    const removalDeliveries = applicationIds && new Set(lineage.applications
+      .filter(application => applicationIds.has(application.id)).map(application => application.delivery.id));
+    const unownedDeliveryCounts = countUnownedDeliveryTrips(contracts, removalDeliveries
+      ? legs.biochar.filter(leg => removalDeliveries.has(leg.id)) : legs.biochar);
     const deliveryComponentFigures = componentLegs && Object.fromEntries([...componentLegs].map(([key, selected]) => {
       const magnitude = componentTransportMagnitude(selected, masses.legs);
       return [key, { count: selected.length, magnitude }];
@@ -106,7 +110,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
       ...automatic,
-      unmappedDeliveryCount,
+      unownedDeliveryCounts,
       deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
       automaticRecordCounts: {

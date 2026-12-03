@@ -11,7 +11,7 @@ export function recordFieldEqual(field: string, previous: unknown, next: unknown
 }
 
 /** Shared comparison for dependency locks and lineage refusals. */
-function changedRecordFields(previous: object, changes: object, freeFields: readonly string[] = [], includeSources = false) {
+export function changedRecordFields(previous: object, changes: object, freeFields: readonly string[] = [], includeSources = false) {
   const before = new Map(Object.entries(previous));
   return Object.entries(changes).filter(([field, value]) => (!RECORD_LOCK_CONTROL_FIELDS.has(field) || (includeSources && field === "sources")) && value !== undefined &&
     !freeFields.includes(field) && !recordFieldEqual(field, before.get(field), value));

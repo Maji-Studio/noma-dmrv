@@ -65,7 +65,7 @@ export const deliveryDistanceMessage = (code: string) => blockerMessage(
 
 /** Count blockers with exact-list repair links; customer locations without an order stay per record. */
 export function isCountedSubmissionBlocker(blocker: SubmissionLineageBlocker): boolean {
-  return blocker.kind === "deliveryProof" || blocker.kind === "deliveryDistance" ||
+  return blocker.kind === "deliveryVehicle" || blocker.kind === "deliveryProof" || blocker.kind === "deliveryDistance" ||
     blocker.kind === "feedstockTransport" ||
     (blocker.kind === "applicationDestination" && blocker.fixTarget === "orders");
 }
@@ -86,7 +86,12 @@ export function submissionBlockerGroupFact(group: readonly SubmissionLineageBloc
   if (count === 1) return first.fact;
   switch (first.kind) {
     case "deliveryVehicle":
-      return `${count} deliveries need a vehicle mapped to a component.`;
+      if (group.every(blocker => blocker.vehicleCause === first.vehicleCause)) {
+        if (first.vehicleCause === "missingVehicle") return `${count} deliveries have no vehicle.`;
+        if (first.vehicleCause === "unmappedType") return `${count} deliveries need a vehicle mapped to a component.`;
+        if (first.vehicleCause === "displacedTrip") return `${count} deliveries' trips were sent on a component the template no longer takes.`;
+      }
+      return `${count} deliveries have a delivery transport problem.`;
     case "deliveryProof":
       return `${count} deliveries have no proof of delivery.`;
     case "deliveryDistance":
@@ -154,6 +159,7 @@ export function missingFeedstockTransportIds(
 
 export interface SubmissionLineageBlocker {
   kind: "deliveryVehicle" | "feedstockTransport" | "deliveryProof" | "applicationDestination" | "deliveryDistance";
+  vehicleCause?: "displacedTrip" | "missingVehicle" | "unmappedType";
   instruction: string;
   fact: string;
   detail: string;

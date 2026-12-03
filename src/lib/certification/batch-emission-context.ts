@@ -28,7 +28,7 @@ export interface EntryTemplateContext {
 }
 
 export type BatchEmissionContext = Record<string,
-  Pick<BatchEmissionLineFacts, "unmappedDeliveryCount" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
+  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
 
 export interface LoadedBatchEmissionContext {
   batchFacts: BatchEmissionContext;
@@ -51,7 +51,7 @@ export interface BatchEmissionContextOptions {
 /** Batch-wide facts, even when the Removal carries only some applications. */
 export async function loadBatchEmissionContext(
   ctx: OrgContext, facilityId: string,
-  batches: readonly { id: string; removalTemplateId: string | null }[],
+  batches: readonly { id: string; removalTemplateId: string | null; applicationIds?: string[] }[],
   facilityFacts: EntryTemplateContext,
   { claimedAttempt, loadCorrection, carryReads, ownedRemovalId, coveredContenders }: BatchEmissionContextOptions = {},
 ): Promise<LoadedBatchEmissionContext> {
@@ -76,7 +76,9 @@ export async function loadBatchEmissionContext(
     [...new Set(claimedBatchIds.map(id => rollups[id].batch.productionEmissionsClaimedByRemovalId!))]);
   const [storedEntries, automatic, contenders, availableApplications, lineFiles, fileReservations, fileContenders] = await Promise.all([
     listEmissionEntriesForBatches(ctx, ids),
-    loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId: ownedRemovalId ?? claimedAttempt?.removalId ?? null, sourcesByBatch: Object.fromEntries(readableBatches.map(({ id, observation }) => [id, observation.lineSources])) }),
+    loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId: ownedRemovalId ?? claimedAttempt?.removalId ?? null,
+      applicationIdsByBatch: Object.fromEntries(readableBatches.map(batch => [batch.id, batch.applicationIds ?? []])),
+      sourcesByBatch: Object.fromEntries(readableBatches.map(({ id, observation }) => [id, observation.lineSources])) }),
     coversBatches(coveredContenders, ids, claimedAttempt) ? coveredContenders.contenders : listEmissionEntryDraftContenders(ctx, ids, undefined, claimedAttempt),
     listEmissionEntryAvailableApplications(ctx, ids),
     listEmissionLineFilesForBatches(ctx, ids),
@@ -116,7 +118,7 @@ export async function loadBatchEmissionContext(
     ));
     const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, previousObservations), carryContext.entries);
     result[id] = { lineFiles: groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === id)),
-      recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, unmappedDeliveryCount: automatic[id].unmappedDeliveryCount, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
+      recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, unownedDeliveryCounts: automatic[id].unownedDeliveryCounts, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
       entriesWithoutRemoval: entriesWithoutRemoval(entries, contenders, liveReservationIds, availableApplications) };
   }
   for (const contender of contenders.filter((item) => loadCorrection && item.contenderKind === "correction")) {

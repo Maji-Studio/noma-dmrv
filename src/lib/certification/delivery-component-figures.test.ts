@@ -1,3 +1,4 @@
+import { submissionBlockerGroupFact } from "./submission-readiness";
 import { vehicleRowId } from "@/lib/certification/removal-template-setup-vehicles";
 import { batchHealthFixLinkFor } from "./batch-health-links";
 import { storedEntryCount } from "./removal-template-setup-copy";
@@ -184,4 +185,19 @@ it("shows each component's submitted tonne kilometres on its batch row", () => {
     expect(quantity.magnitude).toBe([4, 6][index]);
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
+});
+
+it("groups delivery blockers by the actual vehicle problem and counts distinct deliveries", () => {
+  const legs = [null, "van", "truck"].flatMap((vehicleType, index) =>
+    ["a", "b"].map(suffix => ({ id: String(index) + suffix, vehicleType, countedComponentId: vehicleType === "truck" ? "old" : undefined })));
+  const blockers = buildSubmissionLineageBlockers([], [], {}, [], undefined, { facilityId: "f", sources, legs });
+  for (const [cause, fact] of [
+    ["missingVehicle", "2 deliveries have no vehicle."],
+    ["unmappedType", "2 deliveries need a vehicle mapped to a component."],
+    ["displacedTrip", "2 deliveries' trips were sent on a component the template no longer takes."],
+  ]) {
+    const group = blockers.filter(blocker => blocker.vehicleCause === cause);
+    expect(submissionBlockerGroupFact([...group, ...group])).toBe(fact);
+  }
+  expect(submissionBlockerGroupFact(blockers)).toBe("6 deliveries have a delivery transport problem.");
 });

@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "@/lib/domain-errors";
 import { SafeError } from "@/lib/errors";
 
-const mocks = vi.hoisted(() => ({ posting: vi.fn(), post: vi.fn(), select: vi.fn(), sync: vi.fn(), transaction: vi.fn(), replay: vi.fn(), lineage: vi.fn(), projection: vi.fn() }));
+const mocks = vi.hoisted(() => ({ set: vi.fn(), posting: vi.fn(), post: vi.fn(), select: vi.fn(), sync: vi.fn(), transaction: vi.fn(), replay: vi.fn(), lineage: vi.fn(), projection: vi.fn() }));
 // Every I/O seam is mocked; this suite never opens a database connection.
 vi.mock("@/db", () => ({ db: { transaction: mocks.transaction } }));
 vi.mock("./output-stock-post", () => ({ withOutputStockPostingInTransaction: mocks.posting, findPostedOutputRequest: mocks.replay, OUTPUT_STOCK_FUTURE_TIME_MESSAGE: "Date and time cannot be in the future." }));
 vi.mock("./utils", () => ({ requireOrgScope: vi.fn(), assertSameOrg: vi.fn() }));
-vi.mock("./certification-lineage-guards", () => ({ assertCanMutateCertifiedLineage: mocks.lineage, lockCertifiedLineageArtifacts: vi.fn(), assertLockedLineagesAllowMutation: vi.fn() }));
+vi.mock("./certification-lineage-guards", () => ({ certifiedLineageMutationRefusal: mocks.lineage, lockCertifiedLineageArtifacts: vi.fn(), assertLockedLineagesAllowMutation: vi.fn() }));
 vi.mock("./bin-movement-requests", () => ({ lockMovementRequest: vi.fn() }));
 vi.mock("./delivery-order-balance", () => ({ lockDeliveryOrderAndAssertBalance: vi.fn() }));
 vi.mock("./lock-bin-stocks", () => ({ lockBinStock: vi.fn() }));
@@ -16,6 +16,7 @@ vi.mock("./output-stock", () => ({ getOutputStockAllocationProjection: mocks.pro
 vi.mock("./delivery-distance-snapshot", () => ({ deliveryDistanceSnapshot: vi.fn().mockResolvedValue({ recordedDistanceKm: null, recordedDistanceSource: null }) }));
 vi.mock("./transport-legs", () => ({ lockBiocharTransportRouteTopology: vi.fn(), syncBiocharProductTransportLegs: mocks.sync }));
 
+vi.mock("./record-lock-dependents", () => ({ readRecordDependents: vi.fn(async () => []) }));
 vi.mock("./facility-reference-guards", () => ({ lockActiveFacilityReference: vi.fn() }));
 
 import { createDeliveryInTransaction, updateDeliveryInTransaction } from "./delivery-output-writes";
@@ -46,11 +47,12 @@ function transaction(rows: object[][]) {
     };
     return query;
   });
+  mocks.set.mockImplementation(() => ({ where: () => ({ returning: async () => [delivery] }) }));
   const tx = {
     transaction: async (fn: (tx: unknown) => unknown) => fn(tx),
     select: mocks.select,
     insert: () => ({ values: () => ({ returning: async () => [delivery] }) }),
-    update: () => ({ set: () => ({ where: () => ({ returning: async () => [delivery] }) }) }),
+    update: () => ({ set: mocks.set }),
   };
   mocks.transaction.mockImplementation(fn => fn(tx));
   return tx;
@@ -80,6 +82,28 @@ it.each([undefined, null, {}])("does not flag unchanged code when the movement s
   ]);
   expect(mocks.sync).not.toHaveBeenCalled();
 });
+
+it.each(["unclaimed", "claimed", "reserved", "expired", "already assigned", "other field"] as const)(
+  "checks first vehicle assignment on a sent delivery under the row lock (%s)", async scenario => {
+    mocks.lineage.mockResolvedValue(new DomainError("certification_locked", "Delivery was sent."));
+    const row = { ...delivery, vehicleId: scenario === "already assigned" ? "other" : null, version: 1,
+      transportClaimedByRemovalId: scenario === "claimed" ? "sent" : null,
+      transportReservedBySubmissionId: ["reserved", "expired"].includes(scenario) ? "attempt" : null };
+    const reservation = { provider: "isometric", localEntityType: "removal", submissionType: "removal",
+      status: "draft", lockedAt: scenario === "expired" ? new Date(0) : new Date(), metadata: {} };
+    const tx = transaction([[{ id: ID }], [row], [row], [reservation]]);
+    const update = updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, {
+      vehicleId: ID, expectedVersion: row.version, code: scenario === "other field" ? "DL-OTHER" : row.code,
+    });
+    if (scenario === "unclaimed" || scenario === "expired") {
+      await expect(update).resolves.toMatchObject({ vehicleId: ID });
+      expect(Object.keys(mocks.set.mock.calls[0][0]).sort()).toEqual(["updatedAt", "vehicleId", "version"]);
+    } else {
+      await expect(update).rejects.toMatchObject({ code: "certification_locked" });
+      expect(mocks.set).not.toHaveBeenCalled();
+    }
+  },
+);
 
 describe("delivery creation saved product rows", () => {
   it("returns the stock posting's bumped rows with the saved delivery without extra reads", async () => {

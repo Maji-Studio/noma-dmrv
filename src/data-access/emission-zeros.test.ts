@@ -42,7 +42,7 @@ function query(result: unknown[]) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  rows = [[{ id: removalId, updatedAt: new Date("2026-01-01"), metadata: null }], [{ batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
+  rows = [[{ id: removalId, updatedAt: new Date("2026-01-01"), metadata: null }], [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
   const tx = { select: () => query(rows.shift()!), insert: () => ({ values: insert }), update: () => ({ set: update }) };
   insert.mockImplementation((values) => query([{ ...values, id: "zero" }]));
   update.mockImplementation((values) => query([{ ...values, id: "zero", creditBatchId, kind: "zero", confirmedForRemovalId: removalId }]));
@@ -137,7 +137,7 @@ it.each(["sent-single", "held-single", "omitted-production", "automatic-figure",
   }
   mocks.batch.mockResolvedValue({ batch: { id: creditBatchId, startDate: "2026-01-01",
     productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null }, observation: current });
-  rows[1] = [{ batch: { id: creditBatchId, startDate: "2026-01-01", productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null } }];
+  rows[1] = [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01", productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null } }];
   await expect(recordEmissionZeros(ctx, input)).rejects.toThrow("Only empty components");
   expect(insert).not.toHaveBeenCalled();
 });
@@ -151,7 +151,7 @@ it("locks the Removal before its batch", async () => {
     expect(rows).toHaveLength(2);
     return { batch: { id: creditBatchId, startDate: "2026-01-01" }, observation };
   });
-  rows = [[{ id: removalId, updatedAt: new Date(), metadata: null }], [{ batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
+  rows = [[{ id: removalId, updatedAt: new Date(), metadata: null }], [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
   await recordEmissionZeros(ctx, input);
 });
 
@@ -161,7 +161,7 @@ it("accepts the same empty line as the read when a value awaits a future applica
   mocks.available.mockResolvedValue([{ creditBatchId, applicationDate: new Date("2026-04-01") }]);
   expect(await recordEmissionZeros(ctx, input)).toEqual({ entryIds: ["zero"] });
   const tx = mocks.batch.mock.calls[0][1];
-  expect(mocks.automatic).toHaveBeenCalledWith(ctx, [creditBatchId], { removalId: input.removalId, sourcesByBatch: { [creditBatchId]: expect.objectContaining({ line: expect.any(Object) }) } }, tx);
+  expect(mocks.automatic).toHaveBeenCalledWith(ctx, [creditBatchId], { removalId: input.removalId, applicationIdsByBatch: { [creditBatchId]: ["application"] }, sourcesByBatch: { [creditBatchId]: expect.objectContaining({ line: expect.any(Object) }) } }, tx);
   expect(mocks.available).toHaveBeenCalledWith(ctx, [creditBatchId], tx);
 });
 it("refuses undo with a stale Removal review token", async () => {
