@@ -219,15 +219,17 @@ describe("Removal delivery transport", () => {
     }, "none");
   });
 
-  it("allows a vehicle type edit after the draft releases its lock before a registry write", async () => {
+  it("allows a vehicle type edit when only a rejected attempt still reserves the delivery", async () => {
     await withLineageFixture(async fixture => {
       const ids = [fixture.deliveryId];
       const attempt = await draftTransport(fixture.removalId, 1, ids);
       await reserveTransport(attempt, ids, ids);
-      await db.update(certificationSubmissions).set({ lockedAt: null }).where(eq(certificationSubmissions.id, attempt.id));
+      await db.update(certificationSubmissions).set({ status: "rejected", lockedAt: null }).where(eq(certificationSubmissions.id, attempt.id));
       const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
       await expect(updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version))
         .resolves.toMatchObject({ vehicleType: "van" });
+      // The stale reservation is still on the delivery; release it so fixture cleanup can drop the draft.
+      await db.update(deliveries).set({ transportReservedBySubmissionId: null }).where(eq(deliveries.id, fixture.deliveryId));
     }, "none");
   });
 
