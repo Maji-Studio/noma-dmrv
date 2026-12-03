@@ -676,7 +676,10 @@ export async function buildRemovalSubmissionBuild(args: {
   assertEntityReadinessGapsResolved(ctx.entityReadinessGaps);
   assertSequestrationTemplateBindings(removalTemplate);
   const currentSources = withTemplateOrder(removalTemplate, args.prepared.lineSources ?? {});
-  assertSubmissionLineageResolved(displacedTripBlockers(ctx.lineages, currentSources, ctx.transportLegs.biochar, ctx.facilityId, removalTemplate.id));
+  assertSubmissionLineageResolved(displacedTripBlockers(ctx.lineages, {
+    sources: currentSources, legs: ctx.transportLegs.biochar, facilityId: ctx.facilityId, templateId: removalTemplate.id,
+    components: removalTemplate.groups.flatMap(group => group.components),
+  }));
 
   const compiledBiocharApplicationIntents =
     await compileBiocharApplicationIntents({

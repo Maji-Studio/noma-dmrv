@@ -1,5 +1,5 @@
 import { formatVehicleType } from "@/schemas/vehicles";
-import { removalTemplateSetupHref } from "./links";
+import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "./links";
 import { recordHref } from "@/lib/record-links";
 import { hasDeliveryVehicleOwner } from "./delivery-vehicle-types";
 import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
@@ -16,18 +16,38 @@ export function collectFeedstockCodes(runs: readonly BatchLineageRunFact[]): Rec
 
 type DeliveryMappingLeg = { id: string; vehicleType: string | null; countedComponentId?: string };
 
-export function displacedTripBlockers(lineages: readonly ChainOfCustodyData[], sources: LineSources, legs: readonly DeliveryMappingLeg[], facilityId: string, templateId?: string): SubmissionLineageBlocker[] {
+type TemplateComponent = { id: string; display_name: string };
+
+interface VehicleMapping {
+  sources: LineSources;
+  legs: readonly DeliveryMappingLeg[];
+  facilityId: string;
+  templateId?: string;
+  components?: readonly TemplateComponent[];
+  previousNames?: ReadonlyMap<string, string>;
+}
+
+export function displacedTripBlockers(
+  lineages: readonly ChainOfCustodyData[],
+  { sources, legs, facilityId, templateId, components, previousNames }: VehicleMapping,
+): SubmissionLineageBlocker[] {
   const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
   return legs.flatMap(leg => {
     if (!leg.countedComponentId) return [];
     const stored = sources[leg.countedComponentId];
     const owner = stored && effectiveContract(stored);
-    if (owner?.automaticSource === "delivery-transport" || owner?.vehicleMappingEntry) return [];
+    const component = components?.find(item => item.id === leg.countedComponentId);
+    const present = components ? !!component : !!stored;
+    if (present && (owner?.automaticSource === "delivery-transport" || owner?.vehicleMappingEntry)) return [];
     const code = codes.get(leg.id) ?? leg.id;
-    const fact = `Delivery ${code} was sent on a delivery transport component this template no longer has.`;
-    const instruction = "Map a vehicle type to that component again in the Removal template setup.";
+    const name = component?.display_name || previousNames?.get(leg.countedComponentId) || leg.countedComponentId;
+    const fact = present ? `Delivery ${code} was sent on ${name}.`
+      : `Delivery ${code} was sent on ${name}, which the Removal template no longer has.`;
+    const instruction = present ? `Map a vehicle type to ${name} in the Removal template setup.`
+      : `Add ${name} back to the template in Isometric, or ask Isometric support.`;
+    const href = present ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
     return [{ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
-      record: { id: leg.id, code, href: removalTemplateSetupHref(facilityId, { step: "check", templateId }) } }];
+      record: { id: leg.id, code, href } }];
   });
 }
 
@@ -37,7 +57,7 @@ export function buildSubmissionLineageBlockers(
   feedstockCodes: Readonly<Record<string, string>>,
   requiredTransportCategories: readonly TransportCategory[],
   countedDeliveryIds?: ReadonlySet<string>,
-  vehicleMapping?: { sources: LineSources; legs: readonly DeliveryMappingLeg[]; facilityId: string; templateId?: string },
+  vehicleMapping?: VehicleMapping,
 ): SubmissionLineageBlocker[] {
   const blockers: SubmissionLineageBlocker[] = [];
   for (const id of requiredTransportCategories.includes("feedstock") ? missingFeedstockIds : []) {
@@ -53,12 +73,12 @@ export function buildSubmissionLineageBlockers(
       record: { id, code: code ?? "Feedstock" },
     });
   }
-  if (vehicleMapping) blockers.push(...displacedTripBlockers(lineages, vehicleMapping.sources, vehicleMapping.legs, vehicleMapping.facilityId, vehicleMapping.templateId));
+  if (vehicleMapping) blockers.push(...displacedTripBlockers(lineages, vehicleMapping));
   const ownerFilters = Object.values(vehicleMapping?.sources ?? {}).map(effectiveContract).filter(owner => owner.automaticSource === "delivery-transport").map(owner => owner.vehicleTypes);
   const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
   if (vehicleMapping && (Object.values(vehicleMapping.sources).some(contract => effectiveContract(contract).vehicleMappingEntry) || ownerFilters.length > 0)) {
     for (const leg of vehicleMapping.legs) {
-      if (leg.countedComponentId || (countedDeliveryIds && !countedDeliveryIds.has(leg.id))) continue;
+      if (leg.countedComponentId) continue;
       const type = leg.vehicleType?.trim();
       if (hasDeliveryVehicleOwner(ownerFilters, leg.vehicleType)) continue;
       const code = codes.get(leg.id) ?? leg.id;

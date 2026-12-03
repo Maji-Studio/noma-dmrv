@@ -1,3 +1,4 @@
+import { deliveryTripCountsForRemoval } from "./delivery-vehicle-types";
 import type { TransportCategory } from "@/lib/certification/readiness";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
@@ -96,13 +97,17 @@ export async function loadTransportLegsByCategory(
   requiredTransportCategories: readonly TransportCategory[],
   removalId: string | null,
 ): Promise<TransportLegsByCategory> {
-  const [feedstock, biochar] = await Promise.all([
+  const [feedstock, recorded] = await Promise.all([
     getTransportLegsWithEvidenceForEntities(orgCtx, "feedstock", entityIds.feedstockIds),
     requiredTransportCategories.includes("biochar")
-      ? loadBiocharDeliveryTransportLegs(orgCtx, { removalId, deliveryIds: lineages.map(lineage => lineage.delivery.id) })
+      ? loadBiocharDeliveryTransportLegs(orgCtx, { deliveryIds: lineages.map(lineage => lineage.delivery.id) })
       : [],
   ]);
+  const biochar = recorded.filter(leg => deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId));
+  const earlierComponentIds = recorded.flatMap(leg => leg.countedComponentId &&
+    !deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId) ? [leg.countedComponentId] : []);
   return {
+    biocharEarlierComponentIds: [...new Set(earlierComponentIds)],
     feedstock, biochar, sample: [],
     feedstockTransportOwnedElsewhere: entityIds.feedstockTransportOwnedElsewhere,
     biocharTransportOwnedElsewhere: requiredTransportCategories.includes("biochar") && lineages.length > 0 && !biochar.length,

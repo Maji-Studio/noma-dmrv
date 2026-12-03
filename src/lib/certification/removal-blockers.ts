@@ -8,6 +8,7 @@ export interface RemovalBlocker {
   message: string;
   fixTarget: BatchHealthFixTarget | null;
   fixHref?: string;
+  fixLabel?: string;
   lineRef?: { componentId: string; displayName: string; inputKey?: string };
 }
 export interface RemovalAdvisory extends Omit<RemovalBlocker, "code"> {

@@ -97,7 +97,7 @@ export function buildBatchEmissionLines(
   observation: EntryObservation,
   entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts)[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
-  automaticFacts: Pick<BatchEmissionLineFacts, "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
+  automaticFacts: Pick<BatchEmissionLineFacts, "unmappedDeliveryCount" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],
   lineFiles: NonNullable<BatchEmissionLineFacts["lineFiles"]> = [],
   sentDocumentIds: ReadonlySet<string> = new Set(),

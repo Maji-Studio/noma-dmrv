@@ -177,7 +177,7 @@ export function buildRemovalLedgerPreview(args: {
           const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
           if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
             "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
-            !args.transportLegs.biochar.length && args.transportLegs.biocharTransportOwnedElsewhere));
+            figure.count === 0 && args.transportLegs.biocharEarlierComponentIds?.includes(id)));
         }
         if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(
           input(

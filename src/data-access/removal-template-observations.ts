@@ -34,6 +34,24 @@ export async function getLatestTemplateObservation(ctx: OrgContext, provider: Ce
   return row ?? null;
 }
 
+/** Display names for sent components subsequently removed from the template. */
+export async function getLatestObservedComponentNames(ctx: OrgContext, provider: CertifierProvider, templateId: string, ids: string[]) {
+  requireOrgScope(ctx);
+  const wanted = new Set(ids);
+  const names = new Map<string, string>();
+  const rows = await db.select({ definition: observations.definition }).from(observations).where(and(
+    eq(observations.organizationId, ctx.organizationId), eq(observations.provider, provider),
+    eq(observations.externalTemplateId, templateId),
+  )).orderBy(desc(observations.lastObservedAt), desc(observations.id));
+  for (const { definition } of rows) {
+    for (const group of definition.groups) for (const component of group.components) {
+      if (wanted.delete(component.id)) names.set(component.id, component.displayName);
+    }
+    if (!wanted.size) break;
+  }
+  return names;
+}
+
 /** Latest stored observation once per distinct template, without a query loop. */
 export async function getLatestTemplateObservations(
   ctx: OrgContext, provider: CertifierProvider, externalTemplateIds: string[],

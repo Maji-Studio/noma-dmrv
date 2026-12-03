@@ -80,6 +80,42 @@ it("links missing vehicles to the delivery and unmapped types to facility settin
   expect(blocked({ one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true } })).toHaveLength(4);
 });
 
+it("checks eligible delivery legs even when compilation requires no delivery transport", () => {
+  const legacy: TemplateDefinition = { groups: definition.groups.map(group => ({ ...group,
+    components: group.components.map(component => ({ ...component, blueprintKey: "transport",
+      inputs: [{ key: "mass", type: "monitored", quantityKind: "mass" }, { key: "distance", type: "monitored", quantityKind: "distance" }] })),
+  })) };
+  const manual = { scope: "operating", entryPolicy: "single", origin: "reviewed", vehicleMappingEntry: true } as const;
+  const plan = setupPlan(legacy, { one: manual, two: manual }, [], ["truck"]);
+  const truck = legs[1];
+  const lineages = [{ delivery: { id: truck.id, code: "DL-TRUCK", customerLocationId: "site", proofOfDeliveryCount: 1 }, application: {} }] as ChainOfCustodyData[];
+  const check = (answers: Record<string, string>) => {
+    const assignments = assignmentsFromPlan(plan, answers, {});
+    const sources = Object.fromEntries(Object.entries(assignments).map(([id, assignment]) => [id, { ...assignment, origin: "reviewed" as const }]));
+    return buildSubmissionLineageBlockers(lineages, [], {}, [], new Set(), { facilityId: "f", sources, legs: [truck] });
+  };
+  expect(check({})).toMatchObject([{ kind: "deliveryVehicle", fact: expect.stringContaining("DL-TRUCK") }]);
+  expect(check({ "vehicle:truck": "two" })).toEqual([]);
+});
+
+it.each([
+  { present: true, instruction: "Map a vehicle type to Truck transport in the Removal template setup.", label: "Map vehicle types" },
+  { present: false, instruction: "Add Truck transport back to the template in Isometric, or ask Isometric support.", label: "Review Removal templates" },
+])("repairs the frozen component when present is $present", ({ present, instruction, label }) => {
+  const [blocker] = buildSubmissionLineageBlockers([], [], {}, [], undefined, {
+    facilityId: "f", sources: {}, legs: [{ id: "DL-1", countedComponentId: "old", vehicleType: "truck" }],
+    components: present ? [{ id: "old", display_name: "Truck transport" }] : [],
+    previousNames: new Map([["old", "Truck transport"]]),
+  });
+  expect(blocker.instruction).toBe(instruction);
+  expect(blocker.fact).toBe(present ? "Delivery DL-1 was sent on Truck transport."
+    : "Delivery DL-1 was sent on Truck transport, which the Removal template no longer has.");
+  const href = present ? "/settings/removal-templates?facility=f&setup=check" : "/settings/removal-templates?facility=f";
+  expect(blocker.record.href).toBe(href);
+  expect(batchHealthFixLinkFor({ key: "transport", fixTarget: blocker.fixTarget,
+    affectedRecords: [{ ...blocker.record, missing: [blocker.detail] }] }, "f")).toEqual({ label, href });
+});
+
 function componentQuantity(componentId: string, lineContract: LineContract, figures: ReturnType<typeof deliveryComponentFigures>) {
   return buildCreateDatapointRequest({
     groupKey: "biochar-transport", componentBlueprintKey: "mass_distance_based_ci_emissions",

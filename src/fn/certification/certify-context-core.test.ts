@@ -79,7 +79,7 @@ it.each([
   template.groups.find((group) => group.key === groupKey)!.components = [];
   const result = await buildRemovalContext(ctx, scope, facts(template));
   expect(result.submissionWarnings).toContainEqual(expect.stringContaining(`${label} is recorded`));
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"], removalId: scope.removalId });
+  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"] });
   if (groupKey === "biochar-transport") {
     expect(result.transportLegs.biochar).toEqual([]);
     expect(result.transportCoverage.biochar.count).toBe(0);

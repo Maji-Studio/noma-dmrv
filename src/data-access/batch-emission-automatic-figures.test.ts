@@ -1,3 +1,5 @@
+import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { sumFigures } from "@/lib/certification/emission-figures";
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 vi.mock("./certification-lineage-guards", () => ({ getTransportFeedstockCountedRemovals: vi.fn() }));
@@ -271,4 +273,28 @@ it("excludes a delivery claimed elsewhere from both prospective Removal figures"
   const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: null, sourcesByBatch });
   expect(a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 0, magnitude: "0" });
   expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+});
+
+it("shows a gap for a van delivery when the components take trucks and trikes", async () => {
+  const vehicles = ["truck", "trike"];
+  const lineSources = Object.fromEntries(vehicles.map(id => [id, {
+    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", vehicleTypes: [id] as string[],
+  } as const]));
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType: "van", distanceKm: 10 }] as never);
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: { a: lineSources } });
+  expect(a.unmappedDeliveryCount).toBe(1);
+  const makeLines = (facts: typeof a) => deriveBatchEmissionLines({ ...facts, lineSources, problems: [], enrichmentComplete: true, entries: [],
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+      components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] },
+  });
+  const lines = makeLines(a);
+  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, hasMissingReadings: true })));
+  expect(sumBatchCo2ePreview(lines.map(line => ({ ...line, entries: [], co2eFactor: null })))).toMatchObject({ missing: vehicles, previewedLines: 0 });
+
+  const known = makeLines({ ...a, deliveryComponentFigures: {
+    ...a.deliveryComponentFigures, '["truck"]': { count: 1, magnitude: "4" },
+  } });
+  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, hasMissingReadings: true });
+  expect(known[1].records?.figure).toBeNull();
 });

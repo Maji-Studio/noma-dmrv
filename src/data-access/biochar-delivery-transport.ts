@@ -16,7 +16,7 @@ import { requireOrgScope, type Executor } from "./utils";
  */
 export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
-  scope: readonly { deliveryId: string; loadMassKg: number | null }[] | { deliveryIds: readonly string[]; removalId: string | null },
+  scope: readonly { deliveryId: string; loadMassKg: number | null }[] | { deliveryIds: readonly string[]; removalId?: string | null },
   executor: Executor = db,
 ): Promise<(TransportLegWithEvidence & { countedComponentId?: string; transportClaimedByRemovalId?: string })[]> {
   requireOrgScope(ctx);
@@ -48,8 +48,9 @@ export async function loadBiocharDeliveryTransportLegs(
     inArray(customerLocations.id, locationIds), eq(customerLocations.organizationId, ctx.organizationId),
   )) : [];
   const locationsById = new Map(locations.map(location => [location.id, location]));
-  const counted = removal
-    ? rows.filter(({ delivery }) => deliveryTripCountsForRemoval(delivery.transportClaimedByRemovalId, removal.removalId))
+  const removalId = removal?.removalId;
+  const counted = removalId !== undefined
+    ? rows.filter(({ delivery }) => deliveryTripCountsForRemoval(delivery.transportClaimedByRemovalId, removalId))
     : rows;
   const sentTrips = await loadSentDeliveryComponents(ctx, [...new Set(counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []))], executor);
   return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, vehicleType, orderLocationId, transportEvidenceDocumentCount }) => {

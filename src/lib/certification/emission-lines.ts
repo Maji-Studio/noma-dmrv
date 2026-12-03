@@ -61,6 +61,7 @@ export interface BatchEmissionLineFacts {
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
+  unmappedDeliveryCount?: number;
   deliveryComponentFigures?: DeliveryComponentFigures;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
@@ -94,18 +95,21 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");
-    const { filteredDelivery, automaticFigure } = componentAutomaticFigure(facts, component.id, contract);
+    const componentFigure = componentAutomaticFigure(facts, component.id, contract);
+    const { filteredDelivery } = componentFigure;
+    const hasUnmappedTrips = !!facts.unmappedDeliveryCount && !!(contract?.vehicleTypes || contract?.vehicleMappingEntry);
+    const automaticFigure = hasUnmappedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
-    const recordSource = contract?.automaticSource ?? (filteredDelivery ? "delivery-transport" : undefined);
+    const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnmappedTrips ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {
       source: RECORD_SOURCES[recordSource],
-      count: filteredDelivery?.count ?? facts.automaticRecordCounts?.[recordSource] ?? 0,
+      count: filteredDelivery?.count ?? (hasUnmappedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
       figure: automaticFigure,
       ...(contract?.automaticSource === "safety-margin" ? {
         producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
           ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
       } : {}),
-      ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
+      ...((hasUnmappedTrips || facts.automaticSourcesWithMissingReadings?.includes(recordSource)) &&
         !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
       ...(recordSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length

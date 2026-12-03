@@ -44,6 +44,7 @@ import { productionIncidentKeys } from "./use-production-incidents";
 import { productionRunKeys } from "./use-production-runs";
 import { productionSampleKeys } from "./use-production-samples";
 import { transportLegKeys } from "./use-transport-legs";
+import { fleetKeys } from "./fleet-query-keys";
 import { activityKeys } from "./activity-query-keys";
 
 export interface FleetRecords {
@@ -52,12 +53,7 @@ export interface FleetRecords {
   operator: Operator;
 }
 
-export const fleetKeys = {
-  all: ["fleet"] as const,
-  kind: (kind: FleetKind) => [...fleetKeys.all, kind] as const,
-  list: (kind: FleetKind) => [...fleetKeys.kind(kind), "list"] as const,
-  detail: (kind: FleetKind, id: string) => [...fleetKeys.kind(kind), "detail", id] as const,
-};
+export { fleetKeys } from "./fleet-query-keys";
 
 /** Records whose screens show this kind, refreshed after an edit or delete. */
 const DEPENDENT_KEYS: Record<FleetKind, readonly QueryKey[]> = {

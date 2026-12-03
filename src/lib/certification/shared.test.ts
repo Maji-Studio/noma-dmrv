@@ -42,7 +42,7 @@ describe("template-scoped biochar transport", () => {
 
   it("retains missing-distance blockers for submission and ledger when required", async () => {
     const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
-    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), { deliveryIds: ["delivery-1"], removalId: "removal" });
+    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), { deliveryIds: ["delivery-1"] });
     expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).warnings).not.toEqual([]);
     expect(() => buildLedgerModel({ ...metadata, legsByCategory: legs })).toThrow();
   });
@@ -56,4 +56,15 @@ it("carries transport owned elsewhere to submission aggregation and the ledger w
   expect(legs.feedstock).toEqual([]);
   expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).feedstockTransportMassDistanceTonneKm).toBe(0);
   expect(buildLedgerModel({ ...metadata, legsByCategory: legs }).categories[0]).toMatchObject({ legs: [], subtotalTkm: 0 });
+});
+
+it("filters earlier claims from eligible legs and preserves their frozen component ids", async () => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
+    { id: "old", vehicleType: "trike", transportClaimedByRemovalId: "earlier", countedComponentId: "truck" },
+    { id: "current", transportClaimedByRemovalId: "removal", countedComponentId: "trike" },
+    { id: "new" },
+  ] as never);
+  const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
+  expect(legs.biochar.map(leg => leg.id)).toEqual(["current", "new"]);
+  expect(legs.biocharEarlierComponentIds).toEqual(["truck"]);
 });

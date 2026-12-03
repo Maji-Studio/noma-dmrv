@@ -275,10 +275,11 @@ export function useUpdateDelivery(
         queryClient.setQueryData(biocharProductKeys.detail(row.id), (old: object | undefined) => old ? { ...old, ...row } : old);
       }
       if (savedProducts.length) {
-        for (const key of [biocharProductKeys.all, storageLocationKeys.all, creditBatchKeys.all, chainOfCustodyKeys.all]) {
+        for (const key of [biocharProductKeys.all, storageLocationKeys.all, chainOfCustodyKeys.all]) {
           void queryClient.invalidateQueries({ queryKey: key });
         }
       }
+      void queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
       patchListCachesWithSavedRow(queryClient, deliveryKeys.lists(), data);
       // Update cache with actual server data
       queryClient.setQueryData(deliveryKeys.detail(data.id), data);

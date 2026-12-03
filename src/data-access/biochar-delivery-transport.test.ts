@@ -63,7 +63,7 @@ it.each(["remap", "retype"])("rebuilds an unsplit send after a %s using the subm
   expect(buildSubmissionLineageBlockers(lineages, [], {}, ["biochar"], undefined, {
     sources: replacement, legs: rebuilt, facilityId: "f",
   })).toContainEqual(expect.objectContaining({ kind: "deliveryVehicle", fixTarget: "certificationTemplates", record: {
-    id: DELIVERY_ID, code: "DL-1", href: "/settings/removal-templates?facility=f&setup=check",
+    id: DELIVERY_ID, code: "DL-1", href: "/settings/removal-templates?facility=f",
   } }));
   expect(buildSubmissionLineageBlockers([], [], {}, ["biochar"], undefined, { sources, legs: rebuilt, facilityId: "f" })).toEqual([]);
 });
