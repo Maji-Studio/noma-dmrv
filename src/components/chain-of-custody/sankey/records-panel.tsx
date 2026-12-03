@@ -11,13 +11,13 @@ import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { formatMassKg } from "@/lib/format-utils";
 import { RECORD_LINKS, recordHref } from "@/lib/record-links";
 import { cn } from "@/lib/utils";
-import { LINEAGE_NODE_STYLES, type LineageNodeKind } from "../chain-constants";
+import { LINEAGE_NODE_STYLES, recordKindOf, type LineageNodeKind } from "../chain-constants";
 import type { WaterfallItem, WaterfallRecord } from "./waterfall-model";
 import { ItemIcon, LIT_INK, MINUS, recordCountLabel } from "./waterfall-parts";
 
 /** The list page behind a column ("All <plural>"), kept on the working facility. */
 function listHref(kind: LineageNodeKind, facilityId: string | null): string {
-  const { path } = RECORD_LINKS[kind];
+  const { path } = RECORD_LINKS[recordKindOf(kind)];
   return facilityId ? `${path}?facility=${encodeURIComponent(facilityId)}` : path;
 }
 
@@ -61,6 +61,9 @@ export function RecordFigure({ item, record }: { item: WaterfallItem; record: Wa
   );
 }
 
+/** Where an In storage product waits, named as a place so it never reads as the product's name. */
+export const binPlace = (binName: string) => `In ${binName}`;
+
 export function RecordRows({ item, facilityId, compact = false }: { item: WaterfallItem; facilityId: string | null; compact?: boolean }) {
   const style = LINEAGE_NODE_STYLES[item.recordKind];
   const KindIcon = style.icon;
@@ -72,7 +75,7 @@ export function RecordRows({ item, facilityId, compact = false }: { item: Waterf
       {item.records.map((record) => (
         <li key={record.id} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
           <Link
-            href={recordHref(record.kind, record.id, { facilityId })}
+            href={recordHref(recordKindOf(record.kind), record.id, { facilityId })}
             className={cn(
               "body-small grid min-h-44 items-center gap-x-12 py-8 hover:bg-[var(--clr-dark-purple-1)]",
               compact ? "grid-cols-[auto_minmax(0,1fr)_auto] gap-y-2 px-12" : "grid-cols-[auto_minmax(0,auto)_minmax(0,1fr)_auto_auto] px-16",
@@ -82,8 +85,18 @@ export function RecordRows({ item, facilityId, compact = false }: { item: Waterf
             <span className={cn("flex size-24 items-center justify-center", compact && "row-span-2")} style={{ background: style.accent }} aria-hidden>
               <KindIcon size={14} className="text-[var(--paper)]" />
             </span>
-            <span className="truncate font-medium text-[var(--color-text-primary)]">{record.code}</span>
-            {compact ? null : <span className="truncate text-[var(--color-text-secondary)]">{record.name ?? ""}</span>}
+            <span className="truncate font-medium text-[var(--color-text-primary)]">
+              {record.code}
+              {/* A phone drops the name column, but an In storage row keeps its bin. */}
+              {compact && record.binName ? (
+                <span className="font-normal text-[var(--color-text-secondary)]">{` · ${binPlace(record.binName)}`}</span>
+              ) : null}
+            </span>
+            {compact ? null : (
+              <span className="truncate text-[var(--color-text-secondary)]">
+                {[record.name, record.binName ? binPlace(record.binName) : null].filter(Boolean).join(" · ")}
+              </span>
+            )}
             {/* Phone: the figures go under the code so a long pair never squeezes it. */}
             <span
               className={cn(

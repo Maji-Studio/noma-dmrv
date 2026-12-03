@@ -9,7 +9,8 @@
  * first application.
  *
  * Pure projection: the facts come from the consolidated roll-up loader
- * (`loadCreditBatchRollups(..., { includeRunForwards: true })`).
+ * (`loadCreditBatchRollups(..., { includeRunForwards: true })`); with
+ * `includeStorageBins` the bins each step passed through are stamped on too.
  */
 import {
   CHAIN_HREFS,
@@ -17,7 +18,9 @@ import {
   type ChainBiocharProductLineage,
   type ChainDeliveryLineage,
   type ChainSourceLineage,
+  type ChainStorageBinLineage,
 } from "./chain-of-custody";
+import { applyBinFactsToRollForward } from "./chain-of-custody-bins";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
 
 export interface ChainRollForwardDelivery {
@@ -32,6 +35,8 @@ export interface ChainRollForwardProduct {
   /** Biochar drawn from the run into this product, on both mass bases. */
   drawnWetMassKg: number;
   drawnDryMassKg: number;
+  /** The biochar bin the product drew this run's biochar from. */
+  sourceBinId?: string | null;
   deliveries: ChainRollForwardDelivery[];
 }
 
@@ -39,12 +44,14 @@ export interface ChainRunRollForward {
   /** The run's upstream block; its allocated masses stay null. */
   source: ChainSourceLineage;
   products: ChainRollForwardProduct[];
+  /** The storage bins this run's material passed through, each once. */
+  bins?: ChainStorageBinLineage[];
 }
 
 export function projectRunRollForwards(
   facts: CreditBatchLineageFacts,
 ): ChainRunRollForward[] {
-  return facts.runs.map((run) => ({
+  const rollForwards = facts.runs.map((run): ChainRunRollForward => ({
     source: sourceLineageFromRunFact(run, null),
     products: (facts.runForwards?.[run.id] ?? []).map(
       ({ drawnWetMassKg, drawnDryMassKg, deliveries, ...product }) => ({
@@ -63,4 +70,8 @@ export function projectRunRollForwards(
       }),
     ),
   }));
+  const binFacts = facts.binFacts;
+  return binFacts
+    ? rollForwards.map((rollForward) => applyBinFactsToRollForward(rollForward, binFacts))
+    : rollForwards;
 }

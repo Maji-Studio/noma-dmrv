@@ -1,4 +1,5 @@
 import { feedstockBinStockKeys } from "./feedstock-bin-stock-keys";
+import { chainOfCustodyKeys } from "./use-chain-of-custody";
 import type { QueryClient } from "@tanstack/react-query";
 import type { EntityType } from "@/components/forms/entity-select/types";
 
@@ -60,6 +61,9 @@ export function invalidateStockEntityQueries(
   if (mutationType === "feedstock" || mutationType === "productionRun" || mutationType === "biocharProduct" || mutationType === "binMovement") {
     void queryClient.invalidateQueries({ queryKey: feedstockBinStockKeys.all });
   }
+  // A trace shows its bins' Stock now, which any stock movement changes, even
+  // one outside that trace's lineage.
+  void queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
   for (const entityType of stockEntityDependencies[mutationType]) {
     invalidateEntityTypeQueries(queryClient, entityType);
   }

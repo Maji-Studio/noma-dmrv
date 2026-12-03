@@ -55,3 +55,21 @@ describe.each(cases)("$name", ({ useWrite, key, input, shape }) => {
     } finally { act(() => renderer.unmount()); client.clear(); }
   });
 });
+
+describe.each(cases.filter((entry) => entry.name.endsWith(" bin")))("$name", ({ useWrite, input }) => {
+  it("drops cached traces, which tag an archived bin", async () => {
+    const client = new QueryClient();
+    mocks.save.mockResolvedValue({ success: true, data: saved });
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    function Harness() {
+      const mutation = useWrite();
+      return <button onClick={() => (mutation.mutateAsync as (value: typeof input) => Promise<unknown>)(input)}>Save</button>;
+    }
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<QueryClientProvider client={client}><Harness /></QueryClientProvider>); });
+    try {
+      await act(async () => { await renderer.root.findByType("button").props.onClick(); });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chain-of-custody"] });
+    } finally { act(() => renderer.unmount()); client.clear(); }
+  });
+});

@@ -45,6 +45,8 @@ describe("entity query keys", () => {
     expect(invalidateQueries.mock.calls.map(([filters]) => filters)).toEqual(
       [
         ...(["feedstock", "productionRun", "biocharProduct", "binMovement"].includes(mutation) ? [{ queryKey: ["feedstockBinStock"] }] : []),
+        // Traces show their bins' Stock now.
+        { queryKey: ["chain-of-custody"] },
         ...types.flatMap((entityType) => [
         { queryKey: entityKeys.listPrefix(entityType) },
         { queryKey: entityKeys.detailPrefix(entityType) },

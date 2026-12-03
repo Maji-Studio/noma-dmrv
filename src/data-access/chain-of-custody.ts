@@ -29,9 +29,18 @@ import type {
   BatchLineageApplicationFact,
   BatchLineageRunFact,
 } from "./credit-batch-accounting";
+import {
+  applyBinFactsToChain,
+  lineageBinKeysFromChain,
+  loadLineageBinFacts,
+  type ChainFeedstockDraw,
+  type ChainStorageBinLineage,
+} from "./chain-of-custody-bins";
 import { productionRunDateExpr } from "./production-runs/date-expr";
 import { getDeliveryProofCounts } from "./delivery-proof";
 import { requireOrgScope } from "./utils";
+
+export type { ChainFeedstockDraw, ChainStorageBinLineage } from "./chain-of-custody-bins";
 
 export const CHAIN_HREFS = {
   application: "/applications",
@@ -82,6 +91,8 @@ export interface ChainDeliveryLineage {
   customerLocationId?: string | null;
   proofOfDeliveryCount: number;
   massDryKg: number | null;
+  /** The product bin the shipment was drawn from (`deliveries.storage_location_id`). */
+  sourceBinId?: string | null;
   href: string;
 }
 
@@ -106,6 +117,11 @@ export interface ChainBiocharProductLineage {
   /** Blend name (formulations.name); null = pure biochar (no formulation). */
   formulationName: string | null;
   linkedProductionRunId: string | null;
+  /** The product bin the product was placed in (`biochar_products.storage_location_id`). */
+  storageBinId?: string | null;
+  /** What the product put into its bin: the whole product wet, and its dry biochar. */
+  placedWetMassKg?: number | null;
+  placedDryBiocharKg?: number | null;
   href: string;
 }
 
@@ -118,6 +134,8 @@ export interface ChainProductionRunLineage {
   biocharOutputKg?: number | null;
   biocharDryMassKg: number | null;
   feedstockMassDryKg: number | null;
+  /** The biochar bin the run's output was posted to. */
+  biocharStorageBinId?: string | null;
   href: string;
 }
 
@@ -139,6 +157,8 @@ export interface ChainFeedstockLineage {
   wetMassUsedKg: number | null;
   supplierName: string | null;
   feedstockTypeName: string | null;
+  /** The feedstock bin the intake was received into. */
+  storageBinId?: string | null;
   href: string;
 }
 
@@ -149,6 +169,32 @@ export interface ChainSourceLineage {
   /** Biochar drawn from this run into the product, on both mass bases. */
   allocatedWetMassKg: number | null;
   allocatedDryMassKg: number | null;
+  /** The run's recorded withdrawals from feedstock bins (wet kg per bin). */
+  feedstockDraws?: ChainFeedstockDraw[];
+  /**
+   * Product slices only: the biochar bin the product drew this run's biochar
+   * from (`biochar_product_source_allocations.source_storage_location_id`).
+   */
+  sourceBinId?: string | null;
+  /**
+   * Product slices only: what the product recorded drawing from this run
+   * (`biochar_product_source_allocations`), the same fact a roll-forward
+   * carries, so a product applied in part keeps its recorded draw beside the
+   * applied share.
+   */
+  recordedDraw?: ChainRecordedMass | null;
+  /**
+   * Product slices only: this run's net share of the chain's delivery of the
+   * product (saved delivery provenance), as a roll-forward carries it. Null
+   * when the provenance cannot be read.
+   */
+  recordedShipment?: ChainRecordedMass | null;
+}
+
+/** A recorded movement, wet and dry kg. */
+export interface ChainRecordedMass {
+  wetKg: number | null;
+  dryKg: number | null;
 }
 
 export interface ChainOfCustodyData {
@@ -166,6 +212,8 @@ export interface ChainOfCustodyData {
    * remain populated only for a true one-run chain.
    */
   sources?: ChainSourceLineage[];
+  /** The storage bins the records above passed through, each once. */
+  bins?: ChainStorageBinLineage[];
   warnings: string[];
 }
 
@@ -239,7 +287,26 @@ export function sourceLineageFromRunFact(
   };
 }
 
+/**
+ * The application's chain with its storage bins: the records, then their bin
+ * links, flows and stock (`loadLineageBinFacts`). Feeds the Flow chart, the
+ * Map's record rows and the record sheet.
+ */
 export async function getChainOfCustodyData(
+  ctx: OrgContext,
+  applicationId: string
+): Promise<ChainOfCustodyData> {
+  requireOrgScope(ctx);
+  const chain = await getChainOfCustodyRecords(ctx, applicationId);
+  return applyBinFactsToChain(chain, await loadLineageBinFacts(ctx, lineageBinKeysFromChain(chain)));
+}
+
+/**
+ * The application's chain of records only, no bins: for readers that never
+ * show a bin (the Map's geography, the Trail's evidence), so they neither pay
+ * for nor fail on the bin and stock read.
+ */
+export async function getChainOfCustodyRecords(
   ctx: OrgContext,
   applicationId: string
 ): Promise<ChainOfCustodyData> {
@@ -328,7 +395,7 @@ export async function getChainOfCustodyData(
     ).values(),
   );
 
-  return {
+  const chain: ChainOfCustodyData = {
     facility: {
       id: applicationRow.facilityId,
       code: applicationRow.facilityCode,
@@ -376,6 +443,7 @@ export async function getChainOfCustodyData(
     sources,
     warnings,
   };
+  return chain;
 }
 
 async function getBiocharProductLineage(

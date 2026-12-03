@@ -3,13 +3,17 @@ import type { ChainRunRollForward } from "@/data-access/chain-of-custody-roll-fo
 import { kgToTonnes, tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { sumNullable } from "@/lib/nullable-sum";
 import { splitWetMass } from "@/lib/mass-moisture";
+import {
+  rollbackBinRoutes,
+  rollForwardBinRoutes,
+  totalBinRoutes,
+  type BinEdgeTotal,
+} from "./bin-routes";
 import { resolveChainSources } from "./sources";
 
-export const productionRunNodeId = (id: string) => `production-run:${id}`;
-export const productNodeId = (id: string) => `biochar-product:${id}`;
-export const applicationNodeId = (id: string) => `application:${id}`;
-export const deliveryNodeId = (id: string) => `delivery:${id}`;
-export const flowEdgeId = (from: string, to: string) => `${from}->${to}`;
+import { applicationNodeId, deliveryNodeId, flowEdgeId, productionRunNodeId, productNodeId } from "./node-ids";
+
+export { applicationNodeId, deliveryNodeId, flowEdgeId, productionRunNodeId, productNodeId };
 
 export interface LineageMass {
   wetKg: number | null;
@@ -30,6 +34,15 @@ export interface LineageEdgeMass extends LineageMass {
 export interface LineageMassTotals {
   nodes: ReadonlyMap<string, LineageNodeMass>;
   edges: ReadonlyMap<string, LineageEdgeMass>;
+  /** Edges into and out of storage bins (bin-routes.ts), by edge id. */
+  binEdges?: ReadonlyMap<string, BinEdgeTotal>;
+}
+
+function withBinTotals(
+  totals: { nodes: ReadonlyMap<string, LineageNodeMass>; edges: ReadonlyMap<string, LineageEdgeMass> },
+  binEdges: Map<string, BinEdgeTotal>,
+): LineageMassTotals {
+  return { ...totals, binEdges };
 }
 
 const UNKNOWN: LineageMass = { wetKg: null, dryKg: null };
@@ -178,7 +191,10 @@ export function buildRollbackMassTotals(lineages: readonly ChainOfCustodyData[])
     const legacy = legacyCandidates.get(id);
     allocations.set(id, [{ wet: pair.wet ?? legacy?.wet ?? null, dry: pair.dry ?? legacy?.dry ?? null }]);
   }
-  return { nodes: nodeTotals, edges: new Map([...finishEdges(allocations, "kg", true), ...finishEdges(shipments, "tDry")]) };
+  return withBinTotals(
+    { nodes: nodeTotals, edges: new Map([...finishEdges(allocations, "kg", true), ...finishEdges(shipments, "tDry")]) },
+    totalBinRoutes(lineages.flatMap(rollbackBinRoutes)),
+  );
 }
 
 /** Recorded draws sum in kg; shipments sum wet kg and each run's dry-tonne share. */
@@ -209,5 +225,8 @@ export function buildRollForwardMassTotals(rollForwards: readonly ChainRunRollFo
       shipmentTotals.set(id, { ...shipment, ...kilograms(total(values)) });
     }
   }
-  return { nodes: finishNodes(nodes), edges: new Map([...finishEdges(draws, "kg"), ...shipmentTotals]) };
+  return withBinTotals(
+    { nodes: finishNodes(nodes), edges: new Map([...finishEdges(draws, "kg"), ...shipmentTotals]) },
+    totalBinRoutes(rollForwards.flatMap(rollForwardBinRoutes)),
+  );
 }

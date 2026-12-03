@@ -48,6 +48,8 @@ export interface WaterfallRecord {
   note?: string;
   /** Applications also carry the wet product mass they were weighed at. */
   wetKg?: number | null;
+  /** An In storage row's product bin, named after the blend ("Compost blend · Blend shed"). */
+  binName?: string;
 }
 
 export interface WaterfallItem {
@@ -149,7 +151,12 @@ const NOTES: Record<WaterfallItemKey, string> = {
 const byCode = (left: WaterfallRecord, right: WaterfallRecord) =>
   left.code.localeCompare(right.code, undefined, { numeric: true });
 
-export function buildWaterfall(sankey: CreditBatchSankeyData): WaterfallModel {
+export interface WaterfallOptions {
+  /** Product id → the product bin it sits in (`productBinNames`), for the In storage rows. */
+  productBins?: ReadonlyMap<string, string>;
+}
+
+export function buildWaterfall(sankey: CreditBatchSankeyData, options: WaterfallOptions = {}): WaterfallModel {
   const facts = sankey.facts;
   const column = (key: SankeyColumnKey) => sankey.columns.find((entry) => entry.key === key)?.massKg ?? 0;
   const dryFeedstockKg = column("feedstock");
@@ -196,9 +203,13 @@ export function buildWaterfall(sankey: CreditBatchSankeyData): WaterfallModel {
   const runRecords = (figures: (run: LineageRunFacts) => [number | null, number | null], words: RowWords) =>
     facts.runs.map((run) => withNote(runRecord(run, null), ...figures(run), words)).sort(byCode);
   const productRecords = facts.products
-    .map(({ id, code, name, appliedKg, rowStoredKg }) => withNote(
-      { id, code, name, kind: "biocharProduct", massKg: null }, rowStoredKg, appliedKg, ROW_WORDS.in_storage,
-    ))
+    .map(({ id, code, name, appliedKg, rowStoredKg }) => {
+      const binName = options.productBins?.get(id);
+      return withNote(
+        { id, code, name, kind: "biocharProduct", massKg: null, ...(binName ? { binName } : {}) },
+        rowStoredKg, appliedKg, ROW_WORDS.in_storage,
+      );
+    })
     .sort(byCode);
 
   const items: WaterfallItem[] = [];

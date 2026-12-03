@@ -11,7 +11,7 @@ import {
 } from "./chain-constants";
 import type { ChainEdgeBuildData } from "./chain-edge-mass";
 import type { ChainNodeData } from "./chain-node";
-import { flowColumnId, flowGroupId, flowLighting, layoutFlow } from "./flow-layout";
+import { flowColumnId, flowGroupId, flowLighting, layoutFlow, mergeParallelEdges } from "./flow-layout";
 import { reachableNodeIds } from "./use-chain-graph";
 
 function record(kind: LineageNodeKind, id: string, shortCode = id): Node {
@@ -385,3 +385,17 @@ describe("flowLighting chips through a collapsed column", () => {
   });
 });
 
+describe("display edges", () => {
+  it("recomputes shares when a group moves an endpoint, even with no two edges merged", () => {
+    // Two runs, each its own whole (100%) into a different bin, collapse into one group.
+    const edges = [
+      link("production-run:1", "storage-bin:a", { mass: 100, unit: "kg", massFooting: "dry", pctLabel: "100%" }),
+      link("production-run:2", "storage-bin:b", { mass: 300, unit: "kg", massFooting: "dry", pctLabel: "100%" }),
+    ];
+    const group = (id: string) => (id.startsWith("production-run:") ? "group" : id);
+    const shares = mergeParallelEdges(edges, group).map((edge) => (edge.data as ChainEdgeBuildData).pctLabel);
+    expect(shares).toEqual(["25%", "75%"]);
+    // Without regrouping the record edges keep their own labels.
+    expect(mergeParallelEdges(edges, (id) => id).map((edge) => (edge.data as ChainEdgeBuildData).pctLabel)).toEqual(["100%", "100%"]);
+  });
+});

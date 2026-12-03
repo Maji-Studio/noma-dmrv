@@ -33,7 +33,7 @@ vi.mock("./use-chain-graph", () => ({
 }));
 vi.mock("@/components/activity", () => ({ CreditBatchActivityView: () => null }));
 vi.mock("./chain-flow-graph", () => ({ ChainFlowGraph: () => null }));
-vi.mock("./chain-node-sheet", () => ({ ChainNodeSheet: () => null }));
+vi.mock("./chain-record-sheet", () => ({ ChainRecordSheet: () => null }));
 vi.mock("./map", () => ({ ApplicationTraceMap: () => null, TraceMap: () => null }));
 vi.mock("./sankey", () => ({ BatchSankey: () => null, SankeyEmpty: () => null }));
 vi.mock("./sankey/co2e-sankey", () => ({ Co2eSankey: () => <div>Batch CO₂e view</div> }));

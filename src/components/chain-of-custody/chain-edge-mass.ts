@@ -1,5 +1,7 @@
 import type { Edge } from "@xyflow/react";
-import { formatWetDryMass } from "@/lib/mass-moisture";
+import { formatVisibleMassKg } from "@/lib/format-utils";
+import { isRecordedMass } from "@/lib/mass-moisture";
+import { MISSING_VALUE } from "@/lib/copy-utils";
 
 /** Below this share, round-to-percent would read as a misleading "0%". */
 const SUB_ONE_PERCENT = 0.01;
@@ -50,17 +52,79 @@ export interface ChainEdgeBuildData {
    * (roll-forward draws and shipments). Branch shares never mix the two.
    */
   massBasis: EdgeMassBasis;
+  /** Feedstock lane: wet kg only, dry is never recorded there (bin-routes.ts). */
+  wetOnly?: boolean;
+  /** Dry biochar only: an applied share out of a biochar bin (bin-routes.ts). */
+  dryOnly?: boolean;
+  /**
+   * An applied bin edge that also carries recorded draws or shipments (a
+   * product applied in part): the recorded figures, shown in the record sheet
+   * beside the applied share and never summed with it.
+   */
+  recordedWetKg?: number | null;
+  recordedDryKg?: number | null;
   [key: string]: unknown;
 }
 
+/**
+ * Every mass Traceability shows for a movement (a record's own mass, an
+ * applied share, a recorded draw or shipment) goes through these: the first
+ * precision that keeps a positive movement visible (`formatVisibleMassKg`),
+ * never "0 kg". Stock balances and the Sankey keep their own precision.
+ */
 export function formatKg(value: number | null | undefined): string | null {
-  if (value == null) return null;
-  return `${Math.round(value).toLocaleString()} kg`;
+  return value == null ? null : formatVisibleMassKg(value);
 }
+
+/** One side of a moved wet and dry pair: visible, or "Not recorded" when unknown. */
+function movedSide(kg: number | null | undefined): string {
+  return isRecordedMass(kg) ? formatVisibleMassKg(kg) : MISSING_VALUE.notRecorded;
+}
+
+/** "Wet: 0.04 kg · Dry: 0.03 kg": `formatWetDryMass`'s pair, each side kept visible. */
+export function formatMovedMass({ wetKg, dryKg }: { wetKg: number | null | undefined; dryKg: number | null | undefined }): string {
+  return `Wet: ${movedSide(wetKg)} · Dry: ${movedSide(dryKg)}`;
+}
+
+/** "Dry: 90 kg": a dry-only figure names its basis, as the wet and dry pair does. */
+export function dryLabel(dryKg: number | null): string | null {
+  return dryKg == null ? null : `Dry: ${formatVisibleMassKg(dryKg)}`;
+}
+
+/** "Wet: 300 kg": a wet-only figure that sits beside wet and dry pairs names its basis. */
+export function wetLabel(wetKg: number | null): string | null {
+  return wetKg == null ? null : `Wet: ${formatVisibleMassKg(wetKg)}`;
+}
+
+/** A bin lane's wet kg (the feedstock lane): its own unit, never shown as zero when it moved. */
+export function laneKg(wetKg: number | null): string | null {
+  return wetKg == null ? null : formatVisibleMassKg(wetKg);
+}
+
+/**
+ * The chip text for an edge's wet and dry kg. A wet-only edge (the feedstock
+ * lane) reads its wet kg alone and a dry-only one its dry kg alone, so neither
+ * claims a missing figure the lane never records.
+ */
+export function wetDryKgLabel(
+  wetKg: number | null,
+  dryKg: number | null,
+  lane: { wetOnly?: boolean; dryOnly?: boolean } = {},
+): string | null {
+  if (lane.wetOnly) return laneKg(wetKg);
+  if (lane.dryOnly) return dryLabel(dryKg);
+  return wetKg != null || dryKg != null ? formatMovedMass({ wetKg, dryKg }) : null;
+}
+
+/** Hundredths of a tonne: the precision a dry-tonne chip reads at. */
+const DRY_TONNE_DECIMALS = 2;
+const SMALLEST_DRY_TONNES = 10 ** -DRY_TONNE_DECIMALS;
 
 function formatDryTons(value: number | null | undefined): string | null {
   if (value == null) return null;
-  return `${value.toFixed(2)} t dry`;
+  // A positive movement below the chip's precision never reads "0.00 t dry".
+  if (value > 0 && value < SMALLEST_DRY_TONNES / 2) return `<${SMALLEST_DRY_TONNES} t dry`;
+  return `${value.toFixed(DRY_TONNE_DECIMALS)} t dry`;
 }
 
 export function massLabel(mass: EdgeMass | null): string | null {
@@ -179,12 +243,12 @@ export function mergeEdgeMass(members: ChainEdgeBuildData[]): ChainEdgeBuildData
   const sameBasis = members.every((member) => member.massBasis === first.massBasis);
   const wetKg = sameBasis ? sumOrNull(members.map((member) => member.wetKg)) : null;
   const dryKg = sameBasis ? sumOrNull(members.map((member) => member.dryKg)) : null;
+  // A lane rule holds for the merge only when every member follows it.
+  const wetOnly = members.every((member) => member.wetOnly === true);
+  const dryOnly = members.every((member) => member.dryOnly === true);
   const kgLabel =
-    wetKg != null || dryKg != null
-      ? formatWetDryMass({ wetKg, dryKg })
-      : mass != null
-        ? massLabel({ value: mass, unit: first.unit ?? "kg" })
-        : null;
+    wetDryKgLabel(wetKg, dryKg, { wetOnly, dryOnly }) ??
+    (mass != null ? massLabel({ value: mass, unit: first.unit ?? "kg" }) : null);
   return {
     ...first,
     inferred: members.some((member) => member.inferred),
@@ -196,5 +260,7 @@ export function mergeEdgeMass(members: ChainEdgeBuildData[]): ChainEdgeBuildData
     dryKg,
     kgLabel,
     pctLabel: null,
+    wetOnly,
+    dryOnly,
   };
 }

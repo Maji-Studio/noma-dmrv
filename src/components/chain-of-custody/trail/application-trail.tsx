@@ -21,9 +21,9 @@ import type {
 } from "@/data-access/chain-of-custody-trail";
 import { useApplicationTrail } from "@/hooks/use-chain-of-custody";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
-import { resolveChainSources } from "@/lib/chain-of-custody/sources";
-import { DATE_ONLY_PATTERN, formatCalendarDate, formatDayString, formatFacilityDay, formatFacilityDateTime, formatLegDistanceKm, formatMassKg } from "@/lib/format-utils";
-import { formatWetDryMass } from "@/lib/mass-moisture";
+import { intakeWetDrawnKg, resolveChainSources } from "@/lib/chain-of-custody/sources";
+import { DATE_ONLY_PATTERN, formatCalendarDate, formatDayString, formatFacilityDay, formatFacilityDateTime, formatLegDistanceKm, formatVisibleMassKg } from "@/lib/format-utils";
+import { formatMovedMass } from "../chain-edge-mass";
 import { DISTANCE_SOURCE_LABELS } from "@/schemas/distance-source";
 import { humanizeEnum } from "@/lib/copy-utils";
 import {
@@ -33,6 +33,7 @@ import {
   SealCheckIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import {
+  INTAKE_DRAWN_LABEL,
   LINEAGE_NODE_STYLES,
   type LineageNodeKind,
 } from "../chain-constants";
@@ -48,9 +49,6 @@ interface TrailStepDescriptor {
   contextLine: string | null;
 }
 
-function formatKg(value: number | null): string | null {
-  return value == null ? null : formatMassKg(value);
-}
 
 function formatStepDate(value: Date | string | null, timeZone: string, calendarDay = false): string {
   if (calendarDay) return formatCalendarDate(value);
@@ -64,6 +62,8 @@ function formatStepDate(value: Date | string | null, timeZone: string, calendarD
 export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[] {
   const steps: TrailStepDescriptor[] = [];
   const sources = resolveChainSources(chain);
+  // Every run's draw from an intake, summed: one run's share never reads as the total.
+  const drawnByIntake = intakeWetDrawnKg(sources);
 
   const sortedFeedstocks = [...chain.feedstocks].sort((left, right) =>
     left.code.localeCompare(right.code)
@@ -76,10 +76,10 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       status: feedstock.status,
       date: feedstock.deliveryDate,
       calendarDay: true,
-      massLine:
-        feedstock.wetMassUsedKg == null
-          ? null
-          : `Wet allocation: ${formatKg(feedstock.wetMassUsedKg)}`,
+      massLine: (() => {
+        const drawn = drawnByIntake.get(feedstock.id) ?? null;
+        return drawn == null ? null : `${INTAKE_DRAWN_LABEL}: ${formatVisibleMassKg(drawn)}`;
+      })(),
       contextLine: [feedstock.supplierName]
         .filter(Boolean)
         .join(" · ") || null,
@@ -94,7 +94,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       code: productionRun.biocharStorageName ?? productionRun.code,
       status: productionRun.status,
       date: productionRun.date,
-      massLine: formatWetDryMass({
+      massLine: formatMovedMass({
         wetKg: productionRun.biocharOutputKg,
         dryKg: productionRun.biocharDryMassKg,
       }),
@@ -114,7 +114,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
         `${product.code} · ${product.formulationName ?? "Pure biochar"}`,
       status: product.status,
       date: product.productionDate,
-      massLine: formatWetDryMass({
+      massLine: formatMovedMass({
         wetKg: productSources.reduce((n, source) => n + (source.allocatedWetMassKg ?? 0), 0),
         dryKg: productSources.reduce((n, source) => n + (source.allocatedDryMassKg ?? 0), 0),
       }),
@@ -130,7 +130,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
       status: null,
       date: chain.order.orderDate,
       calendarDay: true,
-      massLine: formatWetDryMass({
+      massLine: formatMovedMass({
         wetKg: chain.order.quantityKg,
         dryKg: null,
       }),
@@ -144,7 +144,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
     code: "Delivery",
     status: chain.delivery.status,
     date: chain.delivery.deliveryDate,
-    massLine: formatWetDryMass({
+    massLine: formatMovedMass({
       wetKg: chain.delivery.deliveredWetMassKg,
       dryKg: chain.delivery.massDryKg,
     }),
@@ -158,7 +158,7 @@ export function buildTrailSteps(chain: ChainOfCustodyData): TrailStepDescriptor[
     status: chain.application.status,
     date: chain.application.applicationDate,
     calendarDay: true,
-    massLine: formatWetDryMass({
+    massLine: formatMovedMass({
       wetKg:
         chain.application.biocharAppliedTons == null
           ? null

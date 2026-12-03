@@ -45,3 +45,26 @@ export function resolveChainSources<Run, Feedstock, Reactor>(
       ]
     : [];
 }
+
+/**
+ * The wet kg every run in these sources drew from each intake: each
+ * intake and run pair counted once however many sources repeat it, summed
+ * across runs. Null for an intake when any of its pairs has no figure, so a
+ * single run's share never stands in for the total.
+ */
+export function intakeWetDrawnKg(
+  sources: readonly Pick<ChainSourceLineage, "productionRun" | "feedstocks">[],
+): Map<string, number | null> {
+  const pairs = new Map<string, Map<string, number | null>>();
+  for (const source of sources) {
+    for (const feedstock of source.feedstocks) {
+      const runs = pairs.get(feedstock.id) ?? new Map<string, number | null>();
+      if (!runs.has(source.productionRun.id)) runs.set(source.productionRun.id, feedstock.wetMassUsedKg ?? null);
+      pairs.set(feedstock.id, runs);
+    }
+  }
+  return new Map([...pairs].map(([id, runs]) => {
+    const values = [...runs.values()];
+    return [id, values.some((value) => value == null) ? null : values.reduce<number>((sum, value) => sum + value!, 0)];
+  }));
+}

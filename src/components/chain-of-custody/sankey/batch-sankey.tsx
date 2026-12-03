@@ -24,11 +24,13 @@ const PLOT_HEIGHT_PX = 168;
 export interface BatchSankeyProps {
   sankey: CreditBatchSankeyData;
   batchCode: string;
+  /** Product id → its product bin, named on the In storage rows. */
+  productBins?: ReadonlyMap<string, string>;
 }
 
-export function BatchSankey({ sankey, batchCode }: BatchSankeyProps) {
+export function BatchSankey({ sankey, batchCode, productBins }: BatchSankeyProps) {
   const facilityId = useSearchParams().get("facility");
-  const model = buildWaterfall(sankey);
+  const model = buildWaterfall(sankey, { productBins });
   const focus = useColumnFocus(DEFAULT_COLUMN);
   const [width, measure] = useMeasuredWidth();
   const [chartWidth, measureChart] = useMeasuredWidth();

@@ -613,6 +613,11 @@ Always use `Button`; never a raw `<button>` with manual styling.
   is not an exception: it is `TextAction` (`ui/text-action.tsx`), a `noOutline` Button with
   a 44px hit area and its label flush with the text above, mono uppercase like every text
   button ("Show the top N" in the energy record list too).
+- **Exception: record sheet Came from / Went to rows.** Each neighbour row in the
+  Traceability record sheet (`chain-record-sheet-parts.tsx` `LinkRows`) is a full-width
+  row (kind mark, code, figure, caret, at least 44px tall) that moves the focus and the
+  sheet. `Button` has no row layout, so it stays a raw `<button>` with the trace tile's
+  focus ring (`ROW_FOCUS_CLASS`, `map/trace-tile.tsx`).
 - **A confirm dialog keeps its label.** `DeleteConfirmDialog` and
   `ConfirmActionDialog` show the spinner through `busy` and never swap the text
   ("Deleting...", "Submitting…"); Cancel is disabled and Escape, the backdrop

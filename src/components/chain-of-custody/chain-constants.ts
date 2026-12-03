@@ -1,4 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
+import { BIN_TYPE_META } from "@/components/storage-locations/bin-display";
+import type { RecordKind } from "@/lib/record-links";
 import {
   CubeIcon,
   FactoryIcon,
@@ -50,6 +52,21 @@ export const FLOW_NARROW_ZOOM = 1;
 export const FLOW_NARROW_INSET_PX = 16;
 
 /**
+ * Storage bins on the Flow chart are waypoints on the links, in the column
+ * gaps (Kenji's pick B, 2026-12-02). Columns keep their pitch: the waypoint's
+ * hit box fills the gap between two record boxes, and 48px tall keeps a 44px
+ * target at the phone's zoom of 1.
+ */
+export const FLOW_WAYPOINT_BOX_WIDTH = FLOW_COLUMN_PITCH - FLOW_NODE_BOX_WIDTH;
+export const FLOW_WAYPOINT_BOX_HEIGHT = 48;
+/** An Uncarbonized bin carries the word on a second line under its name. */
+export const FLOW_WAYPOINT_TAGGED_BOX_HEIGHT = 60;
+/** The open circle drawn on the link. */
+export const FLOW_WAYPOINT_SIZE = 20;
+/** Waypoints sharing a gap stay at least one record row apart. */
+export const FLOW_WAYPOINT_PITCH = 64;
+
+/**
  * Shared graph-canvas chrome (figure/ground per the concept screens): the
  * canvas sits on the --sea plum wash with a quiet dotted grid; the white
  * records lift off it. Controls are paper boxes with ink hairlines
@@ -74,7 +91,24 @@ export type LineageNodeKind =
   | "biocharProduct"
   | "productionRun"
   | "reactor"
-  | "feedstock";
+  | "feedstock"
+  | "feedstockBin"
+  | "biocharBin"
+  | "productBin";
+
+/**
+ * Storage bins are one record type (`ChainStorageBinLineage`, with its bin
+ * type) but three kinds: the bin type fixes where material passes through it
+ * (intakes into feedstock bins, run output into biochar bins, products into
+ * product bins). They are not columns: the Flow chart draws them as
+ * waypoints in the gap after the records that fill them.
+ */
+export const STORAGE_BIN_KINDS: ReadonlySet<LineageNodeKind> = new Set(["feedstockBin", "biocharBin", "productBin"]);
+
+/** The record link a kind opens: every bin kind is a storage bin record. */
+export function recordKindOf(kind: LineageNodeKind): RecordKind {
+  return STORAGE_BIN_KINDS.has(kind) ? "storageBin" : (kind as Exclude<LineageNodeKind, "feedstockBin" | "biocharBin" | "productBin">);
+}
 
 export interface LineageNodeStyle {
   label: string;
@@ -85,6 +119,11 @@ export interface LineageNodeStyle {
   accent: string;
   /** Ink variant of the accent — text-on-light always passes contrast. */
   accentInk: string;
+}
+
+function binStyle(type: keyof typeof BIN_TYPE_META, label: string, plural: string): LineageNodeStyle {
+  const meta = BIN_TYPE_META[type];
+  return { label, plural, icon: meta.Icon, accent: meta.accent, accentInk: meta.ink };
 }
 
 /**
@@ -141,11 +180,16 @@ export const LINEAGE_NODE_STYLES: Record<LineageNodeKind, LineageNodeStyle> = {
     accent: "var(--acc-prod)",
     accentInk: "var(--acc-prod-ink)",
   },
+  // A bin looks as it does on the Storage bins board: its type's icon and accent.
+  feedstockBin: binStyle("feedstock_bin", "Feedstock bin", "feedstock bins"),
+  biocharBin: binStyle("biochar_bin", "Biochar bin", "biochar bins"),
+  productBin: binStyle("product_bin", "Product bin", "product bins"),
 };
 
 /**
  * Flow chart columns, in chain order. The reactor is equipment, not a mass
  * step, so it sits above the runs it served instead of in the flow's path.
+ * Storage bins have no column: they are waypoints in the gaps.
  */
 export const FLOW_COLUMNS: readonly LineageNodeKind[] = [
   "feedstock",
@@ -157,3 +201,15 @@ export const FLOW_COLUMNS: readonly LineageNodeKind[] = [
   "application",
 ];
 export const FLOW_EQUIPMENT_KINDS: ReadonlySet<LineageNodeKind> = new Set(["reactor"]);
+
+/** The word an Uncarbonized bin carries under its name: drawn by chain-node.tsx, sized by the waypoint layout. */
+export const UNCARBONIZED_WORD = "Uncarbonized";
+
+/**
+ * Row labels the graph builders write and the record sheet and Trail read
+ * back: one definition each, so a wording change cannot break the lookup.
+ */
+/** An intake's lead figure: what every run on the graph drew from it, wet. */
+export const INTAKE_DRAWN_LABEL = "Wet drawn into runs";
+/** A reactor's or bin's code row (the sheet shows a bin's code under its name). */
+export const CODE_ROW_LABEL = "Code";

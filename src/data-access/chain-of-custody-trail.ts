@@ -19,7 +19,7 @@ import { resolveChainSources } from "@/lib/chain-of-custody/sources";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
 import type { DocumentEntityType } from "@/schemas/documents";
 import { and, desc, eq, inArray, or, type SQL } from "drizzle-orm";
-import { getChainOfCustodyData } from "./chain-of-custody";
+import { getChainOfCustodyRecords } from "./chain-of-custody";
 import { getProductionSamples } from "./production-samples";
 import { getTransportLegsForEntities } from "./transport-legs";
 import { requireOrgScope } from "./utils";
@@ -128,7 +128,7 @@ export async function getApplicationTrailEvidence(
 ): Promise<ApplicationTrailEvidence> {
   requireOrgScope(ctx);
 
-  const chain = await getChainOfCustodyData(ctx, applicationId);
+  const chain = await getChainOfCustodyRecords(ctx, applicationId);
 
   const feedstockIds = chain.feedstocks.map((feedstock) => feedstock.id);
   const sources = resolveChainSources(chain);

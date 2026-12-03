@@ -135,24 +135,7 @@ export function layoutFlow(nodes: Node[], edges: Edge[], options: FlowLayoutOpti
   }
   const displayIdOf = (nodeId: string) => groupOf.get(nodeId) ?? nodeId;
 
-  // Merge parallel edges that now share both ends.
-  const merged = new Map<string, Edge[]>();
-  for (const graphEdge of edges) {
-    const source = displayIdOf(graphEdge.source);
-    const target = displayIdOf(graphEdge.target);
-    if (source === target) continue;
-    const id = flowEdgeId(source, target);
-    merged.set(id, [...(merged.get(id) ?? []), { ...graphEdge, source, target }]);
-  }
-  const displayEdges: Edge[] = Array.from(merged, ([id, group]) => {
-    const [first] = group;
-    const data =
-      group.length === 1
-        ? { ...(first.data as ChainEdgeBuildData) }
-        : mergeEdgeMass(group.map((member) => member.data as ChainEdgeBuildData));
-    return { ...first, id, data };
-  });
-  if (groupOf.size > 0) computeEdgeShareLabels(displayEdges);
+  const displayEdges = mergeParallelEdges(edges, displayIdOf);
 
   // Rows: left to right, each node at the mean height of its placed neighbours.
   const neighbours = new Map<string, string[]>();
@@ -235,6 +218,34 @@ export function layoutFlow(nodes: Node[], edges: Edge[], options: FlowLayoutOpti
   return { nodes: [...headers, ...positioned], edges: displayEdges, displayIdOf };
 }
 
+/**
+ * Display edges: record edges mapped onto their displayed ends, parallel
+ * edges that now share both ends merged into one. Shares are recomputed
+ * whenever grouping moved an endpoint, since a group's fan-out is not its
+ * members'. Both layouts (with and without bin waypoints) use this one rule.
+ */
+export function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => string): Edge[] {
+  const groups = new Map<string, Edge[]>();
+  let regrouped = false;
+  for (const graphEdge of edges) {
+    const source = displayIdOf(graphEdge.source);
+    const target = displayIdOf(graphEdge.target);
+    if (source === target) continue;
+    if (source !== graphEdge.source || target !== graphEdge.target) regrouped = true;
+    const id = flowEdgeId(source, target);
+    groups.set(id, [...(groups.get(id) ?? []), { ...graphEdge, source, target }]);
+  }
+  const displayEdges: Edge[] = Array.from(groups, ([id, group]) => {
+    const [first] = group;
+    const data = group.length === 1
+      ? { ...(first!.data as ChainEdgeBuildData) }
+      : mergeEdgeMass(group.map((member) => member.data as ChainEdgeBuildData));
+    return { ...first!, id, data };
+  });
+  if (regrouped) computeEdgeShareLabels(displayEdges);
+  return displayEdges;
+}
+
 export interface FlowLightingSets {
   /** Displayed node ids (records or groups) on the focused lineage. */
   nodeIds: Set<string>;
@@ -243,9 +254,21 @@ export interface FlowLightingSets {
   /**
    * Lit edges whose every record edge is on the lineage. Only these may show
    * a mass chip: a merged edge that is partly on the lineage would otherwise
-   * show the mass of records off it.
+   * show the mass of records off it. A bin edge counts as on the lineage only
+   * when every record hop it carries (its `flowKeys`) is: a shared bin's link
+   * also moves other runs' mass.
    */
   chipEdgeIds: Set<string>;
+}
+
+/**
+ * Whether every record hop a bin edge carries is on the lineage: both ends of
+ * a `from>to` key, the one named end of a terminal (`X>`) or draw-only
+ * (`>run`) key. An edge with no flow keys carries only its own two records.
+ */
+function hopsOnLineage(graphEdge: Edge, recordIds: ReadonlySet<string>): boolean {
+  const keys = (graphEdge.data as { flowKeys?: readonly string[] } | undefined)?.flowKeys ?? [];
+  return keys.every((key) => key.split(">").every((id) => id === "" || recordIds.has(id)));
 }
 
 /**
@@ -284,8 +307,9 @@ export function flowLighting(
     const target = layout.displayIdOf(graphEdge.target);
     if (source === target) continue;
     const id = flowEdgeId(source, target);
-    if (recordIds.has(graphEdge.source) && recordIds.has(graphEdge.target)) edgeIds.add(id);
-    else offLineage.add(id);
+    const onLineage = recordIds.has(graphEdge.source) && recordIds.has(graphEdge.target);
+    if (onLineage) edgeIds.add(id);
+    if (!onLineage || !hopsOnLineage(graphEdge, recordIds)) offLineage.add(id);
   }
   const chipEdgeIds = new Set([...edgeIds].filter((id) => !offLineage.has(id)));
   return { nodeIds, edgeIds, chipEdgeIds };

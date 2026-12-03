@@ -1,5 +1,6 @@
 import type { GisBoundary } from "@/lib/geojson/types";
 import type { ProductSourceAllocationFact } from "./biochar-product-application-allocation";
+import type { LineageBinFacts } from "./chain-of-custody-bins";
 
 export interface BatchLineageFeedstockFact {
   ownsTransport: boolean;
@@ -119,4 +120,9 @@ export interface CreditBatchLineageFacts {
    * Loaded only with `includeRunForwards` (traceability roll-forwards).
    */
   runForwards?: Record<string, BatchRunForwardProductFact[]>;
+  /**
+   * The storage bins the lineage passed through and the links to them.
+   * Loaded only with `includeStorageBins` (traceability).
+   */
+  binFacts?: LineageBinFacts;
 }

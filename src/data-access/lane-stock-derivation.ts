@@ -51,6 +51,11 @@ export interface DeriveLaneStockOptions {
   excludeProductId?: string;
   /** Skip biochar-only source queries when callers need feedstock stock only. */
   lanes?: "all" | "feedstock";
+  /**
+   * Skip the per-bin ledger replay behind `feedstockEstimatedDryKg` (left
+   * null) when the caller reads wet stock only, as Traceability does.
+   */
+  wetOnly?: boolean;
 }
 
 type DbReader = Pick<typeof db, "select">;
@@ -273,6 +278,10 @@ export async function deriveLaneStock(
       stock.feedstockIntakeWetKg -
       stock.feedstockConsumedWetKg +
       stock.feedstockMovementDeltaKg;
+  }
+  if (options.wetOnly) {
+    for (const stock of byLocation.values()) stock.feedstockEstimatedDryKg = null;
+    return [...byLocation.values()];
   }
   const bins = await executor.select({ id: storageLocations.id }).from(storageLocations)
     .where(and(eq(storageLocations.organizationId, ctx.organizationId), eq(storageLocations.type, 'feedstock_bin'),
