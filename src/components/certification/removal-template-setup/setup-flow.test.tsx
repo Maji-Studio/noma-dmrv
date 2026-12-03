@@ -40,7 +40,7 @@ describe("RemovalTemplateSetupFlow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Pick a template to continue.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Pick the template" })).toBeTruthy();
-    expect(screen.getByText("3 components. 2 to decide.")).toBeTruthy();
+    expect(screen.getByText("3 components. 3 to decide.")).toBeTruthy();
     expect(screen.getByText("1 component. Nothing to decide.")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /Protocol default/ }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

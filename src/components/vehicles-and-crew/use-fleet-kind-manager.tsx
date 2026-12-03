@@ -18,7 +18,7 @@ import {
   useFleetList,
   type FleetRecords,
 } from "@/hooks/use-fleet";
-import type { FleetKind } from "@/lib/fleet/messages";
+import { VEHICLE_TYPE_EDIT_NOTICE, type FleetKind } from "@/lib/fleet/messages";
 import { ENTITY_DEEP_LINK_EDIT_MODE } from "@/lib/entity-deep-link";
 import { isInUseDeleteRefusal } from "@/lib/delete-refusal";
 import { toDeleteErrorMessage } from "@/lib/stale-version";
@@ -168,7 +168,7 @@ export function useFleetKindManager<K extends FleetKind>(
         editNotice={
           kind === "vehicle" && mode === "edit" ? (
             <Notice tone="info">
-              The vehicle type applies to every feedstock intake that uses this vehicle. It cannot change while a submitted credit batch uses it.
+              {VEHICLE_TYPE_EDIT_NOTICE}
             </Notice>
           ) : undefined
         }

@@ -151,3 +151,22 @@ export function unansweredNotice(plan: RemovalTemplateSetupPlan, answers: Answer
   }
   return lines.join(" ");
 }
+
+/**
+ * How many controls the Check step first shows unanswered: each free source
+ * row, each clash and each added-component selector. Vehicle rows are not
+ * counted (a vehicle type may stay on "No component"). The template card reads this.
+ */
+export function initialControlCount(plan: RemovalTemplateSetupPlan): number {
+  const open = new Set(openDecisions(plan, {}).map((decision) => decision.id));
+  let count = 0;
+  for (const group of checkGroups(plan)) {
+    if (group.kind === "clash" && open.has(group.decision.id)) count += 1;
+    if (group.kind === "added") count += group.decisions.filter((decision) => open.has(decision.id)).length;
+    if (group.kind === "sources") {
+      const { free, picks } = sourcePicks(plan, {}, group.sources, group.decisions);
+      count += blankSources(free, picks).length;
+    }
+  }
+  return count;
+}
