@@ -151,7 +151,8 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const created = (await record(f)).data.delivery;
     const beforeMovements = await movements(f);
     const beforeStock = await stock(f);
-    const saved = await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, code: "DL-PATCH", distanceNote: "Bill of lading" });
+    const saved = await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, code: "DL-PATCH", distanceNote: "Bill of lading" });
+    expect(saved.data.vehicleId).toBe(f.vehicle.id);
     expect(saved.data).toMatchObject({ code: "DL-PATCH", distanceNote: "Bill of lading", version: created.version + 1,
       deliveryDate: created.deliveryDate, orderId: created.orderId, storageLocationId: created.storageLocationId,
       deliveredWetMassKg: WET_KG, massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT });

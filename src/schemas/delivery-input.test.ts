@@ -40,11 +40,15 @@ it.each([
   if (!result.success) expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["deliveredWetMassKg"], message }));
 });
 
-it.each([undefined, null, "", "truck"])("requires a vehicle UUID for both writes, received %s", vehicleId => {
+it.each([undefined, null, "", "truck"])("requires a vehicle UUID on create and rejects supplied invalid vehicles on update (%s)", vehicleId => {
   for (const result of [
     recordDeliveryInput.safeParse({ ...input, vehicleId }),
-    updateDeliveryApiInput.safeParse({ expectedVersion: 1, vehicleId }),
+    ...(vehicleId === undefined ? [] : [updateDeliveryApiInput.safeParse({ expectedVersion: 1, vehicleId })]),
   ]) {
     expect(result.error?.issues.map(issue => issue.path)).toEqual([["vehicleId"]]);
   }
+});
+
+it("preserves an omitted vehicle on PATCH", () => {
+  expect(updateDeliveryApiInput.parse({ expectedVersion: 1 })).toEqual({ expectedVersion: 1 });
 });

@@ -1,5 +1,4 @@
-import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
-vi.mock("./emission-allocation-removals", () => ({ loadAppliedDeliveryMemberships: vi.fn(async () => []) }));
+import { sumFigures } from "@/lib/certification/emission-figures";
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 vi.mock("./certification-lineage-guards", () => ({ getTransportFeedstockCountedRemovals: vi.fn() }));
 import { beforeEach, expect, it, vi } from "vitest";
@@ -211,9 +210,6 @@ it("partitions the unsplit figures for two batches sharing one delivery in one R
   const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
   const sources = { truck: { ...source, vehicleTypes: ["truck"] }, trike: { ...source, vehicleTypes: ["trike"] } };
   const removalId = "shared-removal";
-  vi.mocked(loadAppliedDeliveryMemberships).mockResolvedValue(["a", "b"].map(creditBatchId => ({
-    creditBatchId, removalId, deliveryId: "delivery",
-  })));
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
     { id: "delivery", vehicleType: "truck", loadMassKg: 300.3, distanceKm: 10 },
   ] as never);
@@ -225,4 +221,25 @@ it("partitions the unsplit figures for two batches sharing one delivery in one R
       '["truck"]': { count: 1, magnitude: total }, '["trike"]': { count: 0, magnitude: "0" },
     });
   }
+  const shares = ["a", "b"].map(id => split[id].deliveryComponentFigures!['["truck"]']!.magnitude);
+  expect(shares).toEqual(["2.002", "4.004"]);
+  expect(sumFigures(shares.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("6.006");
+});
+
+it.each(["mass", "distance"])("isolates a truck with missing %s from a complete trike", async missing => {
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const trips = ["trike", "truck"].map(id => ({ id, code: id, wetMassKg: id === "truck" && missing === "mass" ? null : "100" }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
+    runs: [], applications: [], runForwards: { a: [{ id: "product", deliveries: trips }] },
+  } } } as never);
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockImplementation(async (_ctx, scope) => {
+    if ("deliveryIds" in scope) throw Error("Expected batch shares");
+    return scope.map(({ deliveryId, loadMassKg }) => ({ id: deliveryId, vehicleType: deliveryId, loadMassKg,
+      distanceKm: deliveryId === "truck" && missing === "distance" ? 0 : 1 })) as never;
+  });
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: {
+    a: Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }])),
+  } });
+  expect(a.automaticFigures["delivery-transport"]).toBeNull();
+  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
 });

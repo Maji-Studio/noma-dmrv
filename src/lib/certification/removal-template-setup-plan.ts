@@ -39,7 +39,7 @@ function componentOptions(line: SetupComponent): SetupOption[] {
   return options;
 }
 
-/** Each component appears once. A clash is one joint choice, preventing duplicate source assignments. */
+/** A clash is one joint choice. Reviewed vehicle assignments remain editable. */
 export function setupPlan(definition: TemplateDefinition, lineSources: LineSources, problems: readonly LineSourceProblem[], fleetTypes: readonly string[] = []): RemovalTemplateSetupPlan {
   const plan: RemovalTemplateSetupPlan = { decided: [], defaults: [], decisions: [] };
   const pending: SetupComponent[] = [];
@@ -50,15 +50,15 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
   const deliveryCandidates = [...pending, ...plan.decided].filter(line =>
     catalogCandidates(line.component, line.groupKey).includes("delivery-transport"));
   const hasVehicleMapping = deliveryCandidates.some(line => line.contract?.vehicleTypes || line.contract?.vehicleMappingEntry);
-  if (hasVehicleMapping || (deliveryCandidates.length > 1 && deliveryCandidates.some(line => pending.includes(line)))) {
+  if (hasVehicleMapping || deliveryCandidates.length > 1) {
     for (const line of deliveryCandidates) {
       if (pending.includes(line)) continue;
-      plan.decided.splice(plan.decided.indexOf(line), 1);
+      // Reviewed owners remain decided for the settings summary and can be reassigned.
       pending.push(line);
     }
   }
   const hasReviewed = Object.values(lineSources).some((line) => line.origin === "reviewed" || line.origin === "carried");
-  const usedSources = new Set(plan.decided.flatMap((line) => line.contract?.automaticSource ?? []));
+  const usedSources = new Set(plan.decided.filter(line => !pending.includes(line)).flatMap((line) => line.contract?.automaticSource ?? []));
   const availableCandidates = (line: SetupComponent) =>
     catalogCandidates(line.component, line.groupKey).filter((source) => !usedSources.has(source));
   const preferredSource = (line: SetupComponent) => {
@@ -75,10 +75,13 @@ export function setupPlan(definition: TemplateDefinition, lineSources: LineSourc
     if (competitors.length > 1 || (hasVehicleMapping && preferred === "delivery-transport")) {
       competitors.forEach((other) => consumed.add(other.component.id));
       if (preferred === "delivery-transport") {
+        const unfilteredOwner = competitors.find(line => plan.decided.includes(line) &&
+          line.contract?.automaticSource === "delivery-transport" && !line.contract.vehicleTypes);
         plan.decisions.push({ id: "vehicles:delivery-transport", kind: "vehicles", components: competitors,
           vehicleRows: normalizeVehicleTypes(fleetTypes).map(vehicleType => ({ id: `vehicle:${vehicleType}`, vehicleType,
             unsetOptionId: "vehicle:unset",
-            currentComponentId: competitors.find(line => line.contract?.vehicleTypes && acceptsDeliveryVehicle(line.contract.vehicleTypes, vehicleType))?.component.id })),
+            currentComponentId: competitors.find(line => line.contract?.vehicleTypes && acceptsDeliveryVehicle(line.contract.vehicleTypes, vehicleType))?.component.id
+              ?? unfilteredOwner?.component.id })),
           options: competitors.map(line => ({ id: line.component.id, label: line.component.displayName,
             assignments: componentOptions(line).find(option => option.id === "delivery-transport")!.assignments })),
         });

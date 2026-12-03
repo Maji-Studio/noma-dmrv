@@ -1,4 +1,4 @@
-import { deliveryFilterKey } from "@/lib/certification/delivery-component-figures";
+import { deliveryContractForFigure, deliveryFigureFor } from "@/lib/certification/delivery-component-figures";
 import { aggregatedProductionRunDatapointDescription, carriedEntryDatapointDescription, type CarriedEntryNote } from "@/lib/certification/emission-entry-carry-copy";
 import { sumFigures, type EmissionFigure } from "@/lib/certification/emission-lines";
 import { canonicalUnit, monitoredInputUnit } from "../template-observations/units";
@@ -158,6 +158,7 @@ export interface BuildCreateDatapointArgs {
   componentBlueprintKey: string;
   // Display label for operator messages only.
   componentDisplayName?: string;
+  componentId?: string;
   lineContract?: LineContract;
   entryContribution?: EmissionFigure;
   carriedEntries?: readonly CarriedEntryNote[];
@@ -178,7 +179,7 @@ export function buildCreateDatapointRequest(
     groupKey,
     componentBlueprintKey,
     componentDisplayName,
-    lineContract,
+    lineContract: storedContract,
     rtcInput,
     blueprintInput,
     agg,
@@ -186,6 +187,8 @@ export function buildCreateDatapointRequest(
     supplierRefId,
     sourceIds,
   } = args;
+  const componentFigure = deliveryFigureFor(agg.deliveryComponentFigures, args.componentId ?? "", storedContract);
+  const lineContract = deliveryContractForFigure(storedContract, componentFigure);
   if (lineContract) {
     const decision = emissionLineBindingDecision({ groupKey, contract: lineContract, problems: [], enrichmentComplete: true, entriesCanSubmit: !!args.entryContribution,
       component: { id: "", displayName: componentDisplayName ?? "", description: null, blueprintKey: componentBlueprintKey,
@@ -194,8 +197,8 @@ export function buildCreateDatapointRequest(
   }
   const contract = lineContract && effectiveContract(lineContract);
   const sourceValue = (source: keyof AggregatedProductionData) =>
-    source === "biocharTransportMassDistanceTonneKm" && contract?.vehicleTypes
-      ? agg.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]?.magnitude
+    source === "biocharTransportMassDistanceTonneKm" && (componentFigure || contract?.vehicleTypes)
+      ? componentFigure?.magnitude
       : agg[source];
   if (args.entryContribution) {
     if (contract?.scope !== "operating" || contract.entryPolicy === "none") throw new SafeError("This component does not take manual entries.");
@@ -207,7 +210,7 @@ export function buildCreateDatapointRequest(
     if (contract.automaticSource && mapping && sourceValue(resolveDatapointSource(mapping, lineContract)) != null && !(args.omitAutomaticProduction && mapping?.bucket === "production")) {
       const automatic = buildCreateDatapointRequest({ ...args, entryContribution: undefined });
       const automaticUnit = canonicalUnit(blueprintInput.quantity_kind, automatic.quantity.unit ?? "");
-      figure = sumFigures([figure, { magnitude: String(automatic.quantity.magnitude), unit: automaticUnit ?? "" }])!;
+      figure = sumFigures([figure, { magnitude: componentFigure?.magnitude ?? String(automatic.quantity.magnitude), unit: automaticUnit ?? "" }])!;
     }
     const magnitude = Number(figure.magnitude);
     if (!Number.isFinite(magnitude)) throw new SafeError("The emissions entry value is too large to submit.");
@@ -268,8 +271,8 @@ export function buildCreateDatapointRequest(
     );
   }
   const magnitude = mapping.transform
-    ? mapping.transform(raw as number)
-    : (raw as number);
+    ? mapping.transform(Number(raw))
+    : Number(raw);
 
   return {
     description: aggregatedProductionRunDatapointDescription(agg.sourceProductionRunIds),

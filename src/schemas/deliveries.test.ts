@@ -159,3 +159,9 @@ it("preserves omitted update distances and accepts only positive overrides or ex
     expect(updateDeliverySchema.safeParse({ ...input, distanceKmOverride }).success).toBe(false);
   }
 });
+
+it("accepts an omitted vehicle on an in-app edit and refuses clearing it", () => {
+  const patch = { deliveryId: ORDER_ID, expectedVersion: 1 };
+  expect(updateDeliverySchema.parse(patch)).toEqual(patch);
+  expect(updateDeliverySchema.safeParse({ ...patch, vehicleId: null }).success).toBe(false);
+});

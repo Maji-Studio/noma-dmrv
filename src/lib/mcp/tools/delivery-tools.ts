@@ -39,7 +39,7 @@ export const deliveryWriteTools: WriteTool[] = [
   {
     kind: "write", name: "update_delivery", scope: "deliveries:write", requiredScopes: () => ["deliveries:write"], input: updateInput, output: deliveryUpdateEnvelopeSchema,
     annotations: { ...annotations, destructiveHint: true },
-    description: `Update delivery metadata only: code, driver, vehicle and distance. Send vehicleId on every edit. For other fields, send only changed fields; omission preserves fields and null clears clearable fields. Mass, moisture and time fixes are corrections made in the app. Call get_delivery first and pass version as expectedVersion; a stale version returns the current record. Distance is one-way km; the server counts the round trip, and distanceKmOverride must be above 0 or null to clear it. ${guidance}`,
+    description: `Update delivery metadata only: code, driver, vehicle and distance. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Send only changed fields; omission preserves fields and null clears clearable fields. Mass, moisture and time fixes are corrections made in the app. Call get_delivery first and pass version as expectedVersion; a stale version returns the current record. Distance is one-way km; the server counts the round trip, and distanceKmOverride must be above 0 or null to clear it. ${guidance}`,
     async execute(context, raw) {
       const { input, dryRun, requestKey } = parseControls(raw, updateContract);
       const parsed = updateDeliveryOperation.input.safeParse(input);

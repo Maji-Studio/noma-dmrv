@@ -1,27 +1,23 @@
-import { deliveryFilterKey } from "./delivery-component-figures";
+import { deliveryContractForFigure, deliveryFigureFor } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
-import { DomainError } from "@/lib/domain-errors";
+import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import { effectiveFilePolicy, recordsNeedFile, type FilePolicy } from "@/lib/isometric/template-observations/file-policies";
 import { effectiveContract, validateLineSources, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition } from "@/lib/isometric/template-observations/types";
-import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import type { EntryCarryDisposition, EntryCarryDestination, EntryRevisionDestination } from "./emission-entry-carry";
 import { entryFileMissing } from "./emission-entry-evidence";
 import { emissionLineBindingDecision } from "./emission-line-binding";
 import type { BlockerCopy } from "./removal-template-blockers";
 import type { RemovalBlocker } from "./removal-blockers";
 
-const UNIT_MISMATCH_COPY = { detail: "Emissions values use different units.", instruction: "Use the same unit before adding them." };
-const UNIT_MISMATCH_MESSAGE = `${UNIT_MISMATCH_COPY.detail} ${UNIT_MISMATCH_COPY.instruction}`;
-
 export const EMISSION_LINE_STATE_LABELS = {
   filled: "Recorded", empty: "Not recorded", missingEvidence: "File missing",
   needsReview: "Check entry", needsSetup: "Not set up", confirmedZero: "Recorded as zero",
 } as const;
 export type EmissionLineState = keyof typeof EMISSION_LINE_STATE_LABELS;
-export interface EmissionFigure { magnitude: string; unit: string }
+export { sumFigures, type EmissionFigure } from "./emission-figures";
 export type EmissionRecordSource = "productionRuns" | "transportLegs" | "deliveries" | "applications";
 export interface EmissionLineRecords {
   source: EmissionRecordSource;
@@ -75,37 +71,13 @@ export interface BatchEmissionLineFacts {
   entries: readonly EmissionLineEntryFact[];
 }
 
-/** Decimal strings use the observation canonicalizer and integer arithmetic.
- * Unit conversion belongs at the fact boundary; never sum unlike units.
- */
-export function sumFigures(figures: EmissionFigure[]): EmissionFigure | null {
-  if (!figures.length) return null;
-  const unit = figures[0].unit;
-  if (figures.some((figure) => figure.unit !== unit)) throw new DomainError("validation_failed", UNIT_MISMATCH_MESSAGE);
-  const values = figures.map(({ magnitude }) => {
-    const value = canonicalDecimal(magnitude);
-    if (value === undefined) throw new DomainError("validation_failed", "An emissions value could not be read. Check the recorded values.");
-    return value;
-  });
-  const scale = Math.max(...values.map((value) => value.split(".")[1]?.length ?? 0));
-  const sum = values.reduce((total, value) => {
-    const [whole, fraction = ""] = value.replace(/^-/, "").split(".");
-    return total + BigInt(`${whole}${fraction.padEnd(scale, "0")}`) * (value.startsWith("-") ? BigInt(-1) : BigInt(1));
-  }, BigInt(0));
-  const digits = (sum < BigInt(0) ? -sum : sum).toString().padStart(scale + 1, "0");
-  const magnitude = `${sum < BigInt(0) ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
-  return { magnitude: canonicalDecimal(magnitude)!, unit };
-}
-
 export function componentAutomaticFigure(
   facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "deliveryComponentFigures" | "omittedAutomaticSources">,
   componentId: string, contract: LineContract | undefined,
 ) {
-  const filteredDelivery = contract?.automaticSource === "delivery-transport" && contract.vehicleTypes
-    ? facts.deliveryComponentFigures?.[deliveryFilterKey(contract.vehicleTypes)]
-    : contract?.vehicleMappingEntry ? facts.deliveryComponentFigures?.[componentId] : undefined;
+  const filteredDelivery = deliveryFigureFor(facts.deliveryComponentFigures, componentId, contract);
   const automaticFigure = filteredDelivery || contract?.vehicleTypes
-    ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: "km * tonne" }
+    ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: SOURCE_UNITS["delivery-transport"] }
     : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
   return { filteredDelivery, automaticFigure };
 }
@@ -118,7 +90,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const stored = ownValue(facts.lineSources, component.id);
     const contract = stored ? effectiveContract(stored) : undefined;
     const filePolicy: FilePolicy = contract ? effectiveFilePolicy(contract) : "entryFiles";
-    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: stored, problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
+    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: deliveryContractForFigure(stored, deliveryFigureFor(facts.deliveryComponentFigures, component.id, stored)), problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");

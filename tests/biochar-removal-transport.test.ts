@@ -1,8 +1,12 @@
+import { deliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
+import { buildSubmissionLineageBlockers } from "@/lib/certification/certify-lineage-blockers";
+import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
+import { getVehicle, updateVehicle } from "@/data-access/vehicles";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { markSubmissionSubmitted } from "@/data-access/submission-ledger-transitions";
 import { reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
 import { updateCustomerLocation } from "./helpers/customer-location-operations";
-import { customerLocations, customerLocationFacilityDistances, certificationSubmissions, certifierRemovals } from "@/db/schema";
+import { customerLocations, customerLocationFacilityDistances, certificationSubmissions, certifierRemovals, vehicles } from "@/db/schema";
 import { createTestApplication } from "./helpers/application-writers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -32,11 +36,11 @@ const MOISTURE_PERCENT = 5;
 const LATER_DISTANCE_KM = 100;
 const EDITED_APPLIED_TONS = 0.05;
 
-async function draftTransport(removalId: string, version: number, countedDeliveryIds?: string[]) {
+async function draftTransport(removalId: string, version: number, countedDeliveryIds?: string[], trips?: ReturnType<typeof deliveryComponentTrips>) {
   const [attempt] = await db.insert(certificationSubmissions).values({
     organizationId: TEST_ORG_ID, provider: "isometric", submissionType: "removal", localEntityType: "removal",
     localEntityId: removalId, version, status: "draft", lockedAt: new Date(), payloadHash: crypto.randomUUID(),
-    payloadSnapshot: { semantic: countedDeliveryIds ? { transportDeliveryIds: countedDeliveryIds } : {} },
+    payloadSnapshot: { semantic: countedDeliveryIds ? { transportDeliveryIds: countedDeliveryIds, deliveryComponentTrips: trips } : {} },
   }).returning();
   return attempt;
 }
@@ -212,6 +216,33 @@ describe("Removal delivery transport", () => {
       } finally {
         await db.delete(transportLegs).where(eq(transportLegs.entityId, fixture.productId));
       }
+    }, "none");
+  });
+
+  it.each(["remap", "retype"])("rebuilds its own submitted trip on the original component after a %s", async change => {
+    await withLineageFixture(async fixture => {
+      await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
+      const scope = { removalId: fixture.removalId, deliveryIds: [fixture.deliveryId] };
+      const owner = { automaticSource: "delivery-transport", scope: "operating", origin: "reviewed", entryPolicy: "additive" } as const;
+      const first = await loadBiocharDeliveryTransportLegs(ctx, scope);
+      const snapshot = deliveryComponentTrips({ original: owner }, first);
+      const attempt = await draftTransport(scope.removalId, 1, scope.deliveryIds, snapshot);
+      await reserveTransport(attempt, scope.deliveryIds, scope.deliveryIds);
+      const vehicle = (await getVehicle(ctx, fixture.vehicleId))!;
+      await expect(updateVehicle(ctx, vehicle.id, { ...vehicle, vehicleType: "van" }, vehicle.version))
+        .rejects.toMatchObject({ code: "certification_locked" });
+      await finalizeTransport(attempt);
+      // Model a changed fleet independently of the write guard tested above.
+      if (change === "retype") await db.update(vehicles).set({ vehicleType: "van" }).where(eq(vehicles.id, vehicle.id));
+      const sources = { original: { ...owner, vehicleTypes: ["trike"] }, other: { ...owner, vehicleTypes: ["truck"] } };
+      const rebuilt = await loadBiocharDeliveryTransportLegs(ctx, scope);
+      expect(deliveryComponentTrips(sources, rebuilt)).toEqual(snapshot);
+      expect(deliveryComponentFigures(sources, rebuilt)).toEqual({
+        '["trike"]': { count: 1, magnitude: String(EXPECTED_TONNE_KM) }, '["truck"]': { count: 0, magnitude: "0" },
+      });
+      expect(buildSubmissionLineageBlockers([], [], {}, ["biochar"], undefined, {
+        sources, legs: rebuilt, facilityId: fixture.facilityId,
+      })).toEqual([]);
     }, "none");
   });
 

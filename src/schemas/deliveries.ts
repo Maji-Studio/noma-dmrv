@@ -219,7 +219,7 @@ export const updateDeliverySchema = z.object({
   deliveryDate: deliveryInstantSchema.optional(),
   storageLocationId: z.uuid().optional(),
   driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: uuidSchema("Select a vehicle."),
+  vehicleId: uuidSchema("Select a vehicle.").optional(),
   status: z.enum(deliveryStatuses).optional(),
   deliveredWetMassKg: optionalWetMassKg,
   moistureContentPercent: requiredProductMoisturePercent.optional(),

@@ -1,4 +1,4 @@
-import { deliveryComponentFigures, deliveryFilterKey } from "./delivery-component-figures";
+import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { type RemovalRunSummary } from "@/lib/certification/mass-accounting";
@@ -173,10 +173,10 @@ export function buildRemovalLedgerPreview(args: {
         const figures = deliveryComponentFigures(sources, args.transportLegs.biochar);
         const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
         for (const [id, contract] of Object.entries(sources)) {
-          if (!contract.vehicleTypes) continue;
-          const figure = figures[deliveryFilterKey(contract.vehicleTypes)];
+          const figure = deliveryFigureFor(figures, id, contract);
+          const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
           if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
-            "Mass and distance", figure.magnitude, "t·km", transportGap(figure.magnitude, figure.count),
+            "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
             !args.transportLegs.biochar.length && args.transportLegs.biocharTransportOwnedElsewhere));
         }
         if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(

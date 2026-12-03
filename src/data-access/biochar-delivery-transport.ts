@@ -16,15 +16,16 @@ import { requireOrgScope, type Executor } from "./utils";
  */
 export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
-  scope: readonly { deliveryId: string; loadMassKg: number }[] | { deliveryIds: readonly string[]; removalId: string | null },
+  scope: readonly { deliveryId: string; loadMassKg: number | null }[] | { deliveryIds: readonly string[]; removalId: string | null },
   executor: Executor = db,
 ): Promise<(TransportLegWithEvidence & { countedComponentId?: string })[]> {
   requireOrgScope(ctx);
-  const massByDelivery = new Map<string, number>();
+  const massByDelivery = new Map<string, number | null>();
   const removal = "deliveryIds" in scope ? scope : null;
   if (!("deliveryIds" in scope)) {
     for (const slice of scope) {
-      massByDelivery.set(slice.deliveryId, (massByDelivery.get(slice.deliveryId) ?? 0) + slice.loadMassKg);
+      const previous = massByDelivery.get(slice.deliveryId);
+      massByDelivery.set(slice.deliveryId, previous === null || slice.loadMassKg === null ? null : (previous ?? 0) + slice.loadMassKg);
     }
   }
   const ids = [...new Set(removal?.deliveryIds ?? massByDelivery.keys())].sort();
@@ -50,9 +51,7 @@ export async function loadBiocharDeliveryTransportLegs(
   const counted = removal
     ? rows.filter(({ delivery }) => deliveryTripCountsForRemoval(delivery.transportClaimedByRemovalId, removal.removalId))
     : rows;
-  const sentTrips = !removal
-    ? await loadSentDeliveryComponents(ctx, [...new Set(counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []))], executor)
-    : undefined;
+  const sentTrips = await loadSentDeliveryComponents(ctx, [...new Set(counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []))], executor);
   return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, vehicleType, orderLocationId, transportEvidenceDocumentCount }) => {
     const location = locationsById.get(orderLocationId ?? "");
     const route = resolveDeliveryTransportRoute({ ...delivery, location: location ? { ...location, distanceKm: delivery.recordedDistanceKm, distanceSource: delivery.recordedDistanceSource } : null });
@@ -66,7 +65,7 @@ export async function loadBiocharDeliveryTransportLegs(
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });
-    const sent = sentTrips?.get(delivery.id);
+    const sent = delivery.transportClaimedByRemovalId && sentTrips.get(delivery.id);
     return {
       ...(sent && { countedComponentId: sent.componentId }),
       originGpsLatitude: derived.originGpsLatitude,

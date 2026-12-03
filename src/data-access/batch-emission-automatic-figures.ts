@@ -1,4 +1,4 @@
-import { deliveryComponentLegs } from "@/lib/certification/delivery-component-figures";
+import { componentTransportMagnitude, deliveryComponentLegs } from "@/lib/certification/delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
@@ -6,7 +6,7 @@ import { db, type DbTransaction } from "@/db";
 import { emissionDeliveryShares } from "@/lib/certification/emission-delivery-shares";
 import { requireOrgScope } from "@/data-access/utils";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
-import { batchAutomaticFigures, batchTransportFigure } from "@/lib/certification/batch-automatic-figures";
+import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
 import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
 import { missingFeedstockTransportIds } from "@/lib/certification/submission-readiness";
 import type { OrgContext } from "@/lib/auth/server";
@@ -51,13 +51,13 @@ export async function loadBatchesEmissionAutomaticFacts(
     ownedTransportFeedstockIds(emissionRuns),
   ));
   const deliveryById = new Map(batches.flatMap(({ deliveries }) =>
-    deliveries.filter((delivery) => delivery.exactWetMassKg != null).map((delivery) => [delivery.id, delivery] as const),
+    deliveries.map((delivery) => [delivery.id, delivery] as const),
   ));
   const [runs, feedstock, biochar] = await Promise.all([
     getProductionRunsForCertification(ctx, runIds, executor),
     getTransportLegsForEntities(ctx, "feedstock", feedstockIds, executor),
     loadBiocharDeliveryTransportLegs(ctx, [...deliveryById.values()].map((delivery) => ({
-      deliveryId: delivery.id, loadMassKg: Number(delivery.exactWetMassKg!),
+      deliveryId: delivery.id, loadMassKg: delivery.exactWetMassKg == null ? null : Number(delivery.exactWetMassKg),
     })), executor),
   ]);
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
@@ -66,12 +66,12 @@ export async function loadBatchesEmissionAutomaticFacts(
   return Object.fromEntries(batches.map(({ id, lineage, deliveries, missing, emissionRuns }) => {
     const memberRuns = new Set(lineage.runs.map((run) => run.id));
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
-    const memberDeliveries = new Set(deliveries.map((delivery) => delivery.id));
+    const memberDeliveries = new Map(deliveries.map(delivery => [delivery.id, delivery.exactWetMassKg == null ? null : Number(delivery.exactWetMassKg)]));
     const batchRuns = runs.filter((run) => memberRuns.has(run.id));
     const legs = {
       feedstockTransportOwnedElsewhere: linkedFeedstockIdsOwnedElsewhere(emissionRuns).length > 0,
       feedstock: feedstock.filter((leg) => memberFeedstocks.has(leg.entityId)),
-      biochar: biochar.filter((leg) => memberDeliveries.has(leg.id)),
+      biochar: biochar.filter((leg) => memberDeliveries.has(leg.id)).map(leg => ({ ...leg, loadMassKg: memberDeliveries.get(leg.id) ?? null })),
       sample: [],
     };
     // A delivery can contain several batches. Retain each batch's exact load share.
@@ -90,11 +90,8 @@ export async function loadBatchesEmissionAutomaticFacts(
     // Unknown load mass makes the whole delivery figure unknown, never a partial sum.
     if (missing) automatic.automaticFigures["delivery-transport"] = null;
     const sources = options.sourcesByBatch?.[id];
-    const deliveryTotal = automatic.automaticFigures["delivery-transport"];
     const deliveryComponentFigures = sources && Object.fromEntries([...deliveryComponentLegs(sources, legs.biochar)].map(([key, selected]) => {
-      const magnitude = deliveryTotal
-        ? batchTransportFigure(selected, "delivery-transport", masses.legs)?.magnitude ?? "0"
-        : null;
+      const magnitude = componentTransportMagnitude(selected, masses.legs);
       return [key, { count: selected.length, magnitude }];
     }));
     const count = emissionRuns.length;

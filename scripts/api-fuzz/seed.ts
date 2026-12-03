@@ -199,7 +199,7 @@ async function main(): Promise<void> {
   const deleteOrder = (await runOperation(recordOrder, ctx, orderInput)).data;
   // Leave almost all of the product's 5 wet kg for repeated small dry runs.
   const delivery = (await runOperation(recordDelivery, ctx, {
-    orderId: order.id, storageLocationId: productBin.id,
+    vehicleId: vehicle.id, orderId: order.id, storageLocationId: productBin.id,
     deliveredAt: new Date(now - DELIVERY_HOURS_AGO * MS_PER_HOUR).toISOString(),
     deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT,
   })).data.delivery;
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   const currentProduct = await readApiBiocharProduct(ctx, { id: product.id });
   const { seedApplications } = await import("./seed-applications");
   const applicationFixture = await seedApplications(ctx, {
-    now,
+    now, vehicleId: vehicle.id,
     facilityId: facility.id, supplierId: supplier.id,
     formulationId: pure.id, customerId: customer.id, customerLocationId: customerLocation.id,
     gpsLatitude: customerLocation.gpsLatitude, gpsLongitude: customerLocation.gpsLongitude, timeZone: FACILITY_TIME_ZONE,

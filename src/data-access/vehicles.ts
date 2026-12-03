@@ -13,6 +13,7 @@ import { db, type DbTransaction } from "@/db";
 import { isPgForeignKeyViolation, isPgUniqueViolation } from "@/db/errors";
 import {
   creditBatchProductionRuns,
+  deliveries,
   feedstocks,
   productionRunFeedstocks,
   transportLegs,
@@ -26,6 +27,7 @@ import { formatFleetDeleteBlocker } from "@/lib/fleet/messages";
 import {
   getLockedCertifiedLineageForTargetSet,
   getLineageUnderLockedArtifacts,
+  getSavedCertifiedLineage,
   isSubmittedLineageRow,
   type LockedCertifiedLineageRow,
 } from "./certification-lineage-guards";
@@ -86,6 +88,7 @@ export async function getVehicle(ctx: OrgContext, vehicleId: string): Promise<Ve
 
 interface VehicleReferences {
   feedstockIds: string[];
+  deliveryIds: string[];
 }
 
 /**
@@ -99,7 +102,9 @@ async function vehicleReferences(
   tx: DbTransaction,
   vehicleId: string,
   lockFeedstocks: boolean,
+  includeDeliveries: boolean,
 ): Promise<VehicleReferences> {
+  requireOrgScope(ctx);
   const feedstockQuery = tx
     .select({ id: feedstocks.id })
     .from(feedstocks)
@@ -109,14 +114,22 @@ async function vehicleReferences(
   // but not the KEY SHARE a foreign-key insert takes (a production run adding
   // a feedstock draw while it holds the lineage's certification locks).
   const feedstockRows = await (lockFeedstocks ? feedstockQuery.for("no key update") : feedstockQuery);
+  const deliveryRows = includeDeliveries ? await tx.select({ id: deliveries.id })
+    .from(deliveries).where(and(eq(deliveries.vehicleId, vehicleId), eq(deliveries.organizationId, ctx.organizationId)))
+    .orderBy(asc(deliveries.id)) : [];
   return {
+    deliveryIds: deliveryRows.map(row => row.id),
     feedstockIds: feedstockRows.map((row) => row.id),
   };
 }
 
+function vehicleDeliveryLock() {
+  return new DomainError("certification_locked", "A delivery using this vehicle is held by a Removal. Its vehicle type cannot change.");
+}
+
 function sameReferences(a: VehicleReferences, b: VehicleReferences): boolean {
   const same = (x: string[], y: string[]) => x.length === y.length && x.every((id, index) => id === y[index]);
-  return same(a.feedstockIds, b.feedstockIds);
+  return same(a.feedstockIds, b.feedstockIds) && same(a.deliveryIds, b.deliveryIds);
 }
 
 /**
@@ -212,8 +225,15 @@ async function updateVehicleOnce(
   let references: VehicleReferences | null = null;
   let submitted: LockedCertifiedLineageRow[] = [];
   if (snapshotChanged) {
-    references = await vehicleReferences(ctx, tx, vehicleId, true);
-    const lineage = await getLockedCertifiedLineageForTargetSet(ctx, tx, { ...references, deliveryIds: [] });
+    references = await vehicleReferences(ctx, tx, vehicleId, true, typeChanged);
+    const lineage = await getLockedCertifiedLineageForTargetSet(ctx, tx, references);
+    if (references.deliveryIds.length && lineage.some(isSubmittedLineageRow)) {
+      const lockedRemovals = new Set(lineage.filter(isSubmittedLineageRow).map(row => row.removalId));
+      for (const entityId of references.deliveryIds) {
+        const rows = await getSavedCertifiedLineage(ctx, tx, { entityType: "delivery", entityId });
+        if (rows.some(row => lockedRemovals.has(row.removalId))) throw vehicleDeliveryLock();
+      }
+    }
     const linkedRuns = references.feedstockIds.length ? await tx.selectDistinct({ id: productionRunFeedstocks.productionRunId })
       .from(productionRunFeedstocks).where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId),
         inArray(productionRunFeedstocks.feedstockId, references.feedstockIds))) : [];
@@ -226,13 +246,20 @@ async function updateVehicleOnce(
     submitted = lineage.filter(isSubmittedLineageRow);
   }
 
+  // Delivery writes acquire their artifact locks before the delivery row.
+  if (references?.deliveryIds.length) {
+    const rows = await tx.select({ reservation: deliveries.transportReservedBySubmissionId }).from(deliveries)
+      .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, references.deliveryIds)))
+      .orderBy(asc(deliveries.id)).for("no key update");
+    if (rows.some(row => row.reservation)) throw vehicleDeliveryLock();
+  }
   const locked = await lockedVehicle(ctx, tx, vehicleId, expectedVersion);
   if (locked.vehicleType !== current.vehicleType || locked.modelYear !== current.modelYear) {
     throw new VehicleReferencesChangedError();
   }
   // Under the vehicle lock no record can newly point here, and one that did
   // while we waited has committed. Any difference means locks we lack.
-  if (references && !sameReferences(references, await vehicleReferences(ctx, tx, vehicleId, false))) {
+  if (references && !sameReferences(references, await vehicleReferences(ctx, tx, vehicleId, false, typeChanged))) {
     throw new VehicleReferencesChangedError();
   }
 

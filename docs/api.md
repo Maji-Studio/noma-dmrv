@@ -566,7 +566,7 @@ MCP exposes `find_deliveries`, `get_delivery`, `record_delivery` and
 `update_delivery` with the same scopes, readers and write adapters.
 MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
-PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on every create and update, including edits that keep the same vehicle.
+PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
 Create records one finished-product delivery, distinct from feedstock intake.
 The order supplies the facility and time zone. The source must be a product bin

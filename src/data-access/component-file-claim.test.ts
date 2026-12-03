@@ -10,7 +10,7 @@ vi.mock("./removal-template-observations", () => ({ getLatestTemplateObservation
 vi.mock("./emission-line-files", () => ({ listEmissionLineFilesForBatches: vi.fn() }));
 vi.mock("./batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: vi.fn() }));
 
-it("reserves a trike-only delivery with a file on the trike and none on the truck", async () => {
+it("passes the template sources into file review and excludes generated transport evidence from uploaded anchors", async () => {
   const types = ["trike", "truck"];
   const lineSources = Object.fromEntries(types.map(type => [type, { automaticSource: "delivery-transport",
     scope: "operating", origin: "reviewed", entryPolicy: "additive", vehicleTypes: [type] }]));

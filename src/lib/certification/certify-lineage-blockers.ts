@@ -1,3 +1,5 @@
+import { formatVehicleType } from "@/schemas/vehicles";
+import { removalTemplatesSettingsHref } from "./links";
 import { recordHref } from "@/lib/record-links";
 import { acceptsDeliveryVehicle } from "./delivery-vehicle-types";
 import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
@@ -18,7 +20,7 @@ export function buildSubmissionLineageBlockers(
   feedstockCodes: Readonly<Record<string, string>>,
   requiredTransportCategories: readonly TransportCategory[],
   countedDeliveryIds?: ReadonlySet<string>,
-  vehicleMapping?: { sources: LineSources; legs: readonly { id: string; vehicleType: string | null }[]; facilityId?: string },
+  vehicleMapping?: { sources: LineSources; legs: readonly { id: string; vehicleType: string | null; countedComponentId?: string }[]; facilityId: string },
 ): SubmissionLineageBlocker[] {
   const blockers: SubmissionLineageBlocker[] = [];
   for (const id of requiredTransportCategories.includes("feedstock") ? missingFeedstockIds : []) {
@@ -36,13 +38,15 @@ export function buildSubmissionLineageBlockers(
   }
   const owners = Object.values(vehicleMapping?.sources ?? {}).map(effectiveContract).filter(owner => owner.automaticSource === "delivery-transport");
   const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
-  if (vehicleMapping && (Object.values(vehicleMapping.sources).some(contract => effectiveContract(contract).vehicleMappingEntry) || owners.some(owner => owner.vehicleTypes))) {
+  if (vehicleMapping && (Object.values(vehicleMapping.sources).some(contract => effectiveContract(contract).vehicleMappingEntry) || owners.length > 0)) {
     for (const leg of vehicleMapping.legs) {
-      if (owners.some(owner => acceptsDeliveryVehicle(owner.vehicleTypes, leg.vehicleType))) continue;
+      if (leg.countedComponentId || (countedDeliveryIds && !countedDeliveryIds.has(leg.id))) continue;
+      const type = leg.vehicleType?.trim();
+      if (type && owners.some(owner => acceptsDeliveryVehicle(owner.vehicleTypes, type))) continue;
       const code = codes.get(leg.id) ?? leg.id;
-      const fact = leg.vehicleType?.trim() ? `Delivery ${code} has no component for its vehicle type (${leg.vehicleType.trim()}).` : `Delivery ${code} has no vehicle type.`;
-      const instruction = "Select a vehicle on the delivery or map its type in Settings.";
-      blockers.push({ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "deliveries", record: { id: leg.id, code, href: recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
+      const fact = type ? `Delivery ${code} has no component for its vehicle type (${formatVehicleType(type)}).` : `Delivery ${code} has no vehicle.`;
+      const instruction = type ? "Map this vehicle type in Settings, Removal templates." : "Select a vehicle on the delivery.";
+      blockers.push({ kind: "deliveryVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "deliveries", record: { id: leg.id, code, href: type ? removalTemplatesSettingsHref(vehicleMapping.facilityId) : recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
     }
   }
   for (const { application, delivery, order } of lineages) {
