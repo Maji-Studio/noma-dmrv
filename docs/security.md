@@ -335,7 +335,7 @@ Notes:
 
 - Nightly backups and pre-reset dumps use the separate `noma-dmrv backups` item
   in the same vault for the destination Spaces credentials. It currently copies
-  the production storage key (backups live in the `maji` Space for now), so
+  the staging storage key (backups live in the `maji` Space for now), so
   rotate both together. `pnpm env:check` does not check that item
   ([database.md](./database.md#backups-and-restore)).
 - Rotating a secret = edit the 1Password item. No GitHub or Vercel change needed.
