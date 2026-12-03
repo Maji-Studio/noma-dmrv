@@ -375,7 +375,7 @@ describe("recordsMassNote", () => {
   it("explains on delivery transport that the whole delivery counts once", () => {
     const note = recordsMassNote(delivery, { figure: { magnitude: "100", unit: "km * tonne" } });
     expect(note?.inline).toBeNull();
-    expect(note?.hint).toContain("first Removal that uses it");
+    expect(note?.hint).toContain("first Removal that sends its transport");
     expect(note?.hint).toContain("this credit batch's share of the delivered load");
     expect(note?.hint).not.toContain("Later Removals");
   });

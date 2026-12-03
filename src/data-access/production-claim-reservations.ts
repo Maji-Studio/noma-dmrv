@@ -29,6 +29,7 @@ import {
   SUBMISSION_METADATA_KEYS,
 } from "@/lib/certification/submission-metadata";
 import { SafeError } from "@/lib/errors";
+import { pluralize } from "@/lib/copy-utils";
 import { canTransferProductionReservation, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { rejectDraftSubmission } from "./submission-rejection";
 import { requireOrgScope } from "./utils";
@@ -223,7 +224,7 @@ export async function reserveProductionEmissionsClaims(
         !isReviewedEvidencePredecessor(ownerById.get(owner));
     });
     if (disputed.length) {
-      throw new DomainError("conflict", `Another Removal is claiming this delivery. Refresh the review before submitting. Check ${deliveryCodes(disputed)}.`);
+      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
     }
     const toReserve = available.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
     if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {

@@ -20,7 +20,7 @@ import { withCertificationStatusActivity, type CertificationActivityOrigin } fro
 import { rejectDraftSubmission } from "./submission-rejection";
 import type { Tx } from "./certification";
 
-const DELIVERY_CLAIM_CHANGED = "The delivery claim changed. Refresh the Removal review.";
+const DELIVERY_CLAIM_CHANGED = "The deliveries counted for transport have changed. Refresh the Removal review.";
 
 export async function markSubmissionSubmitted(
   ctx: OrgContext,

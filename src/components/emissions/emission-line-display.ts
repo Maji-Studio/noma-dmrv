@@ -123,7 +123,7 @@ export interface RecordsMassNote {
 }
 
 const SAFETY_MARGIN_HINT = "The row counts the dry biochar applied so far. The margin is taken per tonne a Removal claims, so biochar not applied yet needs none.";
-const DELIVERY_TRANSPORT_HINT = "The row shows this credit batch's share of the delivered load. The whole delivery counts once, with the first Removal that uses it.";
+const DELIVERY_TRANSPORT_HINT = "The row shows this credit batch's share of the delivered load. The whole delivery counts once, with the first Removal that sends its transport.";
 
 /** What the records row of the two applied-share lines tells beside its figure (#1724), or null for any other line. */
 export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: Pick<LineRecords, "figure" | "producedDryMass">): RecordsMassNote | null {
