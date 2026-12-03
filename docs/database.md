@@ -405,8 +405,14 @@ keys under the environment's storage prefix.
 
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
-`DO_BACKUP_SPACE_REGION`). `pnpm env:check` does not cover this item; a missing
-field fails the nightly run and blocks every reset job. Dumps only run against
+`DO_BACKUP_SPACE_REGION`). For now it holds a copy of the production storage
+key and points at the app's `maji` Space, so one leaked key or one bad bulk
+delete can reach both the files and their backups; moving to a Space of its own
+is an edit of this item. The file copy refuses to run when a storage prefix
+overlaps `noma-dmrv/postgres/` or `noma-dmrv/uploads/` in the same Space.
+Rotating the production storage key means updating this item too, or the
+nightly run fails and resets stay blocked. `pnpm env:check` does not cover
+this item; a missing field fails the nightly run and blocks every reset job. Dumps only run against
 `noma_prod` and `noma_staging` (`scripts/backup/connection.mjs`).
 
 Restore into a fresh local database and compare table counts (PostgreSQL 18

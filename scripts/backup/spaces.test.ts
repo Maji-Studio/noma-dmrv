@@ -47,7 +47,7 @@ it("says so when a rejected upload cannot be removed", async () => {
   writeFileSync(file, "archive");
   vi.spyOn(S3Client.prototype, "send").mockImplementation(async command => {
     if (command instanceof PutObjectCommand) {
-      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      await Readable.from(command.input.Body as NodeJS.ReadableStream).toArray();
       return {};
     }
     if (command instanceof HeadObjectCommand) return { ContentLength: 1 };
@@ -104,7 +104,7 @@ it("mirrors only missing uploads and keeps their content type and metadata", asy
     }
     if (command instanceof PutObjectCommand) {
       puts.push(command.input);
-      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      await Readable.from(command.input.Body as NodeJS.ReadableStream).toArray();
       return {};
     }
     if (command instanceof HeadObjectCommand) return { ContentLength: 3, ContentType: "application/pdf" };
@@ -136,7 +136,7 @@ it("skips an upload deleted between listing and copying and copies the rest", as
     }
     if (command instanceof PutObjectCommand) {
       puts.push(command.input.Key!);
-      for await (const _chunk of command.input.Body as NodeJS.ReadableStream) { /* drain */ }
+      await Readable.from(command.input.Body as NodeJS.ReadableStream).toArray();
       return {};
     }
     if (command instanceof HeadObjectCommand) return { ContentLength: 3, ContentType: "application/pdf" };
@@ -145,4 +145,18 @@ it("skips an upload deleted between listing and copying and copies the rest", as
   await runSpaces(["mirror", "--env", "staging"]);
   expect(puts).toEqual(["noma-dmrv/uploads/staging/org/o/kept.pdf"]);
   expect(log).toHaveBeenCalledWith(expect.stringContaining("1 were deleted before they could be copied"));
+});
+
+it("refuses to mirror when the app prefix overlaps the backup folder in the same Space", async () => {
+  const send = vi.spyOn(S3Client.prototype, "send").mockImplementation(async () => {
+    throw new Error("Unexpected operation");
+  });
+  for (const appPrefix of ["noma-dmrv", "noma-dmrv/uploads/production"]) {
+    for (const [key, value] of Object.entries({
+      STORAGE_REGION: "fra1", STORAGE_ENDPOINT: "https://fra1.digitaloceanspaces.com", STORAGE_BUCKET: "test",
+      STORAGE_PREFIX: appPrefix, STORAGE_ACCESS_KEY_ID: "id", STORAGE_SECRET_ACCESS_KEY: "secret",
+    })) vi.stubEnv(key, value);
+    await expect(runSpaces(["mirror", "--env", "production"])).rejects.toThrow("overlaps the backup folder");
+  }
+  expect(send).not.toHaveBeenCalled();
 });

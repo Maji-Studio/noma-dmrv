@@ -10,6 +10,8 @@ import {
 import { planMirror, type ListedObject } from "./mirror-core";
 import { parseDumpTimestamp, planRetention } from "./retention-core";
 
+const BACKUP_ROOTS = ["noma-dmrv/postgres/", "noma-dmrv/uploads/"];
+
 // Only our own diagnostics may be printed. SDK and filesystem errors can include keys or credentials.
 export class BackupError extends Error {}
 function required(key: string) {
@@ -120,6 +122,13 @@ async function mirror(destination: Store, env: string) {
     throw new BackupError("Invalid STORAGE_PREFIX");
   }
   const target = `noma-dmrv/uploads/${env}/`;
+  // Backups may share the app's bucket. A source prefix that contains the
+  // backup folder, or sits inside it, would copy backups into themselves.
+  const sourceRoot = prefix + "/";
+  if (source.bucket === destination.bucket && BACKUP_ROOTS.some(root =>
+    sourceRoot.startsWith(root) || root.startsWith(sourceRoot))) {
+    throw new BackupError("STORAGE_PREFIX overlaps the backup folder in the same Space");
+  }
   const [from, to] = await Promise.all([list(source, prefix + "/"), list(destination, target)]);
   if (from.some(({ key }) => key.split("/").some(segment => segment === "." || segment === ".."))) {
     throw new BackupError("Unsafe source object path");
