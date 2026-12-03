@@ -93,15 +93,20 @@ and need no follow-up.
 
 ### minimatch override (`tooling/minimatch-override`, opened 2026-11-11)
 
-- `pnpm-workspace.yaml` overrides every minimatch from 7.0.0 up to 11.0.0 to
-  `^11.0.1`, because all of them carry the denial-of-service advisory
-  [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and
-  `@typescript-eslint/typescript-estree` still asks for 9.x or 10.x. This puts
-  typescript-eslint on a minimatch major outside its declared range. It is a
-  lint-time dependency only.
+- `pnpm-workspace.yaml` overrides every minimatch from 7.0.0 up to 11.0.7 to
+  `^11.0.8`, because they carry the denial-of-service advisory
+  [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)
+  (up to 11.0.0),
+  [GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw)
+  (11.0.0 to 11.0.6) and
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+  (7.4.0 to 11.0.7), and `@typescript-eslint/typescript-estree` still asks for
+  9.x or 10.x. This puts typescript-eslint on a minimatch major outside its
+  declared range. It is a lint-time dependency only. The range was raised from
+  11.0.0 on 2026-12-03.
 - **Resolve via:** remove the override once the installed typescript-eslint
   accepts minimatch `^11`, then confirm `pnpm why minimatch` lists no version
-  from 7.0.0 up to 11.0.0 (S).
+  from 7.0.0 up to 11.0.7 (S).
 
 ### Toolchain decisions requiring source review
 
