@@ -7,17 +7,7 @@ export type ObservedEntryRevision = {
   contentRevision: number;
   version: number;
   heldForRemovalId: string | null;
-  /** Null for unreserved entries or this submission's own reservations. */
-  reservationLive: boolean | null;
 };
-
-export function competingEntryReservationLive(
-  reservationId: string | null,
-  submissionId: string | undefined,
-  liveReservationIds: ReadonlySet<string>,
-): boolean | null {
-  return reservationId && reservationId !== submissionId ? liveReservationIds.has(reservationId) : null;
-}
 
 /** Older drafts predate entries; malformed new snapshots must never select a fresh set. */
 export function readRemovalEntrySnapshot(row: { payloadSnapshot: unknown }): {
@@ -40,8 +30,8 @@ export function isInFrozenEntrySet(entry: { entryId: string; contentRevision: nu
 /** All live member entries from the batch read, before Removal eligibility or frozen-set filtering. */
 export function collectObservedMemberEntries(batchFacts: BatchEmissionContext): ObservedEntryRevision[] {
   return Object.values(batchFacts).flatMap(batch =>
-    batch.entries.map(({ id, contentRevision, version, heldForRemovalId, reservationLive }) => ({
-      entryId: id, contentRevision, version, heldForRemovalId, reservationLive,
+    batch.entries.map(({ id, contentRevision, version, heldForRemovalId }) => ({
+      entryId: id, contentRevision, version, heldForRemovalId,
     })),
   );
 }
@@ -56,6 +46,6 @@ export function memberEntryFingerprintsMatch(
     const prior = remaining.get(entry.entryId);
     remaining.delete(entry.entryId);
     return prior !== undefined && prior.contentRevision === entry.contentRevision && prior.version === entry.version &&
-      prior.heldForRemovalId === entry.heldForRemovalId && prior.reservationLive === entry.reservationLive;
+      prior.heldForRemovalId === entry.heldForRemovalId;
   });
 }

@@ -565,9 +565,9 @@ async function submitRemovalCore(
           row: claimed.row,
           preserveForReconciliation: attempt.externalMutation !== "none",
         };
-        // Check live entries before the reservation freezes the draft’s entry set.
+        // Capture member rows for the lock-time check, then recheck live eligibility after a fresh reservation. Frozen resumes keep their saved entry set.
         const observedMemberEntries = await assertClaimedRemovalPayloadFresh(freshnessCheck);
-        await reserveProductionEmissionsClaims(orgCtx, {
+        const liveEntrySelection = await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
           creditBatchIds: productionClaimBatchIds,
@@ -585,7 +585,7 @@ async function submitRemovalCore(
             observedMemberEntries,
           },
         });
-        await assertClaimedRemovalPayloadFresh(freshnessCheck);
+        await assertClaimedRemovalPayloadFresh({ ...freshnessCheck, liveEntrySelection });
         if (claimed.reason === "rejected-hash-changed") {
           log.warn(
             { submissionId: claimed.row.id },

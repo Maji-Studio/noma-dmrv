@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { memberEntryFingerprintsMatch, type ObservedEntryRevision } from "./removal-entry-snapshot";
 
 const held: ObservedEntryRevision = {
-  entryId: "held", contentRevision: 2, version: 3, heldForRemovalId: "another-removal", reservationLive: null,
+  entryId: "held", contentRevision: 2, version: 3, heldForRemovalId: "another-removal",
 };
 const reserved: ObservedEntryRevision = {
-  entryId: "reserved", contentRevision: 1, version: 2, heldForRemovalId: null, reservationLive: true,
+  entryId: "reserved", contentRevision: 1, version: 2, heldForRemovalId: null,
 };
 const observed = [held, reserved];
 
@@ -22,7 +22,6 @@ describe("memberEntryFingerprintsMatch", () => {
     { change: "a revision changed", live: [{ ...held, contentRevision: held.contentRevision + 1 }, reserved] },
     { change: "a version changed", live: [{ ...held, version: held.version + 1 }, reserved] },
     { change: "a hold was released", live: [{ ...held, heldForRemovalId: null }, reserved] },
-    { change: "a competing reservation expired", live: [held, { ...reserved, reservationLive: false }] },
     { change: "an entry was duplicated", live: [held, held] },
   ])("refuses when $change", ({ live }) => {
     expect(memberEntryFingerprintsMatch(observed, live)).toBe(false);

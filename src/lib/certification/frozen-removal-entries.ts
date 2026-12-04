@@ -16,9 +16,9 @@ export function ownsFrozenEntryReservation(
 }
 
 /** A crashed, unreserved draft must not hide fresh facts from reads or the resume gate. */
-export function frozenEntriesForAttempt<T extends { entries: readonly EntryReservation[]; productionReservationSubmissionId?: string | null }>(submission: typeof certificationSubmissions.$inferSelect | null, context: { batchFacts: Record<string, T>; carryContext?: { entries: readonly EntryReservation[] } }) {
+export function frozenEntriesForAttempt<T extends { entries: readonly EntryReservation[]; productionReservationSubmissionId?: string | null }>(submission: typeof certificationSubmissions.$inferSelect | null, context: { batchFacts: Record<string, T>; carryContext?: { entries: readonly EntryReservation[] } }, liveEntrySelection = false) {
   const { batchFacts: facts, carryContext } = context;
-  if (!submission || submission.status !== "draft" || !submission.payloadSnapshot ||
+  if (liveEntrySelection || !submission || submission.status !== "draft" || !submission.payloadSnapshot ||
     typeof submission.payloadSnapshot !== "object" || !("frozenEntrySet" in submission.payloadSnapshot)) return undefined;
   const frozen = readRemovalEntrySnapshot(submission).frozenEntrySet;
   const entries = [...Object.values(facts).flatMap((batch) => batch.entries),

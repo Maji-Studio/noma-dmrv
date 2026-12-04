@@ -7,8 +7,7 @@ import { emissionCorrectionWindow } from "@/data-access/emission-entry-correctio
 import type { PoolClient } from "pg";
 import { pgSchema, integer, text } from "drizzle-orm/pg-core";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
-import { isLiveEntryReservation, removalEntryOwner } from "@/lib/certification/removal-emission-contributions";
-import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
+import { removalEntryOwner } from "@/lib/certification/removal-emission-contributions";
 import { withGhgVerifierSubmissionLock } from "@/data-access/ghg-verifier-submission-lock";
 import { buildProductionBatchReference } from "@/lib/isometric/production-batches";
 import { requestDocumentUploadInTransaction, confirmDocumentUploadInTransaction, uploadFactsFor } from "@/data-access/document-writes";
@@ -98,9 +97,8 @@ async function draft(frozenEntrySet: { entryId: string; contentRevision: number 
 }
 function observedEntry(
   { id, contentRevision, version, heldForRemovalId }: Awaited<ReturnType<typeof getEmissionEntry>>,
-  reservationLive: boolean | null = null,
 ): ObservedEntryRevision {
-  return { entryId: id, contentRevision, version, heldForRemovalId, reservationLive };
+  return { entryId: id, contentRevision, version, heldForRemovalId };
 }
 function reserve(row: Awaited<ReturnType<typeof draft>>, production = true, observedMemberEntries?: ObservedEntryRevision[]) {
   return reserveProductionEmissionsClaims(ctx, { removalId: row.localEntityId, submissionId: row.id,
@@ -135,10 +133,10 @@ it.each(["added", "edited", "deleted"] as const)("rejects when a member entry is
   await expectChangedBeforeReserving(row, observedMemberEntries);
 });
 
-async function expectChangedBeforeReserving(row: Awaited<ReturnType<typeof draft>>, observedMemberEntries: ObservedEntryRevision[], now?: Date) {
+async function expectChangedBeforeReserving(row: Awaited<ReturnType<typeof draft>>, observedMemberEntries: ObservedEntryRevision[]) {
   const reservation = reserveProductionEmissionsClaims(ctx, {
     removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [fixture.batchId],
-    countedDeliveryIds: [fixture.deliveryId], now,
+    countedDeliveryIds: [fixture.deliveryId],
     entryClaim: { memberBatchIds: [fixture.batchId], frozenEntrySet: readRemovalEntrySnapshot(row).frozenEntrySet, observedMemberEntries },
   });
   await expect(reservation).rejects.toBeInstanceOf(DomainError);
@@ -171,7 +169,7 @@ it("rejects when another Removal releases an in-window member entry after the fr
   const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
   const reserved = await getEmissionEntry(ctx, extra.id);
   expect(reserved.sendReservedBySubmissionId).toBe(other.id);
-  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved, true)];
+  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved)];
 
   await rejectSubmissionAndReleaseProductionClaims(ctx, {
     submissionId: other.id, expectedLockedAt: other.lockedAt!, errorMessage: "fixture failure",
@@ -186,27 +184,6 @@ it("rejects when another Removal releases an in-window member entry after the fr
   expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBeNull();
   expect((await getEmissionEntry(ctx, extra.id)).sendReservedBySubmissionId).toBeNull();
   expect(await readBatchReservation()).toBeNull();
-});
-
-it("rejects when a competing member entry reservation expires after the freshness read", async () => {
-  second = await createLineageFixture("none");
-  await db.update(creditBatchApplications).set({ creditBatchId: fixture.batchId }).where(and(
-    eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, second.removalId),
-  ));
-  const reviewed = await value();
-  const extra = await value();
-  const other = await draft([{ entryId: extra.id, contentRevision: extra.contentRevision }], second.removalId);
-  await reserve(other, false);
-  const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
-  const reserved = await getEmissionEntry(ctx, extra.id);
-  expect(reserved.sendReservedBySubmissionId).toBe(other.id);
-  const observedAt = other.lockedAt!.getTime();
-  const observedLive = isLiveEntryReservation(other, observedAt);
-  expect(observedLive).toBe(true);
-  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved, observedLive)];
-
-  await expectChangedBeforeReserving(row, observedMemberEntries, new Date(observedAt + LOCK_TTL_MS));
-  expect(await getEmissionEntry(ctx, extra.id)).toEqual(reserved);
 });
 
 it("rejects a member entry added after the freshness read on a delivery-only retry", async () => {
@@ -271,7 +248,7 @@ it.each(["stale", "reviewed"])("checks new entries before taking a %s predecesso
   await db.update(certificationSubmissions).set(kind === "stale" ? { lockedAt: new Date(0) } : {
     metadata: { externalMutation: "none", lastAttemptOutcome: "interrupted", evidenceRefreshCandidates: [] },
   }).where(eq(certificationSubmissions.id, previous.id));
-  const observedMemberEntries = [observedEntry(await getEmissionEntry(ctx, reviewed.id), kind === "reviewed")];
+  const observedMemberEntries = [observedEntry(await getEmissionEntry(ctx, reviewed.id))];
   const next = await draft(frozen, fixture.removalId, 2);
   if (kind === "reviewed") await db.update(certificationSubmissions).set({
     metadata: { supersedePreviousId: previous.id },
@@ -400,8 +377,17 @@ it("reports whether recorded zeros can still change, by the check the writer app
 it("releases a retired attempt so its entry can be edited", async () => {
   const entry = await value();
   const row = await draft([{ entryId: entry.id, contentRevision: entry.contentRevision }]);
-  await reserve(row);
+  await reserveProductionEmissionsClaims(ctx, { removalId: row.localEntityId, submissionId: row.id,
+    creditBatchIds: [fixture.batchId], countedDeliveryIds: [fixture.deliveryId],
+    entryClaim: { memberBatchIds: [fixture.batchId], frozenEntrySet: readRemovalEntrySnapshot(row).frozenEntrySet } });
+  const deliveryReservation = async () => {
+    const [delivery] = await db.select().from(deliveries).where(and(
+      eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, fixture.deliveryId)));
+    return delivery.transportReservedBySubmissionId;
+  };
+  expect(await deliveryReservation()).toBe(row.id);
   await retireStaleSubmissionDraft(ctx, row.id, { reason: "fixture drift" });
+  expect(await deliveryReservation()).toBeNull();
   const released = await getEmissionEntry(ctx, entry.id);
   expect(released.sendReservedBySubmissionId).toBeNull();
   await updateEmissionEntry(ctx, { id: entry.id, expectedVersion: released.version, note: "editable again" });

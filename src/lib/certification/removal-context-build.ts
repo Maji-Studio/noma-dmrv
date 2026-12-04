@@ -66,6 +66,7 @@ import { resolveRemovalTemplate } from "./resolve-removal-template";
 export interface BuildRemovalContextOptions {
   /** The attempt whose own reservations are eligible during a rebuild. */
   claimedSubmissionId?: string;
+  liveEntrySelection?: boolean;
   /** Include this Removal's claimed draft in submission eligibility. */
   submissionRead?: boolean;
   /** Suppress advisory recursion and storage summaries for DB-only comparison. */
@@ -83,7 +84,7 @@ export async function buildRemovalContext(
   orgCtx: OrgContext,
   scope: RemovalScope,
   facilityFacts: FacilityCertifierFacts,
-  { claimedSubmissionId, submissionRead = false, correctionRead = false, carryReads, loadCorrection, coveredContenders }: BuildRemovalContextOptions = {},
+  { claimedSubmissionId, liveEntrySelection, submissionRead = false, correctionRead = false, carryReads, loadCorrection, coveredContenders }: BuildRemovalContextOptions = {},
 ): Promise<RemovalSubmissionContext> {
   // Load removal-owned facts up-front so every short-circuit carries them.
   const [latestSubmission, hasFinalized, linkedGhgStatement] =
@@ -113,7 +114,7 @@ export async function buildRemovalContext(
   // must still retain the operator files frozen when that draft was claimed.
   const correctionWindowOpen = latestSubmission?.status !== "draft" && Object.values(batchEmissionFacts).some(batch => batch.contenders?.some(
     contender => contender.removalId === scope.removalId && contender.contenderKind === "correction"));
-  const frozenEntrySet = frozenEntriesForAttempt(latestSubmission, emissionContext);
+  const frozenEntrySet = frozenEntriesForAttempt(latestSubmission, emissionContext, liveEntrySelection);
   const loadedRemovalEntries = await loadRemovalEntryContext(orgCtx, scope, emissionContext, facilityFacts, frozenEntrySet);
   const removalEntryContext = loadedRemovalEntries && { contributions: loadedRemovalEntries.contributions, lineFileEvidence: loadedRemovalEntries.lineFileEvidence,
     observationId: loadedRemovalEntries.observationId, semanticFingerprint: loadedRemovalEntries.semanticFingerprint };

@@ -282,7 +282,7 @@ describe("production-emissions claim reservations", () => {
       ? fixture.removalAId
       : fixture.removalBId;
     expect(await readReservation(fixture.batchId)).toBe(winner.id);
-    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBeUndefined();
+    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBe(false);
 
     await rejectSubmissionAndReleaseProductionClaims(ctx, {
       submissionId: winner.id,
@@ -535,14 +535,14 @@ describe("component-file revision fence", () => {
         removalId: removal.id, submissionId: submission.id, creditBatchIds: [batch.id], frozenLineFileSet,
       });
       if (kind === "unchanged" || kind === "pending-only") {
-        await expect(reserve(reviewed)).resolves.toBeUndefined();
+        await expect(reserve(reviewed)).resolves.toBe(true);
       } else {
         await expect(reserve(reviewed)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
         const [saved] = await db.select().from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, batch.id)));
         expect(saved.productionEmissionsClaimReservedBySubmissionId).toBeNull();
         const refreshed = [...new Map((await listEmissionLineFilesForBatches(ctx, [batch.id]))
           .filter(row => row.document).map(row => [row.anchor.id, { anchorId: row.anchor.id, version: row.anchor.version }])).values()];
-        await expect(reserve(refreshed)).resolves.toBeUndefined();
+        await expect(reserve(refreshed)).resolves.toBe(true);
       }
     } finally {
       await cleanupEmissionLineFileFixture(fixture);
@@ -621,7 +621,7 @@ describe("failed production source reservations", () => {
         const reserve = () => reserveProductionEmissionsClaims(ctx, { removalId: removal.id,
           submissionId: submission.id, creditBatchIds: [batch.id], frozenProductionSourceManifest: reviewed,
         });
-        if (kind === "unchanged") await expect(reserve()).resolves.toBeUndefined();
+        if (kind === "unchanged") await expect(reserve()).resolves.toBe(true);
         else {
           await expect(reserve()).rejects.toMatchObject({ code: "conflict", retryable: true });
           const [saved] = await db.select().from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, batch.id)));

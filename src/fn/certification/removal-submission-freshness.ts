@@ -1,3 +1,5 @@
+import { DomainError } from "@/lib/domain-errors";
+import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { productionSourceManifestsEqual, readProductionSourceManifest } from "@/lib/certification/production-source-manifest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
@@ -48,6 +50,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
   removalId: string;
   row: CertificationSubmissionRow;
   preserveForReconciliation: boolean;
+  liveEntrySelection?: boolean;
 }): Promise<ObservedEntryRevision[]> {
   const { orgCtx, removalId, row } = args;
   const retireForDrift = (reason: string, changed: boolean) =>
@@ -58,7 +61,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
       preserveForReconciliation: args.preserveForReconciliation,
       changed,
     });
-  const freshCtx = await loadRemovalSubmissionContext(orgCtx, removalId, { refreshEnrichment: true, claimedSubmissionId: row.id });
+  const freshCtx = await loadRemovalSubmissionContext(orgCtx, removalId, { refreshEnrichment: true, claimedSubmissionId: row.id, liveEntrySelection: args.liveEntrySelection });
   const { prepared, blockers } = prepareRemovalSubmission(freshCtx);
   if (blockers.length > 0 || !prepared) {
     const durabilityOnly = blockers.length > 0 && blockers.every(
@@ -103,6 +106,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
     `semantic payload drift: snapshot ${String(row.payloadHash)} != current ${freshHash}`,
     true,
   );
+  if (args.liveEntrySelection) throw new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
   throw new SafeError(
     "Removal source data changed while preparing this submission. The stale draft was retired; reload and submit again.",
   );

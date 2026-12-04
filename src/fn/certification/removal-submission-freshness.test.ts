@@ -1,3 +1,4 @@
+import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
@@ -37,12 +38,13 @@ const ORG_CTX = {
 const ROW = { id: "sub-1", payloadHash: "hash-claimed" } as CertificationSubmissionRow;
 const PREPARED = { externalProjectId: "prj-1" } as PreparedRemovalSubmission;
 
-function assertFresh() {
+function assertFresh(liveEntrySelection?: boolean) {
   return assertClaimedRemovalPayloadFresh({
     orgCtx: ORG_CTX,
     removalId: "rem-1",
     row: ROW,
     preserveForReconciliation: false,
+    liveEntrySelection,
   });
 }
 
@@ -71,7 +73,7 @@ describe("assertClaimedRemovalPayloadFresh", () => {
     } as never);
 
     const observedMemberEntries: ObservedEntryRevision[] = [{
-      entryId: "unselected-member-entry", contentRevision: 2, version: 3, heldForRemovalId: null, reservationLive: null,
+      entryId: "unselected-member-entry", contentRevision: 2, version: 3, heldForRemovalId: null,
     }];
     vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({ observedMemberEntries } as never);
     await expect(assertFresh()).resolves.toEqual(observedMemberEntries);
@@ -79,10 +81,10 @@ describe("assertClaimedRemovalPayloadFresh", () => {
       expect.objectContaining({ prepared: PREPARED }),
     );
     expect(retireClaimedRemovalDraftForDrift).not.toHaveBeenCalled();
-    expect(loadRemovalSubmissionContext).toHaveBeenCalledWith(ORG_CTX, "rem-1", { refreshEnrichment: true, claimedSubmissionId: ROW.id });
+    expect(loadRemovalSubmissionContext).toHaveBeenCalledWith(ORG_CTX, "rem-1", { refreshEnrichment: true, claimedSubmissionId: ROW.id, liveEntrySelection: undefined });
   });
 
-  it("retires an equal-number payload when failed source identities drift", async () => {
+  it.each([false, true])("retires an equal-number payload when failed source identities drift (live selection %s)", async liveEntrySelection => {
     vi.mocked(prepareRemovalSubmission).mockReturnValue({ prepared: PREPARED, blockers: [] });
     vi.mocked(buildRemovalSubmissionBuild).mockResolvedValue({ semanticPayload: {
       hash: "hash-claimed", productionSourceManifest: { version: 1, failedContributors: [{
@@ -91,7 +93,9 @@ describe("assertClaimedRemovalPayloadFresh", () => {
         creditBatchCode: "CB-1", kind: "failed", unresolvedReason: null,
       }], countedTransportFeedstockIds: ["stock"] },
     } } as never);
-    await expect(assertFresh()).rejects.toThrow(/Removal source data changed/);
+    const check = assertFresh(liveEntrySelection);
+    if (liveEntrySelection) await expect(check).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
+    else await expect(check).rejects.toThrow(/Removal source data changed/);
     expect(retiredAsChanged()).toBe(true);
   });
 

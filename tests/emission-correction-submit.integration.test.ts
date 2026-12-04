@@ -1,5 +1,8 @@
 /** DB-backed claim/freshness/reservation regression. Registry I/O uses the orchestrator harness. */
 import { isometricClientFake, makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
+import { frozenEntriesForAttempt } from "@/lib/certification/frozen-removal-entries";
+import { insertRemovalFixture } from "./helpers/removal-fixture";
+import { insertOutputApplicationFixture, deleteOutputApplicationFixtures } from "./helpers/output-contract-fixtures";
 import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { updateApplicationInTransaction } from "@/data-access/application-writes";
@@ -7,7 +10,7 @@ import { loadRemovalEntryCorrection } from "@/lib/certification/removal-correcti
 import { afterEach, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { deliveries, applications, certificationSubmissions, certifierGhgStatements, certifierProjects, certifierRemovals, creditBatches,
+import { creditBatchApplications, deliveries, applications, certificationSubmissions, certifierGhgStatements, certifierProjects, certifierRemovals, creditBatches,
   emissionEntries, emissionEntryValues, facilities, removalTemplateObservations, users, activityEvents } from "@/db/schema";
 import { createLineageFixture, cleanupLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
@@ -42,6 +45,7 @@ const userId = crypto.randomUUID();
 const org = { ...makeTestOrgContext(userId), orgRole: "admin" as const };
 let fixture: LineageFixture | undefined;
 let observationId: string | undefined;
+let competitor: { id: string; applicationId: string } | undefined;
 const documentIds: string[] = [];
 afterEach(async () => {
   await cleanupDocumentUploads(org, documentIds.splice(0));
@@ -49,6 +53,13 @@ afterEach(async () => {
     const ids = await db.select({ id: emissionEntries.id }).from(emissionEntries).where(and(eq(emissionEntries.organizationId, org.organizationId), eq(emissionEntries.creditBatchId, fixture.batchId)));
     if (ids.length) await db.delete(emissionEntryValues).where(and(eq(emissionEntryValues.organizationId, org.organizationId), inArray(emissionEntryValues.entryId, ids.map(row => row.id))));
     await db.delete(emissionEntries).where(and(eq(emissionEntries.organizationId, org.organizationId), eq(emissionEntries.creditBatchId, fixture.batchId)));
+    if (competitor) {
+      await db.delete(creditBatchApplications).where(eq(creditBatchApplications.applicationId, competitor.applicationId));
+      await deleteOutputApplicationFixtures(db, eq(applications.id, competitor.applicationId));
+      await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, competitor.id));
+      await db.delete(certifierRemovals).where(eq(certifierRemovals.id, competitor.id));
+      competitor = undefined;
+    }
     await db.delete(certifierProjects).where(and(eq(certifierProjects.organizationId, org.organizationId), eq(certifierProjects.facilityId, fixture.facilityId)));
     await cleanupLineageFixture(fixture);
   }
@@ -61,8 +72,10 @@ it.each([
   { interrupt: false, shrink: false },
   { interrupt: true, shrink: false },
   { interrupt: false, shrink: true },
-  { interrupt: false, shrink: false, entryRace: true },
-])("submits a returned Removal through claim and freshness: %j", async ({ interrupt, shrink, entryRace }) => {
+  { interrupt: false, shrink: false, entryRace: "insert" },
+  { interrupt: false, shrink: false, entryRace: "discard" },
+  { interrupt: false, shrink: false, entryRace: "expire" },
+])("submits a Removal through claim and freshness: %j", async ({ interrupt, shrink, entryRace }) => {
   // Component-file windows read the latest sent version through the real ledger.
   vi.mocked(ledger.getLatestSubmissionsForEntities).mockImplementation((await vi.importActual<typeof ledger>("@/data-access/certification")).getLatestSubmissionsForEntities);
   returnedEntryIds.splice(0, returnedEntryIds.length, ORIGINAL_EXTERNAL_ID);
@@ -96,14 +109,17 @@ it.each([
   await db.update(facilities).set({ durabilityOption: "200_year" }).where(and(eq(facilities.organizationId, org.organizationId), eq(facilities.id, f.facilityId)));
   await db.update(creditBatches).set({ removalTemplateId: template.id }).where(and(eq(creditBatches.organizationId, org.organizationId), eq(creditBatches.id, f.batchId)));
   await db.insert(certifierProjects).values({ organizationId: org.organizationId, provider: "isometric", facilityId: f.facilityId, externalProjectId: "prj_test_1", externalFacilityId: "fcl_test_1" });
-  const [prior] = await db.insert(certificationSubmissions).values({ organizationId: org.organizationId, provider: "isometric", localEntityType: "removal",
-    localEntityId: f.removalId, submissionType: "removal", status: "submitted", version: 1, submittedAt: new Date("2026-01-01"), externalId: ORIGINAL_EXTERNAL_ID, payloadHash: "original" }).returning();
-  const [statement] = await db.insert(certifierGhgStatements).values({ organizationId: org.organizationId, facilityId: f.facilityId, reportingPeriodEndOn: "2026-06-30" }).returning();
-  f.ghgStatementId = statement.id;
-  await db.update(certifierRemovals).set({ ghgStatementId: statement.id }).where(and(eq(certifierRemovals.organizationId, org.organizationId), eq(certifierRemovals.id, f.removalId)));
-  await db.insert(certificationSubmissions).values({ organizationId: org.organizationId, provider: "isometric", localEntityType: "ghgStatement", localEntityId: statement.id,
-    submissionType: "ghg_statement", status: "submitted", version: 1, externalId: "returned-statement", submittedAt: new Date("2026-01-02"), metadata: { remoteStatus: "FAILED_VERIFICATION", removalIds: [ORIGINAL_EXTERNAL_ID] } });
-  const added = await createEmissionEntry(org, { creditBatchId: f.batchId, componentId: "line", occurredOn: shrink ? "2026-06-16" : "2026-06-10", values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2", unit: "kWh" }] });
+  const overlapping = entryRace === "discard" || entryRace === "expire";
+  if (!overlapping) {
+    await db.insert(certificationSubmissions).values({ organizationId: org.organizationId, provider: "isometric", localEntityType: "removal",
+      localEntityId: f.removalId, submissionType: "removal", status: "submitted", version: 1, submittedAt: new Date("2026-01-01"), externalId: ORIGINAL_EXTERNAL_ID, payloadHash: "original" });
+    const [statement] = await db.insert(certifierGhgStatements).values({ organizationId: org.organizationId, facilityId: f.facilityId, reportingPeriodEndOn: "2026-06-30" }).returning();
+    f.ghgStatementId = statement.id;
+    await db.update(certifierRemovals).set({ ghgStatementId: statement.id }).where(and(eq(certifierRemovals.organizationId, org.organizationId), eq(certifierRemovals.id, f.removalId)));
+    await db.insert(certificationSubmissions).values({ organizationId: org.organizationId, provider: "isometric", localEntityType: "ghgStatement", localEntityId: statement.id,
+      submissionType: "ghg_statement", status: "submitted", version: 1, externalId: "returned-statement", submittedAt: new Date("2026-01-02"), metadata: { remoteStatus: "FAILED_VERIFICATION", removalIds: [ORIGINAL_EXTERNAL_ID] } });
+  }
+  const added = await createEmissionEntry(org, { creditBatchId: f.batchId, componentId: "line", occurredOn: shrink || overlapping ? "2026-06-16" : "2026-06-10", values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2", unit: "kWh" }] });
   const evidence = await insertDocument(org, { entityType: "emission_entry", entityId: added.id, documentType: "pdf", fileName: "Evidence.pdf", fileUrl: "https://example.test/evidence.pdf" });
   documentIds.push(evidence.id);
   const zeros = await recordEmissionZeros(org, { removalId: f.removalId, creditBatchId: f.batchId, componentIds: ["zero"] });
@@ -114,7 +130,39 @@ it.each([
   vi.mocked(claims.markSubmissionAttemptStarted).mockImplementation(realClaims.markSubmissionAttemptStarted);
   const realReservations = await vi.importActual<typeof reservations>("@/data-access/production-claim-reservations");
   vi.mocked(reservations.reserveProductionEmissionsClaims).mockImplementation(realReservations.reserveProductionEmissionsClaims);
+  let competingAttemptId: string | undefined;
+  let competingEntryId: string | undefined;
+  if (overlapping) {
+    // An earlier window wins unreserved entries. For the lease case the other
+    // draft has a later window, so only its live reservation wins the value.
+    const [other] = await insertRemovalFixture(db, { organizationId: org.organizationId, facilityId: f.facilityId });
+    const [application] = await insertOutputApplicationFixture(db, {
+      organizationId: org.organizationId, deliveryId: f.deliveryId, code: `AP-OVERLAP-${FILE_TAG}`,
+      applicationDate: new Date(entryRace === "discard" ? "2026-06-15" : "2026-06-17"),
+      biocharAppliedTons: 0.1, biocharAppliedDryTons: 0.095, fieldSizeHa: 1,
+    }, row => row);
+    competitor = { id: other.id, applicationId: application.id };
+    await db.insert(creditBatchApplications).values({ organizationId: org.organizationId, creditBatchId: f.batchId,
+      applicationId: application.id, removalId: other.id, allocatedWetMassKg: 100, allocatedDryMassKg: 95 });
+    const extra = await createEmissionEntry(org, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
+      values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });
+    competingEntryId = extra.id;
+    const document = await insertDocument(org, { entityType: "emission_entry", entityId: extra.id, documentType: "pdf",
+      fileName: "Meter.pdf", fileUrl: "https://example.test/meter.pdf" });
+    documentIds.push(document.id);
+    if (entryRace === "expire") {
+      const reviewed = await getEmissionEntry(org, extra.id);
+      const frozenEntrySet = [{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }];
+      const [attempt] = await db.insert(certificationSubmissions).values({ organizationId: org.organizationId,
+        provider: "isometric", localEntityType: "removal", localEntityId: other.id, submissionType: "removal",
+        status: "draft", version: 1, lockedAt: new Date(), payloadSnapshot: { frozenEntrySet } }).returning();
+      competingAttemptId = attempt.id;
+      await realReservations.reserveProductionEmissionsClaims(org, { removalId: other.id, submissionId: attempt.id,
+        creditBatchIds: [], entryClaim: { memberBatchIds: [f.batchId], frozenEntrySet } });
+    }
+  }
   const transitions = await import("@/data-access/submission-ledger-transitions");
+  vi.mocked(ledger.retireStaleSubmissionDraft).mockImplementation(transitions.retireStaleSubmissionDraft);
   vi.mocked(ledger.markSubmissionSubmitted).mockImplementation(transitions.markSubmissionSubmitted);
   const scope = { removalId: f.removalId, facilityId: f.facilityId, memberBatches: [{ id: f.batchId, code: "CB-CORRECTION", removalTemplateId: template.id, startDate: "2026-06-01" }],
     lineages: [{ application: { applicationDate: new Date("2026-06-16") } }] } as RemovalScope;
@@ -138,8 +186,16 @@ it.each([
       eq(applications.organizationId, org.organizationId), eq(applications.id, f.applicationId)));
     scope.lineages[0].application.applicationDate = application.applicationDate;
     const facts = await loadBatchEmissionContext(org, f.facilityId, scope.memberBatches, facilityFacts,
-      { claimedAttempt: { removalId: f.removalId, submissionId: options?.claimedSubmissionId }, loadCorrection: loadRemovalEntryCorrection });
-    const entries = await loadRemovalEntryContext(org, scope, facts, facilityFacts);
+      { ownedRemovalId: f.removalId, claimedAttempt: { removalId: f.removalId, submissionId: options?.claimedSubmissionId }, loadCorrection: loadRemovalEntryCorrection });
+    const latest = await realClaims.getLatestSubmission(org, { provider: "isometric", localEntityType: "removal",
+      submissionType: "removal", localEntityId: f.removalId });
+    const frozen = frozenEntriesForAttempt(latest, facts, options?.liveEntrySelection);
+    const entries = await loadRemovalEntryContext(org, scope, facts, facilityFacts, frozen);
+    if (options?.liveEntrySelection) {
+      expect(frozenEntriesForAttempt(latest, facts)).toContainEqual(expect.objectContaining({ entryId: added.id }));
+      expect(entries?.contributions.selectedEntryIds).toContain(added.id);
+      if (competingEntryId) expect(entries?.contributions.selectedEntryIds).toContain(competingEntryId);
+    }
     const result = makeContext(undefined, { observedMemberEntries: collectObservedMemberEntries(facts.batchFacts), facilityId: f.facilityId, removalId: f.removalId, removalTemplate: template, lineSources,
       latestSubmission: null, memberBatchClaims: [], batchesWithSamples, removalEntryContext: entries });
     result.memberBatches[0] = { ...result.memberBatches[0], id: f.batchId, removalTemplateId: template.id };
@@ -158,21 +214,40 @@ it.each([
       const current = await getEmissionEntry(ctx, added.id);
       expect(args.entryClaim?.observedMemberEntries).toContainEqual({
         entryId: current.id, contentRevision: current.contentRevision, version: current.version,
-        heldForRemovalId: current.heldForRemovalId, reservationLive: null,
+        heldForRemovalId: current.heldForRemovalId,
       });
-      await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
+      if (competingEntryId) {
+        expect(args.entryClaim?.observedMemberEntries?.map(entry => entry.entryId)).toContain(competingEntryId);
+        expect(args.entryClaim?.frozenEntrySet.map(entry => entry.entryId)).not.toContain(competingEntryId);
+      }
+      if (entryRace === "discard") {
+        await expect(realRemovals.discardLocalRemovalDraft(ctx, f.facilityId, competitor!.id)).resolves.toEqual({ releasedSliceCount: 1 });
+      } else if (entryRace === "expire") {
+        await db.update(certificationSubmissions).set({ lockedAt: new Date(0) }).where(and(
+          eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.id, competingAttemptId!)));
+      } else await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
         values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });
-      await realReservations.reserveProductionEmissionsClaims(ctx, args);
+      return realReservations.reserveProductionEmissionsClaims(ctx, args);
     });
     await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).rejects.toMatchObject({
       code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true,
     });
     expect(isometric.createGhgEntry).not.toHaveBeenCalled();
+    expect(isometric.createDatapoint).not.toHaveBeenCalled();
     expect(isometricClientFake.post).not.toHaveBeenCalled();
     const memberEntries = await db.select().from(emissionEntries).where(and(
       eq(emissionEntries.organizationId, org.organizationId), eq(emissionEntries.creditBatchId, f.batchId)));
     expect(memberEntries).toHaveLength(zeros.entryIds.length + 2);
-    expect(memberEntries.every(entry => entry.sendReservedBySubmissionId === null)).toBe(true);
+    for (const entry of memberEntries) {
+      // Retirement only clears the losing submitter's claims.
+      expect(entry.sendReservedBySubmissionId).toBe(entry.id === competingEntryId ? competingAttemptId ?? null : null);
+    }
+    if (overlapping) {
+      expect(await realClaims.getLatestSubmission(org, { provider: "isometric", localEntityType: "removal",
+        submissionType: "removal", localEntityId: f.removalId })).toMatchObject({ status: "superseded", lockedAt: null });
+      expect(context.loadRemovalSubmissionContext).toHaveBeenLastCalledWith(org, f.removalId,
+        expect.objectContaining({ liveEntrySelection: true }));
+    }
     const [batch] = await db.select().from(creditBatches).where(and(
       eq(creditBatches.organizationId, org.organizationId), eq(creditBatches.id, f.batchId)));
     const [delivery] = await db.select().from(deliveries).where(and(
@@ -194,8 +269,9 @@ it.each([
       eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.id, latest!.id)));
   }
   await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).resolves.toMatchObject({ version: 2 });
+  expect(context.loadRemovalSubmissionContext).toHaveBeenCalledWith(org, f.removalId, expect.objectContaining({ liveEntrySelection: true }));
   for (const id of [added.id, ...zeros.entryIds]) expect(await getEmissionEntry(org, id)).toMatchObject({ sentByRemovalId: f.removalId, sendReservedBySubmissionId: null });
-  const [old] = await db.select().from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.id, prior.id)));
+  const [old] = await db.select().from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.externalId, ORIGINAL_EXTERNAL_ID)));
   expect(old.status).toBe("superseded");
   expect(isometric.createGhgEntry).toHaveBeenCalledOnce();
   if (shrink) {
