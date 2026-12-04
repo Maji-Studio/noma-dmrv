@@ -130,7 +130,7 @@ type MassNoteRecords = Pick<LineRecords, "figure" | "producedDryMass"> & Partial
 
 /**
  * What the records row of the delivery-transport, safety-margin and biochar-dry-mass lines tells beside its figure (#1724), or null for any other line.
- * The (i) shows on every such row, Counted on and not-held rows included; the inline "of X produced" caption only where a held figure stands against production.
+ * The (i) shows on every such row, Counted on and not-held rows included; the inline "of X produced" caption on the batch's own row whenever its figure differs from production (a held 0 included), never on a Counted on row.
  */
 export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: MassNoteRecords): RecordsMassNote | null {
   const source = line.contract?.automaticSource;
@@ -139,7 +139,7 @@ export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: M
   if (source !== "safety-margin") return null;
   const applied = records.figure;
   const produced = records.producedDryMass;
-  const ownRow = !records.notHeld?.length && !records.countedOn?.length;
+  const ownRow = !records.countedOn?.length;
   const differs = ownRow && applied && produced && applied.unit === produced.unit && Number(applied.magnitude) !== Number(produced.magnitude);
   return {
     inline: differs ? `of ${formatFigure(produced)} produced` : null,
@@ -231,9 +231,9 @@ export const AWAITING_FIRST_SEND = "Counted with the first Removal sent";
 /** Why the not-held records are not counted, or null when every record is held (or the row counts something). */
 export function notHeldText(records: LineRecords, readOnly = false): string | null {
   if (records.count) return null;
-  if (records.awaitingFirstSend?.length) return AWAITING_FIRST_SEND;
-  if (!records.notHeld?.length) return null;
-  return readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
+  // Records no Removal holds never read as awaiting a send: the plain fact wins when both kinds are present.
+  if (records.notHeld?.length) return readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
+  return records.awaitingFirstSend?.length ? AWAITING_FIRST_SEND : null;
 }
 
 /** The status as a clause after the count: "Not in a Removal yet" reads "not in a Removal yet". */
@@ -310,7 +310,7 @@ export function recordsFigureText(records: LineRecords): string {
 /** "1 delivery": the source count of records no Removal holds. */
 function notHeldCount(records: LineRecords): string {
   const words = SOURCE_WORDS[records.source];
-  return countWords(records.awaitingFirstSend?.length || records.notHeld?.length || 0, words.one, words.many);
+  return countWords(records.notHeld?.length || records.awaitingFirstSend?.length || 0, words.one, words.many);
 }
 
 /** The status beside the source link of a not-held row ("Not in a Removal yet"), or null. */

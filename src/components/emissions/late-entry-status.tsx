@@ -30,11 +30,11 @@ function CodeLink({ href, children }: { href: string; children: string }) {
 }
 
 /** "Goes into RM-26-010 of credit batch CB-26-010." or "Reported in RM-26-010 of credit batch CB-26-010." */
-function placedText(destination: Extract<LateEntryDestination, { kind: "draft" | "reported" }>) {
+function placedText(destination: Extract<LateEntryDestination, { kind: "draft" | "reported" }>, withBatches: boolean) {
   const removal = <CodeLink href={destination.removalHref}>{destination.removalCode}</CodeLink>;
   const lead = destination.kind === "reported" ? "Reported in" : "Goes into";
   const { creditBatches } = destination;
-  if (creditBatches.length === 0) return <>{lead} {removal}.</>;
+  if (!withBatches || creditBatches.length === 0) return <>{lead} {removal}.</>;
   return (
     <>
       {lead} {removal} of {creditBatches.length === 1 ? "credit batch" : "credit batches"}{" "}
@@ -45,12 +45,14 @@ function placedText(destination: Extract<LateEntryDestination, { kind: "draft" |
   );
 }
 
-export function LateEntryDestinationLine({ destination, className, withAction = true, readOnly = false }: {
+export function LateEntryDestinationLine({ destination, className, withAction = true, readOnly = false, withBatches = true }: {
   destination: LateEntryDestination;
   className?: string;
   withAction?: boolean;
   /** A read-only record states the wait as a fact: no repair step, no link. */
   readOnly?: boolean;
+  /** Off names the Removal alone: a row that already names the batch that counts the entry. */
+  withBatches?: boolean;
 }) {
   if (destination.kind === "waiting") {
     const text = readOnly ? `${READ_ONLY_WAITING_LEAD} ${READ_ONLY_CARRY_DETAILS[destination.reason]}` : destination.text;
@@ -71,23 +73,16 @@ export function LateEntryDestinationLine({ destination, className, withAction = 
       <Icon size={ICON} weight="bold" aria-hidden className={cn("mt-2 shrink-0", tone)} />
       <span>{destination.kind === "revision"
         ? <>Goes into the revision of <CodeLink href={destination.removalHref}>{destination.removalCode}</CodeLink>.</>
-        : placedText(destination)}</span>
+        : placedText(destination, withBatches)}</span>
     </span>
   );
-}
-
-/** Whether the destination line already names this credit batch, so a "Counted on" line beside it would say the same thing twice. */
-export function useDestinationNamesBatch(entry: LateEntryFacts, facilityId: string, batchCode: string): boolean {
-  const canManage = useCanManageTemplates();
-  const destination = lateEntryView(entry, facilityId, { canManage })?.destination;
-  return !!destination && (destination.kind === "draft" || destination.kind === "reported") && destination.creditBatches.some((batch) => batch.code === batchCode);
 }
 
 /**
  * Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report.
  * `withDestination` off drops the destination line: on the receiving batch it would point at itself.
  */
-export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean }) {
+export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true, withBatches = true }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean; withBatches?: boolean }) {
   const canManage = useCanManageTemplates();
   const view = lateEntryView(entry, facilityId, { canManage });
   if (!view || (!withDestination && !view.recordedAfter)) return null;
@@ -98,7 +93,7 @@ export function LateEntryStatus({ entry, facilityId, className, readOnly = false
           Recorded after <CodeLink href={view.recordedAfter.removalHref}>{view.recordedAfter.removalCode}</CodeLink> was sent.
         </span>
       )}
-      {withDestination && <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} />}
+      {withDestination && <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} withBatches={withBatches} />}
     </span>
   );
 }

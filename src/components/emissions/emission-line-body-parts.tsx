@@ -139,7 +139,7 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   const link = (
     <Link
       href={recordsHref(records, scope)}
-      aria-label={`${status ? recordsText(records, readOnly) : text}. ${openSourceLabel(records.source)}`}
+      aria-label={`${text}. ${openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",

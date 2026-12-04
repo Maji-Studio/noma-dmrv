@@ -400,13 +400,21 @@ describe("recordsMassNote", () => {
     expect(AWAITING_FIRST_SEND).toBe("Counted with the first Removal sent");
   });
 
-  it("shows the hint on Counted on and not-held rows, with the inline caption only on a held figure", () => {
+  it("keeps the produced caption on the batch's own row, zero held and partly held included, and drops it on Counted on rows", () => {
     const heldOn = { source: "applications" as const, count: 0, figure: kg("0"), producedDryMass: kg("5000") };
-    expect(recordsMassNote(margin, { ...heldOn, notHeld: ["a"] })).toMatchObject({ inline: null, hint: expect.stringContaining("applied biochar not in a Removal") });
+    expect(recordsMassNote(margin, { ...heldOn, notHeld: ["a"] })).toMatchObject({ inline: "of 5,000 kg produced", hint: expect.stringContaining("applied biochar not in a Removal") });
+    expect(recordsMassNote(margin, { ...heldOn, count: 2, figure: kg("1000"), notHeld: ["a"] })?.inline).toBe("of 5,000 kg produced");
     expect(recordsMassNote(margin, { ...heldOn, countedOn: [{ creditBatchId: "b", code: "CB-2" }] })?.inline).toBeNull();
     const dryMass = makeLine({ contract: { scope: "operating", automaticSource: "biochar-dry-mass", entryPolicy: "none", origin: "reviewed" } });
     expect(recordsMassNote(dryMass, heldOn)?.hint).toContain("drafts included");
     expect(recordsMassNote(dryMass, heldOn)?.hint).not.toContain("margin");
+  });
+
+  it("never labels not-held records with the awaiting wording", () => {
+    const records = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["d2"], awaitingFirstSend: ["d1"] };
+    expect(recordsChipText(records)).toBe(NOT_HELD);
+    expect(recordsStatusText(records)).toBe(NOT_HELD);
+    expect(recordsText(records)).toBe("1 delivery, not in a Removal yet");
   });
 
   it("states a known zero held against positive production as 0 kg, not Not recorded", () => {

@@ -75,7 +75,7 @@ interface SourceChipsProps {
 
 /** "Counted on CB-26-001", the code a link to that credit batch's Emissions tab. */
 export function CountedOnLink({ batch, facilityId, interactive = true, wrap = false, prefix = COUNTED_ON_PREFIX }: {
-  batch: { creditBatchId: string; code: string | null };
+  batch: { creditBatchId: string; code: string };
   facilityId: string;
   interactive?: boolean;
   /** Narrow cells let the code drop under "Counted on" rather than split the words. */
@@ -90,12 +90,12 @@ export function CountedOnLink({ batch, facilityId, interactive = true, wrap = fa
         <Link
           href={countedOnHref(batch.creditBatchId, facilityId)}
           onClick={(event) => event.stopPropagation()}
-          aria-label={batch.code ? `Open credit batch ${batch.code}` : "Open the credit batch it was recorded on"}
+          aria-label={`Open credit batch ${batch.code}`}
           className={cn(RECORD_CODE_LINK, INLINE_HIT_AREA)}
         >
-          {batch.code ?? "another credit batch"}
+          {batch.code}
         </Link>
-      ) : <span className="font-mono whitespace-nowrap">{batch.code ?? "another credit batch"}</span>}
+      ) : <span className="font-mono whitespace-nowrap">{batch.code}</span>}
     </span>
   );
 }

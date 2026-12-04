@@ -47,7 +47,7 @@ describe("records rows that no Removal holds", () => {
   it("keeps the count in the link and shows the status beside it, with the hint behind an (i)", () => {
     renderLines([deliveries({ notHeld: ["d1"] })]);
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
-    expect(table.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" }).textContent).toContain("1 delivery");
+    expect(table.getByRole("link", { name: "1 delivery. Open deliveries" }).textContent).toContain("1 delivery");
     expect(table.getByText("Not in a Removal yet")).toBeTruthy();
     expect(table.getByRole("button", { name: /Metered electricity use emissions|explanation|info/i })).toBeTruthy();
   });
@@ -56,13 +56,96 @@ describe("records rows that no Removal holds", () => {
     renderLines([deliveries({ notHeld: ["d1", "d2"] })], { readOnly: true });
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
     expect(table.getByText("Not in any Removal")).toBeTruthy();
-    expect(table.getByRole("link", { name: "2 deliveries, not in any Removal. Open deliveries" })).toBeTruthy();
+    expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
   });
 
   it("shows the status in place of the count on the collapsed chip", () => {
     renderLines([deliveries({ notHeld: ["d1"] })], { expanded: false });
     const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" });
     expect(chip.textContent).toBe("Not in a Removal yet");
+  });
+});
+
+describe("mixed rows: own figure, then one row per status group, then trips", () => {
+  const trip = { key: "t1", creditBatchId: "b1", code: "CB-26-001", figure: zero, recordKind: "delivery" as const, recordId: "dl-7", label: "DL-0007", date: "2026-06-15" };
+  const statusRows = (table: ReturnType<typeof within>) => ({
+    notHeld: table.queryAllByText("Not in a Removal yet"),
+    awaiting: table.queryAllByText("Counted with the first Removal sent"),
+  });
+
+  it.each<[string, { count?: number; figure?: { magnitude: string; unit: string } }]>([
+    ["with a local figure", { count: 1, figure: { magnitude: "480", unit: TKM } }],
+    ["with no local figure", {}],
+  ])("gives each nonempty status group its own count %s", (_name, own) => {
+    renderLines([deliveries({ ...own, notHeld: ["d2"], awaitingFirstSend: ["d3", "d4"] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(statusRows(table).notHeld).toHaveLength(1);
+    expect(statusRows(table).awaiting).toHaveLength(1);
+    expect(table.getAllByRole("link", { name: "1 delivery. Open deliveries" })).toHaveLength(own.count ? 2 : 1);
+    expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
+    expect(table.getAllByText("0 t·km")).toHaveLength(2);
+    expect(table.queryAllByText("480 t·km")).toHaveLength(own.count ? 1 : 0);
+  });
+
+  it("keeps status rows beside trips another batch carries", () => {
+    renderLines([deliveries({ count: 1, figure: { magnitude: "480", unit: TKM }, notHeld: ["d2"], tripsCountedOn: [trip], countedOn: [trip] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(statusRows(table).notHeld).toHaveLength(1);
+    expect(table.getAllByText("Counted on")).toHaveLength(1);
+    expect(table.getAllByText("0 t·km")).toHaveLength(2);
+  });
+
+  it("treats an empty list like a missing one", () => {
+    renderLines([deliveries({ count: 1, figure: { magnitude: "480", unit: TKM }, notHeld: [], awaitingFirstSend: [] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(statusRows(table).notHeld).toHaveLength(0);
+    expect(table.getByText("480 t·km")).toBeTruthy();
+  });
+
+  it("names each trip with a linked label and its own date", () => {
+    renderLines([deliveries({ figure: null, tripsCountedOn: [trip, { ...trip, key: "t2", recordId: "dl-8", label: "DL-0008", date: "2026-06-20" }], countedOn: [trip] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByRole("link", { name: "DL-0007" }).getAttribute("href")).toBe("/deliveries?facility=fac&delivery=dl-7");
+    expect(table.getByRole("link", { name: "DL-0008" })).toBeTruthy();
+    expect(table.queryAllByText("Whole credit batch")).toHaveLength(0);
+    expect(table.getAllByText(/Jun 2026|2026/).length).toBeGreaterThan(1);
+  });
+
+  it("keeps a missing local feedstock leg beside another batch's trip, without marking the trip row missing", () => {
+    const feedstockTrip = { ...trip, key: "leg1", recordKind: "feedstock" as const, recordId: "fs-1", label: "Intake FS-1" };
+    renderLines([makeLine({
+      state: "needsReview", contract: contract("feedstock-transport"),
+      records: { source: "transportLegs", count: 0, figure: null, hasMissingReadings: true, tripsCountedOn: [feedstockTrip], countedOn: [feedstockTrip] },
+    })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("Not recorded")).toBeTruthy();
+    expect(table.getByRole("link", { name: "Intake FS-1" })).toBeTruthy();
+    expect(table.getAllByText("0 t·km")).toHaveLength(1);
+  });
+});
+
+describe("applications no Removal holds, loader-shaped", () => {
+  const margin = (records: Partial<NonNullable<EmissionLine["records"]>>) => makeLine({
+    state: "filled", contract: contract("safety-margin"),
+    records: { source: "applications", count: 0, figure: { magnitude: "0", unit: "kg" }, producedDryMass: { magnitude: "5000", unit: "kg" }, ...records },
+  });
+
+  it("zero held: one row with the caption and the not-held status", () => {
+    renderLines([margin({ notHeld: ["a1", "a2"] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("of 5,000 kg produced")).toBeTruthy();
+    expect(table.getByText("Not in a Removal yet")).toBeTruthy();
+    expect(table.getByRole("link", { name: "2 applications. Open applications" })).toBeTruthy();
+  });
+
+  it("partly held: the own row keeps the caption, a zero row names the rest", () => {
+    renderLines([margin({ count: 2, figure: { magnitude: "2000", unit: "kg" }, notHeld: ["a3"] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getAllByText("of 5,000 kg produced")).toHaveLength(1);
+    expect(table.getByText("2,000 kg")).toBeTruthy();
+    expect(table.getByText("0 kg")).toBeTruthy();
+    expect(table.getByRole("link", { name: "1 application. Open applications" })).toBeTruthy();
+    expect(table.getByRole("link", { name: "2 applications. Open applications" })).toBeTruthy();
   });
 });
 
@@ -125,14 +208,34 @@ describe("manual entries another credit batch counts", () => {
     expect(table.getByRole("link", { name: "Open credit batch CB-26-009" })).toBeTruthy();
   });
 
-  it("origin row: the destination line alone when it already names the batch", () => {
+  it("origin row: Counted on names the elected batch, the destination names the Removal alone", () => {
     renderLines([makeLine({ entries: [entry({
       countedOn: { creditBatchId: "b9", code: "CB-26-009" },
       carry: { receiver: { removalId: "rm", removalCode: "RM-26-010", creditBatchCodes: ["CB-26-009"], creditBatchIds: ["b9"], anotherCreditBatch: true }, waitingReason: null },
     })] })]);
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
-    expect(table.queryByText("Counted on")).toBeNull();
-    expect(table.getAllByRole("link", { name: "CB-26-009" })).toHaveLength(1);
+    expect(table.getAllByText("Counted on")).toHaveLength(1);
+    expect(table.getAllByRole("link", { name: "Open credit batch CB-26-009" })).toHaveLength(1);
+    expect(table.getByText(/Goes into/).textContent).toBe("Goes into RM-26-010.");
+  });
+
+  it("origin row: a two-batch receiver links only the batch that counts, whatever the code order", () => {
+    renderLines([makeLine({ entries: [entry({
+      countedOn: { creditBatchId: "b3", code: "CB-26-003" },
+      carry: { receiver: { removalId: "rm", removalCode: "RM-26-010", creditBatchCodes: ["CB-26-002", "CB-26-003"], creditBatchIds: ["b2", "b3"], anotherCreditBatch: true }, waitingReason: null },
+    })] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getAllByText("Counted on")).toHaveLength(1);
+    expect(table.getByRole("link", { name: "Open credit batch CB-26-003" })).toBeTruthy();
+    expect(table.queryByText("CB-26-002")).toBeNull();
+    expect(table.getByText(/Goes into/).textContent).toBe("Goes into RM-26-010.");
+  });
+
+  it("stopped row: links the batch the entry was recorded on", () => {
+    renderLines([makeLine({ entries: [entry({ counts: false, carriedFromBatchId: "b1", carriedFromBatchCode: "CB-26-001" })] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("Recorded on")).toBeTruthy();
+    expect(table.getByRole("link", { name: "Open credit batch CB-26-001" }).getAttribute("href")).toContain("/b1");
   });
 
   it("receiving row: Recorded on the origin batch, no self-pointing destination", () => {
