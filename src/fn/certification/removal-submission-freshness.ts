@@ -11,7 +11,7 @@ import { loadRemovalSubmissionContext } from "@/lib/certification/certify-contex
 import { retireClaimedRemovalDraftForDrift } from "./production-claim-gate";
 import { buildRemovalSubmissionBuild } from "@/lib/certification/removal-submission-build";
 import { prepareRemovalSubmission } from "@/lib/certification/removal-submission-prepare";
-import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
+import { readRemovalEntrySnapshot, removalEntrySetsMatch, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 
 // These blockers do not prove the Removal's data or settings changed. Read
 // failures can make other blockers reflect an unread template, and build
@@ -62,6 +62,15 @@ export async function assertClaimedRemovalPayloadFresh(args: {
       changed,
     });
   const freshCtx = await loadRemovalSubmissionContext(orgCtx, removalId, { refreshEnrichment: true, claimedSubmissionId: row.id, liveEntrySelection: args.liveEntrySelection });
+  // An unread entry context is a recheck failure, handled by the blocker path below.
+  const liveEntrySet = freshCtx.removalEntryContext?.contributions.entrySet;
+  if (args.liveEntrySelection && liveEntrySet && !removalEntrySetsMatch(
+    readRemovalEntrySnapshot(row).frozenEntrySet,
+    liveEntrySet,
+  )) {
+    await retireForDrift("emissions entry selection changed after reservation", true);
+    throw new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
+  }
   const { prepared, blockers } = prepareRemovalSubmission(freshCtx);
   if (blockers.length > 0 || !prepared) {
     const durabilityOnly = blockers.length > 0 && blockers.every(
@@ -106,7 +115,6 @@ export async function assertClaimedRemovalPayloadFresh(args: {
     `semantic payload drift: snapshot ${String(row.payloadHash)} != current ${freshHash}`,
     true,
   );
-  if (args.liveEntrySelection) throw new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
   throw new SafeError(
     "Removal source data changed while preparing this submission. The stale draft was retired; reload and submit again.",
   );

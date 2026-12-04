@@ -75,6 +75,7 @@ it.each([
   { interrupt: false, shrink: false, entryRace: "insert" },
   { interrupt: false, shrink: false, entryRace: "discard" },
   { interrupt: false, shrink: false, entryRace: "expire" },
+  { interrupt: true, shrink: false, entryRace: "expire" },
 ])("submits a Removal through claim and freshness: %j", async ({ interrupt, shrink, entryRace }) => {
   // Component-file windows read the latest sent version through the real ledger.
   vi.mocked(ledger.getLatestSubmissionsForEntities).mockImplementation((await vi.importActual<typeof ledger>("@/data-access/certification")).getLatestSubmissionsForEntities);
@@ -210,6 +211,9 @@ it.each([
   vi.mocked(isometric.createDatapoint).mockImplementation(vi.fn(fakeExternalIds("dp")) as never);
   vi.mocked(isometric.createGhgEntry).mockImplementation(vi.fn(fakeExternalIds(`rmv-${FILE_TAG}`)) as never);
   if (entryRace) {
+    const expireLease = (id: string) => db.update(certificationSubmissions).set({ lockedAt: new Date(0) }).where(and(
+      eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.id, id)));
+    if (interrupt) vi.mocked(reservations.rejectSubmissionAndReleaseProductionClaims).mockResolvedValueOnce(undefined);
     vi.mocked(reservations.reserveProductionEmissionsClaims).mockImplementationOnce(async (ctx, args) => {
       const current = await getEmissionEntry(ctx, added.id);
       expect(args.entryClaim?.observedMemberEntries).toContainEqual({
@@ -220,18 +224,36 @@ it.each([
         expect(args.entryClaim?.observedMemberEntries?.map(entry => entry.entryId)).toContain(competingEntryId);
         expect(args.entryClaim?.frozenEntrySet.map(entry => entry.entryId)).not.toContain(competingEntryId);
       }
+      if (interrupt) {
+        await realReservations.reserveProductionEmissionsClaims(ctx, args);
+        throw new Error("Interrupted after reservation");
+      }
       if (entryRace === "discard") {
         await expect(realRemovals.discardLocalRemovalDraft(ctx, f.facilityId, competitor!.id)).resolves.toEqual({ releasedSliceCount: 1 });
       } else if (entryRace === "expire") {
-        await db.update(certificationSubmissions).set({ lockedAt: new Date(0) }).where(and(
-          eq(certificationSubmissions.organizationId, org.organizationId), eq(certificationSubmissions.id, competingAttemptId!)));
+        await expireLease(competingAttemptId!);
       } else await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
         values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });
       return realReservations.reserveProductionEmissionsClaims(ctx, args);
     });
+    let interruptedDraftId: string | undefined;
+    if (interrupt) {
+      await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).rejects.toThrow("Interrupted after reservation");
+      const draft = await realClaims.getLatestSubmission(org, { provider: "isometric", localEntityType: "removal",
+        submissionType: "removal", localEntityId: f.removalId });
+      expect(draft).toMatchObject({ status: "draft", externalId: null });
+      expect(await getEmissionEntry(org, added.id)).toMatchObject({ sendReservedBySubmissionId: draft!.id });
+      await expireLease(competingAttemptId!);
+      interruptedDraftId = draft!.id;
+      await expireLease(interruptedDraftId);
+    }
     await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).rejects.toMatchObject({
       code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true,
     });
+    if (interrupt) {
+      expect(reservations.reserveProductionEmissionsClaims).toHaveBeenCalledTimes(2);
+      expect(reservations.reserveProductionEmissionsClaims).toHaveBeenLastCalledWith(org, expect.objectContaining({ submissionId: interruptedDraftId }));
+    }
     expect(isometric.createGhgEntry).not.toHaveBeenCalled();
     expect(isometric.createDatapoint).not.toHaveBeenCalled();
     expect(isometricClientFake.post).not.toHaveBeenCalled();

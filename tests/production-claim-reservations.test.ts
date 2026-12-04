@@ -282,7 +282,8 @@ describe("production-emissions claim reservations", () => {
       ? fixture.removalAId
       : fixture.removalBId;
     expect(await readReservation(fixture.batchId)).toBe(winner.id);
-    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBe(false);
+    // A mutation-free owner resumes with a live entry recheck.
+    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBe(true);
 
     await rejectSubmissionAndReleaseProductionClaims(ctx, {
       submissionId: winner.id,

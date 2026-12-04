@@ -29,8 +29,7 @@ import { assertRegisteredProductionBatchesMatch } from "@/fn/certification/produ
 import { submitRemoval } from "@/fn/certification/submit-removal";
 import * as isometric from "@/lib/isometric";
 import { deriveRemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
-import { DomainError } from "@/lib/domain-errors";
-import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
+import { SafeError } from "@/lib/errors";
 import { buildMassAccounting } from "@/lib/certification/mass-accounting";
 import { INTERRUPTED_REMOVAL_CHANGED_MESSAGE } from "@/lib/certification/interrupted-removal-copy";
 
@@ -658,8 +657,8 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
       orgCtx: makeTestOrgContext(USER_ID),
       removalId: REMOVAL_ID,
     });
-    await expect(attempt).rejects.toBeInstanceOf(DomainError);
-    await expect(attempt).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
+    await expect(attempt).rejects.toThrow(SafeError);
+    await expect(attempt).rejects.toThrow(SOURCE_DRIFT_MESSAGE);
 
     expect(certifyContext.loadRemovalSubmissionContext).toHaveBeenCalledTimes(3);
     expect(storedRows).toHaveLength(1);

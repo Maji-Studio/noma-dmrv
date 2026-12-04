@@ -219,10 +219,9 @@ export async function reserveProductionEmissionsClaims(
     const ownsProductionReservation = batches.some(batch => (entryClaim ? memberIds : productionIds).includes(batch.id) &&
       batch.productionEmissionsClaimReservedBySubmissionId === current.id);
     const ownsReservation = ownsFrozenEntryReservation(current.id, ownsProductionReservation, frozen, entries);
-    const useLiveEntrySelection = !resumeFrozen && !ownsReservation;
-    if (entryClaim?.observedMemberEntries && useLiveEntrySelection) {
-      // A batch that joined after the read surfaces here through its entries, and
-      // through the live rebuild that follows this fresh reservation.
+    // Taking ownership bumps row versions. A retry still checks live eligibility
+    // after commit, but cannot compare against the pre-reservation fingerprint.
+    if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
       const liveRows = await tx.select({
         id: emissionEntries.id,
         contentRevision: emissionEntries.contentRevision,
@@ -291,7 +290,7 @@ export async function reserveProductionEmissionsClaims(
     for (const entry of reservedEntries) await recordActivityChange(ctx, tx, {
       entityType: "emission_entry", entityId: entry.id, creditBatchId: entry.creditBatchId, action: "updated", source: "form",
     }, entries.find((before) => before.id === entry.id)!, entry, { skipEmpty: true });
-    if (!productionIds.length) return useLiveEntrySelection;
+    if (!productionIds.length) return !resumeFrozen;
     const reserved = await tx
       .update(creditBatches)
       .set({ version: nextVersion(creditBatches.version),
@@ -314,7 +313,7 @@ export async function reserveProductionEmissionsClaims(
       entityType: toActivityEntityType("credit_batch"), entityId: batch.id, creditBatchId: batch.id,
       action: "updated", source: "form",
     }, batches.find(row => row.id === batch.id)!, batch, { skipEmpty: true });
-    return useLiveEntrySelection;
+    return !resumeFrozen;
   });
 }
 

@@ -36,6 +36,16 @@ export function collectObservedMemberEntries(batchFacts: BatchEmissionContext): 
   );
 }
 
+export function removalEntrySetsMatch(
+  frozen: readonly Pick<ObservedEntryRevision, "entryId" | "contentRevision">[],
+  live: readonly Pick<ObservedEntryRevision, "entryId" | "contentRevision">[],
+): boolean {
+  if (frozen.length !== live.length) return false;
+  const revisions = new Map(frozen.map(entry => [entry.entryId, entry.contentRevision]));
+  return revisions.size === frozen.length && live.every(entry =>
+    revisions.get(entry.entryId) === entry.contentRevision && revisions.delete(entry.entryId));
+}
+
 export function memberEntryFingerprintsMatch(
   observed: readonly ObservedEntryRevision[],
   live: readonly ObservedEntryRevision[],

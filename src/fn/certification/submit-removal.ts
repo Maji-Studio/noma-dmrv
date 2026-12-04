@@ -565,7 +565,7 @@ async function submitRemovalCore(
           row: claimed.row,
           preserveForReconciliation: attempt.externalMutation !== "none",
         };
-        // Capture member rows for the lock-time check, then recheck live eligibility after a fresh reservation. Frozen resumes keep their saved entry set.
+        // Capture member rows for the lock-time check, then recheck live eligibility on every mutation-free attempt.
         const observedMemberEntries = await assertClaimedRemovalPayloadFresh(freshnessCheck);
         const liveEntrySelection = await reserveProductionEmissionsClaims(orgCtx, {
           removalId,

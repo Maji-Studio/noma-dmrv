@@ -93,10 +93,22 @@ describe("assertClaimedRemovalPayloadFresh", () => {
         creditBatchCode: "CB-1", kind: "failed", unresolvedReason: null,
       }], countedTransportFeedstockIds: ["stock"] },
     } } as never);
-    const check = assertFresh(liveEntrySelection);
-    if (liveEntrySelection) await expect(check).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
-    else await expect(check).rejects.toThrow(/Removal source data changed/);
+    await expect(assertFresh(liveEntrySelection)).rejects.toThrow(/Removal source data changed/);
     expect(retiredAsChanged()).toBe(true);
+  });
+
+  it("reports a newly eligible entry even when preparation would block on template line review", async () => {
+    vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({
+      removalEntryContext: { contributions: { entrySet: [{ entryId: "new", contentRevision: 1 }] } },
+    } as never);
+    vi.mocked(prepareRemovalSubmission).mockReturnValue({
+      prepared: null, blockers: [{ code: "templateLinesNeedReview", message: "Review template lines" }],
+    });
+
+    await expect(assertFresh(true)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
+    expect(retiredAsChanged()).toBe(true);
+    expect(prepareRemovalSubmission).not.toHaveBeenCalled();
+    expect(buildRemovalSubmissionBuild).not.toHaveBeenCalled();
   });
 
   it("retires the draft when the template stopped being a REMOVAL template", async () => {
