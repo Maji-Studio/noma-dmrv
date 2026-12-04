@@ -68,7 +68,6 @@ const styles = {
   },
   claimVal: { fontFamily: MONO, fontWeight: 500, fontSize: 22, marginTop: 4, letterSpacing: -0.4 },
   claimUnit: { fontFamily: MONO, fontSize: 8, color: C.ink40, marginTop: 2 },
-  claimCheck: { fontFamily: MONO, fontSize: 7.5, color: C.green, marginTop: 5 },
   // Component ledgers: one value, its unit set beside it on the baseline.
   claimValRow: { flexDirection: "row", alignItems: "flex-end" },
   claimValUnit: { fontFamily: MONO, fontSize: 8, color: C.ink55, marginLeft: 8, marginBottom: 4 },
@@ -148,15 +147,13 @@ function claimCell(cat: LedgerCategory): ReactElement {
     ),
     t(styles.claimVal, nf2(cat.subtotalTkm)),
     t(styles.claimUnit, `tonne·km · ${formatCount(cat.legs.length, "leg")}`),
-    t(styles.claimCheck, "•  matches the prepared value"),
   );
 }
 
 /**
  * A component ledger carries one category and one value: the value, its unit
  * and leg count, and the trips + manual entries split when there is one. The
- * category chip, the formula and the "matches" line would only repeat the
- * section head and the subtotal right below.
+ * category chip and the formula would only repeat the section head below.
  */
 function componentClaimBand(model: LedgerModel, cat: LedgerCategory): ReactElement {
   const manual = model.manualEntries;
@@ -185,12 +182,6 @@ function claimBand(model: LedgerModel): ReactElement {
     t([styles.claimCat, { color: "rgba(255,255,255,0.75)" }], "Total mass·distance"),
     t([styles.claimVal, { color: C.paper }], nf2(model.totalTkm)),
     t([styles.claimUnit, { color: "rgba(255,255,255,0.55)" }], "tonne·kilometres"),
-    t(
-      [styles.claimCheck, { color: C.greenLite }],
-      `•  ${formatCount(model.totalLegs, "leg")} ${
-        model.totalLegs === 1 ? "matches" : "match"
-      } the prepared values`,
-    ),
   );
   const cells = [...model.categories.map(claimCell), totalCell];
   const equation = "value = sum of distance × mass for each category";
@@ -265,20 +256,12 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
     t([styles.thText, { width: COL.tkm, textAlign: "right", paddingLeft: GAP }], "t·km"),
   );
   const rows = cat.legs.map((leg, i) => legRow(leg, i === cat.legs.length - 1));
-  const footRow = (
-    label: string,
-    value: string,
-    unit: string | null,
-    override?: Record<string, unknown>,
-  ) =>
+  // Foot values sit in the t·km column, right-aligned with the leg values;
+  // the column head carries the unit.
+  const footRow = (label: string, value: string, override?: Record<string, unknown>) =>
     v([styles.tfoot, override], {},
       t([styles.subLabel, { flex: 1 }], label),
-      // The unit sits beside the value, as in the leg rows, so each foot row
-      // is one line.
-      h(Text, { style: [styles.subVal, { width: COL.tkm + 40 }] },
-        value,
-        unit ? h(Text, { style: styles.qtyUnit }, ` ${unit}`) : null,
-      ),
+      t([styles.subVal, { width: COL.tkm, paddingLeft: GAP }], value),
     );
   // Intermediate operand rows sit on the lighter wash; the submitted subtotal
   // keeps the default emphasized footer treatment.
@@ -291,25 +274,22 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
           footRow(
             `Displayed row sum: ${cat.key} · ${formatCount(cat.legs.length, "leg")}`,
             cat.displayedRowSumMagnitude ?? nf2(cat.displayedRowSumTkm),
-            "t·km",
             operandRow,
           ),
           footRow(
             "Rounding adjustment: displayed rows to recorded sum",
             cat.roundingAdjustmentMagnitude ?? nf2(cat.roundingAdjustmentTkm),
-            "t·km",
             { ...operandRow, ...stackedRow },
           ),
         ];
   const manual = model.component ? model.manualEntries : undefined;
   if (manual) operandRows.push(footRow(
-    `Manual entries · ${manual.count}`, manual.magnitude, "t·km",
+    `Manual entries · ${manual.count}`, manual.magnitude,
     operandRows.length ? { ...operandRow, ...stackedRow } : operandRow,
   ));
   const subtotal = footRow(
     `Subtotal: ${cat.key} · ${operandRows.length ? "submission value" : formatCount(cat.legs.length, "leg")}`,
     model.submittedMagnitude ?? nf2(cat.subtotalTkm),
-    "t·km",
     operandRows.length ? stackedRow : undefined,
   );
   const foot = operandRows.length ? v({}, {}, ...operandRows, subtotal) : subtotal;
@@ -338,7 +318,7 @@ const BASIS_LEGEND: ReadonlyArray<readonly [LedgerDistanceBasis, string]> = [
 
 function apparatus(model: LedgerModel): ReactElement {
   const componentMethod =
-    "The sheet lists only the legs this registry component counts; their sum" +
+    "The sheet lists only the legs this registry component counts; the sum of their t·km" +
     (model.manualEntries ? " plus the manual entries" : "") +
     " is the value prepared for it. " +
     METHOD_NOTE_COMPONENT;

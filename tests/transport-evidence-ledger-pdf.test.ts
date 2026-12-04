@@ -82,10 +82,10 @@ describe("renderEvidenceLedgerPdf", () => {
     expect(compactText).toContain("Routedestimatebetweenrecordedlocations.");
     for (const unused of ["MAP·DERIVED", "MAP·MANUAL", "DOCUMENT"]) expect(compactText).not.toContain(unused);
     expect(compactText).toContain("tonne·kilometre=distance(km)×load(t).");
-    expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}t·km`));
+    expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}METHODNOTE`));
     if (manualContribution) {
       expect(compactText).toContain("Trips12.658t·km+2manualentries0.4068t·km");
-      expect(compactText).toContain("MANUALENTRIES·20.4068t·km");
+      expect(compactText).toContain("MANUALENTRIES·20.4068SUBTOTAL");
     }
   });
 
