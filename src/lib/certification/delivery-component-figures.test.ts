@@ -129,7 +129,7 @@ function componentQuantity(componentId: string, lineContract: LineContract, figu
     rtcInput: { datapoint_id: null, display_name: "Distance", type: "monitored", input_key: "mass_distance", quantity_kind: "mass_distance" },
     blueprintInput: { description: "", data_shape: "SCALAR", input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km" },
     agg: {
-      sourceProductionRunIds: [], biocharTransportMassDistanceTonneKm: 999, deliveryComponentFigures: figures,
+      heldSliceDryMassKg: 0, sourceProductionRunIds: [], biocharTransportMassDistanceTonneKm: 999, deliveryComponentFigures: figures,
       weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
       totalBiocharDryMassKg: 0, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0, totalGensetDieselLitres: 0,
       totalDieselLitres: 0, totalElectricityKwh: 0, feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,

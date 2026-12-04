@@ -5,8 +5,9 @@ import type { EmissionAllocationInput } from "@/types/emission-allocation";
 export const creditBatchKeys = {
   emissionAllocationPrefix: () => ["creditBatches", "emissionAllocation"] as const,
   emissionAllocation: (input: EmissionAllocationInput | null) => [...creditBatchKeys.emissionAllocationPrefix(), input] as const,
+  emissionLinesForFacility: (facilityId: string) => ["creditBatches", "emissionLines", facilityId] as const,
   emissionsOverview: (facilityId: string) => ["creditBatches", "emissionsOverview", facilityId] as const,
-  emissionLines: (facilityId: string, creditBatchId: string) => ["creditBatches", "emissionLines", facilityId, creditBatchId] as const,
+  emissionLines: (facilityId: string, creditBatchId: string) => [...creditBatchKeys.emissionLinesForFacility(facilityId), creditBatchId] as const,
   all: ["creditBatches"] as const,
   recordPrefix: () => [...creditBatchKeys.all, "record"] as const,
   record: (kind: RecordCreditBatchesInput["kind"], id?: string | null) =>

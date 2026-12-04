@@ -137,6 +137,15 @@ describe("EmissionLineList", () => {
     const table = within(screen.getByRole("region", { name: /details/ })).getByRole("table", { name: "Sources of Metered electricity use emissions" });
     expect(within(table).getByText("File missing")).toBeTruthy();
   });
+  it("does not warn File missing on a carried-in entry, in the chip or on the row", () => {
+    const entries = [makeEntry({ hasEvidence: false, documentCount: 0, carriedFromBatchId: "cb-0", carriedFromBatchCode: "CB-26-000" })];
+    renderList([makeLine({ state: "filled", entries })]);
+    expect(screen.getByRole("button", { name: "1 manual entry. Show manual entries" })).toBeTruthy();
+    cleanup();
+    renderList([makeLine({ state: "filled", entries })], ["line-1"]);
+    const table = within(screen.getByRole("region", { name: /details/ })).getByRole("table", { name: "Sources of Metered electricity use emissions" });
+    expect(within(table).queryByText("File missing")).toBeNull();
+  });
   it("leaves out a Total that does not add up, never Not recorded", () => {
     const entry = makeEntry({ values: [{ id: "v1", organizationId: "org", entryId: "entry-1", inputKey: "energy", magnitude: "3.2", unit: "MWh", massDistanceDetail: null }], total: null });
     renderList([makeLine({ state: "needsReview", entries: [entry] })]);

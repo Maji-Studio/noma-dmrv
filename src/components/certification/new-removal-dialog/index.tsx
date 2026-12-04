@@ -87,7 +87,7 @@ export function NewRemovalDialog({
 }: NewRemovalDialogProps) {
   // Own the mutation above WizardBody so a live-lock query refresh cannot
   // unmount the observer that controls dialog dismissal.
-  const submitMutation = useSubmitRemoval();
+  const submitMutation = useSubmitRemoval(facilityId);
   // Review & submit is its own narrower dialog (D1a): the wizard body reports when it is on it.
   const [reviewing, setReviewing] = useState(false);
   // The details view ("See what this Removal sends") holds the component table, so it keeps the wide dialog.

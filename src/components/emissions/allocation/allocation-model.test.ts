@@ -36,10 +36,9 @@ describe("buildFocus", () => {
     const focus = buildFocus(allocation, { removalId: REMOVAL_1 })!;
     expect(focus.owner.members).toEqual([REMOVAL_1]);
     expect(focus.owner.sub).toBe("CB-26-001, CB-26-002");
-    // The batch shares are 60/40, but this Removal owns only half the applied load.
-    expect(fractionFor(byId("dl-1"), focus.owner)).toBe(0.5);
-    expect(basisFor(byId("dl-1"), focus.owner)).toEqual([{ kind: "slice", label: "RM-26-001", kg: 2500 }]);
-    expect(sharesOf(byId("dl-1"), allOwners(focus)).map((share) => share.percent)).toEqual([50, 50]);
+    expect(fractionFor(byId("dl-1"), focus.owner)).toBe(1);
+    expect(basisFor(byId("dl-1"), focus.owner)).toEqual([{ kind: "wouldClaim", label: "RM-26-001", kg: 5000, recordId: "dl-1" }]);
+    expect(sharesOf(byId("dl-1"), allOwners(focus)).map((share) => share.percent)).toEqual([100]);
   });
 
   it("reads explicit NOT_YET Removal parts, including batches without a Removal", () => {
@@ -88,7 +87,7 @@ describe("amounts", () => {
   it("totals an owner's share and stays null when nothing was recorded", () => {
     const focus = buildFocus(allocation, { creditBatchId: BATCH_A })!;
     const deliveries = [byId("dl-1")];
-    expect(totalAmounts(deliveries, focus.owner)[0].value).toBeCloseTo(216);
+    expect(totalAmounts(deliveries, focus.owner)[0].value).toBe(360);
     expect(totalAmounts([byId("me-1")], focus.owner)).toEqual([{ unit: "kWh", value: null }]);
   });
 });

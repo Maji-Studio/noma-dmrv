@@ -5,7 +5,6 @@ import {
   type ProductionRunForCertification,
 } from "@/lib/isometric";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
-import type { RemovalRunSummary } from "@/lib/certification/mass-accounting";
 import { buildRemovalLedgerPreview, LEGS_CANNOT_BE_SUMMED, NO_LEGS_RECORDED } from "./removal-ledger-preview";
 
 vi.mock("@/lib/isometric", () => ({
@@ -19,6 +18,7 @@ vi.mock("@/lib/log", () => ({
 }));
 
 const AGGREGATE = {
+  heldSliceDryMassKg: 2_500,
   totalBiocharDryMassKg: 2_500,
   totalFeedstockDryMassKg: 5_000,
   totalDieselLitres: 12,
@@ -42,11 +42,6 @@ function run(id: string): ProductionRunForCertification {
   return { id, code: id.toUpperCase() } as ProductionRunForCertification;
 }
 
-const RUN_SUMMARY = {
-  runCount: 1,
-  appliedDryKg: 1_000,
-  totalBiocharOutputKg: 2_000,
-} satisfies RemovalRunSummary;
 
 describe("buildRemovalLedgerPreview", () => {
   beforeEach(() => {
@@ -86,13 +81,12 @@ describe("buildRemovalLedgerPreview", () => {
       ],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
       attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY,
       requiredTransportCategories: ["feedstock", "biochar", "sample"],
     });
 
     expect(aggregateProductionRuns).toHaveBeenCalledWith(
       expect.anything(),
-      expect.any(Map),
+      new Map(),
       { productionRunIds: new Set(["run-1"]) },
     );
     expect(preview.claims[1].claimingRemovalCode).toBe("RM-26-001");
@@ -135,7 +129,6 @@ describe("buildRemovalLedgerPreview", () => {
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
       attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY,
       requiredTransportCategories: ["biochar"],
     });
 
@@ -165,7 +158,6 @@ describe("buildRemovalLedgerPreview", () => {
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [{} as never], sample: [] },
       attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY,
       requiredTransportCategories: ["feedstock", "biochar"],
     });
 
@@ -183,7 +175,7 @@ describe("buildRemovalLedgerPreview", () => {
     const source = { scope: "operating", origin: "reviewed", entryPolicy: "additive", automaticSource: "delivery-transport" } as const;
     const preview = buildRemovalLedgerPreview({
       removalId: "current", memberBatchClaims: [], runs: [run("run")], lineages: [], attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY, requiredTransportCategories: ["biochar"],
+      requiredTransportCategories: ["biochar"],
       lineSources: { trucks: { ...source, vehicleTypes: ["truck"] }, trikes: { ...source, vehicleTypes: ["trike"] } },
       transportLegs: { feedstock: [], sample: [], biocharEarlierComponentIds: ["trucks"],
         biochar: [{ id: "trip", vehicleType: "trike", loadMassKg: 10, distanceKm: 0 } as never] },
@@ -214,7 +206,6 @@ describe("buildRemovalLedgerPreview", () => {
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true },
       attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY,
       requiredTransportCategories: ["feedstock", "biochar"],
     });
 
@@ -243,7 +234,6 @@ describe("buildRemovalLedgerPreview", () => {
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
       attributionByRunId: new Map(),
-      runSummary: RUN_SUMMARY,
       requiredTransportCategories: ["biochar"],
     });
 

@@ -96,15 +96,15 @@ describe("lateEntryView", () => {
 describe("lateEntryRows", () => {
   it("includes an entry returning to its own Removal revision", () => {
     const rows = lateEntryRows([{ displayName: "Diesel use", entries: [{ id: "revision", componentId: "d",
-      occurredOn: "2026-09-14", kind: "value", hasEvidence: true, total: { magnitude: "120", unit: "L" },
+      occurredOn: "2026-09-14", kind: "value", hasEvidence: true, recordedTotal: { magnitude: "120", unit: "L" }, total: { magnitude: "120", unit: "L" },
       counts: true, revisionOf: AFTER, recordedAfter: AFTER }] }], "f1");
     expect(rows.map(row => [row.id, row.view.destination.kind])).toEqual([["revision", "revision"]]);
   });
   it("lists only late entries, oldest day first", () => {
     const rows = lateEntryRows([
       { displayName: "Diesel use", entries: [
-        { id: "a", componentId: "d", kind: "value", hasEvidence: true, total: null, counts: true },
-        { id: "b", occurredOn: "2026-09-14", recordedAfter: AFTER, carry: { receiver: null, waitingReason: "noDraft" }, componentId: "d", kind: "value", hasEvidence: true, total: { magnitude: "120", unit: "L" }, counts: true },
+        { id: "a", componentId: "d", kind: "value", hasEvidence: true, recordedTotal: null, total: null, counts: true },
+        { id: "b", occurredOn: "2026-09-14", recordedAfter: AFTER, carry: { receiver: null, waitingReason: "noDraft" }, componentId: "d", kind: "value", hasEvidence: true, recordedTotal: { magnitude: "120", unit: "L" }, total: { magnitude: "120", unit: "L" }, counts: true },
       ] },
     ], "f1");
     expect(rows.map((row) => row.id)).toEqual(["b"]);

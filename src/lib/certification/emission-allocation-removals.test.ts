@@ -62,7 +62,11 @@ describe("Removal allocation follows submission ownership", () => {
     for (const record of shares(input)) {
       expect(record.removalParts).toEqual([{ key: NOT_YET, fraction: 1,
         basis: [{ kind: "notYet", label: record.code, kg: record.group === "deliveryTransport" ? LOAD_KG : null }] }]);
-      expect(record.parts[0]).toMatchObject({ key: BATCH, fraction: 1 });
+      if (record.group === "deliveryTransport") {
+        expect(record.parts).toMatchObject([{ key: BATCH, fraction: 0 }, { key: NOT_YET, fraction: 1 }]);
+      } else {
+        expect(record.parts[0]).toMatchObject({ key: BATCH, fraction: 1 });
+      }
     }
   });
 

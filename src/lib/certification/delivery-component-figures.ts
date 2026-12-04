@@ -44,7 +44,7 @@ export function deliveryComponentLegs(sources: LineSources, legs: DeliveryLeg[])
   return groups;
 }
 
-/** Submission aggregates whole trips. Batch figures use their exact allocated load. */
+/** Sum the whole delivery trips assigned to each Removal component. */
 export function deliveryComponentFigures(sources: LineSources, legs: DeliveryLeg[]): DeliveryComponentFigures {
   return Object.fromEntries([...deliveryComponentLegs(sources, legs)].map(([key, selected]) => [key, {
     count: selected.length,
