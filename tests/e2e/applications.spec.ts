@@ -139,6 +139,7 @@ test.describe("Application + Credit Batch UI CRUD", () => {
     // The order picker is a FormEntitySelect (custom dropdown) — pick the first option
     await selectFirstEntity(page, "Order");
     await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+    await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
     await page.fill('input[name="deliveredWetMassKg"]', "10000");
     await fillStockMoisture(page, "delivery", "10");
 

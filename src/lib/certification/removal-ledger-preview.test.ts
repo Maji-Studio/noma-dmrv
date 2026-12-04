@@ -171,6 +171,21 @@ describe("buildRemovalLedgerPreview", () => {
     expect(byId.get("diesel")?.missingReason).toBeNull();
   });
 
+  it("keeps an earlier truck claim and a missing trike distance on their own components", () => {
+    const source = { scope: "operating", origin: "reviewed", entryPolicy: "additive", automaticSource: "delivery-transport" } as const;
+    const preview = buildRemovalLedgerPreview({
+      removalId: "current", memberBatchClaims: [], runs: [run("run")], lineages: [], attributionByRunId: new Map(),
+      requiredTransportCategories: ["biochar"],
+      lineSources: { trucks: { ...source, vehicleTypes: ["truck"] }, trikes: { ...source, vehicleTypes: ["trike"] } },
+      transportLegs: { feedstock: [], sample: [], biocharEarlierComponentIds: ["trucks"],
+        biochar: [{ id: "trip", vehicleType: "trike", loadMassKg: 10, distanceKm: 0 } as never] },
+    });
+    expect(preview.inputs.find(input => input.id === "trucks")).toMatchObject({ magnitude: 0, sentEarlier: true, missingReason: null });
+    const trike = preview.inputs.find(input => input.id === "trikes");
+    expect(trike).toMatchObject({ magnitude: null, missingReason: LEGS_CANNOT_BE_SUMMED });
+    expect(trike?.sentEarlier).toBeUndefined();
+  });
+
   it("marks a transport input an earlier Removal already sent", () => {
     vi.mocked(enrichWithTransportLegs).mockReturnValue({
       ...AGGREGATE,

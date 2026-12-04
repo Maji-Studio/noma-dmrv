@@ -1,3 +1,5 @@
+import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
+import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import {
@@ -82,6 +84,8 @@ function input(
 export function buildRemovalLedgerPreview(args: {
   removalId: string | null;
   memberBatchClaims: MemberBatchClaim[];
+  lineSources?: LineSources;
+  removalTemplate?: { groups: { components: { id: string; display_name: string }[] }[] } | null;
   runs: ProductionRunForCertification[];
   lineages: ChainOfCustodyData[];
   transportLegs: TransportLegsByCategory;
@@ -163,7 +167,17 @@ export function buildRemovalLedgerPreview(args: {
         );
       }
       if (args.requiredTransportCategories.includes("biochar")) {
-        inputs.push(
+        const sources = args.lineSources ?? {};
+        const figures = deliveryComponentFigures(sources, args.transportLegs.biochar);
+        const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
+        for (const [id, contract] of Object.entries(sources)) {
+          const figure = deliveryFigureFor(figures, id, contract);
+          const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
+          if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
+            "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
+            figure.count === 0 && args.transportLegs.biocharEarlierComponentIds?.includes(id)));
+        }
+        if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(
           input(
             "biochar-transport",
             "Biochar delivery",

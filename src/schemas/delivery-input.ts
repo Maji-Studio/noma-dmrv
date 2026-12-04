@@ -11,7 +11,7 @@ export const DELIVERY_CODE_PATTERN = /^[A-Z0-9-]+$/;
 export const DELIVERY_DISTANCE_NOTE_MAX_LENGTH = DISTANCE_NOTE_MAX_LENGTH;
 const metadata = {
   driverId: uuidSchema().nullable().optional().describe("Driver UUID; null clears the driver on update."),
-  vehicleId: uuidSchema().nullable().optional().describe("Vehicle UUID; null clears the vehicle on update."),
+  vehicleId: uuidSchema().describe("Vehicle UUID. Required on create."),
   distanceKmOverride: z.number().finite().positive(DELIVERY_DISTANCE_MESSAGE).nullable().optional()
     .describe("One-way km; the server counts the round trip. Omit to use the location distance."),
   distanceSource: optionalDistanceSource.describe("Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."),
@@ -41,6 +41,7 @@ export type RecordDeliveryInput = z.output<typeof recordDeliveryInput>;
 export const updateDeliveryApiInput = z.strictObject({
   code: z.string().min(1).max(DELIVERY_CODE_MAX_LENGTH).regex(DELIVERY_CODE_PATTERN).optional().describe("Unique delivery code within the organization."),
   ...metadata,
+  vehicleId: metadata.vehicleId.optional().describe("Vehicle UUID. Omit to keep the saved vehicle."),
   expectedVersion: expectedVersionSchema,
 });
 export type UpdateDeliveryApiInput = z.output<typeof updateDeliveryApiInput>;

@@ -195,7 +195,7 @@ describe("formulation archive and restore", { timeout: TIMEOUT_MS }, () => {
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(archiveFormulation, f.ctx, { formulationId: f.recipe.id, expectedVersion: 1 });
     const delivery = (await runOperation(recordDelivery, f.ctx, {
-      orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
+      vehicleId: f.vehicle.id, orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
     })).data.delivery;
     expect(delivery).toMatchObject({ orderId: order.id, deliveredWetMassKg: 20 });
     const application = (await runOperation(recordApplication, f.ctx, {

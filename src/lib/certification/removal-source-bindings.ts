@@ -1,3 +1,4 @@
+import { acceptsDeliveryVehicle, disjointDeliveryOwners } from "./delivery-vehicle-types";
 import type { LineFileEvidence } from "./emission-line-file-evidence";
 import { automaticSourceAvailable, catalogSourceForRole } from "@/lib/isometric/template-observations/catalog-sources";
 import { carriedEntrySourceDescription, type CarriedEntryNote } from "./emission-entry-carry-copy";
@@ -455,8 +456,11 @@ export function buildRemovalSourceBindingPlan(args: {
   applicationIdsByCreditBatchId: Map<string, string[]>;
   sampleIdsByCreditBatchId?: Map<string, string[]>;
   /** Delivery transport evidence uses this map to resolve its batch scope. */
+  countedDeliveryComponents?: ReadonlyMap<string, string>;
+  deliveryVehicleTypes?: ReadonlyMap<string, string | null>;
   deliveryIdsByCreditBatchId?: Map<string, string[]>;
 }): RemovalSourceBindingPlanEntry[] {
+  const countedOwners = new Set(args.countedDeliveryComponents?.values());
   return args.candidates
     .flatMap(({ documentId, sourceId, binding }) => {
       const targets = [
@@ -508,6 +512,13 @@ export function buildRemovalSourceBindingPlan(args: {
             inputKey: target.inputKey, entryId: binding.lineage.entityId, documentId,
           });
         }
+        const source = targetAutomaticSource(target);
+        // Only trips counted in this Removal contribute delivery bills.
+        if (source === "delivery-transport" && binding.lineage.entityType === "delivery" &&
+            args.deliveryVehicleTypes && !args.deliveryVehicleTypes.has(binding.lineage.entityId)) return [];
+        const includesFrozenOwners = source === "delivery-transport" && countedOwners.size > 0;
+        const frozenTarget = source === "delivery-transport" && binding.lineage.entityType === "delivery"
+          ? args.countedDeliveryComponents?.get(binding.lineage.entityId) : undefined;
         let matchingComponents = args.template.groups
           .filter((group) => group.key === target.groupKey)
           .flatMap((group) => group.components)
@@ -522,23 +533,32 @@ export function buildRemovalSourceBindingPlan(args: {
                 (input) => input.input_key === target.inputKey,
               ),
           );
-        const source = targetAutomaticSource(target);
         if (matchingComponents.length > 1 && source) {
           matchingComponents = matchingComponents.filter((component) => {
             const contract = args.lineSources?.[component.id];
-            return contract && effectiveContract(contract).automaticSource === source;
+            return (includesFrozenOwners && countedOwners.has(component.id)) || (contract && effectiveContract(contract).automaticSource === source);
           });
         }
+        const splitDelivery = source === "delivery-transport" && matchingComponents.length > 0 &&
+          matchingComponents.every(component => args.lineSources?.[component.id]?.vehicleTypes) &&
+          disjointDeliveryOwners(matchingComponents.map(component => args.lineSources![component.id]));
+        if (frozenTarget) {
+          matchingComponents = matchingComponents.filter(component => component.id === frozenTarget);
+        } else if ((splitDelivery || includesFrozenOwners) && binding.lineage.entityType === "delivery") {
+          const vehicleType = args.deliveryVehicleTypes?.get(binding.lineage.entityId) ?? null;
+          matchingComponents = matchingComponents.filter(component =>
+            args.lineSources?.[component.id]?.automaticSource === "delivery-transport" && acceptsDeliveryVehicle(args.lineSources[component.id].vehicleTypes, vehicleType));
+        }
+        const sharedDeliveryLedger = (splitDelivery || includesFrozenOwners) && binding.nomaRole === "transport_evidence_ledger";
         if (matchingComponents.length === 0 && target.optionalInTemplate) {
           return [];
         }
-        if (matchingComponents.length !== 1) {
+        if (!sharedDeliveryLedger && matchingComponents.length !== 1) {
           throw new SafeError(
             `Noma evidence role "${binding.nomaRole}" resolved ${matchingComponents.length} template targets for ` +
               `"${target.groupKey}/${target.inputKey}"; expected exactly one.`,
           );
         }
-        const component = matchingComponents[0];
         const creditBatchIds =
           target.kind === "sequestration"
             ? binding.lineage.entityType === "credit_batch"
@@ -569,8 +589,7 @@ export function buildRemovalSourceBindingPlan(args: {
             `Source "${sourceId}" does not resolve to a Removal credit batch; its durability target is ambiguous.`,
           );
         }
-        return [
-          {
+        return matchingComponents.map(component => ({
             documentId,
             sourceId,
             nomaRole: binding.nomaRole,
@@ -584,8 +603,7 @@ export function buildRemovalSourceBindingPlan(args: {
               creditBatchIds,
             },
             mappingRevision: binding.mappingRevision,
-          },
-        ];
+        }));
       });
     })
     .sort((left, right) =>

@@ -152,6 +152,7 @@ it("Members can read and save every exposed entity family and authorize each doc
     });
     const [supplier] = await db.insert(suppliers).values({ organizationId: app.organizationId, code: `E2E-SUP-${chain.tag}`, name: "E2E OAuth parity supplier" }).returning();
     supplierId = supplier.id;
+    const vehicleFor = (family: string) => family === "deliveries" ? { vehicleId: chain.vehicle.id } : {};
     const ids: Record<typeof families[number][0], string> = {
       feedstocks: chain.owners.feedstock.id, "production-runs": chain.runs[0].id,
       "biochar-products": product.id, formulations: chain.recipe.id, suppliers: supplier.id,
@@ -165,11 +166,11 @@ it("Members can read and save every exposed entity family and authorize each doc
       const first = await read(app, { id });
       const field = family === "feedstocks" ? "notes" : "code";
       const appCode = `E2E-APP-${randomUUID().slice(0, 8).toUpperCase()}`;
-      await updates[operationId](app, { [idField]: id, expectedVersion: first.version, [field]: appCode });
+      await updates[operationId](app, { [idField]: id, expectedVersion: first.version, ...vehicleFor(family), [field]: appCode });
       expect(await read(api, { id })).toMatchObject({ [field]: appCode });
       const next = await read(app, { id });
       const oauthCode = `E2E-OAUTH-${randomUUID().slice(0, 8).toUpperCase()}`;
-      const restResponse = await restOperation(operationId, { [idField]: id, expectedVersion: next.version, [field]: oauthCode }, token);
+      const restResponse = await restOperation(operationId, { [idField]: id, expectedVersion: next.version, ...vehicleFor(family), [field]: oauthCode }, token);
       expect(restResponse.status).toBe(200);
       expect(await read(app, { id })).toMatchObject({ [field]: oauthCode });
       const mcpToken = await f.accessToken({ organizationId: chain.ctx.organizationId, memberId,
@@ -177,7 +178,7 @@ it("Members can read and save every exposed entity family and authorize each doc
       const current = await read(app, { id });
       const mcpCode = `E2E-MCP-${randomUUID().slice(0, 8).toUpperCase()}`;
       const called = await oauthRpc(mcpToken, "tools/call", { name: operationId,
-        arguments: { [idField]: id, expectedVersion: current.version, [field]: mcpCode, requestKey: randomUUID() } });
+        arguments: { [idField]: id, expectedVersion: current.version, ...vehicleFor(family), [field]: mcpCode, requestKey: randomUUID() } });
       expect(called.error).toBeUndefined();
       expect(called.result.isError).toBeUndefined();
       expect(await read(app, { id })).toMatchObject({ [field]: mcpCode });
@@ -223,8 +224,8 @@ const parityCases = {
   record_application: { deliveryId: absent, applicationDate: "2026-09-01", appliedWetMassKg: 1, fieldSizeHa: 1, evidenceMethod: "location", gpsLatitude: 0, gpsLongitude: 0 },
   update_application: version("applicationId"), delete_application: version("applicationId"),
   request_document_upload: { ownerType: "feedstock", ownerId: absent, documentType: "weighbridge_ticket", fileName: "parity.pdf", contentType: "application/pdf", sizeBytes: DOCUMENT_BYTES.length, sha256: DOCUMENT_SHA256 },
-  record_delivery: { orderId: absent, storageLocationId: absent, deliveredAt: instant, deliveredWetMassKg: 1, moisturePercent: 10 },
-  update_delivery: version("deliveryId"),
+  record_delivery: { vehicleId: absent, orderId: absent, storageLocationId: absent, deliveredAt: instant, deliveredWetMassKg: 1, moisturePercent: 10 },
+  update_delivery: { ...version("deliveryId"), vehicleId: absent },
   record_order: { facilityId: absent, customerId: absent, customerLocationId: absent, formulationId: absent, orderDate: "2026-09-01", quantityKg: 1 },
   update_order: version("orderId"), delete_order: version("orderId"),
   start_production_run: { facilityId: absent, reactorId: absent, startTime: instant, status: "running", feedstockDraws: [{ storageLocationId: absent, wetMassKg: 1 }] },

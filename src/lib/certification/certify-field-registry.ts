@@ -366,6 +366,7 @@ export const CERTIFY_FIELD_REGISTRY: Record<
   // walk (which covers production runs, samples, and transport legs); their
   // descriptors drive form/detail badges and the list readiness pills.
   delivery: [
+    { key: "vehicleId", label: "Vehicle", kind: "entered", chipOnly: true },
     {
       key: "deliveredWetMassKg",
       label: "Biochar product wet mass",

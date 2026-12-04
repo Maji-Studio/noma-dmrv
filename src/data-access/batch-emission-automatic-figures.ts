@@ -1,5 +1,8 @@
 import { loadArchivedBatchFailedContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
+import { deliveryTripCountsForRemoval, countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
+import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
+import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -19,7 +22,7 @@ import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticOptions = { useArchivedSubmission?: boolean; requireDeliveryMass?: boolean; removalId?: string | null };
+type AutomaticOptions = { useArchivedSubmission?: boolean; applicationIdsByBatch?: Record<string, readonly string[]>; sourcesByBatch?: Record<string, LineSources>; requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** Set-based reads for all batches, including shipments not yet applied. */
@@ -58,9 +61,9 @@ export async function loadBatchesEmissionAutomaticFacts(
   const feedstockIds = unique(batches.flatMap(({ emissionRuns }) =>
     ownedTransportFeedstockIds(emissionRuns),
   ));
-  const { carriers, awaiting, notHeld, noEligibleRemoval } = await loadBatchDeliveryCarriers(ctx, unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id))), executor);
-  const removalByDelivery = new Map([...carriers].filter(([, carrier]) => ids.includes(carrier.creditBatchId))
-    .map(([deliveryId, carrier]) => [deliveryId, carrier.removalId]));
+  const deliveryIds = unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id)));
+  const { carriers, awaiting, notHeld, noEligibleRemoval } = await loadBatchDeliveryCarriers(ctx, deliveryIds, executor);
+  const removalByDelivery = new Map(deliveryIds.map(id => [id, carriers.get(id)?.removalId]));
   const [runs, feedstock, biochar] = await Promise.all([
     getProductionRunsForCertification(ctx, runIds, executor),
     getTransportLegsForEntities(ctx, "feedstock", feedstockIds, executor),
@@ -71,10 +74,23 @@ export async function loadBatchesEmissionAutomaticFacts(
   const linkedLegs = ownerBatches.size ? await listLinkedFeedstockTrips(ctx, [...ownerBatches.keys()], executor) : [];
   const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
   const exact = await getEmissionAutomaticMasses(ctx, runIds, feedstock.map((leg) => leg.id), executor);
+  const removalId = options.removalId;
+  const excluded = new Set(biochar.filter(leg => removalId !== undefined &&
+    !deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId)).map(leg => leg.id));
+  const legById = new Map(biochar.map(leg => [leg.id, leg]));
   return Object.fromEntries(batches.map(({ id, lineage, deliveries, emissionRuns }) => {
     const memberRuns = new Set(lineage.runs.map((run) => run.id));
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
-    const carried = deliveries.filter(delivery => carriers.get(delivery.id)?.creditBatchId === id);
+    const batchLegs = deliveries.flatMap(delivery => {
+      const leg = legById.get(delivery.id);
+      if (!leg || excluded.has(leg.id)) return [];
+      return [delivery.deliveredWetMassKg === null ? { ...leg, loadMassKg: null } : leg];
+    });
+    const carried = deliveries.filter(delivery => {
+      const carrier = carriers.get(delivery.id);
+      return carrier?.creditBatchId === id && !excluded.has(delivery.id) && (!removalId || carrier.removalId === removalId);
+    });
+    const carriedIds = new Set(carried.map(delivery => delivery.id));
     const missing = carried.find(delivery => delivery.deliveredWetMassKg === null);
     if (missing && options.requireDeliveryMass) throw new SafeError(`Delivery ${missing.code} has no load mass. Add it before submitting.`);
     const deliveryNotHeld = deliveries.filter(delivery => notHeld.has(delivery.id)).map(delivery => delivery.id);
@@ -87,7 +103,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const legs = {
       feedstockTransportOwnedElsewhere: memberFeedstocks.size === 0 && linkedFeedstockIdsOwnedElsewhere(emissionRuns).length > 0,
       feedstock: feedstock.filter((leg) => memberFeedstocks.has(leg.entityId)),
-      biochar: biochar.filter((leg) => carriers.get(leg.id)?.creditBatchId === id),
+      biochar: batchLegs.filter(leg => carriedIds.has(leg.id)),
       sample: [],
     };
     const otherFeedstocks = linkedFeedstockIdsOwnedElsewhere(emissionRuns).flatMap(feedstockId =>
@@ -111,8 +127,19 @@ export async function loadBatchesEmissionAutomaticFacts(
     if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
       automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
     }
-    // Unknown load mass makes the whole delivery figure unknown, never a partial sum.
     if (missing) automatic.automaticFigures["delivery-transport"] = null;
+    const sources = options.sourcesByBatch?.[id];
+    const componentLegs = sources && deliveryComponentLegs(sources, batchLegs);
+    const contracts = Object.values(sources ?? {}).map(effectiveContract);
+    const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);
+    const removalDeliveries = applicationIds && new Set(lineage.applications
+      .filter(application => applicationIds.has(application.id)).map(application => application.delivery.id));
+    const unownedDeliveryCounts = countUnownedDeliveryTrips(contracts, removalDeliveries
+      ? batchLegs.filter(leg => removalDeliveries.has(leg.id)) : batchLegs);
+    const deliveryComponentFigures = componentLegs && Object.fromEntries([...componentLegs].map(([key, selected]) => {
+      const local = selected.filter(leg => carriedIds.has(leg.id));
+      return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
+    }));
     const count = emissionRuns.length;
     const heldApplicationCount = new Set(held.map(application => application.id)).size;
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
@@ -120,6 +147,9 @@ export async function loadBatchesEmissionAutomaticFacts(
       ...automatic, applicationNotHeld: unique((lineage.applications ?? []).filter(app => app.removalId == null).map(app => app.id)),
       deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
       deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
+      deliveryComponentById: sources && Object.fromEntries(deliveryComponentTrips(sources, batchLegs).map(trip => [trip.deliveryId, trip.componentId])),
+      unownedDeliveryCounts,
+      deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
       automaticRecordCounts: {
         "run-electricity": count, "run-genset-diesel": count, "run-startup-diesel": count,

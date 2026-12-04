@@ -1,3 +1,4 @@
+import { getLatestObservedComponentNames } from "@/data-access/removal-template-observations";
 import { loadProductionClaimFeedstockScope } from "@/data-access/production-source-manifest";
 import type { CoveredContenders } from "@/lib/certification/covered-contenders";
 import { env } from "@/config/env";
@@ -31,7 +32,7 @@ import {
 } from "@/lib/isometric/utils/durability-aggregation";
 import { loadBatchEmissionContext, type BatchEmissionContextOptions } from "./batch-emission-context";
 import { buildCertifyEntityReadiness } from "./certify-entity-readiness";
-import { buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
 import {
   buildTransportCoverage,
   EMPTY_TRANSPORT_COVERAGE,
@@ -341,12 +342,20 @@ export async function buildRemovalContext(
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
   const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
+  const currentIds = new Set(components.map(component => component.id));
+  const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
+    leg.countedComponentId && !currentIds.has(leg.countedComponentId) ? [leg.countedComponentId] : []);
+  const previousNames = absentIds.length && templateFacts.removalTemplate
+    ? await getLatestObservedComponentNames(orgCtx, ISOMETRIC_PROVIDER, templateFacts.removalTemplate.id, absentIds)
+    : undefined;
   const submissionLineageBlockers = buildSubmissionLineageBlockers(
     lineages,
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
     new Set(transportLegs.biochar.map(leg => leg.id)),
+    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),

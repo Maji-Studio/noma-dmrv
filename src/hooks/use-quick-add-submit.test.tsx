@@ -11,6 +11,7 @@ afterEach(cleanup);
 it("keeps failures on one key and rotates before success callbacks and for a new draft", async () => {
   const uuid = vi.spyOn(crypto, "randomUUID");
   const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
   const entity = { id: "one", code: "V-1", name: "Vehicle" };
   const serverFn = vi.fn().mockResolvedValueOnce({ success: false, error: "Save again" })
     .mockRejectedValueOnce(new Error("Response lost"))
@@ -32,6 +33,7 @@ it("keeps failures on one key and rotates before success callbacks and for a new
   expect(result.current.error).toBeNull();
   expect(result.current.isSubmitting).toBe(false);
   expect(onSuccess).toHaveBeenCalledWith(entity);
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["fleet", "vehicle", "list"] });
   expect(uuid.mock.invocationCallOrder[1]).toBeLessThan(onSuccess.mock.invocationCallOrder[0]);
   await submit();
   const keys = () => serverFn.mock.calls.map(([, key]) => key);

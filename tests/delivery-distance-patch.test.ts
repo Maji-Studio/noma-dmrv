@@ -37,7 +37,7 @@ describe("delivery distance PATCH", () => {
     const f = await fixture();
     auth.context.mockResolvedValue(f.ctx);
     const before = await db.select().from(transportLegs).where(eq(transportLegs.organizationId, f.ctx.organizationId));
-    const result = await updateDeliveryFn({
+    const result = await updateDeliveryFn({ vehicleId: f.vehicle.id,
       deliveryId: f.delivery.id, expectedVersion: f.delivery.version,
       ...(edit === "metadata" ? { code: `E2E-EDIT-${f.tag}` } : { distanceNote: "Updated route evidence" }),
     });
@@ -55,39 +55,39 @@ describe("delivery distance PATCH", () => {
     expect(f.delivery).toMatchObject({ recordedDistanceKm: 20, recordedDistanceSource: "map_estimate" });
     await updateCustomerLocation(f.ctx, f.location.id, { expectedVersion: f.location.version,
       facilityDistances: [{ facilityId: f.facility.id, distanceKm: 80, distanceSource: "document" }] });
-    let saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { expectedVersion: f.delivery.version }));
+    let saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { vehicleId: f.vehicle.id, expectedVersion: f.delivery.version }));
     expect(saved).toMatchObject({ distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Route evidence" });
-    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { expectedVersion: saved.version, distanceKmOverride: null }));
+    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { vehicleId: f.vehicle.id, expectedVersion: saved.version, distanceKmOverride: null }));
     expect(saved).toMatchObject({ distanceKmOverride: null, distanceSource: null, distanceNote: "Route evidence" });
     const legs = await db.select().from(transportLegs).where(eq(transportLegs.organizationId, f.ctx.organizationId));
     expect(legs).toHaveLength(1);
     expect(legs[0].distanceKm).toBe(20);
     expect(countedRoundTripKm(legs[0].distanceKm!)).toBe(40);
-    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { expectedVersion: saved.version, distanceKmOverride: 40 }));
+    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { vehicleId: f.vehicle.id, expectedVersion: saved.version, distanceKmOverride: 40 }));
     expect(saved).toMatchObject({ distanceKmOverride: 40, distanceSource: "manual" });
   });
   it("keeps the frozen route when an unrelated form edit sends a null source", async () => {
     const f = await fixture();
     const cleared = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id,
-      { expectedVersion: f.delivery.version, distanceKmOverride: null }));
+      { vehicleId: f.vehicle.id, expectedVersion: f.delivery.version, distanceKmOverride: null }));
     await updateCustomerLocation(f.ctx, f.location.id, { expectedVersion: f.location.version,
       facilityDistances: [{ facilityId: f.facility.id, distanceKm: 80, distanceSource: "document" }] });
     const saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, cleared.id,
-      { expectedVersion: cleared.version, code: `E2E-EDIT-${f.tag}`, distanceSource: null }));
+      { vehicleId: f.vehicle.id, expectedVersion: cleared.version, code: `E2E-EDIT-${f.tag}`, distanceSource: null }));
     expect(saved).toMatchObject({ recordedDistanceKm: 20, recordedDistanceSource: "map_estimate", distanceKmOverride: null });
     expect((await getDeliveryWithRelations(f.ctx, saved.id)).effectiveDistanceKm).toBe(20);
   });
   it("supports source-only patches and documentary provenance without an override", async () => {
     const f = await fixture();
-    let saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { expectedVersion: f.delivery.version, distanceSource: "document" }));
+    let saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { vehicleId: f.vehicle.id, expectedVersion: f.delivery.version, distanceSource: "document" }));
     expect(saved).toMatchObject({ distanceKmOverride: 30, distanceSource: "document", recordedDistanceKm: 20, recordedDistanceSource: "map_estimate" });
-    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { expectedVersion: saved.version, distanceKmOverride: null, distanceSource: "document" }));
+    saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { vehicleId: f.vehicle.id, expectedVersion: saved.version, distanceKmOverride: null, distanceSource: "document" }));
     expect(saved).toMatchObject({ distanceKmOverride: null, distanceSource: "document" });
-    await expect(db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { expectedVersion: saved.version, distanceKmOverride: 0 }))).rejects.toThrow("Distance must be greater than 0");
+    await expect(db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { vehicleId: f.vehicle.id, expectedVersion: saved.version, distanceKmOverride: 0 }))).rejects.toThrow("Distance must be greater than 0");
   });
   it("refuses an archived delivery with not_found", async () => {
     const f = await fixture();
     await archiveFacility(f.ctx, f.facility.id, f.facility.version);
-    await expect(db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { expectedVersion: f.delivery.version, distanceNote: "Changed" }))).rejects.toMatchObject({ code: "not_found", issues: [{ path: ["deliveryId"] }] });
+    await expect(db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, f.delivery.id, { vehicleId: f.vehicle.id, expectedVersion: f.delivery.version, distanceNote: "Changed" }))).rejects.toMatchObject({ code: "not_found", issues: [{ path: ["deliveryId"] }] });
   });
 });

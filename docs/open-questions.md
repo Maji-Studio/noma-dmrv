@@ -17,6 +17,10 @@ Deferred work lives here, never as a `TODO` in code.
 
 MCP, stock adjustments (lost mass and stock counts) and multi-bin runs are not ready yet: they still lack testing and concept work. `MCP_ENABLED`, `STOCK_ADJUSTMENTS_ENABLED` and `MULTI_BIN_RUNS_ENABLED` are off on staging and production and on locally and in CI. Gates: `src/lib/feature-switches.ts:mcpEnabled`, `requireStockAdjustmentsEnabled`, `requireMultiBinRunsEnabled`; UI: `src/components/providers/feature-switches-provider.tsx:useFeatureSwitches`. Finish the testing and concept work before setting a switch on a deployment.
 
+## Require a vehicle on every saved delivery (#1748)
+
+- Kenji chose to hold Removals containing an existing delivery without a vehicle until the operator selects one. Adding `NOT NULL` to `deliveries.vehicle_id` needs a shared staging reset. After that reset and constraint, remove the no-vehicle branch from `src/lib/certification/certify-lineage-blockers.ts:buildSubmissionLineageBlockers`.
+
 ## Counted transport IDs when an ownership write precedes a claim (#1490)
 
 - `src/fn/certification/submit-removal.ts:submitRemoval` builds tentative inputs

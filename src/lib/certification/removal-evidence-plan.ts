@@ -43,6 +43,8 @@ function readBatchMembership(ctx: RemovalSubmissionContext) {
     ]),
   );
   return {
+    countedDeliveryComponents: new Map(ctx.transportLegs?.biochar.flatMap(leg => leg.countedComponentId ? [[leg.id, leg.countedComponentId] as const] : [])),
+    deliveryVehicleTypes: new Map(ctx.transportLegs?.biochar.map(leg => [leg.id, leg.vehicleType])),
     applicationIdsByCreditBatchId: new Map(
       ctx.memberBatchClaims.map((batch) => [
         batch.creditBatchId,

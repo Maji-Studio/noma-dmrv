@@ -9,7 +9,7 @@ import { DeliveryForm } from "./delivery-form";
 const ids = vi.hoisted(() => ({
   delivery: "00000000-0000-4000-8000-000000000001", bin: "00000000-0000-4000-8000-000000000002",
   facility: "00000000-0000-4000-8000-000000000003", order: "00000000-0000-4000-8000-000000000004",
-  movement: "00000000-0000-4000-8000-000000000005", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
+  vehicle: "00000000-0000-4000-8000-000000000006", movement: "00000000-0000-4000-8000-000000000005", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
 const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
@@ -45,7 +45,7 @@ vi.mock("@/components/storage-locations/output-stock-preview", () => ({ OutputSt
 const drift = { entityType: "delivery", entityId: ids.delivery, expectedVersion: 3, distanceKmOverride: null,
   recordedDistanceKm: 42, recordedDistanceSource: "manual", currentDistanceKm: 55, currentDistanceSource: "manual",
   locationId: "location", facilityId: ids.facility, isOverridden: false, hasDrift: true, hasSubmittedRemoval: false };
-const delivery = { id: ids.delivery, facilityId: ids.facility, orderId: ids.order, storageLocationId: ids.bin,
+const delivery = { id: ids.delivery, facilityId: ids.facility, orderId: ids.order, vehicleId: ids.vehicle, storageLocationId: ids.bin,
   deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100, moistureContentPercent: 20,
   distanceKmOverride: null, distanceSource: null } as Delivery;
 let client: QueryClient;

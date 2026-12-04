@@ -1,3 +1,4 @@
+import { removalFindingFixLink } from "@/lib/certification/removal-finding-links";
 import { deriveRemovalEntryInputs } from "@/lib/certification/removal-entry-inputs";
 import { lineFileEvidenceFacts } from "../../../tests/helpers/line-file-evidence-facts";
 import { describe, expect, it, vi } from "vitest";
@@ -151,6 +152,30 @@ describe("Removal preflight", () => {
     expect(collectContextRemovalBlockers(ctx)[0]).toMatchObject({ code: "notRemovalTemplate", fixTarget: "templateSetup" });
   });
 
+  it("keeps the Check step and action label on a compiled vehicle mapping refusal", async () => {
+    const href = "/settings/removal-templates?facility=f&setup=check&template=t";
+    const detail = "Map this vehicle type in the Removal template setup.";
+    const ctx = makeContext(undefined, { submissionLineageBlockers: [{
+      kind: "deliveryVehicle", instruction: detail, fact: "Delivery DL-1 has no mapped component.", detail,
+      fixTarget: "certificationTemplates", record: { id: "delivery", code: "DL-1", href },
+    }] });
+    const [blocker] = await evaluateRemovalBlockers({ orgCtx, removalId: REMOVAL_ID, ctx });
+    expect(removalFindingFixLink(blocker, "f")).toEqual({ label: "Map vehicle types", href });
+  });
+
+  it.each([
+    { targets: ["deliveries"], label: "Edit DL-0", href: "/deliveries/0?mode=edit" },
+    { targets: ["deliveries", "deliveries"], label: "Review deliveries", href: "/deliveries?facility=f" },
+    { targets: ["deliveries", "certificationTemplates"], label: "Edit DL-0", href: "/deliveries/0?mode=edit" },
+  ] as const)("opens the repair for $targets", async ({ targets, label, href }) => {
+    const ctx = makeContext(undefined, { submissionLineageBlockers: targets.map((fixTarget, index) => ({
+      kind: "deliveryVehicle", fact: "Missing vehicle assignment.", detail: `Fix DL-${index}.`, instruction: "Review the delivery.", fixTarget,
+      record: { id: String(index), code: `DL-${index}`, href: fixTarget === "deliveries" ? `/deliveries/${index}?mode=edit` : "/settings/removal-templates?facility=f&setup=check" },
+    })) });
+    const [finding] = await evaluateRemovalBlockers({ orgCtx, removalId: REMOVAL_ID, ctx });
+    expect(removalFindingFixLink(finding, "f")).toEqual({ label, href });
+  });
+
   it("uses the lineage target for the build's exact joined lineage refusal", async () => {
     const detail = "Delivery DL-1 has no proof of delivery.";
     const ctx = makeContext(undefined, { submissionLineageBlockers: [{ kind: "deliveryProof", instruction: "", fact: detail, detail, fixTarget: "deliveryEvidence", record: { id: "delivery", code: "DL-1" } }] });
@@ -161,7 +186,7 @@ describe("Removal preflight", () => {
 
   it.each([
     ["shared targets", ["deliveryEvidence", "deliveryEvidence"], "deliveryEvidence"],
-    ["mixed targets", ["deliveryEvidence", "deliveryDistances"], null],
+    ["mixed targets", ["deliveryEvidence", "deliveryDistances"], "deliveryEvidence"],
   ] as const)("uses only the refused lineage blockers for %s", async (_label, targets, fixTarget) => {
     const ctx = makeContext(undefined, { submissionLineageBlockers: targets.map((target, index) => ({
       kind: "deliveryProof", instruction: "Attach evidence.", fact: "Missing evidence.",

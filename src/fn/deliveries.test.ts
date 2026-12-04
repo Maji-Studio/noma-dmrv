@@ -28,7 +28,7 @@ it("keeps operation issue paths and preserves every DomainError option", async (
   });
   mocks.run.mockRejectedValue(original);
   const failed = await createDeliveryFn({
-    code: "", orderId: ID, facilityId: ID, storageLocationId: ID, status: "delivered",
+    code: "", vehicleId: ID, orderId: ID, facilityId: ID, storageLocationId: ID, status: "delivered",
     deliveryDate: new Date("2026-09-14T12:00:00Z"), deliveredWetMassKg: 100,
     moistureContentPercent: 20, basisFingerprint: "old", idempotencyKey: "request",
   }).catch((error: unknown) => error);

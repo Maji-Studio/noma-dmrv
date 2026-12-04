@@ -1958,7 +1958,7 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {"deliveredAt": "2026-10-08T09:30:00Z", "deliveredWetMassKg": 2400, "moisturePercent": 31, "orderId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "storageLocationId": "df0f2a35-884c-4293-8783-31aa9fc5e315"},
+              "example": {"deliveredAt": "2026-10-08T09:30:00Z", "deliveredWetMassKg": 2400, "moisturePercent": 31, "orderId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "storageLocationId": "df0f2a35-884c-4293-8783-31aa9fc5e315", "vehicleId": "81502ede-2f1a-432a-acd5-88268f865266"},
               "schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -1980,9 +1980,9 @@
                   "orderId": {"description": "Order UUID. The order determines the shipping facility and formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                   "sources": {"description": "Split-bin products in operator draw order. Get each product layerId from get_bin_stock and supply its measured moisturePercent.", "items": {"additionalProperties": false, "properties": {"layerId": {"description": "Product layerId from get_bin_stock.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, "moisturePercent": {"description": "Measured moisture of this sub-bin as percent of wet mass, below 100.", "type": "number"}}, "required": ["layerId", "moisturePercent"], "type": "object"}, "maxItems": 200, "minItems": 1, "type": "array"},
                   "storageLocationId": {"description": "Source product bin UUID, in the order facility and holding its formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
-                  "vehicleId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Vehicle UUID; null clears the vehicle on update."}
+                  "vehicleId": {"description": "Vehicle UUID. Required on create.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}
                 },
-                "required": ["orderId", "storageLocationId", "deliveredAt", "deliveredWetMassKg"],
+                "required": ["orderId", "storageLocationId", "deliveredAt", "deliveredWetMassKg", "vehicleId"],
                 "type": "object"
               }
             }
@@ -2142,7 +2142,7 @@
         "x-required-scope": "deliveries:read"
       },
       "patch": {
-        "description": "Update delivery metadata by UUID with a strong If-Match; codes are refused in the path. Only code, driverId, vehicleId, distanceKmOverride, distanceSource and distanceNote can change. Mass, moisture, sources, time, order and bin are unknown keys and answer 422. Omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km; the server counts the round trip. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning. Required scope: deliveries:write.",
+        "description": "Update delivery metadata by UUID with a strong If-Match; codes are refused in the path. Only code, driverId, vehicleId, distanceKmOverride, distanceSource and distanceNote can change. Mass, moisture, sources, time, order and bin are unknown keys and answer 422. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Other omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km; the server counts the round trip. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning. Required scope: deliveries:write.",
         "operationId": "update_delivery",
         "parameters": [
           {"description": "Target identifier, UUID; codes are not accepted on this method.", "in": "path", "name": "idOrCode", "required": true, "schema": {"format": "uuid", "type": "string"}},
@@ -2153,7 +2153,7 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {"distanceKmOverride": 25, "distanceNote": "Route confirmed by the driver.", "distanceSource": "manual"},
+              "example": {"distanceKmOverride": 25, "distanceNote": "Route confirmed by the driver.", "distanceSource": "manual", "vehicleId": "81502ede-2f1a-432a-acd5-88268f865266"},
               "schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -2162,7 +2162,7 @@
                   "distanceNote": {"anyOf": [{"maxLength": 500, "type": "string"}, {"type": "null"}], "description": "Distance evidence note. Omission preserves it on update; null clears it."},
                   "distanceSource": {"anyOf": [{"description": "Distance evidence: map_estimate is a mapped route, manual is operator-entered, document is documented evidence.", "enum": ["map_estimate", "manual", "document"], "type": "string"}, {"type": "null"}], "description": "Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."},
                   "driverId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Driver UUID; null clears the driver on update."},
-                  "vehicleId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Vehicle UUID; null clears the vehicle on update."}
+                  "vehicleId": {"description": "Vehicle UUID. Omit to keep the saved vehicle.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}
                 },
                 "type": "object"
               }

@@ -241,3 +241,10 @@ POST /storage-locations/{idOrCode}/stock-movements request property `moisturePer
 # Remove these acceptances once this contract reaches the base branch.
 GET /credit-batches removed the required property `data/items/status` from the response with the `200` status [response-required-property-removed].
 GET /credit-batches/{idOrCode} removed the required property `data/status` from the response with the `200` status [response-required-property-removed].
+
+# #1748: clients must send a vehicle UUID on create and omit it on PATCH to keep the saved vehicle.
+POST /deliveries the request property `vehicleId` became required [request-property-became-required].
+POST /deliveries request property `vehicleId` list-of-types was narrowed by removing types `null` from media type `application/json` [request-property-list-of-types-narrowed].
+POST /deliveries added the pattern `^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$` to the request property `vehicleId` [request-property-pattern-added]. This is a breaking change because adding a pattern restriction to a previously unrestricted parameter will reject values that were previously accepted, breaking existing clients
+PATCH /deliveries/{idOrCode} request property `vehicleId` list-of-types was narrowed by removing types `null` from media type `application/json` [request-property-list-of-types-narrowed].
+PATCH /deliveries/{idOrCode} added the pattern `^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$` to the request property `vehicleId` [request-property-pattern-added]. This is a breaking change because adding a pattern restriction to a previously unrestricted parameter will reject values that were previously accepted, breaking existing clients

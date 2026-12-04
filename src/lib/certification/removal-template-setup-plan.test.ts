@@ -4,6 +4,8 @@ import sandbox from "../../../tests/fixtures/isometric/sandbox-template-2026-10-
 import { normalizeTemplateDefinition, resolveLineSources, validateLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
 import { SafeError } from "@/lib/errors";
 import { assignmentsFromPlan, setupPlan, sourcesTakenElsewhere, templateFitsFacility } from "./removal-template-setup-plan";
+import { entryCount, openDecisions } from "./removal-template-setup-copy";
+import { ownedOutside } from "./removal-template-setup-check-groups";
 import { reviewLineSources } from "./removal-template-review-sources";
 import { protocolDefaultFixture } from "./removal-template-setup-test-fixtures";
 
@@ -152,6 +154,23 @@ it("puts noma's existing proposal first for an added component without answering
   expect(() => assignmentsFromPlan(plan, {}, {})).toThrow("Answer every");
 });
 
+it("requires an added Safety margin decision while defaulting the two named pyrolysis diesel components", () => {
+  const definition = normalizeTemplateDefinition(protocolDefaultFixture());
+  const pyrolysis = definition.groups.find(group => group.key === "pyrolysis")!;
+  const fuel = pyrolysis.components.find(component => component.blueprintKey === "fuel_usage_by_volume")!;
+  pyrolysis.components = ["Generator diesel usage", "Startup diesel usage"].map(displayName => ({ ...fuel, id: displayName, displayName }));
+  definition.groups.push({ ...pyrolysis, key: "miscellaneous", components: [{
+    ...fuel, id: "safety", displayName: "Safety margin", blueprintKey: "mass_based_ci_emissions",
+    inputs: [{ key: "mass", type: "monitored", quantityKind: "mass" }],
+  }] });
+  const sources = resolveLineSources({ definition });
+  const storage = definition.groups.find(group => group.key === "co2-stored")!.components[0];
+  sources[storage.id] = { ...sources[storage.id], origin: "reviewed" };
+  const plan = setupPlan(definition, sources, validateLineSources(definition, sources));
+  expect(plan.decisions).toContainEqual(expect.objectContaining({ id: "safety", kind: "added" }));
+  expect(plan.defaults.map(line => line.proposal.id).sort()).toEqual(["run-genset-diesel", "run-startup-diesel"]);
+});
+
 describe("sources shared by independent decisions", () => {
   function dieselPlan() {
     const candidate = protocolDefaultFixture();
@@ -170,7 +189,7 @@ describe("sources shared by independent decisions", () => {
     const answers = Object.fromEntries(plan.decisions.map((decision) => [decision.id, source]));
     const apply = () => assignmentsFromPlan(plan, answers, {});
     expect(apply).toThrow(SafeError);
-    expect(apply).toThrow(`${label} is selected more than once. Each source can fill only one component. Choose a different source or Neither, entry.`);
+    expect(apply).toThrow(`${label} is selected more than once. Each source can fill only one component. Choose a different source or Manual entry.`);
   });
 
   it.each(["run-startup-diesel", "entry"])("accepts %s for the other diesel component", (otherSource) => {
@@ -179,6 +198,37 @@ describe("sources shared by independent decisions", () => {
     const assignments = assignmentsFromPlan(plan, { [first.id]: "run-genset-diesel", [second.id]: otherSource }, {});
     expect(assignments[first.id].automaticSource).toBe("run-genset-diesel");
     expect(assignments[second.id].automaticSource).toBe(otherSource === "entry" ? undefined : otherSource);
+  });
+
+  function namedDieselPlan(secondName: string) {
+    const candidate = protocolDefaultFixture();
+    const group = candidate.groups.find(group => group.key === "pyrolysis")!;
+    const fuel = group.components.find(component => component.blueprint_key === "fuel_usage_by_volume")!;
+    candidate.groups = [{ ...group, components: ["Generator diesel usage", secondName, "Other fuel"].map((display_name, index) =>
+      ({ ...fuel, id: `fuel-${index}`, display_name })) }];
+    return planFor(candidate);
+  }
+
+  it("applies the generic third fuel component as manual when both defaults own its sources", () => {
+    const plan = namedDieselPlan("Startup diesel usage");
+    expect(openDecisions(plan, {})).toEqual([]);
+    expect(entryCount(plan, {}, {})).toBe(1);
+    expect(assignmentsFromPlan(plan, {}, {})).toMatchObject({
+      "fuel-0": { automaticSource: "run-genset-diesel" }, "fuel-1": { automaticSource: "run-startup-diesel" },
+      "fuel-2": { entryPolicy: "additive" },
+    });
+  });
+
+  it("reserves the generator source while the generic source is answered before its clash", () => {
+    const plan = namedDieselPlan("Generator diesel usage");
+    const generic = plan.decisions.find(decision => decision.kind === "source")!;
+    const clash = plan.decisions.find(decision => decision.kind === "clash")!;
+    expect([...ownedOutside(plan, {}, [generic]).keys()]).toEqual(["run-genset-diesel"]);
+    const answers = { [generic.id]: "run-startup-diesel" };
+    expect(openDecisions(plan, answers)).toEqual([clash]);
+    expect(assignmentsFromPlan(plan, { ...answers, [clash.id]: "fuel-1" }, {})).toMatchObject({
+      "fuel-1": { automaticSource: "run-genset-diesel" }, "fuel-2": { automaticSource: "run-startup-diesel" },
+    });
   });
 
   it("checks selections against already decided components", () => {
@@ -243,4 +293,26 @@ describe("facility fit", () => {
     expect(templateFitsFacility({ ...template, credit_type: "REDUCTION" }, "1000_year")).toHaveProperty("reason");
     expect(templateFitsFacility({ ...template, groups: template.groups.filter((group) => group.key !== "co2-stored") }, "1000_year")).toHaveProperty("reason");
   });
+});
+
+it("defaults exact diesel names and leaves unmatched and competing names for review", () => {
+  const template = protocolDefaultFixture();
+  const pyrolysis = template.groups.find(group => group.key === "pyrolysis")!;
+  const diesel = pyrolysis.components.find(component => component.blueprint_key === "fuel_usage_by_volume")!;
+  const plan = (...names: string[]) => planFor({ ...template, groups: [{ ...pyrolysis,
+    components: names.map((display_name, index) => ({ ...diesel, id: String(index), display_name })),
+  }] });
+  const exact = plan("Generator diesel usage", "Startup diesel usage");
+  expect(exact.defaults.map(line => line.proposal.id)).toEqual(["run-genset-diesel", "run-startup-diesel"]);
+  expect(exact.decisions).toEqual([]);
+  expect(plan("Generator diesel usage ").decisions.map(decision => decision.kind)).toEqual(["source"]);
+  const duplicate = plan("Generator diesel usage", "Generator diesel usage");
+  expect(duplicate.defaults).toEqual([]);
+  expect(duplicate.decisions.map(decision => decision.kind)).toEqual(["clash"]);
+  const [clash] = duplicate.decisions;
+  for (const winner of ["0", "1"]) {
+    const assignments = assignmentsFromPlan(duplicate, { [clash.id]: winner }, {});
+    expect(assignments[winner].automaticSource).toBe("run-genset-diesel");
+    expect(Object.values(assignments).filter(assignment => assignment.automaticSource)).toHaveLength(1);
+  }
 });

@@ -9,8 +9,9 @@ import {
   FEEDSTOCK_TYPE_EDIT_LABEL,
 } from "@/lib/entity-deep-link";
 import { sampleCreateHref } from "@/lib/sample-create-intent";
-import { facilityCertificationSettingsHref, removalTemplateSetupHref, removalTemplatesSettingsHref, DECIDE_LINES_LINK_LABEL, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "./links";
+import { REMOVAL_TEMPLATES_SETUP_PARAM, facilityCertificationSettingsHref, removalTemplateSetupHref, removalTemplatesSettingsHref, DECIDE_LINES_LINK_LABEL, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "./links";
 
+export const MAP_VEHICLE_TYPES_LABEL = "Map vehicle types";
 export const BATCH_DETAILS_FIX_LABEL = "Edit details";
 
 /** The facility's credit batch list, where a repair with no single batch lands. */
@@ -90,6 +91,9 @@ export function batchHealthFixLinkFor(
     case "emissions":
       return { label: "Review emissions", href: creditBatchId ? recordHref("creditBatch", creditBatchId, { facilityId, tab: "emissions" }) : `/credit-batches?${query(undefined, false)}` };
     case "certificationTemplates":
+      if (locationHref && new URLSearchParams(locationHref.split("?")[1]).get(REMOVAL_TEMPLATES_SETUP_PARAM) === "check") {
+        return { label: MAP_VEHICLE_TYPES_LABEL, href: locationHref };
+      }
       return { label: "Review Removal templates", href: removalTemplatesSettingsHref(facilityId) };
     case "templateSetup":
     case "templateReplacement":
@@ -186,6 +190,7 @@ export function batchHealthFixLinkFor(
         href: `/deliveries?${query(creditBatchId ? { creditBatch: creditBatchId } : undefined)}`,
       };
     case "deliveries":
+      if (affectedCount === 1 && locationHref) return { label: `Edit ${check.affectedRecords![0].code}`, href: locationHref };
       return {
         label: "Review deliveries",
         href: `/deliveries?${query(

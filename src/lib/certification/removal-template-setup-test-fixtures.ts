@@ -10,6 +10,7 @@ export function protocolDefaultFixture(): GhgEntryTemplate {
   const pyrolysis = template.groups.find((group) => group.key === "pyrolysis")!;
   const electricity = pyrolysis.components.find((component) => component.blueprint_key === "grid_electricity_use")!;
   const diesel = pyrolysis.components.find((component) => component.blueprint_key === "fuel_usage_by_volume")!;
+  diesel.display_name = "Pyrolysis diesel";
   pyrolysis.components = [electricity, { ...structuredClone(electricity), id: "electricity-second" }, diesel];
   for (const group of template.groups) for (const component of group.components) component.id = `protocol-${component.id}`;
   return template;

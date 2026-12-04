@@ -1,26 +1,24 @@
+import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
+import { deliveryContractForFigure, deliveryFigureFor, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
-import { DomainError } from "@/lib/domain-errors";
+import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import { effectiveFilePolicy, recordsNeedFile, type FilePolicy } from "@/lib/isometric/template-observations/file-policies";
-import { effectiveContract, validateLineSources, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
+import { effectiveContract, validateLineSources, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition } from "@/lib/isometric/template-observations/types";
-import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import type { EntryCarryDisposition, EntryCarryDestination, EntryRevisionDestination } from "./emission-entry-carry";
 import { entryFileMissing } from "./emission-entry-evidence";
 import { emissionLineBindingDecision } from "./emission-line-binding";
 import type { BlockerCopy } from "./removal-template-blockers";
 import type { RemovalBlocker } from "./removal-blockers";
 
-const UNIT_MISMATCH_COPY = { detail: "Emissions values use different units.", instruction: "Use the same unit before adding them." };
-const UNIT_MISMATCH_MESSAGE = `${UNIT_MISMATCH_COPY.detail} ${UNIT_MISMATCH_COPY.instruction}`;
-
 export const EMISSION_LINE_STATE_LABELS = {
   filled: "Recorded", empty: "Not recorded", missingEvidence: "File missing",
   needsReview: "Check entry", needsSetup: "Not set up", confirmedZero: "Recorded as zero",
 } as const;
 export type EmissionLineState = keyof typeof EMISSION_LINE_STATE_LABELS;
-export interface EmissionFigure { magnitude: string; unit: string }
+export { sumFigures, type EmissionFigure } from "./emission-figures";
 export type EmissionRecordSource = "productionRuns" | "transportLegs" | "deliveries" | "applications";
 export interface EmissionLineRecords {
   source: EmissionRecordSource;
@@ -28,6 +26,7 @@ export interface EmissionLineRecords {
   figure: EmissionFigure | null;
   producedDryMass?: EmissionFigure | null;
   hasMissingReadings?: boolean;
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
   tripsCountedOn?: readonly CountedOnTrip[];
@@ -76,6 +75,9 @@ export type EmissionLineEntryFact = EntryOrigin & {
   total: EmissionFigure | null; counts: boolean; reason?: string | null; unitMismatch?: boolean;
 }
 export interface BatchEmissionAutomaticFacts {
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
+  deliveryComponentFigures?: DeliveryComponentFigures;
+  deliveryComponentById?: Record<string, string>;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The other batches counting linked feedstock trips. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
@@ -100,26 +102,29 @@ export interface BatchEmissionLineFacts extends BatchEmissionAutomaticFacts {
   entries: readonly EmissionLineEntryFact[];
 }
 
-/** Decimal strings use the observation canonicalizer and integer arithmetic.
- * Unit conversion belongs at the fact boundary; never sum unlike units.
- */
-export function sumFigures(figures: EmissionFigure[]): EmissionFigure | null {
-  if (!figures.length) return null;
-  const unit = figures[0].unit;
-  if (figures.some((figure) => figure.unit !== unit)) throw new DomainError("validation_failed", UNIT_MISMATCH_MESSAGE);
-  const values = figures.map(({ magnitude }) => {
-    const value = canonicalDecimal(magnitude);
-    if (value === undefined) throw new DomainError("validation_failed", "An emissions value could not be read. Check the recorded values.");
-    return value;
-  });
-  const scale = Math.max(...values.map((value) => value.split(".")[1]?.length ?? 0));
-  const sum = values.reduce((total, value) => {
-    const [whole, fraction = ""] = value.replace(/^-/, "").split(".");
-    return total + BigInt(`${whole}${fraction.padEnd(scale, "0")}`) * (value.startsWith("-") ? BigInt(-1) : BigInt(1));
-  }, BigInt(0));
-  const digits = (sum < BigInt(0) ? -sum : sum).toString().padStart(scale + 1, "0");
-  const magnitude = `${sum < BigInt(0) ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
-  return { magnitude: canonicalDecimal(magnitude)!, unit };
+export function componentAutomaticFigure(
+  facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "deliveryComponentFigures" | "omittedAutomaticSources">,
+  componentId: string, contract: LineContract | undefined,
+) {
+  const filteredDelivery = deliveryFigureFor(facts.deliveryComponentFigures, componentId, contract);
+  const automaticFigure = filteredDelivery || contract?.vehicleTypes
+    ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: SOURCE_UNITS["delivery-transport"] }
+    : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
+  return { filteredDelivery, automaticFigure };
+}
+
+function deliveryRecordLinks(facts: BatchEmissionAutomaticFacts, componentId: string) {
+  const belongs = (id: string) => !facts.deliveryComponentById || ownValue(facts.deliveryComponentById, id) === componentId;
+  const trips = facts.deliveryTransportCountedOn?.filter(trip => belongs(trip.deliveryId));
+  const notHeld = facts.deliveryNotHeld?.filter(belongs);
+  const noEligibleRemoval = facts.deliveryNoEligibleRemoval?.filter(belongs);
+  const awaitingFirstSend = facts.deliveryAwaitingFirstSend?.filter(belongs);
+  return {
+    ...(trips?.length ? { tripsCountedOn: trips, countedOn: [...new Map(trips.map(trip => [trip.creditBatchId, trip])).values()] } : {}),
+    ...(notHeld?.length ? { notHeld } : {}),
+    ...(noEligibleRemoval?.length ? { noEligibleRemoval } : {}),
+    ...(awaitingFirstSend?.length ? { awaitingFirstSend } : {}),
+  };
 }
 
 export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
@@ -130,31 +135,34 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const stored = ownValue(facts.lineSources, component.id);
     const contract = stored ? effectiveContract(stored) : undefined;
     const filePolicy: FilePolicy = contract ? effectiveFilePolicy(contract) : "entryFiles";
-    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: stored, problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
+    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: deliveryContractForFigure(stored, deliveryFigureFor(facts.deliveryComponentFigures, component.id, stored)), problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");
-    const automaticFigure = contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
+    const componentFigure = componentAutomaticFigure(facts, component.id, contract);
+    const { filteredDelivery } = componentFigure;
+    const hasUnownedTrips = (contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry) &&
+      !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
+    const deliveryLinks = contract?.automaticSource === "delivery-transport" || filteredDelivery
+      ? deliveryRecordLinks(facts, component.id) : {};
+    const hasLinkedTrips = deliveryLinks.tripsCountedOn || deliveryLinks.notHeld || deliveryLinks.noEligibleRemoval || deliveryLinks.awaitingFirstSend;
+    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count && !hasLinkedTrips ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
-    const records: EmissionLineRecords | null = contract?.automaticSource ? {
-      source: RECORD_SOURCES[contract.automaticSource],
-      count: facts.automaticRecordCounts?.[contract.automaticSource] ?? 0,
+    const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);
+    const records: EmissionLineRecords | null = recordSource ? {
+      source: RECORD_SOURCES[recordSource],
+      count: filteredDelivery?.count ?? (hasUnownedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
       figure: automaticFigure,
-      ...(contract.automaticSource === "safety-margin" || contract.automaticSource === "biochar-dry-mass" ? {
+      ...(recordSource === "safety-margin" || recordSource === "biochar-dry-mass" ? {
         producedDryMass: facts.producedDryMass ?? null,
       } : {}),
-      ...(facts.automaticSourcesWithMissingReadings?.includes(contract.automaticSource) &&
-        !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? { hasMissingReadings: true } : {}),
-      ...((contract.automaticSource === "safety-margin" || contract.automaticSource === "biochar-dry-mass") && facts.applicationNotHeld?.length ? { notHeld: facts.applicationNotHeld } : {}),
-      ...(contract.automaticSource === "delivery-transport" ? {
-        tripsCountedOn: facts.deliveryTransportCountedOn,
-        countedOn: facts.deliveryTransportCountedOn?.filter((trip, i, trips) => trips.findIndex(other => other.creditBatchId === trip.creditBatchId) === i),
-        notHeld: facts.deliveryNotHeld,
-        ...(facts.deliveryNoEligibleRemoval?.length ? { noEligibleRemoval: facts.deliveryNoEligibleRemoval } : {}),
-        ...(facts.deliveryAwaitingFirstSend?.length ? { awaitingFirstSend: facts.deliveryAwaitingFirstSend } : {}),
-      } : {}),
+      ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
+        !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
+      ...((recordSource === "safety-margin" || recordSource === "biochar-dry-mass") && facts.applicationNotHeld?.length ? { notHeld: facts.applicationNotHeld } : {}),
+      ...(hasUnownedTrips ? { unownedDeliveryCounts: facts.unownedDeliveryCounts } : {}),
+      ...deliveryLinks,
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
-      ...(contract.automaticSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
+      ...(recordSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
         ? { countedOn: facts.feedstockTransportCountedOn, tripsCountedOn: facts.feedstockTripsCountedOn } : {}),
     } : null;
     let state: EmissionLineState;
@@ -170,7 +178,8 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       const instruction = LINE_FILE_MISSING_INSTRUCTION;
       blocker = { code: "lineMissingEvidence", message: instruction, copy: { instruction }, fixTarget: "emissions",
         lineRef: { componentId: component.id, displayName: component.displayName } };
-    } else if (automaticFigure || values.length) state = "filled";
+    } else if (hasUnownedTrips && (automaticFigure || counting.length)) state = "needsReview";
+    else if (automaticFigure || values.length) state = "filled";
     else if (counting.some((entry) => entry.kind === "zero")) state = "confirmedZero";
     // Display completeness only: preserve the binding decision's submission blocker.
     else if (calculatedByIsometric) state = "filled";

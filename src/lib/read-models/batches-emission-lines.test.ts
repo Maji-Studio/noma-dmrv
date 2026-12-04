@@ -71,7 +71,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, sourcesByBatch: { ready: observation.lineSources } });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -90,7 +90,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, sourcesByBatch: {} });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 

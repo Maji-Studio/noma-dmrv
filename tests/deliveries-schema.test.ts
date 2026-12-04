@@ -7,6 +7,7 @@ import {
 const UUID_A = "00000000-0000-4000-8000-000000000001";
 const UUID_B = "00000000-0000-4000-8000-000000000002";
 const POSTING_FIELDS = {
+  vehicleId: UUID_A,
   storageLocationId: UUID_B,
   idempotencyKey: "delivery-request",
   basisFingerprint: "delivery-preview",
@@ -41,7 +42,7 @@ describe("delivery moisture precision", () => {
     "rejects out-of-range moisture at the update boundary (%s)",
     (moistureContentPercent) => {
       const result = updateDeliverySchema.safeParse({ expectedVersion: 1,
-        deliveryId: UUID_A,
+        vehicleId: UUID_A, deliveryId: UUID_A,
         moistureContentPercent,
       });
 
@@ -76,7 +77,7 @@ describe("delivery wet mass", () => {
     ).toBe(false);
     expect(
       updateDeliverySchema.safeParse({ expectedVersion: 1,
-        deliveryId: UUID_A,
+        vehicleId: UUID_A, deliveryId: UUID_A,
         deliveredWetMassKg: 0,
       }).success,
     ).toBe(false);
@@ -106,7 +107,7 @@ describe("delivery wet mass", () => {
     }
   });
 
-  it.each(["storageLocationId", "idempotencyKey", "basisFingerprint"] as const)("requires %s at the posting boundary", (field) => {
+  it.each(["vehicleId", "storageLocationId", "idempotencyKey", "basisFingerprint"] as const)("requires %s at the posting boundary", (field) => {
     const result = createDeliverySchema.safeParse({ ...createBase, deliveredWetMassKg: 1, [field]: undefined });
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -119,7 +120,7 @@ describe("delivery wet mass", () => {
   });
 
   it("rejects an upcoming status in a partial update", () => {
-    const result = updateDeliverySchema.safeParse({ expectedVersion: 1, deliveryId: UUID_A, status: "upcoming" });
+    const result = updateDeliverySchema.safeParse({ expectedVersion: 1, vehicleId: UUID_A, deliveryId: UUID_A, status: "upcoming" });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
@@ -153,13 +154,13 @@ describe("delivery wet mass", () => {
   it("defers delivered status/mass validation until a partial update is merged", () => {
     expect(
       updateDeliverySchema.safeParse({ expectedVersion: 1,
-        deliveryId: UUID_A,
+        vehicleId: UUID_A, deliveryId: UUID_A,
         status: "delivered",
       }).success,
     ).toBe(true);
     expect(
       updateDeliverySchema.safeParse({ expectedVersion: 1,
-        deliveryId: UUID_A,
+        vehicleId: UUID_A, deliveryId: UUID_A,
         status: "delivered",
         deliveredWetMassKg: null,
       }).success,
@@ -169,14 +170,14 @@ describe("delivery wet mass", () => {
 
 describe("delivery action instant and distance contract", () => {
   it.each(["2026-10-14", "2026-10-14T12:00:00", 0, null])("refuses ambiguous instant %s", deliveryDate => {
-    expect(updateDeliverySchema.safeParse({ deliveryId: UUID_A, expectedVersion: 1, deliveryDate }).success).toBe(false);
+    expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, deliveryDate }).success).toBe(false);
   });
   it("decodes explicit offsets to native Date", () => {
-    expect(updateDeliverySchema.parse({ deliveryId: UUID_A, expectedVersion: 1, deliveryDate: "2026-10-14T12:00:00+02:00" }).deliveryDate).toEqual(new Date("2026-10-14T10:00:00Z"));
+    expect(updateDeliverySchema.parse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, deliveryDate: "2026-10-14T12:00:00+02:00" }).deliveryDate).toEqual(new Date("2026-10-14T10:00:00Z"));
   });
   it("refuses zero distance and sub-gram mass on partial updates", () => {
-    expect(updateDeliverySchema.safeParse({ deliveryId: UUID_A, expectedVersion: 1, distanceKmOverride: 0 }).success).toBe(false);
-    expect(updateDeliverySchema.safeParse({ deliveryId: UUID_A, expectedVersion: 1, deliveredWetMassKg: 5e-324 }).success).toBe(false);
+    expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, distanceKmOverride: 0 }).success).toBe(false);
+    expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, deliveredWetMassKg: 5e-324 }).success).toBe(false);
   });
 });
 

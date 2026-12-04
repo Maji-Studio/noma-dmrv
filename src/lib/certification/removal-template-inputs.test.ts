@@ -1,3 +1,5 @@
+import { buildRemovalSourceBindingPlan, classifyRemovalSourceCandidate } from "./removal-source-bindings";
+
 import { aggregateProductionRuns, type ProductionRunForCertification } from "@/lib/isometric/utils/aggregation";
 import { expect, it } from "vitest";
 import sandboxFixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
@@ -252,4 +254,31 @@ it("maps failed production inputs to template quantities once while keeping stor
   const followup = resolveTemplateInputs({ template: fixture, lineSources, blueprintsByKey, agg: combined,
     externalProjectId: fixture.project_id, sourceIds: [], sourceBindingPlan: [], omitProductionComponents: true });
   expect(followup.monitored).toEqual([]);
+});
+
+it("keeps an earlier Removal's only delivery bill off every datapoint", () => {
+  const template = { ...sandbox, groups: sandbox.groups.filter(group => group.key === "biochar-transport") };
+  const lineSources = resolveLineSources({ definition: normalizeTemplateDefinition(template) });
+  const binding = classifyRemovalSourceCandidate({ documentType: "bill_of_lading", metadata: {},
+    lineage: { entityType: "delivery", entityId: "earlier-delivery", entityLabel: "Delivery" } })!;
+  const sourceIds = ["earlier-bill"];
+  const sourceBindingPlan = buildRemovalSourceBindingPlan({ template, lineSources,
+    candidates: [{ documentId: "bill", sourceId: sourceIds[0], binding }],
+    deliveryVehicleTypes: new Map(), applicationIdsByCreditBatchId: new Map(),
+  });
+  expect(sourceBindingPlan).toEqual([]);
+  const result = resolveTemplateInputs({ template, lineSources, blueprintsByKey, agg,
+    externalProjectId: template.project_id, sourceIds, sourceBindingPlan, omitProductionComponents: false });
+  expect(result.datapointBodyByKey.size).toBeGreaterThan(0);
+  for (const body of result.datapointBodyByKey.values()) expect(body.source_ids).toEqual([]);
+});
+
+it("uses caller-supplied flat source IDs when there is no binding plan", () => {
+  const template = { ...sandbox, groups: sandbox.groups.filter(group => group.key === "biochar-transport") };
+  const lineSources = resolveLineSources({ definition: normalizeTemplateDefinition(template) });
+  const sourceIds = ["explicit-source"];
+  const result = resolveTemplateInputs({ template, lineSources, blueprintsByKey, agg,
+    externalProjectId: template.project_id, sourceIds, omitProductionComponents: false });
+  expect(result.datapointBodyByKey.size).toBeGreaterThan(0);
+  for (const body of result.datapointBodyByKey.values()) expect(body.source_ids).toEqual(sourceIds);
 });

@@ -24,7 +24,7 @@ const BATCH_SCOPED_TARGETS: ReadonlySet<BatchHealthFixTarget> = new Set(["batchD
  * anchor is never returned.
  */
 export function removalFindingFixLink(
-  finding: Pick<RemovalBlocker | RemovalAdvisory, "fixTarget"> & { code?: RemovalBlocker["code"] | RemovalAdvisory["code"] },
+  finding: Pick<RemovalBlocker | RemovalAdvisory, "fixTarget" | "fixHref" | "fixLabel"> & { code?: RemovalBlocker["code"] | RemovalAdvisory["code"] },
   facilityId: string,
   memberBatchIds: readonly string[] = [],
 ): BatchHealthFixLink | null {
@@ -40,5 +40,6 @@ export function removalFindingFixLink(
       href: batchId ? recordHref("creditBatch", batchId, { facilityId }) : creditBatchListHref(facilityId),
     };
   }
+  if (finding.fixHref && finding.fixLabel) return { label: finding.fixLabel, href: finding.fixHref };
   return batchHealthFixLinkFor({ key: target === "templateSetup" ? "templateSet" : "templateLines", fixTarget: target }, facilityId, batchId);
 }

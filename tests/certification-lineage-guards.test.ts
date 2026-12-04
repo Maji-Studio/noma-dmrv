@@ -218,7 +218,7 @@ describe("certification lineage guards", () => {
   it("rejects delivery edits once the removal is verifier-bound through a GHG statement", async () => {
     await withLineageFixture(async (fixture) => {
       await expect(
-        updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
+        updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
           deliveredWetMassKg: 301,
         }),
       ).rejects.toThrow(LOCKED_COPY);
@@ -250,7 +250,7 @@ describe("certification lineage guards", () => {
       const completion = updateDelivery(
         makeTestOrgContext(TEST_USER_ID),
         fixture.deliveryId,
-        { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId), distanceNote: "lineage lock independence" },
+        { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId), distanceNote: "lineage lock independence" },
       ).finally(() => {
         completionSettled = true;
       });
@@ -299,7 +299,7 @@ describe("certification lineage guards", () => {
       const completion = updateDelivery(
         makeTestOrgContext(TEST_USER_ID),
         fixture.deliveryId,
-        { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId), distanceNote: "concurrent lineage mutation" },
+        { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId), distanceNote: "concurrent lineage mutation" },
       );
       const completionAssertion = expect(completion).rejects.toThrow(
         "Certification lineage changed while it was being locked",
@@ -356,7 +356,7 @@ describe("certification lineage guards", () => {
       });
 
       await expect(
-        updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
+        updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
           distanceNote: "must stay locked",
         }),
       ).rejects.toThrow(LOCKED_COPY);

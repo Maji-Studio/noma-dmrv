@@ -33,7 +33,7 @@ const id = "00000000-0000-4000-8000-000000000001";
 const ctx: OrgContext = { userId: "user", organizationId: "org", orgRole: "admin", isPlatformAdmin: false };
 const common = { facilityId: id, storageLocationId: id, idempotencyKey: "stable-key", basisFingerprint: "stale-basis", moistureContentPercent: 20 };
 const product = { ...common, formulationId: id, placedAt: "2026-09-15T12:00:00.000Z", sourceBiocharStorageLocationId: id, status: "testing" as const, massKg: 100, waterAddedKg: 0, densityKgM3: null };
-const delivery = { ...common, code: "DL-001", orderId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, deliveredWetMassKg: 100 };
+const delivery = { ...common, code: "DL-001", vehicleId: id, orderId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, deliveredWetMassKg: 100 };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -169,7 +169,7 @@ describe("delivery action field mapping and partial notes", () => {
     const message = "Delivery DL-001 is locked by a certification submission.";
     const issues = [{ path: ["deliveryId"], code: "certification_locked", message }];
     mocks.update.mockRejectedValueOnce(new DomainError("certification_locked", message, { issues }));
-    const result = await updateDeliveryFn({ deliveryId: id, expectedVersion: 1 });
+    const result = await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1 });
     expect(result).toEqual({ success: false, error: message, code: "certification_locked", issues });
     if (result.success) throw new Error("Expected a lineage refusal");
     try {
@@ -198,7 +198,7 @@ describe("delivery action field mapping and partial notes", () => {
   ])("sends the posting path %s on an edit and the form maps it to %s", async (path, field, makeError, message) => {
     // Stock posting names these two paths; the update action does not rename them.
     mocks.update.mockRejectedValueOnce(makeError());
-    const result = await updateDeliveryFn({ deliveryId: id, expectedVersion: 1 });
+    const result = await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1 });
     if (result.success) throw new Error("Expected a posting refusal");
     expect(result).toMatchObject({ success: false, code: "validation_failed", issues: [{ path: [path], code: path === "wetMassKg" ? "invalid_type" : "validation_failed", message }] });
     try { throwActionError(result); expect.fail("Expected the action refusal to throw"); }
@@ -209,9 +209,9 @@ describe("delivery action field mapping and partial notes", () => {
   });
   it("keeps an omitted note and lets an empty form field clear it", async () => {
     mocks.update.mockResolvedValue({ id });
-    await updateDeliveryFn({ deliveryId: id, expectedVersion: 1 });
+    await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1 });
     expect(mocks.update).toHaveBeenLastCalledWith(ctx, id, expect.objectContaining({ distanceNote: undefined }));
-    await updateDeliveryFn({ deliveryId: id, expectedVersion: 1, distanceNote: "" });
+    await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1, distanceNote: "" });
     expect(mocks.update).toHaveBeenLastCalledWith(ctx, id, expect.objectContaining({ distanceNote: null }));
   });
 });
@@ -230,7 +230,7 @@ it("preserves update field refusals for the delivery form without a fallback ban
   mocks.update.mockRejectedValueOnce(new DomainError("validation_failed", "Enter a valid mass.", {
     issues: [{ path: ["deliveredWetMassKg"], code: "validation_failed", message: "Enter a valid mass." }],
   }));
-  expect(await updateDeliveryFn({ deliveryId: id, expectedVersion: 1, deliveredWetMassKg: 100 })).toMatchObject({
+  expect(await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1, deliveredWetMassKg: 100 })).toMatchObject({
     success: false, code: "validation_failed", issues: [{ path: ["deliveredWetMassKg"], message: "Enter a valid mass." }],
   });
   expect(mocks.log).not.toHaveBeenCalled();

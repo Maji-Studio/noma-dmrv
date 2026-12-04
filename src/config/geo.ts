@@ -27,13 +27,15 @@ export const ORS_ROUTING_PROFILE = "driving-car";
 export const GEOCODE_MAX_RESULTS = 5;
 
 /**
- * Outbound request timeout for ORS calls (ms). Deliberately short: this budget
- * is shared by the per-keystroke geocode autocomplete and the CALC button, so a
- * long wait would stall typing as well as clicks. A slow upstream therefore
- * aborts before its own error status arrives — the adapter reports that as a
- * distinct "did not respond in time" message rather than a network failure.
+ * Outbound timeout for ORS forward and reverse geocoding and CALC distance
+ * requests (ms). Deliberately short to keep interactive typing and clicks
+ * responsive. The adapter reports an upstream timeout separately from a
+ * network failure.
  */
 export const ORS_REQUEST_TIMEOUT_MS = 10_000;
+
+/** Outbound timeout per ORS route-geometry attempt for the traceability map (ms). */
+export const ORS_ROUTE_GEOMETRY_TIMEOUT_MS = 20_000;
 
 /**
  * Per-coordinate snap radius (m) sent to the directions endpoint. ORS defaults
@@ -70,6 +72,12 @@ export const GEO_ROUTE_GEOMETRY_RATE_LIMIT = {
 
 /** Hard cap on legs per route-geometry request (bounds worst-case ORS fan-out). */
 export const ROUTE_GEOMETRY_MAX_LEGS = 20;
+
+/** Maximum distinct cache misses fetched at once per route-geometry request. */
+export const ROUTE_GEOMETRY_CONCURRENCY = 4;
+
+/** Wait before the single retry of a transient route-geometry failure (ms). */
+export const ROUTE_GEOMETRY_RETRY_DELAY_MS = 250;
 
 /**
  * Decimals route-cache endpoints are rounded to before lookup/insert

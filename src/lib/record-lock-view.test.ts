@@ -20,6 +20,15 @@ describe("record lock view helpers", () => {
     expect(isRecordFieldLocked(lock("sent"), "quantityKg")).toBe(true);
   });
 
+  it("opens only the vehicle field for a sent delivery whose first vehicle can be assigned", () => {
+    const view = { ...lock("sent"), canAssignDeliveryVehicle: true };
+    expect(isRecordEditable(view)).toBe(true);
+    expect(recordLockSaveBlock(view, "ready")).toBeNull();
+    expect(isRecordFieldLocked(view, "vehicleId")).toBe(false);
+    expect(isRecordFieldLocked(view, "driverId")).toBe(true);
+    expect(isRecordDeletable(view)).toBe(false);
+  });
+
   it("offers Edit until Sent and Delete only while Open, and neither before the lock answers", () => {
     expect([lock("open"), lock("inUse"), lock("sent")].map(isRecordEditable)).toEqual([true, true, false]);
     expect([lock("open"), lock("inUse"), lock("sent")].map(isRecordDeletable)).toEqual([true, false, false]);

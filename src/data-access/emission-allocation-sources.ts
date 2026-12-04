@@ -35,6 +35,7 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   const byId = new Map(legs.map(leg => [leg.id, leg]));
   return rows.map(({ row, ...claim }) => ({ ...claim,
     id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
+    vehicleType: byId.get(row.id)?.vehicleType ?? null,
     wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
     loads: loads.get(row.id) ?? [] }));
 }

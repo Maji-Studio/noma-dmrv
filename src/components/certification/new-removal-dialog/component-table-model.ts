@@ -168,9 +168,13 @@ const LEDGER_INPUT_FOR_SOURCE: Partial<Record<AutomaticSourceId, string>> = {
 };
 
 function figureGap(
+  componentId: string,
   lines: readonly BatchEmissionLine[],
   ledgerInputs: ComponentTableInput["ledger"]["inputs"],
 ): string | null {
+  // A split delivery transport has one ledger row per component, keyed by its id.
+  const own = ledgerInputs.find((input) => input.id === componentId)?.missingReason;
+  if (own) return own;
   for (const line of lines) {
     const source = line.contract?.automaticSource;
     const ledgerId = source ? LEDGER_INPUT_FOR_SOURCE[source] : undefined;
@@ -186,12 +190,16 @@ export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
 
 /** Biochar delivery transport only: feedstock transport belongs to a batch, never to "a Removal sent it". */
 function transportSentEarlier(
+  componentId: string,
   lines: readonly BatchEmissionLine[],
   ledgerInputs: ComponentTableInput["ledger"]["inputs"],
 ): boolean {
+  if (!lines.some((line) => line.contract?.automaticSource === "delivery-transport")) return false;
+  // Split templates: only this component's own ledger row counts, so a truck trip sent earlier never labels the trike row.
+  const own = ledgerInputs.find((input) => input.id === componentId);
+  if (own) return own.sentEarlier === true;
   const ledgerId = LEDGER_INPUT_FOR_SOURCE["delivery-transport"];
-  return lines.some((line) => line.contract?.automaticSource === "delivery-transport")
-    && ledgerInputs.some((input) => input.id === ledgerId && input.sentEarlier === true);
+  return ledgerInputs.some((input) => input.id === ledgerId && input.sentEarlier === true);
 }
 
 const PRODUCTION_SOURCES: ReadonlySet<string> = new Set(
@@ -309,12 +317,12 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
       .filter((value): value is string => value !== null);
     // A manual entry on top of trips an earlier Removal sent still sends a figure: show it, not the label.
     const positiveFigure = shown.some((binding) => Number(binding.wireMagnitude) > 0);
-    const gap = figures.length === 0 ? figureGap(lines, input.ledger.inputs) : null;
+    const gap = figures.length === 0 ? figureGap(first.componentId, lines, input.ledger.inputs) : null;
     return {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: !positiveFigure && transportSentEarlier(lines, input.ledger.inputs)
+      figure: !positiveFigure && transportSentEarlier(first.componentId, lines, input.ledger.inputs)
         ? figures.length
           ? { text: figures.join(", "), quiet: false, note: TRANSPORT_SENT_EARLIER }
           : { text: TRANSPORT_SENT_EARLIER, quiet: true }

@@ -56,3 +56,7 @@ export function formatFleetDeleteBlocker(
   const verb = total === 1 ? "uses" : "use";
   return `${subject(kind, code)} was not deleted because ${counts} ${verb} it. Choose another ${FLEET_NOUN[kind]} on those records, or keep this one.`;
 }
+
+/** Shown in every vehicle editor: what a vehicle type change reaches, and when it is locked. */
+export const VEHICLE_TYPE_EDIT_NOTICE =
+  "The vehicle type applies to every feedstock intake that uses this vehicle, and to delivery transport on deliveries that are not sent yet. It cannot change while a submitted credit batch uses it.";

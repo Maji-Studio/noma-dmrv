@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Delivery } from "@/db/schema";
+import type { RecordLockView } from "@/lib/record-lock-view";
 import { ActionError } from "@/lib/action-error";
 import { DeliveryForm } from "./delivery-form";
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
@@ -51,6 +52,7 @@ vi.mock("@/hooks/use-entities", () => ({
 }));
 
 const delivery = {
+  vehicleId: "00000000-0000-4000-8000-000000000003",
   id: "delivery-one", facilityId: "facility-one", orderId: "order-one", storageLocationId: "bin-one",
   deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100,
   moistureContentPercent: 20, recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,
@@ -83,7 +85,8 @@ it("opens the existing delivery's order picker with only Edit and preserves the 
   const menu = screen.getByTestId("entity-select-listbox");
   expect(menu.children).toHaveLength(1);
   expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  expect(screen.queryByTestId("entity-select-clear")).toBeNull();
+  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(trigger.textContent).toContain("Order one");
 });
@@ -98,7 +101,8 @@ it("opens the existing delivery's source bin picker with only Edit and preserves
   expect(within(menu).getByTestId("entity-select-edit").textContent).toBe("Edit Source bin");
   expect(menu.children).toHaveLength(1);
   expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  expect(screen.queryByTestId("entity-select-clear")).toBeNull();
+  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(trigger.textContent).toBe("Source bin");
@@ -238,4 +242,31 @@ it("turns dirty once the operator picks an order", async () => {
   fireEvent.click(screen.getByRole("combobox", { name: /Order/ }));
   fireEvent.click(await screen.findByTestId("entity-option-order-two"));
   await waitFor(() => expect(states.at(-1)).toBe(true));
+});
+
+it("asks for the vehicle on a new delivery, with the required marker and the CERT chip, and refuses a save without one", async () => {
+  const onSubmit = vi.fn();
+  render(<DeliveryForm onSubmit={onSubmit} />, { wrapper });
+  const label = screen.getByText("Vehicle", { selector: "label" });
+  expect(within(label).getByText("Required")).toBeTruthy();
+  expect(screen.getAllByText(/Required for certification/).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: /Create delivery/ }));
+  expect(await screen.findAllByText("Select a vehicle.")).not.toHaveLength(0);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+const SENT_REMOVAL = { kind: "removal", id: "removal-1", label: null, facilityId: "facility-one" };
+const sentLock = (canAssignDeliveryVehicle: boolean): RecordLockView => ({
+  level: "sent", heldBy: [SENT_REMOVAL], usedBy: [SENT_REMOVAL], freeFields: [], howToFree: null, returnedBy: [], canAssignDeliveryVehicle,
+});
+
+it("keeps only the Vehicle picker open on a sent delivery that can still get its first vehicle", () => {
+  render(<DeliveryForm delivery={delivery} lock={sentLock(true)} onSubmit={vi.fn()} />, { wrapper });
+  const isDisabled = (name: RegExp) => screen.getByRole("combobox", { name }).hasAttribute("disabled");
+  expect(isDisabled(/Vehicle/)).toBe(false);
+  expect(isDisabled(/^Order/)).toBe(true);
+  expect(isDisabled(/Actual source bin/)).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /Biochar product moisture/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: /Override the one-way distance/i }).hasAttribute("disabled")).toBe(true);
 });

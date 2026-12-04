@@ -1,7 +1,12 @@
+import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { getLatestSubmissionsForEntities } from "./certification";
 vi.mock("./certification", () => ({ getLatestSubmissionsForEntities: vi.fn() }));
 import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
 vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
+import { deriveRemovalEmissionLines } from "@/lib/certification/removal-emission-lines";
+import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
+import { sumFigures } from "@/lib/certification/emission-figures";
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 vi.mock("./certification-lineage-guards", () => ({ getTransportFeedstockCountedRemovals: vi.fn() }));
 import { beforeEach, expect, it, vi } from "vitest";
@@ -288,4 +293,173 @@ it("replays just the archived batch's sent failed runs and counted intake transp
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["sent-trip"], expect.anything());
   expect(getLatestSubmissionsForEntities).toHaveBeenCalledWith(ctx, expect.objectContaining({ localEntityIds: ["sender"] }),
     undefined, expect.anything(), { submitted: "ledger" });
+});
+
+it("keeps the split and unsplit totals equal for two batches sharing a whole delivery trip", async () => {
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const sources = { truck: { ...source, vehicleTypes: ["truck"] }, trike: { ...source, vehicleTypes: ["trike"] } };
+  const removalId = "r";
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
+    { id: "delivery", vehicleType: "truck", loadMassKg: 300.3, distanceKm: 10 },
+  ] as never);
+  const unsplit = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId });
+  const split = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId, sourcesByBatch: { a: sources, b: sources } });
+  for (const id of ["a", "b"]) {
+    const total = unsplit[id].automaticFigures["delivery-transport"]!.magnitude;
+    expect(split[id].deliveryComponentFigures).toEqual({
+      '["truck"]': { count: id === "a" ? 1 : 0, magnitude: total }, '["trike"]': { count: 0, magnitude: "0" },
+    });
+  }
+  const magnitudes = ["a", "b"].map(id => split[id].deliveryComponentFigures!['["truck"]']!.magnitude);
+  expect(magnitudes).toEqual(["6.006", "0"]);
+  expect(sumFigures(magnitudes.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("6.006");
+});
+
+it.each(["mass", "distance"])("isolates a truck with missing %s from a complete trike", async missing => {
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const trips = ["trike", "truck"].map(id => ({ id, code: id, deliveredWetMassKg: id === "truck" && missing === "mass" ? null : 100 }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
+    runs: [], applications: [], runForwards: { a: [{ id: "product", deliveries: trips }] },
+  } } } as never);
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map(trips.map(({ id }) => [id, {
+    removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15",
+  }])), notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set() });
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(trips.map(({ id, deliveredWetMassKg }) => ({
+    id, vehicleType: id, loadMassKg: deliveredWetMassKg, distanceKm: id === "truck" && missing === "distance" ? 0 : 1,
+  })) as never);
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: {
+    a: Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }])),
+  } });
+  expect(a.automaticFigures["delivery-transport"]).toBeNull();
+  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
+});
+
+it("leaves a remapped manual component empty for R2 when only R1 sent a trip on it", async () => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
+    id: "delivery", vehicleType: "truck", distanceKm: 10,
+    countedComponentId: "A", transportClaimedByRemovalId: "R1",
+  }] as never);
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", {
+    removalId: "R1", creditBatchId: "a", code: "CB-A", date: "2026-06-15",
+  }]]), notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set() });
+  const sourcesByBatch = { a: { A: { scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleMappingEntry: true } } } as const;
+  const figures = async (removalId?: string) =>
+    (await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId, sourcesByBatch })).a.deliveryComponentFigures;
+  expect(await figures()).toMatchObject({ A: { count: 1 } });
+  expect(await figures("R1")).toMatchObject({ A: { count: 1 } });
+  expect(await figures("R2")).toEqual({});
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: "R2" });
+  expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+  expect(a.automaticRecordCounts?.["delivery-transport"]).toBe(0);
+});
+
+it("excludes a delivery claimed elsewhere from both prospective Removal figures", async () => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
+    id: "delivery", vehicleType: "truck", distanceKm: 10, transportClaimedByRemovalId: "R1",
+  }] as never);
+  const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
+  const sourcesByBatch = { a: { trucks: { ...source, vehicleTypes: ["truck"] } } };
+  const standalone = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch });
+  expect(standalone.a.deliveryComponentFigures?.['["truck"]']?.count).toBe(1);
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: null, sourcesByBatch });
+  expect(a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 0, magnitude: "0" });
+  expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+});
+
+it.each([
+  { vehicleType: "van", vehicles: ["truck", "trike"], split: true },
+  { vehicleType: null, vehicles: ["all"], split: false },
+])("shows a gap for $vehicleType with owners $vehicles", async ({ vehicleType, vehicles, split }) => {
+  const lineSources = Object.fromEntries(vehicles.map(id => [id, {
+    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", ...(split && { vehicleTypes: [id] }),
+  } as const]));
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType, distanceKm: 10 }] as never);
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: { a: lineSources } });
+  const unownedDeliveryCounts = { missingVehicle: vehicleType ? 0 : 1, unmappedType: vehicleType ? 1 : 0 };
+  expect(a.unownedDeliveryCounts).toEqual(unownedDeliveryCounts);
+  const makeLines = (facts: typeof a) => deriveBatchEmissionLines({ ...facts, lineSources, problems: [], enrichmentComplete: true, entries: [],
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+      components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] },
+  });
+  const lines = makeLines(a);
+  expect(lines.map(line => line.state)).toEqual(vehicles.map(() => "empty"));
+  expect(lines.map(line => line.records)).toEqual(vehicles.map(() => ({ count: 0, source: "deliveries", figure: null, unownedDeliveryCounts })));
+  expect(sumBatchCo2ePreview(lines.map(line => ({ ...line, entries: [], co2eFactor: null })))).toMatchObject({ missing: vehicles, previewedLines: 0 });
+
+  const known = makeLines({ ...a, deliveryComponentFigures: {
+    ...a.deliveryComponentFigures, [split ? '["truck"]' : "all"]: { count: 1, magnitude: "4" },
+  } });
+  expect(known[0].state).toBe("needsReview");
+  expect(known[0].records).toMatchObject({ figure: { magnitude: "4" }, count: 1, unownedDeliveryCounts });
+  if (split) expect(known[1].records?.figure).toBeNull();
+});
+
+it("keeps a Removal's empty trike component at zero when an unapplied van shipped from its batch", async () => {
+  const vehicles = ["truck", "trike"];
+  const lineSources = Object.fromEntries(vehicles.map(id => [id, {
+    scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", vehicleTypes: [id] as string[],
+  } as const]));
+  const shipments = ["truck", "van"].map(id => ({ id, code: id, deliveredWetMassKg: 100, wetMassKg: 100 }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
+    runs: [], applications: [{ id: "applied", delivery: { id: "truck" } }], runForwards: { a: [{ id: "product", deliveries: shipments }] },
+  } } } as never);
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(shipments.map(({ id }) => ({ id, vehicleType: id, distanceKm: 10 })) as never);
+  const options = { sourcesByBatch: { a: lineSources } };
+  const preview = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], options);
+  expect(preview.a.unownedDeliveryCounts).toEqual({ missingVehicle: 0, unmappedType: 1 });
+  const removal = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { ...options, removalId: "R1", applicationIdsByBatch: { a: ["applied"] } });
+  const { emissionLinesByBatchId, emptyLinesByBatchId } = deriveRemovalEmissionLines({ a: { ...removal.a, lineSources, problems: [], enrichmentComplete: true, entries: [],
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+      components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] },
+  } });
+  const lines = emissionLinesByBatchId.a;
+  expect(emptyLinesByBatchId.a).toEqual([]);
+  expect(lines[1]).toMatchObject({ state: "filled", automaticFigure: { magnitude: "0" }, entries: [] });
+  expect(lines[1].blocker).toBeUndefined();
+});
+
+it("matches both Removal components on both batches and partitions linked and waiting trips", async () => {
+  const vehicles = ["truck", "trike"];
+  const lineSources = Object.fromEntries(vehicles.map(type => [type, {
+    automaticSource: "delivery-transport", scope: "operating", origin: "reviewed", entryPolicy: "additive", vehicleTypes: [type] as string[],
+  } as const]));
+  const definition = { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+    components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+      inputs: [{ key: "mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }] })) }] };
+  const trips = [
+    { id: "truck-trip", vehicleType: "truck", distanceKm: 3 }, { id: "trike-trip", vehicleType: "trike", distanceKm: 5 },
+    { id: "unheld", vehicleType: "truck", distanceKm: 7 }, { id: "contested", vehicleType: "trike", distanceKm: 11 },
+    { id: "ineligible", vehicleType: "truck", distanceKm: 13 },
+  ].map(trip => ({ ...trip, loadMassKg: 1000 }));
+  const deliveries = trips.map(({ id, loadMassKg }) => ({ id, code: id, deliveredWetMassKg: loadMassKg }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map(id => [id, {
+    batch: { id }, lineageFacts: { runs: [], applications: [], runForwards: { run: [{ deliveries }] } },
+  }])) as never);
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
+    carriers: new Map([["truck-trip", "a"], ["trike-trip", "b"]].map(([trip, id]) =>
+      [trip, { removalId: "r-" + id, creditBatchId: id, code: id, date: "2026-06-15" }])),
+    notHeld: new Set(["unheld"]), awaiting: new Set(["contested"]), noEligibleRemoval: new Set(["ineligible"]),
+  });
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(trips as never);
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: lineSources, b: lineSources } });
+  for (const id of ["a", "b"]) {
+    const lines = deriveBatchEmissionLines({ ...facts[id], lineSources, definition, enrichmentComplete: true, entries: [], problems: [] });
+    const sent = deliveryComponentFigures(lineSources, trips.filter(trip => trip.id === (id === "a" ? "truck-trip" : "trike-trip")) as never);
+    expect(lines.map(line => line.componentId)).toEqual(vehicles);
+    for (const line of lines) {
+      const truck = line.componentId === "truck";
+      const local = id === (truck ? "a" : "b");
+      const records = line.records!;
+      expect(records.count).toBe(local ? 1 : 0);
+      expect(records.figure).toEqual({ magnitude: local ? (truck ? "6" : "10") : "0", unit: "km * tonne" });
+      expect(records.figure?.magnitude).toBe(sent[JSON.stringify([line.componentId])].magnitude);
+      expect(records.tripsCountedOn?.map(trip => trip.recordId) ?? []).toEqual(local ? [] : [line.componentId + "-trip"]);
+      expect(records.countedOn?.map(batch => batch.creditBatchId) ?? []).toEqual(local ? [] : [truck ? "a" : "b"]);
+      expect(records.notHeld ?? []).toEqual(truck ? ["unheld"] : []);
+      expect(records.noEligibleRemoval ?? []).toEqual(truck ? ["ineligible"] : []);
+      expect(records.awaitingFirstSend ?? []).toEqual(truck ? [] : ["contested"]);
+    }
+  }
 });

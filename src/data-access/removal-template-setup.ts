@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
+import { vehicles } from "@/db/schema/logistics";
 import { facilities } from "@/db/schema/facilities";
 import { creditBatches } from "@/db/schema/credits";
 import { certifierProjects } from "@/db/schema/certification";
@@ -30,6 +31,13 @@ export function staleSetupTemplate(templateId: string) {
   return new DomainError("stale_version", "The template changed in Isometric. Review it again.", {
     conflict: { entity: "removal_template_observation", id: templateId, code: STALE_VERSION_CONFLICT_CODE },
   });
+}
+
+export async function listSetupFleetTypes(ctx: OrgContext, reader: typeof db | DbTransaction = db) {
+  requireOrgScope(ctx);
+  const rows = await reader.selectDistinct({ type: vehicles.vehicleType }).from(vehicles)
+    .where(eq(vehicles.organizationId, ctx.organizationId));
+  return rows.map(row => row.type);
 }
 
 /** Preview only: reads saved registry facts (no registry calls); the apply-time guard re-reads fresh and stays authoritative. */
@@ -67,10 +75,11 @@ export async function applySetupInTransaction(ctx: OrgContext, tx: DbTransaction
   let row = await getLatestTemplateObservation(ctx, "isometric", template.id, tx);
   if (!row || row.id !== observed.id || row.version !== observed.version || row.semanticFingerprint !== input.fingerprints.semanticFingerprint || row.fullFingerprint !== input.fingerprints.fullFingerprint) throw staleSetupTemplate(template.id);
   const sources = reviewLineSources(row.lineSources);
-  const plan = setupPlan(row.definition, sources, validateLineSources(row.definition, row.lineSources));
+  const plan = setupPlan(row.definition, sources, validateLineSources(row.definition, row.lineSources), await listSetupFleetTypes(ctx, tx));
   if (setupPlanFingerprint(plan) !== input.planFingerprint) throw staleSetupTemplate(template.id);
   const assignments = assignmentsFromPlan(plan, input.answers, input.overrides);
-  if (Object.keys(assignments).length) row = await reviewLineContractsInTransaction(ctx, tx, { observationId: row.id, expectedVersion: row.version, assignments });
+  if (Object.keys(assignments).length) row = await reviewLineContractsInTransaction(ctx, tx, { observationId: row.id, expectedVersion: row.version, assignments },
+    new Set(plan.decisions.filter(decision => decision.kind === "vehicles").flatMap(decision => decision.components.map(line => line.component.id))));
   const verdict = removalTemplateVerdict(removalTemplateReviewEntry({ templateId: template.id, template, observation: row }));
   if (verdict.toDecideCount > 0) throw new SafeError(REMOVAL_TEMPLATE_BLOCKERS.templateLinesNeedReview);
   if (verdict.setupBlocker) throw new SafeError(REMOVAL_TEMPLATE_BLOCKERS[verdict.setupBlocker]);

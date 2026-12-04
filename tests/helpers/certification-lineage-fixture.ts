@@ -31,7 +31,7 @@ import {
   reactors,
   samples,
   storageLocations,
-  transportLegs,
+  vehicles, transportLegs,
 } from "@/db/schema";
 import {
   deleteOutputApplicationFixtures,
@@ -49,6 +49,7 @@ import { TEST_SITE_POSITION, TEST_ORG_ID } from "./test-org";
 export const CONCURRENCY_BARRIER_TIMEOUT_MS = 5_000;
 
 export interface LineageFixture {
+  vehicleId: string;
   applicationId: string;
   batchId: string;
   customerId: string;
@@ -198,9 +199,10 @@ export async function createLineageFixture(
       }))
       .returning({ id: orders.id });
 
+    const [vehicle] = await tx.insert(vehicles).values({ organizationId: TEST_ORG_ID, code: `VH-CLG-${tag}`, name: `Lineage truck ${tag}`, vehicleType: "truck" }).returning();
     const [delivery] = await insertOutputDeliveryFixture(tx, {
         organizationId: TEST_ORG_ID,
-        code: `DL-CLG-${tag}`,
+        vehicleId: vehicle.id, code: `DL-CLG-${tag}`,
         facilityId: facility.id,
         orderId: order.id,
         biocharProductId: product.id,
@@ -296,7 +298,7 @@ export async function createLineageFixture(
     }
 
     return {
-      applicationId: application.id,
+      vehicleId: vehicle.id, applicationId: application.id,
       batchId: batch.id,
       customerId: customer.id,
       deliveryId: delivery.id,
@@ -335,6 +337,7 @@ export async function cleanupLineageFixture(fixture: LineageFixture): Promise<vo
     await tx.delete(creditBatches).where(eq(creditBatches.id, fixture.batchId));
     await deleteOutputApplicationFixtures(tx, eq(applications.id, fixture.applicationId));
     await deleteOutputDeliveryFixtures(tx, eq(deliveries.id, fixture.deliveryId));
+    await tx.delete(vehicles).where(eq(vehicles.id, fixture.vehicleId));
     await deleteOutputOrderFixtures(tx, eq(orders.id, fixture.orderId));
     await deleteOutputProductFixtures(tx, eq(biocharProducts.id, fixture.productId));
     await tx

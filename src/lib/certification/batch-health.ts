@@ -546,6 +546,8 @@ function submissionChecks(facts: BatchHealthFacts): BatchHealthCheckBase[] {
   for (const group of counted.values()) {
     const [first] = group;
     const fact = submissionBlockerGroupFact(group);
+    const differentRepairs = first.kind === "deliveryVehicle" && group.some(member => member.instruction !== first.instruction);
+    const instruction = differentRepairs ? "Review the affected deliveries." : first.instruction;
     lineageChecks.push({
       key: first.fixTarget === "feedstocks" ? "transport" : "entityReadiness",
       issueKey: `submission-${first.fixTarget}`,
@@ -553,11 +555,11 @@ function submissionChecks(facts: BatchHealthFacts): BatchHealthCheckBase[] {
       requirementLabel: SUBMISSION_BLOCKERS_LABEL,
       unmetLabel: SUBMISSION_BLOCKERS_LABEL,
       status: "unmet",
-      detail: blockerMessage(fact, first.instruction).message,
-      copy: { detail: fact, instruction: first.instruction },
+      detail: blockerMessage(fact, instruction).message,
+      copy: { detail: fact, instruction },
       readOnlyDetail: fact,
       fixTarget: first.fixTarget,
-      affectedRecords: mergeAffectedRecords(undefined, group.map((member) => ({ ...member.record, missing: [member.fact] }))),
+      affectedRecords: mergeAffectedRecords(undefined, group.map((member) => ({ ...member.record, missing: [differentRepairs ? member.detail : member.fact] }))),
     });
   }
   const blockers = facts.durabilityConfigurationBlockers ?? [];

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatFleetDeleteBlocker,
   joinWithAnd,
+  VEHICLE_TYPE_EDIT_NOTICE,
 } from "./messages";
 
 const intakes = { singular: "feedstock intake", plural: "feedstock intakes" };
@@ -43,5 +44,14 @@ describe("joinWithAnd", () => {
     [["a", "b", "c"], "a, b and c"],
   ])("joins %j", (items, expected) => {
     expect(joinWithAnd(items)).toBe(expected);
+  });
+});
+
+describe("VEHICLE_TYPE_EDIT_NOTICE", () => {
+  it("names feedstock intakes, unsent delivery transport and the lock, without dashes", () => {
+    expect(VEHICLE_TYPE_EDIT_NOTICE).toContain("feedstock intake");
+    expect(VEHICLE_TYPE_EDIT_NOTICE).toContain("delivery transport on deliveries that are not sent yet");
+    expect(VEHICLE_TYPE_EDIT_NOTICE).toContain("cannot change while a submitted credit batch uses it");
+    expect(VEHICLE_TYPE_EDIT_NOTICE).not.toMatch(/[–—]/);
   });
 });

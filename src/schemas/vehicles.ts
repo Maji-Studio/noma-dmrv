@@ -11,6 +11,7 @@ import { modelYearSchema } from "./model-year";
 // ============================================
 
 export const vehicleTypes = [
+  "trike",
   "truck",
   "tractor",
   "van",
@@ -21,6 +22,7 @@ export const vehicleTypes = [
 export type VehicleType = (typeof vehicleTypes)[number];
 
 export const VEHICLE_TYPE_OPTIONS: ReadonlyArray<{ value: VehicleType; label: string }> = [
+  { value: "trike", label: "Trike" },
   { value: "truck", label: "Truck" },
   { value: "tractor", label: "Tractor" },
   { value: "van", label: "Van" },

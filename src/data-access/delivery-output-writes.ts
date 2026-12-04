@@ -1,6 +1,7 @@
+import { canAssignSentDeliveryVehicle } from "@/lib/certification/delivery-vehicle-assignment";
 import { liveOutputMovementPredicate } from './output-stock-active-movements';
 import { readRecordDependents } from './record-lock-dependents';
-import { assertRecordLockFields, recordFieldEqual, withLockedFieldIssues } from '@/lib/record-lock-fields';
+import { assertRecordLockFields, changedRecordFields, recordFieldEqual, withLockedFieldIssues } from '@/lib/record-lock-fields';
 import { recordLocks } from '@/lib/record-lock';
 import type { CaptureActivity } from "@/lib/activity-changes";
 import { deliveryDistanceSnapshot } from "./delivery-distance-snapshot";
@@ -23,14 +24,14 @@ import { deliveryDistanceSnapshot } from "./delivery-distance-snapshot";
 import { assertRowVersion, nextVersion } from "./row-version";
 import { randomUUID } from 'node:crypto';
 import { type DbTransaction } from '@/db';
-import { biocharProducts, outputStockAllocations, deliveries, drivers, facilities, orders, storageLocations, vehicles, type BiocharProduct, type BiocharProductRecord, type Delivery } from '@/db/schema';
+import { biocharProducts, outputStockAllocations, certificationSubmissions, deliveries, drivers, facilities, orders, storageLocations, vehicles, type BiocharProduct, type BiocharProductRecord, type Delivery } from '@/db/schema';
 import type { OrgContext } from '@/lib/auth/server';
 import { SafeError } from '@/lib/errors';
 import { updateDeliverySchema, resolveDeliveryDistanceSource } from '@/schemas/deliveries';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { ALLOCATION_POLICIES } from '@/lib/output-stock/planner';
-import { assertLockedLineagesAllowMutation, lockCertifiedLineageArtifacts, assertCanMutateCertifiedLineage } from './certification-lineage-guards';
+import { assertLockedLineagesAllowMutation, lockCertifiedLineageArtifacts, certifiedLineageMutationRefusal } from './certification-lineage-guards';
 import { lockDeliveryOrderAndAssertBalance } from './delivery-order-balance';
 import { lockBinStock } from './lock-bin-stocks';
 import { getOutputStockAllocationProjection } from './output-stock';
@@ -196,18 +197,36 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     if (!snapshot || snapshot.archivedAt) throw deliveryReferenceNotFound(['deliveryId'], 'Delivery');
     // Topology, request, bin, artifacts, active facility, delivery.
     await lockBinStock(ctx, tx, snapshot.storageLocationId, { allowArchived: true });
-    await withLockedFieldIssues(() => withFeedstockErrors(() => assertCanMutateCertifiedLineage(ctx, tx, { entityType: 'delivery', entityId: deliveryId }, 'update'), 'certification_locked', ['deliveryId']), async () => {
-      const rows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
-      return { ...snapshot, sources: currentDeliveryMovement(rows)?.inputSnapshot?.sources };
-    }, {
+    const changes = {
       ...data, deliveryId: undefined,
       distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? snapshot.distanceKmOverride : data.distanceKmOverride, data.distanceSource),
       distanceNote: data.distanceNote === '' ? null : data.distanceNote,
-    });
+    };
+    const refusal = await withLockedFieldIssues(() => withFeedstockErrors(async () => {
+      const locked = await certifiedLineageMutationRefusal(ctx, tx, { entityType: 'delivery', entityId: deliveryId }, 'update');
+      if (locked && (!data.vehicleId || snapshot.vehicleId !== null)) throw locked;
+      return locked;
+    }, 'certification_locked', ['deliveryId']), async () => {
+      const rows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
+      return { ...snapshot, sources: currentDeliveryMovement(rows)?.inputSnapshot?.sources };
+    }, changes);
     await withFeedstockErrors(() => lockActiveFacilityReference(ctx, tx, snapshot.facilityId), 'not_found', ['deliveryId']);
     const [existing] = await tx.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId))).for('update');
     if (!existing || existing.archivedAt) throw deliveryReferenceNotFound(['deliveryId'], 'Delivery');
     assertRowVersion({ entity: "delivery", id: deliveryId, expectedVersion: data.expectedVersion, actualVersion: existing.version });
+    const rows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
+    const current = currentDeliveryMovement(rows);
+    if (refusal) {
+      const previous = { ...existing, sources: current?.inputSnapshot?.sources };
+      const reservationId = existing.transportReservedBySubmissionId;
+      const [reservation] = reservationId ? await tx.select().from(certificationSubmissions)
+        .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.id, reservationId))) : [];
+      if (!canAssignSentDeliveryVehicle(existing, reservation) ||
+        changedRecordFields(previous, changes, ['vehicleId'], true).length) {
+        await withLockedFieldIssues(() => withFeedstockErrors(async () => { throw refusal; },
+          'certification_locked', ['deliveryId']), previous, changes);
+      }
+    }
     const fields = { ...data, deliveryId: undefined };
     const lock = recordLocks.delivery({ removals: [], dependents: await readRecordDependents(ctx, tx, { entityType: 'delivery', entityId: deliveryId }) });
     for (const key of ['orderId', 'facilityId', 'storageLocationId'] as const) {
@@ -217,8 +236,6 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
       }
     }
     assertRecordLockFields(lock, existing, fields);
-    const rows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
-    const current = currentDeliveryMovement(rows);
     const massChanged = data.deliveredWetMassKg !== undefined && !recordFieldEqual('deliveredWetMassKg', existing.deliveredWetMassKg, data.deliveredWetMassKg);
     const moistureChanged = data.moistureContentPercent !== undefined && data.moistureContentPercent !== existing.moistureContentPercent;
     const dateChanged = data.deliveryDate !== undefined && data.deliveryDate.getTime() !== existing.deliveryDate.getTime();
@@ -241,12 +258,14 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         reason: `Delivery ${data.code ?? existing.code}: mass, moisture or date edited`,
       }, { checkFormEditLock: true }));
     }
-    const distanceSnapshot = existing.recordedDistanceKm == null
+    const distanceSnapshot = !refusal && existing.recordedDistanceKm == null
       ? await deliveryDistanceSnapshot(ctx, tx, existing) : {};
-    const [saved] = await tx.update(deliveries).set({ ...distanceSnapshot, version: nextVersion(deliveries.version), code: data.code, driverId: data.driverId, vehicleId: data.vehicleId, distanceKmOverride: data.distanceKmOverride,
-      distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? existing.distanceKmOverride : data.distanceKmOverride, data.distanceSource), distanceNote: data.distanceNote === '' ? null : data.distanceNote, updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId))).returning();
+    const patch = refusal ? { vehicleId: data.vehicleId } : { ...distanceSnapshot, code: data.code, driverId: data.driverId, vehicleId: data.vehicleId, distanceKmOverride: data.distanceKmOverride,
+      distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? existing.distanceKmOverride : data.distanceKmOverride, data.distanceSource), distanceNote: changes.distanceNote };
+    const [saved] = await tx.update(deliveries).set({ ...patch, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId))).returning();
     const savedRows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
-    await syncBiocharProductTransportLegs(ctx, tx, [...new Set(savedRows.flatMap(r => r.allocation.biocharProductId ? [r.allocation.biocharProductId] : []))]);
+    // A first vehicle on a sent delivery changes no derived leg (they are built with vehicle: null).
+    if (!refusal) await syncBiocharProductTransportLegs(ctx, tx, [...new Set(savedRows.flatMap(r => r.allocation.biocharProductId ? [r.allocation.biocharProductId] : []))]);
     capture?.(deliveryId, { ...existing, allocations: rows.map(row => row.allocation) }, { ...saved, allocations: savedRows.map(row => row.allocation) });
     return { ...saved, savedProducts };
   });

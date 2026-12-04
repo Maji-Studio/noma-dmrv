@@ -1,3 +1,4 @@
+import { VEHICLE_DECISION_ID } from "@/lib/certification/removal-template-setup-vehicles";
 import { applyRemovalTemplateSetup, loadRemovalTemplateSetup } from "@/fn/certification/removal-template-setup";
 import { decisionQuestion, openDecisions, startState } from "@/lib/certification/removal-template-setup-copy";
 import type { SetupComponent, SetupDecision } from "@/lib/certification/removal-template-setup-plan";
@@ -15,6 +16,7 @@ function sourceFor({ component, groupKey }: SetupComponent) {
 }
 
 function seedAnswer(decision: SetupDecision) {
+  if (decision.id === VEHICLE_DECISION_ID) return undefined;
   if (decision.options.length === 1) return decision.options[0];
   // For components with no UI default, accept only a unique catalog-backed choice.
   const matching = decision.options.filter((option) => decision.components.every((line) => {

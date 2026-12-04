@@ -1,3 +1,4 @@
+import { componentAutomaticFigure } from "@/lib/certification/emission-lines";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { effectiveFilePolicy, recordsNeedFile } from "@/lib/isometric/template-observations/file-policies";
 import type { DbTransaction } from "@/db";
@@ -8,7 +9,7 @@ import { deriveLineFileEvidence } from "@/lib/certification/emission-line-file-e
 import { groupEmissionLineFiles } from "@/lib/certification/emission-line-file-facts";
 import { loadBatchesEmissionAutomaticFacts } from "./batch-emission-automatic-figures";
 import { listEmissionLineFilesForBatches } from "./emission-line-files";
-import { getLatestTemplateObservation } from "./removal-template-observations";
+import { getLatestTemplateObservations } from "./removal-template-observations";
 import { requireOrgScope } from "./utils";
 
 /** The caller holds every production batch lock, also held by file writers. */
@@ -21,17 +22,19 @@ export async function assertComponentFileClaimFresh(ctx: OrgContext, tx: DbTrans
   const ids = batches.map(batch => batch.id);
   const files = await listEmissionLineFilesForBatches(ctx, ids, tx);
   const current = new Map<string, number>();
-  const automatic = await loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId }, tx);
+  const observations = await getLatestTemplateObservations(ctx, "isometric", batches.flatMap(batch => batch.removalTemplateId ?? []), tx);
+  const byTemplate = new Map(observations.map(observation => [observation.externalTemplateId, observation]));
+  const sourcesByBatch = Object.fromEntries(batches.map(batch => [batch.id, byTemplate.get(batch.removalTemplateId ?? "")?.lineSources ?? {}]));
+  const automatic = await loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId, sourcesByBatch }, tx);
   for (const batch of batches) {
-    const observation = batch.removalTemplateId
-      ? await getLatestTemplateObservation(ctx, "isometric", batch.removalTemplateId, tx) : null;
+    const observation = byTemplate.get(batch.removalTemplateId ?? "");
     if (!observation) continue;
     for (const group of observation.definition.groups) for (const component of group.components) {
       const stored = observation.lineSources[component.id];
       if (!stored) continue;
       const contract = effectiveContract(stored);
       const source = contract.automaticSource;
-      if (source && recordsNeedFile(effectiveFilePolicy(contract), automatic[batch.id].automaticFigures[source]?.magnitude ?? "0") &&
+      if (source && recordsNeedFile(effectiveFilePolicy(contract), componentAutomaticFigure(automatic[batch.id], component.id, contract).automaticFigure?.magnitude ?? "0") &&
         !files.some(file => file.anchor.creditBatchId === batch.id && file.anchor.componentId === component.id && file.document))
         throw new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
     }

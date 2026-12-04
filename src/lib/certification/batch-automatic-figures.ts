@@ -1,22 +1,14 @@
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
-import { sumFigures, type BatchEmissionLineFacts, type EmissionFigure } from "./emission-lines";
-import { multiplyEntryDecimals } from "./emission-entry-rules";
-import { ROUND_TRIP_DISTANCE_FACTOR } from "@/lib/calculations/round-trip";
+import type { BatchEmissionLineFacts } from "./emission-lines";
+import { sumFigures, SOURCE_UNITS, batchTransportFigure } from "./emission-figures";
 import { transportMassDistanceAvailable, type ProductionRunForCertification, type TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 
 function sourceForCategory(category: "feedstock" | "biochar") {
   return category === "biochar" ? "delivery-transport" : (`${category}-transport` as const);
 }
-const SOURCE_UNITS: Record<AutomaticSourceId, string> = {
-  "run-genset-diesel": "L", "run-startup-diesel": "L", "run-electricity": "kWh",
-  "feedstock-dry-mass": "kg", "biochar-dry-mass": "kg", "safety-margin": "kg",
-  "feedstock-transport": "km * tonne", "delivery-transport": "km * tonne",
-  "sample-transport": "km * tonne", sequestration: "kg",
-};
-export function zeroFigure(source: AutomaticSourceId): EmissionFigure {
+export function zeroFigure(source: AutomaticSourceId) {
   return { magnitude: "0", unit: SOURCE_UNITS[source] };
 }
-const KG_TO_TONNES = "0.001";
 const RUN_SOURCE_FIELDS = {
   "run-genset-diesel": ["dieselGensetLiters", "preprocessingFuelLiters"],
   "run-startup-diesel": ["dieselOperationLiters"], "run-electricity": ["electricityKwh"],
@@ -52,22 +44,15 @@ export function batchAutomaticFigures(runs: ProductionRunForCertification[], leg
   figures["biochar-dry-mass"] = figures["safety-margin"];
   for (const category of ["feedstock", "biochar"] as const) {
     const categoryLegs = legs[category];
-    const ownedElsewhereZero = category === "feedstock" && categoryLegs.length === 0 && legs.feedstockTransportOwnedElsewhere === true;
+    const ownedElsewhereZero = categoryLegs.length === 0 && (category === "feedstock" ? legs.feedstockTransportOwnedElsewhere : legs.biocharTransportOwnedElsewhere) === true;
     const valid = ownedElsewhereZero || transportMassDistanceAvailable(categoryLegs, category === "biochar");
     if (!valid) {
       figures[sourceForCategory(category)] = null;
       continue;
     }
     const source = sourceForCategory(category);
-    const values: EmissionFigure[] = categoryLegs.map((leg) => {
-      // Delivery legs carry the whole recorded wet load.
-      const mass = category === "feedstock" && exact && Object.hasOwn(exact.legs, leg.id) ? exact.legs[leg.id] : leg.loadMassKg;
-      return {
-        magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), multiplyEntryDecimals(String(leg.distanceKm), String(ROUND_TRIP_DISTANCE_FACTOR))),
-        unit: SOURCE_UNITS[source],
-      };
-    });
-    figures[source] = ownedElsewhereZero ? zeroFigure(source) : sumFigures(values);
+    figures[source] = ownedElsewhereZero ? zeroFigure(source)
+      : batchTransportFigure(categoryLegs, source, category === "feedstock" ? exact?.legs : undefined);
   }
   return { producedDryMass, automaticFigures: figures, automaticSourcesWithMissingReadings };
 }

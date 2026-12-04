@@ -66,7 +66,7 @@ describe("delivery record on the runner with one connection", { timeout: SUITE_T
     expect(result.data.allocations).toMatchObject([{ layerId: f.product.id, code: f.product.code,
       solidsKg: SOLIDS_KG, dryBiocharKg: DRY_BIOCHAR_KG, wetKg: WET_KG, moisturePercent: MOISTURE_PERCENT, policy: "pro_rata" }]);
     expect(result.effect).toEqual({ outcome: "created", entityType: "delivery", entityIds: [result.data.delivery.id],
-      versionBefore: null, versionAfter: FIRST_VERSION, changedFields: ["allocations", "code", "deliveredWetMassKg", "deliveryDate", "facilityId", "massDryKg", "moistureContentPercent", "orderId", "status", "storageLocationId"] });
+      versionBefore: null, versionAfter: FIRST_VERSION, changedFields: ["allocations", "code", "deliveredWetMassKg", "deliveryDate", "facilityId", "massDryKg", "moistureContentPercent", "orderId", "status", "storageLocationId", "vehicleId"] });
     const [movement] = await movements(f);
     expect(movement.idempotencyKey).toMatch(new RegExp(`^${GENERATED_MOVEMENT_KEY_PREFIX}`));
     expect(movement.basisFingerprint).toBe(result.data.basisFingerprint);
@@ -152,6 +152,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const beforeMovements = await movements(f);
     const beforeStock = await stock(f);
     const saved = await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, code: "DL-PATCH", distanceNote: "Bill of lading" });
+    expect(saved.data.vehicleId).toBe(f.vehicle.id);
     expect(saved.data).toMatchObject({ code: "DL-PATCH", distanceNote: "Bill of lading", version: created.version + 1,
       deliveryDate: created.deliveryDate, orderId: created.orderId, storageLocationId: created.storageLocationId,
       deliveredWetMassKg: WET_KG, massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT });
@@ -160,14 +161,14 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     expect(saved.data).not.toHaveProperty("savedProducts");
     expect(await movements(f)).toEqual(beforeMovements);
     expect(await stock(f)).toBe(beforeStock);
-    await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, code: "DL-STALE" }))
+    await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, code: "DL-STALE" }))
       .rejects.toMatchObject({ code: "stale_version" });
   });
 
   it.each(["deliveredWetMassKg", "moisturePercent", "moistureContentPercent", "sources", "deliveredAt", "orderId", "storageLocationId", "idempotencyKey", "correctsMovementId"])("refuses unknown stock or frozen input %s before execution", async field => {
     const f = await fixture();
     const created = (await record(f)).data.delivery;
-    await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, [field]: null }))
+    await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, [field]: null }))
       .rejects.toMatchObject({ code: "validation_failed" });
     expect(await rows(f)).toMatchObject([{ id: created.id, version: created.version }]);
   });
@@ -179,7 +180,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const foreignDelivery = (await record(foreign)).data.delivery;
     await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, created.id));
     for (const deliveryId of [created.id, foreignDelivery.id, randomUUID()]) {
-      await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId, expectedVersion: created.version, distanceNote: "Refused" }))
+      await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId, expectedVersion: created.version, vehicleId: f.vehicle.id, distanceNote: "Refused" }))
         .rejects.toMatchObject({ code: "not_found", issues: [expect.objectContaining({ path: ["deliveryId"] })] });
     }
   });
@@ -192,7 +193,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const beforeMovements = await movements(f);
     const beforeStock = await stock(f);
     try {
-      await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: delivery.id, expectedVersion: delivery.version, code: "DL-LOCKED-EDIT" }, keyed(f));
+      await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: delivery.id, expectedVersion: delivery.version, vehicleId: f.vehicle.id, code: "DL-LOCKED-EDIT" }, keyed(f));
       expect.fail("Expected submitted lineage to refuse PATCH");
     } catch (error) {
       expect(error).toBeInstanceOf(DomainError);
@@ -220,7 +221,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
   it("rolls back a metadata preview and replays a keyed PATCH after archive", async () => {
     const f = await fixture();
     const created = (await record(f)).data.delivery;
-    const patch = { deliveryId: created.id, expectedVersion: created.version, code: "DL-PREVIEW" };
+    const patch = { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, code: "DL-PREVIEW" };
     const options = keyed(f);
     const dry = await runOperation(updateDeliveryOperation, f.ctx, patch, { ...options, dryRun: true });
     expect(dry.data.code).toBe("DL-PREVIEW");
@@ -241,7 +242,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const f = await fixture();
     let saved = (await record(f, { distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Route evidence" })).data.delivery;
     const patch = async (changes: Record<string, unknown>) => {
-      saved = (await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: saved.id, expectedVersion: saved.version, ...changes })).data;
+      saved = (await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: saved.id, expectedVersion: saved.version, vehicleId: f.vehicle.id, ...changes })).data;
       return saved;
     };
     expect(await patch({})).toMatchObject({ distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Route evidence" });
@@ -254,7 +255,7 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     await expect(patch({ distanceKmOverride: 0 })).rejects.toMatchObject({ code: "validation_failed" });
   });
 
-  it.each(["driverId", "vehicleId"] as const)("refuses foreign or unknown %s at its pointer and allows clearing an owned reference", async field => {
+  it.each(["driverId", "vehicleId"] as const)("refuses foreign or unknown %s at its pointer and enforces its clearing policy", async field => {
     const f = await fixture();
     const foreign = await fixture();
     const crew = async (target: Fixture) => field === "driverId"
@@ -264,10 +265,15 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const other = await crew(foreign);
     const created = (await record(f, { [field]: own.id })).data.delivery;
     for (const referenceId of [other.id, randomUUID()]) {
-      await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, [field]: referenceId }))
+      await expect(runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, [field]: referenceId }))
         .rejects.toMatchObject({ code: "not_found", issues: [expect.objectContaining({ path: [field] })] });
     }
-    const cleared = await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, [field]: null });
-    expect(cleared.data[field]).toBeNull();
+    const clear = runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, vehicleId: f.vehicle.id, [field]: null });
+    if (field === "vehicleId") {
+      await expect(clear).rejects.toMatchObject({ code: "validation_failed", issues: [expect.objectContaining({ path: ["vehicleId"] })] });
+      expect(await rows(f)).toMatchObject([{ id: created.id, vehicleId: own.id, version: created.version }]);
+    } else {
+      expect((await clear).data.driverId).toBeNull();
+    }
   });
 });

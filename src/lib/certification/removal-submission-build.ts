@@ -1,5 +1,10 @@
+import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
+import { countUnownedDeliveryTrips } from "./delivery-vehicle-types";
+import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
+import { deliveryRepairComponents, displacedTripBlockers } from "./certify-lineage-blockers";
+import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
 import { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
 export { removalTemplateTierCompatibilityBlocker } from "@/lib/certification/removal-template-tier";
 import type { SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -672,6 +677,11 @@ export async function buildRemovalSubmissionBuild(args: {
   assertSubmissionLineageResolved(ctx.submissionLineageBlockers);
   assertEntityReadinessGapsResolved(ctx.entityReadinessGaps);
   assertSequestrationTemplateBindings(removalTemplate);
+  const currentSources = withTemplateOrder(removalTemplate, args.prepared.lineSources ?? {});
+  assertSubmissionLineageResolved(displacedTripBlockers(ctx.lineages, {
+    sources: currentSources, legs: ctx.transportLegs.biochar, facilityId: ctx.facilityId, templateId: removalTemplate.id,
+    components: deliveryRepairComponents(removalTemplate),
+  }));
 
   const compiledBiocharApplicationIntents =
     await compileBiocharApplicationIntents({
@@ -745,7 +755,8 @@ export async function buildRemovalSubmissionBuild(args: {
     );
   }
 
-  const agg = transportAgg;
+  const agg = { ...transportAgg, unownedDeliveryCounts: countUnownedDeliveryTrips(Object.values(currentSources).map(effectiveContract), ctx.transportLegs.biochar),
+    deliveryComponentFigures: deliveryComponentFigures(currentSources, ctx.transportLegs.biochar) };
   const latestApplicationTime = resolveLatestApplicationTime(ctx.lineages);
   assertReportingWindowNotInverted({
     facilityTimezone: ctx.facilityTimezone,
@@ -805,7 +816,7 @@ export async function buildRemovalSubmissionBuild(args: {
     agg,
     externalProjectId,
     sourceIds: datapointSourceIds,
-    sourceBindingPlan,
+    sourceBindingPlan: args.sourceIds && !args.sourceBindingCandidates ? undefined : sourceBindingPlan,
     omitProductionComponents: !hasProductionContribution,
   });
   const hasOnly1000YearBatches =
@@ -837,7 +848,9 @@ export async function buildRemovalSubmissionBuild(args: {
     : [];
 
   const carriedEntriesForHash = normalizeCarriedEntriesForHash(ctx.removalEntryContext?.contributions.carriedEntries) ?? [];
+  const countedTrips = deliveryComponentTrips(currentSources, ctx.transportLegs.biochar);
   const semanticPayload = {
+    ...(countsDeliveryTransport && countedTrips.length ? { deliveryComponentTrips: countedTrips } : {}),
     removalId,
     mappingRevision: MAPPING_REVISION,
     ...(countsDeliveryTransport ? { transportDeliveryIds: ctx.transportLegs.biochar.map(leg => leg.id).sort() } : {}),

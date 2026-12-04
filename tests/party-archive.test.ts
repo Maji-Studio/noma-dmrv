@@ -321,7 +321,7 @@ describe("existing order continuation under an archived customer", { timeout: TI
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(customerOps.archiveCustomer, f.ctx, { customerId: f.customer.id, expectedVersion: 1 });
     const delivery = (await runOperation(recordDelivery, f.ctx, {
-      orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
+      vehicleId: f.vehicle.id, orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
     })).data.delivery;
     const application = (await runOperation(recordApplication, f.ctx, {
       deliveryId: delivery.id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,

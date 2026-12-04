@@ -11,7 +11,8 @@ import { masterDataVersion } from "./helpers/master-data-version";
 import { preparePureOutputProductFixture, ensureOutputFixtureActor } from "./helpers/output-contract-fixtures";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { deleteOutputDeliveryFixtures, deleteOutputProductFixtures, deleteOutputFacilityFixtures, outputProductFixtureValues, outputOrderFixtureValues } from "./helpers/output-contract-fixtures";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { vehicles } from "@/db/schema/logistics";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -49,6 +50,7 @@ import { TEST_SITE_POSITION,
 } from "./helpers/test-org";
 
 const ctx = makeTestOrgContext();
+const vehicleId = crypto.randomUUID();
 const DELIVERY_WET_MASS_KG = 100;
 const DELIVERY_DISTANCE_KM = 25;
 
@@ -67,7 +69,10 @@ describe("derived transport-leg transaction boundaries", () => {
     applicationIds: [] as string[],
   };
 
-  beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx); });
+  beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx);
+    await db.insert(vehicles).values({ id: vehicleId, organizationId: ctx.organizationId, code: `VH-${vehicleId}`, name: "Transport truck", vehicleType: "truck" });
+  });
+  afterAll(async () => { await db.delete(vehicles).where(eq(vehicles.id, vehicleId)); });
 
   afterEach(async () => {
     // Feedstock codes are generated, so feedstocks are tracked by facility.
@@ -444,7 +449,7 @@ describe("derived transport-leg transaction boundaries", () => {
       kind: "delivery", facilityId: facility.id, storageLocationId: source.storageLocationId,
       occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0,
     });
-    const delivery = await createDelivery(ctx, {
+    const delivery = await createDelivery(ctx, { vehicleId,
       code: `DL-RET-${tag}`, orderId: order.id, facilityId: facility.id,
       storageLocationId: source.storageLocationId, deliveryDate: new Date("2026-07-19T12:00:00Z"),
       deliveredWetMassKg: DELIVERY_WET_MASS_KG, moistureContentPercent: 0,
@@ -458,7 +463,7 @@ describe("derived transport-leg transaction boundaries", () => {
       eq(transportLegs.isDerived, true),
     ));
     await expectDerivedLegEvidenceSwept(leg.id, tag, async () => {
-      const changes = { expectedVersion: delivery.version, distanceKmOverride: null };
+      const changes = { vehicleId, expectedVersion: delivery.version, distanceKmOverride: null };
       const updated = operationId === "update_delivery"
         ? await runOperationInProcess(updateDeliveryOperation, ctx, { deliveryId: delivery.id, ...changes })
         : await updateDelivery(ctx, delivery.id, changes);
@@ -562,7 +567,7 @@ describe("derived transport-leg transaction boundaries", () => {
     const sources = await Promise.all([firstProduct, secondProduct].map(product => preparePureOutputProductFixture(db, product.id)));
     async function postDelivery(index: number, orderId: string) {
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: facility.id, storageLocationId: sources[index].storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: 100, moisturePercent: 0 });
-      const delivery = await createDelivery(ctx, { code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, orderId, facilityId: facility.id, storageLocationId: sources[index].storageLocationId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), deliveredWetMassKg: 100, moistureContentPercent: 0, basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID() });
+      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, orderId, facilityId: facility.id, storageLocationId: sources[index].storageLocationId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), deliveredWetMassKg: 100, moistureContentPercent: 0, basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID() });
       created.deliveryIds.push(delivery.id);
       return delivery;
     }
@@ -601,7 +606,7 @@ describe("derived transport-leg transaction boundaries", () => {
       isDerived: false,
     });
 
-    await expect(updateDelivery(ctx, delivery.id, { expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), orderId: secondOrder.id })).rejects.toThrow(/source bin of a posted delivery/);
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), orderId: secondOrder.id })).rejects.toThrow(/source bin of a posted delivery/);
 
     const legsAfterReassignment = await db
       .select({
@@ -662,7 +667,7 @@ describe("derived transport-leg transaction boundaries", () => {
     ]));
     expect(remainingLegs).toHaveLength(3);
     const laterDelivery = await postDelivery(0, firstOrder.id);
-    await updateDelivery(ctx, laterDelivery.id, {
+    await updateDelivery(ctx, laterDelivery.id, { vehicleId,
       expectedVersion: await labLogisticsVersion(ctx, "deliveries", laterDelivery.id),
       distanceKmOverride: 100,
     });
