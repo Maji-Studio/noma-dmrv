@@ -85,7 +85,9 @@ describe("CreditBatchKeyNumbers", () => {
   it("shows a plain net when a recorded component has no preview", () => {
     state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
     state.lines = { data: [diesel, direct] };
-    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("3.73 t after emissions (preview)");
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).toContain("3.73 t after emissions (preview)");
+    expect(html).not.toContain("at most");
   });
 
   it("gives the emissions alone when there is no stored figure", () => {

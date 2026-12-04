@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
 const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
 const kwh = { magnitude: "0.5", unit: "kgCO2e / kilowatt_hour", kgPerInputUnit: 0.5, inputUnit: "kWh", inputKind: "energy" as const };
 
-const diesel = makeLine({ componentId: "diesel", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
-const power = makeLine({ componentId: "power", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: kwh, total: { magnitude: "200", unit: "kWh" } } as never);
-const direct = makeLine({ componentId: "ch4", groupKey: "direct", groupName: "Direct emissions", co2eFactor: null, total: null, entries: [makeEntry()] } as never);
+const diesel = makeLine({ componentId: "diesel", state: "filled", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
+const power = makeLine({ componentId: "power", state: "filled", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: kwh, total: { magnitude: "200", unit: "kWh" } } as never);
+const direct = makeLine({ componentId: "ch4", state: "filled", groupKey: "direct", groupName: "Direct emissions", co2eFactor: null, total: null, entries: [makeEntry()] } as never);
 const empty = makeLine({ componentId: "flights", groupKey: "travel", groupName: "Staff travel", co2eFactor: kwh, total: null } as never);
 const missingReading = makeLine({
   ...power, total: null, records: { source: "productionRuns", count: 1, figure: null },
@@ -69,11 +69,10 @@ describe("buildCo2eBalance", () => {
     expect(balanceSentence(two)).toBe("1 component with a preview. 2 components have nothing recorded yet, so emissions could be higher.");
   });
 
-  it("does not count a confirmed zero, a removed component or a line with a blocker of another kind as blank", () => {
+  it("does not count a confirmed zero or a removed component as blank", () => {
     const zero = makeLine({ ...empty, state: "confirmedZero", blocker: { code: "lineHasNoSource", message: "x" }, entries: [makeEntry({ kind: "zero", total: null, values: [] })] } as never);
     const removed = makeLine({ ...empty, componentId: "gone", removedFromTemplate: true, blocker: { code: "lineHasNoSource", message: "x" } } as never);
-    const other = makeLine({ ...empty, componentId: "other", blocker: { code: "lineMissingEvidence", message: "x" } } as never);
-    const balance = buildCo2eBalance([diesel, zero, removed, other], { tonnes: 4, gap: null });
+    const balance = buildCo2eBalance([diesel, zero, removed], { tonnes: 4, gap: null });
     expect(balance).toMatchObject({ blankCount: 0, netIsUpperBound: false });
     expect(balanceSentence(balance)).toBe("4 t CO₂e stored, less 270 kg CO₂e from 2 components.");
   });
@@ -82,7 +81,7 @@ describe("buildCo2eBalance", () => {
     // A 1,000 kg delivery over 50 km each way: the tab reads 100 tonne-km, the whole delivery.
     const delivered = { magnitude: "100", unit: "km * tonne" };
     const delivery = makeLine({
-      componentId: "delivery-transport", groupKey: "transport", groupName: "Transport",
+      componentId: "delivery-transport", groupKey: "transport", groupName: "Transport", state: "filled",
       contract: { scope: "operating", entryPolicy: "additive", automaticSource: "delivery-transport", origin: "reviewed" },
       records: { source: "deliveries", count: 1, figure: delivered },
       automaticFigure: delivered, total: delivered,
@@ -233,7 +232,7 @@ describe("buildCo2eBalance", () => {
   });
 
   it("names unresolved automatic sources separately from other gaps in a partial preview", () => {
-    const unresolved = makeLine({ ...empty, hasUnresolvedAutomaticSource: true });
+    const unresolved = makeLine({ ...empty, state: "needsReview", hasUnresolvedAutomaticSource: true });
     const stored = { tonnes: 4, gap: null };
     const mixed = buildCo2eBalance([diesel, direct, unresolved], stored);
     expect(balanceSentence(mixed)).toMatch(/One component has no preview and 1 component's automatic source needs review, so the net can only be lower\.$/);
@@ -486,6 +485,54 @@ it.each([
     expect(balanceSentence(balance)).not.toContain(missingVehicleReason);
     expect(balanceSentence(balance)).not.toContain(unmappedTypeReason);
   }
+});
+
+describe("unowned delivery trips in the reason line", () => {
+  const stored = { tonnes: 4, gap: null };
+  const unowned = (componentId: string, missingVehicle: number, unmappedType: number) => makeLine({
+    ...power, componentId, total: power.total, automaticFigure: power.total,
+    records: { source: "deliveries", count: 1, figure: power.total, unownedDeliveryCounts: { missingVehicle, unmappedType } },
+  });
+
+  it("names trips with no vehicle and trips with an unmapped vehicle type", () => {
+    const one = buildCo2eBalance([unowned("a", 1, 0)], stored);
+    expect(balanceSentence(one)).toMatch(/One delivery trip has no vehicle, so the net can only be lower\.$/);
+    const both = buildCo2eBalance([unowned("a", 3, 2)], stored);
+    expect(balanceSentence(both)).toMatch(/3 delivery trips have no vehicle and 2 delivery trips have a vehicle type with no component, so the net can only be lower\.$/);
+    expect(netText(both)).not.toMatch(/at most/);
+    const unmapped = buildCo2eBalance([unowned("a", 0, 1)], stored);
+    expect(balanceSentence(unmapped)).toMatch(/One delivery trip has a vehicle type with no component, so/);
+  });
+
+  it("counts a trip once when several delivery components carry the same counts", () => {
+    const balance = buildCo2eBalance([unowned("a", 2, 1), unowned("b", 2, 1)], stored);
+    expect(balance.unownedTrips).toEqual({ missingVehicle: 2, unmappedType: 1 });
+    expect(balanceSentence(balance)).toContain("2 delivery trips have no vehicle and 1 delivery trip");
+  });
+
+  it("names them in the no-preview sentence too", () => {
+    const line = makeLine({ ...power, total: null, automaticFigure: null,
+      records: { source: "deliveries", count: 0, figure: null, unownedDeliveryCounts: { missingVehicle: 2, unmappedType: 0 } } });
+    expect(balanceSentence(buildCo2eBalance([line], stored))).toContain("2 delivery trips have no vehicle");
+  });
+});
+
+describe("isBlankRequiredLine", () => {
+  const delivery = makeLine({
+    componentId: "delivery-transport", state: "empty", blocker: undefined,
+    contract: { scope: "operating", entryPolicy: "additive", automaticSource: "delivery-transport", origin: "reviewed" },
+  } as never);
+
+  it("counts an empty reviewed operating component with an automatic source and no blocker", () => {
+    expect(isBlankRequiredLine(delivery)).toBe(true);
+    expect(buildCo2eBalance([diesel, delivery], { tonnes: 4, gap: null }).blankCount).toBe(1);
+  });
+
+  it("does not count entryPolicy none, a removed component, or a filled one", () => {
+    expect(isBlankRequiredLine({ ...delivery, contract: { ...delivery.contract!, entryPolicy: "none" } } as never)).toBe(false);
+    expect(isBlankRequiredLine({ ...delivery, removedFromTemplate: true } as never)).toBe(false);
+    expect(isBlankRequiredLine({ ...delivery, state: "filled" } as never)).toBe(false);
+  });
 });
 
 describe("displaced sent trips", () => {

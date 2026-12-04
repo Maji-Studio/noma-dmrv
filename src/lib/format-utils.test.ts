@@ -204,6 +204,12 @@ describe("formatCo2ePreview", () => {
     expect(formatCo2ePreview(2_063.2)).toBe("2.063 t CO₂e");
     expect(formatCo2ePreview(999.96)).toBe("1 t CO₂e");
   });
+
+  it("reads a negative figure by magnitude and keeps its sign", () => {
+    expect(formatCo2ePreview(-999.96)).toBe("-1 t CO₂e");
+    expect(formatCo2ePreview(-1_500)).toBe("-1.5 t CO₂e");
+    expect(formatCo2ePreview(-999.4)).toBe("-999.4 kg CO₂e");
+  });
 });
 
 describe("formatPercent", () => {
