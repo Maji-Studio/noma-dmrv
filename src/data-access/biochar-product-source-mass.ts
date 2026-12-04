@@ -47,17 +47,20 @@ export function productDryBiocharKgSql(
   composition: SQLWrapper,
   organizationId: string,
 ): SQL<number | null> {
+  // Drizzle drops qualifiers from top-level columns in single-table selections.
+  // Nest the outer reference so both subqueries still correlate to the product.
+  const outerProductId = sql`${productId}`;
   return sql<number | null>`
     CASE
       WHEN EXISTS (
         SELECT 1
         FROM ${biocharProductSourceAllocations} allocation
-        WHERE allocation.biochar_product_id = ${productId}
+        WHERE allocation.biochar_product_id = ${outerProductId}
           AND allocation.organization_id = ${organizationId}
       ) THEN COALESCE((
         SELECT SUM(allocation.allocated_dry_mass_kg)
         FROM ${biocharProductSourceAllocations} allocation
-        WHERE allocation.biochar_product_id = ${productId}
+        WHERE allocation.biochar_product_id = ${outerProductId}
           AND allocation.organization_id = ${organizationId}
       ), 0)
       WHEN ${blendMassKg} IS NULL OR ${moistureContentPercent} IS NULL
