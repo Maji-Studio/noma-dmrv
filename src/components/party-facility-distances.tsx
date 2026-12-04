@@ -34,7 +34,7 @@ export function PartyFacilityDistances({ value = [], savedValue = [], isEditMode
         id={`${idPrefix}-${item.id}`}
         fieldName={valueIndex >= 0 ? `facilityDistances.${valueIndex}.distanceKm` : undefined}
         label={`One-way distance ${fromFacility ? "from" : "to"} ${item.name}`}
-        helperText="One-way road distance. GPS estimates are editable estimates."
+        helperText="Road distance. GPS estimates stay editable."
         certifyRequired={isCertifyFormField(fromFacility ? "customerLocation" : "supplierLocation", "facilityDistances")}
         certifyStatus={!isEditMode ? "neutral" : savedValue.some(row => row.facilityId === item.id && row.distanceKm != null) ? "satisfied" : "missing"}
         disabled={disabled}

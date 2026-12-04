@@ -176,11 +176,10 @@ test.describe("Transport one way (#852, #1767)", () => {
     const supplierLocationDialog = page.getByRole("dialog", {
       name: "Add location",
     });
-    await expect(
-      supplierLocationDialog.getByTestId(`facility-distance-${seededData.facility.id}`).getByRole("spinbutton")
-    ).toBeVisible();
     const supplierRow = supplierLocationDialog.getByTestId(`facility-distance-${seededData.facility.id}`);
-    await supplierRow.getByRole("spinbutton").fill("25");
+    const supplierDistance = supplierRow.getByRole("spinbutton", { name: /One-way distance to/ });
+    await expect(supplierDistance).toBeVisible();
+    await supplierDistance.fill("25");
     await expect(supplierRow).not.toContainText("round trip");
     await page.keyboard.press("Escape");
 
@@ -191,11 +190,10 @@ test.describe("Transport one way (#852, #1767)", () => {
     await page.getByRole("button", { name: "Add location" }).click();
     // The locations table header now carries the same copy (QA detail-view
     // pass), so target the form INPUT via its accessible name.
-    await expect(
-      page.getByRole("dialog", { name: "Add location" }).getByTestId(`facility-distance-${seededData.facility.id}`).getByRole("spinbutton")
-    ).toBeVisible({ timeout: 10000 });
     const customerRow = page.getByRole("dialog", { name: "Add location" }).getByTestId(`facility-distance-${seededData.facility.id}`);
-    await customerRow.getByRole("spinbutton").fill("30");
+    const customerDistance = customerRow.getByRole("spinbutton", { name: /One-way distance from/ });
+    await expect(customerDistance).toBeVisible({ timeout: 10000 });
+    await customerDistance.fill("30");
     await expect(customerRow).not.toContainText("round trip");
   });
 });

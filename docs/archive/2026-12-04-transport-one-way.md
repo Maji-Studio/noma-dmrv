@@ -1,9 +1,15 @@
 # 2026-12-04: Transport counts one-way distance (#1767)
 
 **Decision.** Each transport leg counts its stored one-way distance. The
-round-trip doubling is removed. Isometric agreed on 2026-12-04 under GHG
-Accounting v1.1: "Other approaches may be allowable on a case-by-case basis in
-agreement with Isometric".
+round-trip doubling is removed. Scope: the Dark Earth Carbon project's road
+transport with the bound GLEC rows. The default it departs from is Transportation
+v1.1 Measurements: "When no onwards journey information is available, the full
+round trip must be assumed in calculations."
+([source](https://registry.isometric.com/module/transportation/1.1?tag=1.1.0)).
+The basis is [GHG Accounting v1.1, Transportation Emissions](https://registry.isometric.com/module/ghg-accounting/1.1#transportation-emissions):
+"Other approaches may be allowable on a case-by-case basis in agreement with
+Isometric." The project pins Biochar v1.1. Isometric confirmed in writing on
+2026-12-04; the confirmation is kept with the project's PDD records.
 
 **Evidence.** The bound factors are GLEC V3.2 rigid-truck diesel WTW rows
 (0.272 kgCO2e/t·km feedstock, 0.233 biochar), read from sandbox template

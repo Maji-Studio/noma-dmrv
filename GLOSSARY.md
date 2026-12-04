@@ -713,8 +713,7 @@ _Avoid_: treating the override as the primary distance value.
 
 **Transport distance**:
 The one-way road distance (km) of a **transport leg**. Transport calculations
-use this distance directly. The Certify GLEC road factors account for empty
-running. The map's routing service uses coordinates and a road graph to
+use this distance directly, once; no return leg is added. The map's routing service uses coordinates and a road graph to
 produce an **estimate** of the hauled distance. It
 is a *suggested default*, always operator-editable, and in the same
 measured-vs-derived family as an **emission estimate**. Document-backed
