@@ -256,12 +256,12 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
     t([styles.thText, { width: COL.tkm, textAlign: "right", paddingLeft: GAP }], "t·km"),
   );
   const rows = cat.legs.map((leg, i) => legRow(leg, i === cat.legs.length - 1));
-  // Foot values sit in the t·km column, right-aligned with the leg values;
-  // the column head carries the unit.
+  // Foot values end on the leg values' right edge; the column head carries
+  // the unit. A long exact value grows the cell to the left, never clipped.
   const footRow = (label: string, value: string, override?: Record<string, unknown>) =>
     v([styles.tfoot, override], {},
       t([styles.subLabel, { flex: 1 }], label),
-      t([styles.subVal, { width: COL.tkm, paddingLeft: GAP }], value),
+      t([styles.subVal, { minWidth: COL.tkm, flexShrink: 0, paddingLeft: GAP }], value),
     );
   // Intermediate operand rows sit on the lighter wash; the submitted subtotal
   // keeps the default emphasized footer treatment.

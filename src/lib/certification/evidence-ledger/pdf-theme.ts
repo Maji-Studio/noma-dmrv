@@ -58,7 +58,6 @@ export const C = {
   burnt: "#bc4519",
   amber: "#8a5a00",
   green: "#17744a",
-  greenLite: "#7fd3a9",
 } as const;
 
 export const SANS = "DM Sans";

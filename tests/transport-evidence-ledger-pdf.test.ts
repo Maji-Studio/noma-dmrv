@@ -50,6 +50,20 @@ async function pageTexts(pdfBytes: Buffer): Promise<string[]> {
   }
 }
 
+/** Text items on the first page with their right edge (pt). */
+async function firstPageItems(pdfBytes: Buffer): Promise<Array<{ str: string; right: number }>> {
+  const loadingTask = getDocument({ data: new Uint8Array(pdfBytes), verbosity: 0 });
+  const pdf = await loadingTask.promise;
+  try {
+    const content = await (await pdf.getPage(1)).getTextContent();
+    return content.items.flatMap((item) =>
+      "str" in item ? [{ str: item.str, right: item.transform[4] + item.width }] : [],
+    );
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
 describe("renderEvidenceLedgerPdf", () => {
   it.each([
     { manualContribution: undefined, total: "12.658" },
@@ -132,5 +146,28 @@ describe("renderEvidenceLedgerPdf", () => {
         text.includes("tonne·kilometre"),
     );
     expect(apparatusPage).toBeDefined();
+  });
+
+  it("prints long exact foot values in full, ending on the leg values' right edge", async () => {
+    const trip = (index: number, oneWayKm: number) =>
+      ({ ...leg(index), entityType: "biochar" as const, distanceKm: oneWayKm, loadMassKg: 50 });
+    const long = "0.30000000000000004";
+    const model = buildLedgerModel({
+      legsByCategory: { feedstock: [], biochar: [trip(1, 1), trip(2, 2)], sample: [] },
+      componentLine: { component: { id: "trike", name: "Delivery by trike" }, category: "biochar", automaticMagnitude: long },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const items = await firstPageItems(await renderEvidenceLedgerPdf(model));
+    const legValue = items.find((item) => item.str === "0.2");
+    const footValues = items.filter((item) => item.str === long);
+    expect(legValue).toBeDefined();
+    // The claim prints it once; the subtotal prints it again.
+    expect(footValues.length).toBeGreaterThanOrEqual(2);
+    expect(footValues.at(-1)!.right).toBeCloseTo(legValue!.right, 0);
   });
 });
