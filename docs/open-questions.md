@@ -739,14 +739,7 @@ facility, type and end-day batch match. A matched batch still needs real applied
 biochar before a Removal can claim it; existing batch readiness remains in force.
 A later reporting destination needs a separate product decision.
 
-## Delivery transport across credit batches
-
-When one delivery contains several batches, the Emissions tab previews each
-batch's delivered wet share. The first Removal to send the trip claims the
-whole load, including the other batches' shares. Kenji accepted this for #1724 on 2026-12-03 (answer page q10): the tab keeps the batch share, as long as nothing is undercounted.
-A delivery with no application never enters a Removal. The batch preview uses
-[`src/data-access/batch-emission-automatic-figures.ts:loadBatchesEmissionAutomaticFacts`](../src/data-access/batch-emission-automatic-figures.ts).
-The Removal uses [`src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs`](../src/data-access/biochar-delivery-transport.ts).
+## Mass-based biochar-transport binding (#1735)
 
 [Follow-up #1735](https://github.com/Maji-Studio/noma-dmrv/issues/1735) tracks the mass-based `biochar-transport` binding in [`src/lib/isometric/semantic-binding-catalog.ts`](../src/lib/isometric/semantic-binding-catalog.ts).
-It still counts application-scoped `totalBiocharDryMassKg`.
+It counts the held slices' dry mass (`heldSliceDryMassKg`), not the whole delivered load.

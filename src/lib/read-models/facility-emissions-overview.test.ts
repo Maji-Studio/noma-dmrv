@@ -22,6 +22,9 @@ import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-
 import { loadBatchesEmissionLines } from "./batches-emission-lines";
 import { loadFacilityEmissionsOverview } from "./facility-emissions-overview";
 
+import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
+import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+
 const ctx = makeTestOrgContext();
 const observation: EntryObservation & { id: string } = {
   id: "current", externalTemplateId: "template",
@@ -79,7 +82,7 @@ it("derives all six states, facility-month counts and last occurrence with bulk 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, ["missing"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["new", "old"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["new", "old"], { sourcesByBatch: { new: observation.lineSources, old: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["new", "old"], { useArchivedSubmission: true, sourcesByBatch: { new: observation.lineSources, old: observation.lineSources } });
   expect(listEmissionLineCommentsForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["new", "old"]);
 });
 
@@ -146,7 +149,7 @@ it("isolates unread and unpinned templates while deriving review lines for a sib
   expect(result.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [] });
   expect(result.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["new"], { sourcesByBatch: { new: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["new"], { useArchivedSubmission: true, sourcesByBatch: { new: observation.lineSources } });
 });
 
 vi.mock("@/data-access/emission-line-files", () => ({ listEmissionLineFilesForBatches: vi.fn() }));
@@ -185,4 +188,48 @@ it.each(["claimed", "reserved"])("omits the fileMissing count for %s production 
   });
   const result = await loadFacilityEmissionsOverview(ctx, "facility");
   expect(result.batches[0].lineCounts).toMatchObject({ recorded: 1, open: 0, fileMissing: 0 });
+});
+
+it("leaves held-mass and delivery transport unrecorded on an empty pinned batch", async () => {
+  const sources = [
+    ["safety-margin", "miscellaneous", "mass_based_ci_emissions", "mass", "mass", "kg"],
+    ["biochar-dry-mass", "biochar-transport", "specific_volume_based_emissions", "feedstock_mass", "mass", "kg"],
+    ["delivery-transport", "biochar-transport", "mass_distance_based_ci_emissions", "mass_distance", "mass_distance", "tonne * km"],
+  ] as const;
+  const template: EntryObservation = {
+    ...observation,
+    definition: { groups: sources.map(([id, key, blueprintKey, inputKey, quantityKind]) => ({
+      id, key, displayName: key, description: "", components: [{ id, displayName: id, blueprintKey, description: "",
+        inputs: [{ key: inputKey, type: "monitored", quantityKind }] }],
+    })) },
+    enrichment: Object.fromEntries(sources.map(([id, , , key, , unit]) => [id, { [key]: { unit } }])),
+    lineSources: Object.fromEntries(sources.map(([id]) => [id, { scope: "operating", automaticSource: id, entryPolicy: "none", origin: "reviewed" }])),
+  };
+  vi.mocked(loadFacilityEmissionsOverviewScope).mockResolvedValue({ timezone: "UTC", batches: [batch] } as never);
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([]);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ new: batchAutomaticFigures([], { feedstock: [], biochar: [], sample: [] }) });
+  const result = await loadFacilityEmissionsOverview(ctx, "facility");
+  expect(result.batches[0].lineCounts).toMatchObject({ notRecorded: 3, recorded: 0 });
+  const detail = (await loadBatchesEmissionLines(ctx, [batch])).get(batch.id)!;
+  assert(detail.status === "ready");
+  expect(sumBatchCo2ePreview(detail.lines)).toMatchObject({ countedLines: 0, previewedLines: 0 });
+});
+
+it.each([
+  { documentCount: 0, unit: "kWh", fileMissing: 1, needsReview: 0 },
+  { documentCount: 1, unit: "L", fileMissing: 0, needsReview: 1 },
+])("keeps carried entry work on the origin with $fileMissing missing file and $needsReview review", async test => {
+  const single = structuredClone(observation);
+  single.definition.groups[0].components = single.definition.groups[0].components.filter(component => component.id === "file");
+  single.lineSources = { file: single.lineSources.file };
+  const stored = entry("file", { documentCount: test.documentCount,
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: test.unit }] });
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([single] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([stored] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...stored, creditBatchCode: batch.code,
+    entryObservation: single, carryingBatch: { creditBatchId: "old", code: "CB-1" } }] as never);
+  const result = await loadFacilityEmissionsOverview(ctx, "facility");
+  expect(result.batches[0].lineCounts).toMatchObject({ open: 1, fileMissing: test.fileMissing, needsReview: test.needsReview });
+  expect(result.batches[1].lineCounts).toMatchObject({ open: 0, fileMissing: 0, needsReview: 0, recorded: 1 });
 });

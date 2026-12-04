@@ -49,7 +49,7 @@ export function sumFigures(figures: EmissionFigure[]): EmissionFigure | null {
 
 export function batchTransportFigure(legs: TransportLegsByCategory["biochar"], source: "delivery-transport" | "feedstock-transport", exact?: Record<string, string | null>) {
   const values: EmissionFigure[] = legs.map((leg) => {
-    // Biochar legs are projections of allocated delivery loads, not persisted legs.
+    // Intake legs can have exact stored masses. Delivery legs carry the whole recorded load.
     const mass = exact && Object.hasOwn(exact, leg.id) ? exact[leg.id] : leg.loadMassKg;
     return {
       magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), String(leg.distanceKm)),

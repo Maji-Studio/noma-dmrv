@@ -72,7 +72,7 @@ function context(kind: "zero" | "value", withEntryContext = true) {
     runs: [{ id: "run", code: "RUN-1", startTime: new Date(window.start), endTime: new Date("2026-01-02"),
       biocharDryMassKg: 100, feedstockMassDryKg: 200, dieselOperationLiters: 0, dieselGensetLiters: 0,
       preprocessingFuelLiters: 0, electricityKwh: 0, samples: [] }],
-    attributionByRunId: new Map([["run", 1]]), batchesWithSamples: [],
+    attributionByRunId: new Map([["run", 1]]), runSummary: { runCount: 1, totalBiocharOutputKg: 100, appliedDryKg: 100 }, batchesWithSamples: [],
     transportLegs: { feedstock: [], biochar: [], sample: [] },
     memberBatchClaims: [{ creditBatchId: BATCH_ID, code: "CB-1", productionRunIds: ["run"], claimedByRemovalId: null }],
     memberBatches: [{ id: BATCH_ID, code: "CB-1" }], facilityReferenceSoilTemperature: null,

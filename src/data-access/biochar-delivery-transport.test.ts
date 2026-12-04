@@ -45,6 +45,12 @@ describe("whole delivery transport", () => {
   });
 });
 
+it("reads a claimed delivery’s recorded whole load once for Allocation", async () => {
+  const scope = { deliveryIds: [DELIVERY_ID, DELIVERY_ID] };
+  const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), scope, reader("owner"));
+  expect(legs).toMatchObject([{ id: DELIVERY_ID, loadMassKg: FULL_LOAD_KG, distanceKm: ONE_WAY_KM }]);
+});
+
 it.each(["remap", "retype"])("rebuilds an unsplit send after a %s using the submitted trip identity", async change => {
   const ctx = makeTestOrgContext();
   const scope = { removalId: "A", deliveryIds: [DELIVERY_ID] };

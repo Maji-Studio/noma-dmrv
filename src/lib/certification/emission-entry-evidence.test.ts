@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { entryNeedsFile, entryAmountIsZero } from "./emission-entry-evidence";
+import { localEntryFileMissing, entryNeedsFile, entryAmountIsZero } from "./emission-entry-evidence";
 import { FILE_POLICIES } from "@/lib/isometric/template-observations/file-policies";
 
 it("does not exempt empty or malformed monitored values", () => {
@@ -24,4 +24,10 @@ it.each([
   { keys: ["initial_readout", "final_readout"], values: ["120", "120.00000000000000000001"], zero: false },
 ])("checks the exact amount for $keys and $values", ({ keys, values, zero }) => {
   expect(entryAmountIsZero(values.map((magnitude, index) => ({ inputKey: keys[index], magnitude })))).toBe(zero);
+});
+
+it("requires proof on the origin of a carried value", () => {
+  const entry = { kind: "value", hasEvidence: false } as const;
+  expect(localEntryFileMissing("entryFiles", entry)).toBe(true);
+  expect(localEntryFileMissing("entryFiles", { ...entry, carriedFromBatchId: "origin" })).toBe(false);
 });

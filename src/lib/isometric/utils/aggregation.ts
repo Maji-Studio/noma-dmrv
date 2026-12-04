@@ -18,6 +18,7 @@ export interface AggregatedProductionData {
   weightedHToCorgRatio: number | null;
   weightedOToCorgRatio: number | null;
   totalBiocharDryMassKg: number;
+  heldSliceDryMassKg: number | null;
   totalFeedstockDryMassKg: number;
   // Diesel is recorded split by use (startup/plant vs genset) but submits as
   // ONE combined `fuel_usage_by_volume` datapoint in litres (issue #319 —
@@ -81,7 +82,8 @@ export type EmissionInputBucket = "production" | "delivery" | "stored";
 
 export const SOURCE_BUCKETS = {
   weightedOrganicCarbonPercent: "stored",
-  totalBiocharDryMassKg: "stored", // also biochar-transport feedstock_mass (delivery) — both applied-scoped
+  totalBiocharDryMassKg: "stored",
+  heldSliceDryMassKg: "stored", // Also supplies the mass-based biochar delivery input.
   totalFeedstockDryMassKg: "production",
   totalStartupDieselLitres: "production",
   totalGensetDieselLitres: "production",
@@ -263,7 +265,7 @@ export function clampFactor(value: number | null | undefined): number {
 export function aggregateProductionRuns(
   runs: ProductionRunForCertification[],
   attributionByRunId?: Map<string, number>,
-  options?: { productionRunIds?: ReadonlySet<string>; failedContributors?: ProductionRunForCertification[] },
+  options?: { heldSliceDryMassKg?: number; productionRunIds?: ReadonlySet<string>; failedContributors?: ProductionRunForCertification[] },
 ): AggregatedProductionRunData {
   if (runs.length === 0) {
     throw new Error("aggregateProductionRuns: no production runs supplied");
@@ -336,6 +338,7 @@ export function aggregateProductionRuns(
 
   return {
     totalBiocharDryMassKg,
+    heldSliceDryMassKg: options?.heldSliceDryMassKg ?? null,
     totalFeedstockDryMassKg,
     totalStartupDieselLitres,
     totalGensetDieselLitres,

@@ -583,7 +583,7 @@ describe("derived transport-leg transaction boundaries", () => {
       created.applicationIds.push(application.id);
       selectedApplicationIds.push(application.id);
     }
-    const slices = [{ deliveryId: delivery.id, loadMassKg: 25 }, { deliveryId: secondDelivery.id, loadMassKg: 25 }];
+    const deliveryIds = [delivery.id, secondDelivery.id];
     const removalTransport = async () => {
       // Live application lineages exercise route edits here. Frozen Removal
       // ownership and masses are covered in biochar-removal-transport.test.ts.
@@ -672,17 +672,17 @@ describe("derived transport-leg transaction boundaries", () => {
       distanceKmOverride: 100,
     });
     expect(await removalTransport()).toBe(8);
-    await expect(loadBiocharDeliveryTransportLegs({ ...ctx, organizationId: "foreign-org" }, slices)).rejects.toThrow(/could not be loaded/);
+    await expect(loadBiocharDeliveryTransportLegs({ ...ctx, organizationId: "foreign-org" }, { deliveryIds })).rejects.toThrow(/could not be loaded/);
     await updateCustomerLocation(ctx, secondLocation.id, {
       expectedVersion: await masterDataVersion(ctx, "customerLocations", secondLocation.id),
       facilityDistances: [{ facilityId: facility.id, distanceKm: null, distanceSource: "manual" }],
     });
     // An incomplete unrelated delivery cannot poison the selected first delivery.
-    const firstOnly = await loadBiocharDeliveryTransportLegs(ctx, [slices[0]]);
-    expect(aggregateBiocharTransportMassDistance(firstOnly).massDistanceTonneKm).toBe(0.5);
-    const frozen = await loadBiocharDeliveryTransportLegs(ctx, slices);
+    const firstOnly = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [delivery.id] });
+    expect(aggregateBiocharTransportMassDistance(firstOnly).massDistanceTonneKm).toBe(2);
+    const frozen = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds });
     expect(frozen).toHaveLength(2);
-    expect(aggregateBiocharTransportMassDistance(frozen).massDistanceTonneKm).toBe(2);
+    expect(aggregateBiocharTransportMassDistance(frozen).massDistanceTonneKm).toBe(8);
 
   });
 });

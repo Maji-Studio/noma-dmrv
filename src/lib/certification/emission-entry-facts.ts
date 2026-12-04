@@ -1,3 +1,4 @@
+import type { EmissionFigure } from "./emission-lines";
 import { REENTER_EMISSION_ENTRY } from "./emission-entry-messages";
 import { entryAmountIsZero } from "./emission-entry-evidence";
 import type { EntryCarryDisposition, EntryCarryDestination } from "./emission-entry-carry";
@@ -13,7 +14,7 @@ export function deriveEmissionEntryFacts(
 ) {
   return storedEntries.map((entry): typeof entry & ReturnType<typeof emissionEntryCounts> & {
     carry?: EntryCarryDisposition; reportedIn?: EntryCarryDestination | null; unitMismatch: boolean;
-    hasEvidence: boolean; isZero: boolean; total: { magnitude: string; unit: string } | null;
+    hasEvidence: boolean; isZero: boolean; total: EmissionFigure | null; recordedTotal: EmissionFigure | null;
   } => {
     const previous = previousObservations.get(entry.observationId);
     const status = previous
@@ -33,13 +34,14 @@ export function deriveEmissionEntryFacts(
       );
     });
     const value = entry.values.length === 1 ? entry.values[0] : null;
+    const recordedTotal = value ? { magnitude: value.magnitude, unit: value.unit } : null;
     return {
       ...entry,
       ...status,
       unitMismatch,
       hasEvidence: entry.documentCount > 0,
       isZero: entryAmountIsZero(entry.values),
-      total: value ? { magnitude: value.magnitude, unit: value.unit } : null,
+      recordedTotal, total: recordedTotal,
     };
   });
 }

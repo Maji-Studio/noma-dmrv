@@ -35,6 +35,12 @@ describe("LateEntryStatus", () => {
     expect(container.textContent).toContain("Reported in RM-26-010 of credit batches CB-1, CB-2.");
   });
 
+  it("names the Removal alone when the row already names the batch", () => {
+    const { container } = render(<LateEntryStatus entry={{ carry: { receiver: { ...DEST, creditBatchCodes: ["CB-1", "CB-2"], creditBatchIds: ["a", "b"] }, waitingReason: null } }} facilityId="f1" withBatches={false} />);
+    expect(container.textContent).toBe("Goes into RM-26-010.");
+    expect(screen.queryByRole("link", { name: "CB-1" })).toBeNull();
+  });
+
   it("says a sent Removal reported it", () => {
     const { container } = render(<LateEntryStatus entry={{ recordedAfter: AFTER, reportedIn: DEST, carry: { receiver: null, waitingReason: null } }} facilityId="f1" />);
     expect(container.textContent).toContain("Reported in RM-26-010 of credit batch CB-26-010.");

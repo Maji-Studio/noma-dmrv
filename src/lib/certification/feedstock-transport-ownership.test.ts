@@ -51,12 +51,12 @@ it("collects unique owned feedstock IDs while preserving whether any feedstock i
   expect(hasLinkedFeedstock([])).toBe(false);
 });
 
-it("lists linked feedstock ids owned elsewhere only when no run owns any of them", () => {
+it("lists linked feedstock ids owned elsewhere on a mixed or wholly non-owning batch", () => {
   const mixed = [
     { feedstocks: [{ id: "owned", ownsTransport: true }] },
     { feedstocks: [{ id: "elsewhere", ownsTransport: false }] },
   ];
-  expect(linkedFeedstockIdsOwnedElsewhere(mixed)).toEqual([]);
+  expect(linkedFeedstockIdsOwnedElsewhere(mixed)).toEqual(["elsewhere"]);
   const allElsewhere = [
     { feedstocks: [{ id: "a", ownsTransport: false }, { id: "b", ownsTransport: false }] },
     { feedstocks: [{ id: "a", ownsTransport: false }] },

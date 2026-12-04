@@ -7,9 +7,12 @@ function run(values: Partial<ProductionRunForCertification>): ProductionRunForCe
 }
 it("keeps absent facts null, including sample transport, and recorded zero non-null", () => {
   const { automaticFigures: absent } = batchAutomaticFigures([run({})], emptyLegs);
-  expect(Object.values(absent).every((figure) => figure === null)).toBe(true);
+  const { "biochar-dry-mass": dry, "safety-margin": margin, ...other } = absent;
+  expect(dry).toBeNull();
+  expect(margin).toEqual(dry);
+  expect(Object.values(other).every(figure => figure === null)).toBe(true);
   expect(batchAutomaticFigures([run({ electricityKwh: 0 })], emptyLegs).automaticFigures["run-electricity"]).toEqual({ magnitude: "0", unit: "kWh" });
-  expect(Object.values(batchAutomaticFigures([], emptyLegs).automaticFigures).every((figure) => figure === null)).toBe(true);
+  expect(batchAutomaticFigures([], emptyLegs).automaticFigures).toEqual(absent);
 });
 it("includes all run values unscaled, including preprocessing in genset", () => {
   const { automaticFigures: figures } = batchAutomaticFigures([
@@ -96,7 +99,7 @@ it("adds failed inputs exactly while ignoring stale positive failed output", () 
       failed: { feedstockMassDryKg: "0.002", biocharDryMassKg: "999" } }, legs: {},
   }, [failed], [2, 3]);
   expect(figures["feedstock-dry-mass"]?.magnitude).toBe("9007199254740993.003");
-  expect(figures["biochar-dry-mass"]?.magnitude).toBe("10");
+  expect(figures["biochar-dry-mass"]?.magnitude).toBe("5");
   expect(figures["safety-margin"]?.magnitude).toBe("5");
   expect(figures["run-electricity"]?.magnitude).toBe("0.3");
   expect(figures["run-genset-diesel"]?.magnitude).toBe("7");
