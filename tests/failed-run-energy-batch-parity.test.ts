@@ -199,7 +199,7 @@ it("replays only the sent failed run for archived component and Allocation total
     expect(electricity).toMatchObject([{ value: 5 }]);
     expect(facts.automaticFigures["run-electricity"]?.magnitude).toBe(String(electricity[0].value));
     const trip = counted.find(record => record.id === f.stock.id);
-    expect(trip?.feedstock).toMatchObject({ firstRun: { id: f.run.id }, tonneKm: 20 });
+    expect(trip?.feedstock).toMatchObject({ firstRun: { id: f.run.id }, tonneKm: 10 });
     expect(facts.automaticFigures["feedstock-transport"]?.magnitude).toBe(String(trip?.feedstock?.tonneKm));
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);

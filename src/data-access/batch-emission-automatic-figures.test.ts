@@ -238,8 +238,8 @@ it("requests both carrying Removals in one leg read and projects each whole trip
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
   expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledExactlyOnceWith(ctx,
     { removalByDelivery: new Map([["a", "removal-a"], ["b", "removal-b"]]) }, expect.anything());
-  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
-  expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("4");
+  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("1");
+  expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
 });
 
 it("retains local, unheld, contested and other-batch records together", async () => {
@@ -463,7 +463,7 @@ it("matches both Removal components on both batches and partitions linked and wa
       const local = id === (truck ? "a" : "b");
       const records = line.records!;
       expect(records.count).toBe(local ? 1 : 0);
-      expect(records.figure).toEqual({ magnitude: local ? (truck ? "6" : "10") : "0", unit: "km * tonne" });
+      expect(records.figure).toEqual({ magnitude: local ? (truck ? "3" : "5") : "0", unit: "km * tonne" });
       expect(records.figure?.magnitude).toBe(sent[JSON.stringify([line.componentId])].magnitude);
       expect(records.tripsCountedOn?.map(trip => trip.recordId) ?? []).toEqual(local ? [] : [line.componentId + "-trip"]);
       expect(records.countedOn?.map(batch => batch.creditBatchId) ?? []).toEqual(local ? [] : [truck ? "a" : "b"]);
@@ -501,7 +501,7 @@ it.each([
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType,
     countedComponentId: "frozen", transportClaimedByRemovalId: "r", loadMassKg: 1000, distanceKm: 10 }] as never);
   const { a, b } = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sender, b: viewer } });
-  expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "20" });
+  expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "10" });
   const lines = deriveBatchEmissionLines({ ...b, lineSources: viewer, problems: [], enrichmentComplete: true, entries: [],
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
       components: Object.keys(viewer).map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",

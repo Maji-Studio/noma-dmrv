@@ -76,7 +76,7 @@ for (const scenario of cases) {
     view.unmount();
     onClose.mockClear();
     render(scenario.render(onClose));
-    fireEvent.change(screen.getAllByRole("spinbutton", { name: /Distance/ })[0], { target: { value: "42" } });
+    fireEvent.change(screen.getAllByRole("spinbutton", { name: /One-way distance/ })[0], { target: { value: "42" } });
     expect(observed.form!.formState.isDirty).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.getByText("Discard unsaved changes?")).toBeTruthy());
@@ -85,7 +85,7 @@ for (const scenario of cases) {
 }
 it("clearing a newly typed distance restores pristine defaults without reordering facilities", () => {
   render(<QuickAddDialogShell isOpen onClose={vi.fn()} title="Location"><CustomerLocationForm onSubmit={vi.fn()} /></QuickAddDialogShell>);
-  const distance = screen.getAllByRole("spinbutton", { name: /Distance/ })[0];
+  const distance = screen.getAllByRole("spinbutton", { name: /One-way distance/ })[0];
   fireEvent.change(distance, { target: { value: "42" } });
   expect(observed.form!.formState.isDirty).toBe(true);
   fireEvent.change(distance, { target: { value: "" } });
