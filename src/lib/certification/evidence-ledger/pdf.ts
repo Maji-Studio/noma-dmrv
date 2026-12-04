@@ -17,7 +17,7 @@ import { Document, Page, StyleSheet, Text } from "@react-pdf/renderer";
 import { FACILITY_NOT_FOUND, formatCount, MISSING_VALUE } from "@/lib/copy-utils";
 import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import { C, MONO, SANS, mastheadWordmark, renderLedgerToBuffer, t, theme, v } from "./pdf-theme";
-import type { LedgerCategory, LedgerModel } from "./types";
+import type { LedgerCategory, LedgerDistanceBasis, LedgerModel } from "./types";
 
 const CAT_COLOR: Record<LedgerCategory["key"], string> = {
   feedstock: C.burnt,
@@ -26,10 +26,11 @@ const CAT_COLOR: Record<LedgerCategory["key"], string> = {
 };
 
 // Column widths in points (A4 content ≈ 527pt; route flexes). t·km is generous
-// (60pt) so 4-digit-thousands subtotals never sit flush against the edge.
+// (60pt) so 4-digit-thousands subtotals never sit flush against the edge, and
+// distance fits an exact "24.2468 km" on one line.
 // Numeric columns carry a left gap (paddingLeft) so right-aligned values don't
 // touch the next column ("4,500 kg" against "Road").
-const COL = { leg: 30, distance: 66, mass: 52, mode: 56, basis: 72, tkm: 60 };
+const COL = { leg: 30, distance: 78, mass: 52, mode: 50, basis: 72, tkm: 60 };
 const GAP = 8;
 
 // ── Number formatting (DM Mono, tabular) ─────────────────────────────────────
@@ -67,9 +68,14 @@ const styles = {
   },
   claimVal: { fontFamily: MONO, fontWeight: 500, fontSize: 22, marginTop: 4, letterSpacing: -0.4 },
   claimUnit: { fontFamily: MONO, fontSize: 8, color: C.ink40, marginTop: 2 },
-  claimCheck: { fontFamily: MONO, fontSize: 7.5, color: C.green, marginTop: 5 },
+  // Component ledgers: one value, its unit set beside it on the baseline.
+  claimValRow: { flexDirection: "row", alignItems: "flex-end" },
+  claimValUnit: { fontFamily: MONO, fontSize: 8, color: C.ink55, marginLeft: 8, marginBottom: 4 },
+  claimBreakdown: { fontFamily: MONO, fontSize: 7.5, color: C.ink55, marginTop: 4 },
 
-  // Leg table body
+  // Leg table body. Rows run a little tighter than the theme's so a
+  // ten-leg component, its foot rows and the apparatus fit on one page.
+  tr: { ...theme.tr, paddingVertical: 4.5 },
   legRef: { fontFamily: MONO, fontSize: 8.5, color: C.ink70, fontWeight: 500 },
   routeLine: { fontFamily: SANS, fontSize: 9, lineHeight: 1.3 },
   routeArrow: { color: C.ink40 },
@@ -77,19 +83,17 @@ const styles = {
   qtyUnit: { color: C.ink40, fontSize: 7 },
   modeText: { fontFamily: MONO, fontSize: 8 },
   veh: { fontFamily: SANS, fontSize: 7, color: C.ink40, marginTop: 1 },
+  // Plain text, not a chip: every row carries one, and a bordered chip wrapped
+  // "MAP · ESTIMATE" onto two lines and doubled the row height.
   prov: {
     fontFamily: MONO,
     fontSize: 6.5,
     color: C.ink55,
     letterSpacing: 0.3,
     textTransform: "uppercase",
-    borderWidth: 1,
-    borderColor: C.ink12,
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    alignSelf: "flex-start",
+    marginTop: 2,
   },
-  provDerived: { color: C.plum, borderColor: C.plumSoft },
+  provDerived: { color: C.plum },
   tkm: { fontFamily: MONO, fontWeight: 500, fontSize: 10, textAlign: "right" },
 
   subLabel: {
@@ -100,9 +104,12 @@ const styles = {
     textTransform: "uppercase",
   },
   subVal: { fontFamily: MONO, fontWeight: 500, fontSize: 11, textAlign: "right" },
-  subUnit: { fontFamily: MONO, fontSize: 7, color: C.ink40, textAlign: "right" },
 
-  // Apparatus legend keys are short ("Map · derived"): 72pt column.
+  // Apparatus: the note and legend share the width evenly so each legend
+  // entry stays on one or two lines. Legend keys are short ("Map · derived"):
+  // 72pt column.
+  apparatus: { ...theme.apparatus, marginTop: 14 },
+  noteCol: { ...theme.noteCol, flex: 1 },
   legendKey: { ...theme.legendKey, width: 72 },
 
   // Component ledgers name their registry component under the title.
@@ -130,37 +137,53 @@ function masthead(model: LedgerModel): ReactElement {
   return v(styles.masthead, {}, left, right);
 }
 
-function claimCell(cat: LedgerCategory, model: LedgerModel): ReactElement {
-  const manual = model.component ? model.manualEntries : undefined;
+/** One category's cell on the combined ledger's claim band. */
+function claimCell(cat: LedgerCategory): ReactElement {
   return v(styles.claimCell, {},
     v(styles.claimCatRow, {},
       v([styles.swatch, { backgroundColor: CAT_COLOR[cat.key] }], {}),
       t(styles.claimCat, cat.name.split(" ")[0]),
     ),
-    t(styles.claimVal, model.submittedMagnitude ?? nf2(cat.subtotalTkm)),
+    t(styles.claimVal, nf2(cat.subtotalTkm)),
     t(styles.claimUnit, `tonne·km · ${formatCount(cat.legs.length, "leg")}`),
-    manual ? t(styles.claimUnit, `Trips ${model.tripsMagnitude} t·km + ${formatCount(manual.count, "manual entry", "manual entries")} ${manual.magnitude} t·km`) : null,
-    t(styles.claimCheck, "•  matches the prepared value"),
+  );
+}
+
+/**
+ * A component ledger carries one category and one value: the value, its unit
+ * and leg count, and the trips + manual entries split when there is one. The
+ * category chip and the formula would only repeat the section head below.
+ */
+function componentClaimBand(model: LedgerModel, cat: LedgerCategory): ReactElement {
+  const manual = model.manualEntries;
+  return v(styles.claim, {},
+    v(styles.claimHead, {},
+      t(styles.claimHeadLabel, "Prepared for submission: mass · distance"),
+    ),
+    v(styles.claimRow, {}, v(styles.claimCell, {},
+      v(styles.claimValRow, {},
+        t([styles.claimVal, { marginTop: 0 }], model.submittedMagnitude ?? nf2(cat.subtotalTkm)),
+        t(styles.claimValUnit, `tonne·km · ${formatCount(cat.legs.length, "leg")}`),
+      ),
+      manual
+        ? t(
+          styles.claimBreakdown,
+          `Trips ${model.tripsMagnitude} t·km + ${formatCount(manual.count, "manual entry", "manual entries")} ${manual.magnitude} t·km`,
+        )
+        : null,
+    )),
   );
 }
 
 function claimBand(model: LedgerModel): ReactElement {
+  if (model.component && model.categories[0]) return componentClaimBand(model, model.categories[0]);
   const totalCell = v([styles.claimCell, styles.claimCellTotal], {},
     t([styles.claimCat, { color: "rgba(255,255,255,0.75)" }], "Total mass·distance"),
     t([styles.claimVal, { color: C.paper }], nf2(model.totalTkm)),
     t([styles.claimUnit, { color: "rgba(255,255,255,0.55)" }], "tonne·kilometres"),
-    t(
-      [styles.claimCheck, { color: C.greenLite }],
-      `•  ${formatCount(model.totalLegs, "leg")} ${
-        model.totalLegs === 1 ? "matches" : "match"
-      } the prepared values`,
-    ),
   );
-  const cells = model.categories.map(cat => claimCell(cat, model));
-  if (!model.component) cells.push(totalCell);
-  const equation = model.manualEntries ? "value = trip sum + manual entries"
-    : model.component ? "value = sum of one-way distance × mass"
-    : "value = sum of one-way distance × mass for each category";
+  const cells = [...model.categories.map(claimCell), totalCell];
+  const equation = "value = sum of one-way distance × mass for each category";
   return v(styles.claim, {},
     v(styles.claimHead, {},
       t(styles.claimHeadLabel, "Prepared for submission: mass · distance"),
@@ -223,22 +246,16 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
     t([styles.thText, { width: COL.distance, textAlign: "right", paddingLeft: 4 }], "Distance"),
     t([styles.thText, { width: COL.mass, textAlign: "right", paddingLeft: GAP }], "Load mass"),
     t([styles.thText, { width: COL.mode, paddingLeft: GAP }], "Mode"),
-    t([styles.thText, { width: COL.basis, paddingLeft: GAP }], "Distance basis"),
+    t([styles.thText, { width: COL.basis, paddingLeft: GAP }], "Basis"),
     t([styles.thText, { width: COL.tkm, textAlign: "right", paddingLeft: GAP }], "t·km"),
   );
   const rows = cat.legs.map((leg, i) => legRow(leg, i === cat.legs.length - 1));
-  const footRow = (
-    label: string,
-    value: string,
-    unit: string | null,
-    override?: Record<string, unknown>,
-  ) =>
+  // Foot values end on the leg values' right edge; the column head carries
+  // the unit. A long exact value grows the cell to the left, never clipped.
+  const footRow = (label: string, value: string, override?: Record<string, unknown>) =>
     v([styles.tfoot, override], {},
       t([styles.subLabel, { flex: 1 }], label),
-      v({ width: COL.tkm + 40 }, {},
-        t(styles.subVal, value),
-        unit ? t(styles.subUnit, unit) : null,
-      ),
+      t([styles.subVal, { minWidth: COL.tkm, flexShrink: 0, paddingLeft: GAP }], value),
     );
   // Intermediate operand rows sit on the lighter wash; the submitted subtotal
   // keeps the default emphasized footer treatment.
@@ -251,25 +268,22 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
           footRow(
             `Displayed row sum: ${cat.key} · ${formatCount(cat.legs.length, "leg")}`,
             cat.displayedRowSumMagnitude ?? nf2(cat.displayedRowSumTkm),
-            "t·km",
             operandRow,
           ),
           footRow(
             "Rounding adjustment: displayed rows to recorded sum",
             cat.roundingAdjustmentMagnitude ?? nf2(cat.roundingAdjustmentTkm),
-            "t·km",
             { ...operandRow, ...stackedRow },
           ),
         ];
   const manual = model.component ? model.manualEntries : undefined;
   if (manual) operandRows.push(footRow(
-    `Manual entries · ${manual.count}`, manual.magnitude, "t·km",
+    `Manual entries · ${manual.count}`, manual.magnitude,
     operandRows.length ? { ...operandRow, ...stackedRow } : operandRow,
   ));
   const subtotal = footRow(
     `Subtotal: ${cat.key} · ${operandRows.length ? "submission value" : formatCount(cat.legs.length, "leg")}`,
     model.submittedMagnitude ?? nf2(cat.subtotalTkm),
-    "t·km",
     operandRows.length ? stackedRow : undefined,
   );
   const foot = operandRows.length ? v({}, {}, ...operandRows, subtotal) : subtotal;
@@ -289,11 +303,19 @@ const METHOD_NOTE_COMPONENT =
   "Vehicle type and model year are Transportation module records. " +
   "Counting one way was agreed with Isometric.";
 
+/** What each distance basis means, in the order the legend lists them. */
+const BASIS_LEGEND: ReadonlyArray<readonly [LedgerDistanceBasis, string]> = [
+  ["Map · derived", "Routed estimate, auto-derived from the stored supplier / customer distance."],
+  ["Map · manual", "Routed estimate, entered for this leg."],
+  ["Map · estimate", "Routed estimate between recorded locations."],
+  ["Document", "Distance taken from the trip's document."],
+];
+
 function apparatus(model: LedgerModel): ReactElement {
-  const componentMethod = "Each leg's contribution is one-way distance × mass. " +
-    (model.manualEntries
-      ? "The prepared value adds the trip sum and the manual entries counted for this component. "
-      : "Their sum is the single mass and distance value prepared for the registry component named above; this sheet covers only the legs that component counts. ") +
+  const componentMethod =
+    "The sheet lists only the legs this registry component counts; the sum of their t·km" +
+    (model.manualEntries ? " plus the manual entries" : "") +
+    " is the value prepared for it. " +
     METHOD_NOTE_COMPONENT;
   const note = v(styles.noteCol, {},
     t(styles.noteH, "Method note"),
@@ -301,12 +323,11 @@ function apparatus(model: LedgerModel): ReactElement {
   );
   const legendRow = (k: string, d: string) =>
     v(styles.legendRow, {}, t(styles.legendKey, k), t(styles.legendDesc, d));
+  // Only the bases the sheet's legs use, so the legend explains this sheet.
+  const used = new Set(model.categories.flatMap(cat => cat.legs.map(leg => leg.basis)));
   const legend = v(styles.legendCol, {},
     t(styles.noteH, "Distance basis"),
-    legendRow("Map · derived", "Routed estimate, auto-derived from the stored supplier / customer distance."),
-    legendRow("Map · manual", "Routed estimate, entered for this leg."),
-    legendRow("Map · estimate", "Routed estimate between the recorded locations."),
-    legendRow("Document", "Distance taken from the trip's document."),
+    ...BASIS_LEGEND.filter(([basis]) => used.has(basis)).map(([basis, desc]) => legendRow(basis, desc)),
     legendRow("t·km", "tonne·kilometre = distance (km) × load (t)."),
   );
   return v(styles.apparatus, { wrap: false }, note, legend);

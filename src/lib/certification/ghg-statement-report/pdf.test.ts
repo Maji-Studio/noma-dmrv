@@ -359,9 +359,10 @@ describe("renderGhgStatementReportPdf determinism", () => {
     // A second pass must be a no-op: objects are already in id order and the
     // subset tags are already the name-derived ones.
     expect(sha256Hex(canonicalizePdfBytes(bytes))).toBe(sha256Hex(bytes));
-    // Font subset tags come from the PostScript name, not Math.random.
+    // Font subset tags come from the PostScript name, not Math.random. The
+    // title's SemiBold is the probe: the masthead mark is a path, not text.
     expect(bytes.toString("latin1")).toContain(
-      `/BaseFont /${subsetTag("DMSans-Bold")}+DMSans-Bold`,
+      `/BaseFont /${subsetTag("DMSans-SemiBold")}+DMSans-SemiBold`,
     );
   });
 

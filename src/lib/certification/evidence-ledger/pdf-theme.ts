@@ -19,7 +19,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Path, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { NOMA_MARK_PATH, NOMA_MARK_VIEWBOX } from "@/lib/noma-mark";
 import { registerEvidenceLedgerFonts } from "./fonts";
 
 // ── Tokens ───────────────────────────────────────────────────────────────────
@@ -57,7 +58,6 @@ export const C = {
   burnt: "#bc4519",
   amber: "#8a5a00",
   green: "#17744a",
-  greenLite: "#7fd3a9",
 } as const;
 
 export const SANS = "DM Sans";
@@ -72,6 +72,7 @@ export type Style =
 // structurally-equivalent style objects, so route them through permissive
 // component aliases instead of widening every caller.
 const View_ = View as ComponentType<Record<string, unknown>>;
+const Svg_ = Svg as ComponentType<Record<string, unknown>>;
 export const Text_ = Text as ComponentType<Record<string, unknown>>;
 export const v = (
   style: Style,
@@ -85,11 +86,17 @@ export const t = (style: Style, text: ReactNode): ReactElement =>
 /** Minimum gap (pt) between the masthead's left column and the meta column. */
 const MASTHEAD_COLUMN_GAP = 16;
 
+/** Side (pt) of the square noma mark in the masthead. */
+export const MASTHEAD_MARK_SIZE = 20;
+
+/** Gap (pt) between the mark and the subtitle beside it. */
+const MASTHEAD_MARK_GAP = 8;
+
 /**
- * Offset (pt) that puts the 7.5pt name's baseline on the 16pt wordmark's
- * baseline when both start at the row top (DM Sans 16 vs DM Mono 7.5).
+ * Offset (pt) that centres the first line of the 7.5pt mono subtitle on the
+ * mark when both start at the row top.
  */
-const MASTHEAD_SUB_BASELINE_OFFSET = 11;
+const MASTHEAD_SUB_BASELINE_OFFSET = 5.5;
 
 export const theme = StyleSheet.create({
   page: {
@@ -112,25 +119,20 @@ export const theme = StyleSheet.create({
     borderBottomColor: C.ink,
   },
   wordmarkRow: { flexDirection: "row", alignItems: "flex-start" },
-  wordmark: {
-    fontFamily: SANS,
-    fontWeight: 700,
-    fontSize: 16,
-    letterSpacing: -0.3,
-    flexShrink: 0,
-  },
-  // Yoga baseline-aligns a wrapped name to its LAST line, so the row is
-  // top-aligned and the name is offset to sit on the wordmark's baseline.
-  // The organization name wraps inside the left column (flexShrink) and its
+  wordmark: { width: MASTHEAD_MARK_SIZE, height: MASTHEAD_MARK_SIZE, flexShrink: 0 },
+  // Yoga centre-aligns a wrapped name as one block, so the row is top-aligned
+  // and the name is offset to centre its FIRST line on the mark. The
+  // organization name wraps inside the left column (flexShrink) and its
   // continuation lines stay under the first line of the name, not under the
-  // wordmark, because the name is its own box beside it.
+  // mark, because the name is its own box beside it.
   wordmarkSubBox: { flexShrink: 1, marginTop: MASTHEAD_SUB_BASELINE_OFFSET },
+  // No letterSpacing: react-pdf breaks lines without counting it, so a tracked
+  // long organization name overran its column into the meta column.
   wordmarkSub: {
     fontFamily: MONO,
     fontSize: 7.5,
     color: C.ink55,
-    letterSpacing: 1,
-    marginLeft: 7,
+    marginLeft: MASTHEAD_MARK_GAP,
   },
   // Left masthead column: takes the space the meta column leaves, so a long
   // organization name wraps here and never reaches or moves the meta column.
@@ -262,17 +264,26 @@ export const theme = StyleSheet.create({
   footerText: { fontFamily: MONO, fontSize: 7, color: C.ink40, letterSpacing: 0.5 },
 });
 
-/** The `noma` wordmark with a subtitle beside it; a long subtitle wraps inside its column. */
+/** The official noma mark, drawn from the same path as the UI's `NomaLogo`. */
+export function nomaMark(): ReactElement {
+  return h(
+    Svg_,
+    { style: theme.wordmark, viewBox: NOMA_MARK_VIEWBOX },
+    h(Path, { d: NOMA_MARK_PATH, fill: C.ink }),
+  );
+}
+
+/** The noma mark with a subtitle beside it; a long subtitle wraps inside its column. */
 export function wordmarkWithSub(sub: string): ReactElement {
   return v(
     theme.wordmarkRow,
     {},
-    t(theme.wordmark, "noma"),
+    nomaMark(),
     v(theme.wordmarkSubBox, {}, t(theme.wordmarkSub, sub)),
   );
 }
 
-/** The wordmark with the organization name beside it, shared by every ledger masthead. */
+/** The mark with the organization name beside it, shared by every ledger masthead. */
 export function mastheadWordmark(organizationName: string): ReactElement {
   return wordmarkWithSub(`dMRV · ${organizationName.toUpperCase()}`);
 }
