@@ -115,3 +115,18 @@ it.each([{ countedOn: { creditBatchId: "receiver", code: "CB-2" } }, { waitingAf
     expect(sumBatchCo2ePreview([{ ...origin, records: { count: 1, hasMissingReadings: true } }]).missing).toEqual(["origin"]);
   },
 );
+
+it("keeps delivery trips counted on another batch exact without a factor", () => {
+  const zero = { magnitude: "0", unit: "km * tonne" };
+  const trip = { key: "trip", recordKind: "delivery" as const, recordId: "trip", label: "DL-1",
+    date: "2026-06-15", figure: zero, creditBatchId: "carrier", code: "CB-1" };
+  const line = { ...noSources, componentId: "truck", co2eFactor: null, automaticFigure: zero, total: zero,
+    records: { source: "deliveries" as const, count: 0, tripsCountedOn: [trip] } };
+  expect(sumBatchCo2ePreview([electricity, line])).toEqual({
+    kg: 2.5, previewedLines: 2, countedLines: 2, missing: [], incomplete: [],
+  });
+  for (const local of [{ count: 1 }, { hasMissingReadings: true }, { notHeld: ["other"] }]) {
+    expect(lineCo2eKg({ ...line, records: { ...line.records, ...local } })).toBeNull();
+  }
+  expect(lineCo2eKg({ ...line, entries: [entry] })).toBeNull();
+});

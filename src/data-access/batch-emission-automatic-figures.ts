@@ -1,4 +1,4 @@
-import { listArchivedBatchClaims, replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
+import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
 import { deliveryTripCountsForRemoval, countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
@@ -36,12 +36,11 @@ export async function loadBatchesEmissionAutomaticFacts(
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true });
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
   const live = Object.values(contributors).flatMap(batch => batch.failedContributors);
-  const facilitiesWithDraws = Object.values(rollups).filter(({ batch, lineageFacts }) =>
-    batch.archivedAt || lineageFacts.runs.some(run => run.feedstocks.length) || contributors[batch.id]?.failedContributors.some(run => run.feedstockIds.length))
-    .map(({ batch }) => batch.facilityId);
-  const archived = options.useArchivedSubmission
-    ? [...batchRows, ...await listArchivedBatchClaims(ctx, unique(facilitiesWithDraws), executor)] : [];
-  const replay = await replayArchivedBatchContributors(ctx, archived, live, executor);
+  const replay = await replayArchivedBatchContributors(ctx, options.useArchivedSubmission ? batchRows : [], live, executor,
+    options.useArchivedSubmission ? {
+      facilityIds: unique(batchRows.map(batch => batch.facilityId)),
+      materialIntakeIds: Object.values(rollups).flatMap(({ lineageFacts }) => lineageFacts.runs.flatMap(run => run.feedstocks.map(stock => stock.id))),
+    } : undefined);
   const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns, executor,
     options.removalId !== undefined ? options.removalId : await loadBatchProductionRelativeRemovals(ctx, batchRows, executor));
   const batches = ids.map((id) => {
@@ -149,14 +148,6 @@ export async function loadBatchesEmissionAutomaticFacts(
       return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
     }));
     const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs).map(trip => [trip.deliveryId, trip.componentId]));
-    if (deliveryComponentById && sources) {
-      const fallback = Object.keys(sources).find(key => effectiveContract(sources[key]).automaticSource === "delivery-transport")
-        ?? Object.keys(sources).find(key => effectiveContract(sources[key]).vehicleMappingEntry);
-      if (fallback && linkedIds.size) {
-        for (const deliveryId of linkedIds) deliveryComponentById[deliveryId] ??= fallback;
-        if (sources[fallback].vehicleMappingEntry && deliveryComponentFigures) deliveryComponentFigures[fallback] ??= { count: 0, magnitude: "0" };
-      }
-    }
     const count = emissionRuns.length;
     const heldApplicationCount = new Set(held.map(application => application.id)).size;
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;

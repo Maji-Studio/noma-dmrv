@@ -8,7 +8,7 @@ interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">
 
 interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
   entries: readonly (Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total"> & { carriedFromBatchId?: string; waitingAfterClaim?: boolean; countedOn?: CountedOnBatch })[];
-  records: Pick<EmissionLineRecords, "count" | "unownedDeliveryCounts" | "hasMissingReadings" | "calculatedBy"> | null;
+  records: Pick<EmissionLineRecords, "count" | "unownedDeliveryCounts" | "hasMissingReadings" | "calculatedBy" | "tripsCountedOn" | "notHeld" | "noEligibleRemoval" | "awaitingFirstSend"> & Partial<Pick<EmissionLineRecords, "source">> | null;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
 }
@@ -26,7 +26,11 @@ export function co2ePreviewKg(line: LineWithCo2eFactor, figure: EmissionFigure |
 export function lineCo2eKg(line: BatchPreviewLine): number | null {
   if (line.hasUnresolvedAutomaticSource) return null;
   if (line.state === "confirmedZero") return 0;
-  if (line.entries.length && line.entries.every(ownershipZero) &&
+  const records = line.records;
+  const linkedDeliveriesOnly = records?.source === "deliveries" && records.count === 0 &&
+    !!records.tripsCountedOn?.length && !records.notHeld?.length && !records.noEligibleRemoval?.length &&
+    !records.awaitingFirstSend?.length && line.automaticFigure?.magnitude === "0";
+  if ((line.entries.length || linkedDeliveriesOnly) && line.entries.every(ownershipZero) &&
     !line.records?.count && (!line.automaticFigure || line.automaticFigure.magnitude === "0") &&
     (!line.total || line.total.magnitude === "0") && !Object.values(co2eFloorReasons(line)).some(Boolean)) return 0;
   if (line.total) return co2ePreviewKg(line, line.total);

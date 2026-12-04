@@ -274,6 +274,11 @@ it("reports zero held on positive production before any application, and unknown
   }
 });
 
+function archivedReader(where: () => unknown) {
+  const latestManifest = () => ({ orderBy: () => ({ limit: () => null }) });
+  return { select: (fields: object) => ({ from: () => ({ where: "ids" in fields ? latestManifest : where }) }) };
+}
+
 it("replays just the archived batch's sent failed runs and counted intake transport", async () => {
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
     batch: { id: "a", archivedAt: new Date(), productionEmissionsClaimedByRemovalId: "sender" },
@@ -285,11 +290,12 @@ it("replays just the archived batch's sent failed runs and counted intake transp
     productionSourceManifest: { version: 1, failedContributors: [run, { ...run, creditBatchId: "b", runId: "other" }],
       countedTransportFeedstockIds: ["sent-trip"] },
   } }]]) as never);
-  const reader = { select: () => ({ from: () => ({ where: async () => [
+  const startTimes = [
     { id: "outside-manifest", startTime: new Date("2026-06-01") },
     { id: "failed", startTime: new Date("2026-06-02") },
     { id: "other", startTime: new Date("2026-06-03") },
-  ] }) }) };
+  ];
+  const reader = archivedReader(vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(startTimes));
   vi.mocked(getProductionRunsForCertification).mockResolvedValue([{ id: "a", electricityKwh: 12 }, { id: "failed", electricityKwh: 5 }] as never);
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { useArchivedSubmission: true }, reader as never);
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "17", unit: "kWh" });
@@ -484,10 +490,14 @@ it("counts only the selected Removal's application slices and distinct applicati
   }
 });
 
-it.each(["truck", "van"])("retains the sender's frozen component and the viewer's carrier link for a %s", async vehicleType => {
+it.each([
+  { vehicleType: "truck", everyType: false, expected: "truck" },
+  { vehicleType: "van", everyType: false, expected: null },
+  { vehicleType: "truck", everyType: true, expected: "all" },
+])("routes a frozen $vehicleType trip to the viewer component $expected", async ({ vehicleType, everyType, expected }) => {
   const source = { scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive" } as const;
   const sender = { frozen: { ...source, vehicleTypes: ["trike"] } };
-  const viewer = { trike: { ...source, vehicleTypes: ["trike"] }, truck: { ...source, vehicleTypes: ["truck"] } };
+  const viewer: NonNullable<EntryObservation["lineSources"]> = everyType ? { all: source } : { trike: { ...source, vehicleTypes: ["trike"] }, truck: { ...source, vehicleTypes: ["truck"] } };
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType,
     countedComponentId: "frozen", transportClaimedByRemovalId: "r", loadMassKg: 1000, distanceKm: 10 }] as never);
   const { a, b } = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sender, b: viewer } });
@@ -497,9 +507,23 @@ it.each(["truck", "van"])("retains the sender's frozen component and the viewer'
       components: Object.keys(viewer).map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
         inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] } });
   const linked = lines.filter(line => line.records?.tripsCountedOn?.length);
-  expect(linked).toHaveLength(1);
-  expect(linked[0]).toMatchObject({ componentId: vehicleType === "truck" ? "truck" : "trike",
-    records: { count: 0, figure: { magnitude: "0" }, tripsCountedOn: [{ recordId: "delivery", creditBatchId: "a" }] } });
+  expect(linked.map(line => line.componentId)).toEqual(expected ? [expected] : []);
+  if (expected) expect(linked[0].records).toMatchObject({
+    count: 0, figure: { magnitude: "0" }, tripsCountedOn: [{ recordId: "delivery", creditBatchId: "a" }],
+  });
+});
+
+it("reads only the requested archived manifest when there are no linked intakes", async () => {
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
+    batch: { id: "a", archivedAt: new Date(), productionEmissionsClaimedByRemovalId: "sender" },
+    lineageFacts: { runs: [], applications: [] },
+  } } as never);
+  vi.mocked(getLatestSubmissionsForEntities).mockResolvedValue(new Map());
+  const reader = { select: vi.fn() };
+  await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { useArchivedSubmission: true }, reader as never);
+  expect(reader.select).not.toHaveBeenCalled();
+  expect(getLatestSubmissionsForEntities).toHaveBeenCalledExactlyOnceWith(ctx,
+    expect.objectContaining({ localEntityIds: ["sender"] }), undefined, reader, { submitted: "ledger" });
 });
 
 it("finds an archived failed intake carrier outside the requested batch", async () => {
@@ -513,7 +537,7 @@ it("finds an archived failed intake carrier outside the requested batch", async 
   } }]]) as never);
   vi.mocked(listLinkedFeedstockTrips).mockResolvedValue([{ feedstockId: "shared", code: "FS-1", deliveryDate: new Date() }]);
   const where = vi.fn().mockResolvedValueOnce([carrier]).mockResolvedValueOnce([{ id: run.runId, startTime: new Date() }]);
-  const reader = { select: () => ({ from: () => ({ where }) }) };
+  const reader = archivedReader(where);
   const { b } = await loadBatchesEmissionAutomaticFacts(ctx, ["b"], { useArchivedSubmission: true }, reader as never);
   expect(b.automaticFigures["feedstock-transport"]?.magnitude).toBe("0");
   expect(b.feedstockTripsCountedOn).toMatchObject([{ recordId: "shared", creditBatchId: "a", code: "CB-A" }]);
@@ -561,11 +585,8 @@ it.each(["removed", "ineligible", "last component"])("keeps a sent delivery visi
   const linkedLines = preview(facts.b, removed);
   const linkedGaps = displacedTripPreviewGaps(removed, facts.b.sentDeliveryTrips, "facility");
   expect(linkedGaps).toEqual([]);
-  if (scenario !== "last component") {
-    expect(linkedLines.find(line => line.componentId === "trike")?.records).toMatchObject({
-      count: 0, figure: { magnitude: "0" }, tripsCountedOn: [{ recordId: "delivery", creditBatchId: "a" }],
-    });
-  }
+  if (scenario === "last component") expect(linkedLines).toEqual([]);
+  expect(linkedLines.flatMap(line => line.records?.tripsCountedOn ?? [])).toEqual([]);
   if (scenario === "removed") expect(buildCo2eBalance(linkedLines, { tonnes: 1, gap: null }, linkedGaps).netIsUpperBound).toBe(false);
 });
 
