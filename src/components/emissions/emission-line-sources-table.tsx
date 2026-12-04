@@ -52,6 +52,9 @@ interface RecordRow {
   holdsFile: boolean;
 }
 
+/** The waiting groups cleared, so a row keeps only the ones it stands for. */
+const CLEARED_WAITING = Object.fromEntries(WAITING_GROUP_KEYS.map(key => [key, undefined]));
+
 /**
  * What the credit batch's Removals send, row by row (#1749): the batch's own row (its figure once, and any missing reading),
  * then a zero row for records no Removal holds, a zero row for deliveries whose Removals cannot send them, a zero row for deliveries awaiting the first send, then one zero row per trip another batch carries.
@@ -67,7 +70,7 @@ function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
   ];
   const statuses = WAITING_GROUP_KEYS.map(key => ({ key, ids: records[key] })).filter(status => status.ids?.length);
   if (!statuses.length && !trips.length) return [{ key: "own", records, holdsFile: true }];
-  const base = { ...records, countedOn: undefined, tripsCountedOn: undefined, notHeld: undefined, noEligibleRemoval: undefined, awaitingFirstSend: undefined };
+  const base = { ...records, ...CLEARED_WAITING, countedOn: undefined, tripsCountedOn: undefined };
   const hasOwn = records.count > 0 || !!records.hasMissingReadings;
   const own: RecordRow[] = hasOwn ? [{ key: "own", records: base, holdsFile: true }] : [];
   const statusRows: RecordRow[] = statuses.map((status, index) => ({

@@ -26,6 +26,16 @@ function stop(event: { stopPropagation: () => void }) {
   event.stopPropagation();
 }
 
+/** One wait line: the clock and the plain reason, in wait ink. The late-entry line and the records row both read it, so a wait looks the same on both. */
+export function WaitStatus({ text, className, lateEntry = false }: { text: string; className?: string; lateEntry?: boolean }) {
+  return (
+    <span className={cn(LINE, "text-[var(--st-wait)]", className)} data-late-entry={lateEntry ? "" : undefined}>
+      <ClockIcon size={ICON} weight="bold" aria-hidden className="mt-2 shrink-0" />
+      <span>{text}</span>
+    </span>
+  );
+}
+
 function CodeLink({ href, children }: { href: string; children: string }) {
   return <Link href={href} className={RECORD_CODE_LINK} onClick={stop}>{children}</Link>;
 }
@@ -88,12 +98,7 @@ export function LateEntryStatus({ entry, facilityId, className, readOnly = false
   const view = lateEntryView(entry, facilityId, { canManage });
   // The entry counts 0 here and no Removal or reason is known: state the plain fact, as the records rows do.
   if (!view && entry.waitingAfterClaim && withDestination) {
-    return (
-      <span className={cn(LINE, "text-[var(--st-wait)]", className)} data-late-entry>
-        <ClockIcon size={ICON} weight="bold" aria-hidden className="mt-2 shrink-0" />
-        <span>{readOnly ? NOT_HELD_READ_ONLY : NOT_HELD}</span>
-      </span>
-    );
+    return <WaitStatus text={readOnly ? NOT_HELD_READ_ONLY : NOT_HELD} className={className} lateEntry />;
   }
   if (!view || (!withDestination && !view.recordedAfter)) return null;
   return (

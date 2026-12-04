@@ -46,6 +46,7 @@ import {
 import type { EntryMenuItem } from "./emission-ledger-entries";
 import { CENTRED_HIT_AREA } from "@/components/ui/touch-target";
 import { CountedOnLink, SOURCE_ICON } from "./emission-source-chips";
+import { WaitStatus } from "./late-entry-status";
 
 export const ICON = 14;
 
@@ -164,7 +165,7 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   return (
     <span className={cn("flex flex-wrap items-baseline gap-x-12", className)}>
       {link}
-      <span className="body-caption text-[var(--color-text-tertiary)]">{status}</span>
+      <WaitStatus text={status} />
     </span>
   );
 }
@@ -256,7 +257,8 @@ export function EntryEvidence({ entry, filePolicy, scope, actions, className, re
   readOnly?: boolean;
 }) {
   const { files, countText } = useEntryFiles(entry);
-  const missing = entryFileMissing(filePolicy, entry);
+  // A carried-in entry is the origin batch's: the receiver cannot add its file, and "Recorded on" links to the origin.
+  const missing = !entry.carriedFromBatchId && entryFileMissing(filePolicy, entry);
   const noFiles = entry.documentCount === 0;
   return (
     <div className={cn("flex flex-col gap-2", className)}>

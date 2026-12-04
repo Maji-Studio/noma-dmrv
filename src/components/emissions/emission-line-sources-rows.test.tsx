@@ -83,13 +83,13 @@ describe("records rows that no Removal holds", () => {
     expect(screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" })).toBeTruthy();
     cleanup();
     renderLines([deliveries({ noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] })], { expanded: false });
-    expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send this delivery's transport. Open deliveries" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send delivery transport. Open deliveries" })).toBeTruthy();
   });
 
   it("gives deliveries in a Removal that cannot send them their own zero row", () => {
     renderLines([deliveries({ noEligibleRemoval: ["d2"], awaitingFirstSend: ["d3", "d4"] })]);
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
-    expect(table.getByText("In a Removal that cannot send this delivery's transport")).toBeTruthy();
+    expect(table.getByText("In a Removal that cannot send delivery transport")).toBeTruthy();
     expect(table.getByText("Counted with the first Removal sent")).toBeTruthy();
     expect(table.getByRole("link", { name: "1 delivery. Open delivery" }).getAttribute("href")).toBe("/deliveries?facility=fac&delivery=d2");
     expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
@@ -98,7 +98,7 @@ describe("records rows that no Removal holds", () => {
 
   it("words the same group as a fact on a read-only record", () => {
     renderLines([deliveries({ noEligibleRemoval: ["d2"] })], { readOnly: true });
-    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("In a Removal that does not send this delivery's transport")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("In a Removal that does not send delivery transport")).toBeTruthy();
   });
 });
 

@@ -54,6 +54,8 @@ export const SOURCE_ICON: Record<RecordsSource, Icon> = {
 };
 
 const CHIP = "inline-flex min-h-28 items-center gap-6 whitespace-nowrap body-caption md:px-8";
+/** A waiting status can be long: it wraps inside the column, and the icons keep their size. */
+const WAITING_CHIP = "min-w-0 max-w-full whitespace-normal";
 /** Phones: the records link reads like the open row's records link, underlined. */
 const PHONE_LINK = "max-md:underline max-md:decoration-[color:var(--color-border-primary)] max-md:underline-offset-4";
 const ICON_SIZE = 14;
@@ -120,13 +122,13 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
     const SourceIcon = SOURCE_ICON[records.source];
     const gap = isRecordsGap(records);
     const look = gap
-      ? "text-[var(--st-wait)] md:border md:border-dashed md:border-[var(--st-wait-border)]"
+      ? cn("text-[var(--st-wait)] md:border md:border-dashed md:border-[var(--st-wait-border)]", WAITING_CHIP)
       : "text-[var(--color-text-primary)] md:border md:border-transparent md:bg-[var(--sea)]";
     const body = (
       <>
-        <SourceIcon size={ICON_SIZE} aria-hidden="true" />
-        {recordsChipText(records, readOnly)}
-        {interactive && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="text-[var(--color-text-tertiary)]" />}
+        <SourceIcon size={ICON_SIZE} aria-hidden="true" className="shrink-0" />
+        <span className="min-w-0">{recordsChipText(records, readOnly)}</span>
+        {interactive && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)]" />}
       </>
     );
     chips.push(
@@ -157,7 +159,8 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
   const entryChips: ReactNode[] = [];
   const values = valueEntries(line);
   if (values.length) {
-    const missing = values.some((entry) => entryFileMissing(line.filePolicy, entry));
+    // A carried-in entry is the origin batch's: the receiver cannot add its file.
+    const missing = values.some((entry) => !entry.carriedFromBatchId && entryFileMissing(line.filePolicy, entry));
     const text = manualEntriesText(values.length);
     entryChips.push(
       <EntryChip key="entries" label={missing ? `${text}, file missing` : text} interactive={interactive} onClick={onEntries}>

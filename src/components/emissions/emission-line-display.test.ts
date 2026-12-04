@@ -420,9 +420,9 @@ describe("recordsMassNote", () => {
   it("reads records no Removal can send after not-held and before awaiting, with a read-only form", () => {
     const base = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" } };
     const both = { ...base, noEligibleRemoval: ["d1", "d2"], awaitingFirstSend: ["d3"] };
-    expect(recordsStatusText(both)).toBe("In a Removal that cannot send this delivery's transport");
-    expect(recordsStatusText(both, true)).toBe("In a Removal that does not send this delivery's transport");
-    expect(recordsText(both)).toBe("2 deliveries, in a Removal that cannot send this delivery's transport");
+    expect(recordsStatusText(both)).toBe("In a Removal that cannot send delivery transport");
+    expect(recordsStatusText(both, true)).toBe("In a Removal that does not send delivery transport");
+    expect(recordsText(both)).toBe("2 deliveries, in a Removal that cannot send delivery transport");
     expect(recordsStatusText({ ...both, notHeld: ["d4"] })).toBe(NOT_HELD);
     expect(recordsFigureText({ ...base, noEligibleRemoval: ["d1"] })).toBe("0 t·km");
     expect(isRecordsGap({ ...base, noEligibleRemoval: ["d1"] })).toBe(true);
@@ -452,6 +452,31 @@ describe("recordsMassNote", () => {
     expect(isRecordsGap(records)).toBe(false);
     expect(recordsMassNote(margin, records)?.inline).toBe("of 5,000 kg produced");
     expect(recordsFigureText({ ...records, producedDryMass: null })).not.toBe("0 kg");
+  });
+
+  it("takes the waiting look on a known zero held whenever a group waits, with or without unheld ids", () => {
+    const records = { source: "applications" as const, count: 2, figure: kg("0"), producedDryMass: kg("5000") };
+    expect(isRecordsGap(records)).toBe(false);
+    const waiting = { ...records, count: 0, notHeld: ["a"] };
+    expect(isRecordsGap(waiting)).toBe(true);
+    expect(recordsFigureText(waiting)).toBe("0 kg");
+    expect(recordsChipText(waiting)).toBe(NOT_HELD);
+    expect(isRecordsGap({ ...records, count: 0, notHeld: ["a"], noEligibleRemoval: ["b"] })).toBe(true);
+    expect(isRecordsGap({ ...records, count: 0, notHeld: [] })).toBe(false);
+  });
+
+  it("before the first application says No applications yet, since nothing waits on a Removal", () => {
+    const records = { source: "applications" as const, count: 0, figure: kg("0"), producedDryMass: kg("5000") };
+    expect(recordsChipText(records)).toBe("No applications yet");
+    expect(recordsSourceText(records)).toBe("No applications yet");
+    expect(recordsText(records)).toBe("0 kg, no applications yet");
+    expect(recordsFigureText(records)).toBe("0 kg");
+  });
+
+  it("keeps the waiting tail on a delivery missing its mass", () => {
+    const records = { source: "deliveries" as const, count: 1, figure: null, hasMissingReadings: true, noEligibleRemoval: ["d2"] };
+    expect(recordsChipText(records)).toBe("None on 1 delivery, 1 in a Removal that cannot send delivery transport");
+    expect(recordsText(records)).toBe("Not recorded on 1 delivery, 1 in a Removal that cannot send delivery transport");
   });
 
   it("keeps its own count when the batch carries some trips and another batch the rest", () => {
