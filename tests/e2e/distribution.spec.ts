@@ -85,6 +85,7 @@ async function createDeliveryViaUi(page: Page, seededData: SeededChainData) {
   await page.fill('input[name="deliveryDate"]', "2026-03-02T12:00");
   await selectEntityByText(page, "Order", seededData.customer.name);
   await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="deliveredWetMassKg"]', "95");
   await fillStockMoisture(page, "delivery", "10");
   await page.click('button[type="submit"]:has-text("Create delivery")');

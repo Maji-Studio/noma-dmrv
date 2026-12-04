@@ -6,7 +6,8 @@ import { masterDataVersion } from "./helpers/master-data-version";
 import { preparePureOutputProductFixture, ensureOutputFixtureActor } from "./helpers/output-contract-fixtures";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { deleteOutputDeliveryFixtures, deleteOutputProductFixtures, deleteOutputFacilityFixtures, outputProductFixtureValues, outputOrderFixtureValues } from "./helpers/output-contract-fixtures";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { vehicles } from "@/db/schema/logistics";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -30,6 +31,7 @@ import { TEST_SITE_POSITION,
 } from "./helpers/test-org";
 
 const ctx = makeTestOrgContext();
+const vehicleId = crypto.randomUUID();
 const BARRIER_TIMEOUT_MS = 5_000;
 const CONCURRENCY_TEST_TIMEOUT_MS = 30_000;
 
@@ -54,7 +56,10 @@ describe(
       deliveryIds: [] as string[],
     };
 
-    beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx); });
+    beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx);
+    await db.insert(vehicles).values({ id: vehicleId, organizationId: ctx.organizationId, code: `VH-${vehicleId}`, name: "Transport truck", vehicleType: "truck" });
+  });
+  afterAll(async () => { await db.delete(vehicles).where(eq(vehicles.id, vehicleId)); });
 
     afterEach(async () => {
       if (created.biocharProductIds.length > 0) {
@@ -179,7 +184,7 @@ describe(
     ) {
       const source = await preparePureOutputProductFixture(db, productId);
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: fixture.facilityId, storageLocationId: source.storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: massKg, moisturePercent: 0 });
-      const delivery = await createDelivery(ctx, {
+      const delivery = await createDelivery(ctx, { vehicleId,
         code: `DL-${codeSuffix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         orderId: fixture.orderId,
         facilityId: fixture.facilityId,
@@ -251,11 +256,11 @@ describe(
       try {
         await barrierReady;
         updates = Promise.allSettled([
-          updateDelivery(ctx, first.id, { expectedVersion: await labLogisticsVersion(ctx, "deliveries", first.id),
+          updateDelivery(ctx, first.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", first.id),
             distanceKmOverride: 30,
             distanceSource: "manual",
           }),
-          updateDelivery(ctx, second.id, { expectedVersion: await labLogisticsVersion(ctx, "deliveries", second.id),
+          updateDelivery(ctx, second.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", second.id),
             distanceKmOverride: 70,
             distanceSource: "manual",
           }),

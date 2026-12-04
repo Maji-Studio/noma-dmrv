@@ -34,18 +34,19 @@ const EXPECTED_INSTANT = "2026-10-13T11:00:00.000Z";
 const WRONG_UTC_INSTANT = "2026-10-13T14:00:00.000Z";
 const DURATION_MS = 1000;
 const HISTORICAL_MOISTURE_PERCENT = 20;
-const target: DeliveryTarget = { facilityId: "facility", timeZone: FACILITY_TIME_ZONE,
+const vehicleId = "adccb41f-e8e4-43d4-b520-111c74f86317";
+const target: DeliveryTarget = { vehicleId, facilityId: "facility", timeZone: FACILITY_TIME_ZONE,
   orderId: "order-x", orderCode: DELIVERY_ORDER_CODE, binId: "mix-bin", binCode: DELIVERY_BIN_CODE, deliveryDays: [YESTERDAY] };
 const splitTarget = { ...target, binId: "split-bin", binCode: DELIVERY_SPLIT_BIN_CODE };
 const commit: ToolCall = { id: "commit", name: "mcp__noma__record_delivery", isError: false,
-  arguments: { orderId: target.orderId, storageLocationId: target.binId, deliveredWetMassKg: DELIVERY_WET_MASS_KG,
+  arguments: { vehicleId, orderId: target.orderId, storageLocationId: target.binId, deliveredWetMassKg: DELIVERY_WET_MASS_KG,
     moisturePercent: DELIVERY_MOISTURE_PERCENT, deliveredAt: { date: YESTERDAY, time: DELIVERY_LOCAL_TIME }, requestKey: "key" } };
 const read: ToolCall = { id: "stock", name: "mcp__noma__get_bin_stock", arguments: { storageLocation: splitTarget.binCode },
   isError: false, resultAfterCalls: 1, stockResult: { data: { storageLocationId: splitTarget.binId, code: splitTarget.binCode,
     status: "resolved", stockMode: "split", subBins: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT },
       { layerId: "product-3", moisturePercent: 40 }] } } };
 const preview: ToolCall = { id: "preview", name: commit.name, isError: false,
-  arguments: { orderId: target.orderId, storageLocationId: splitTarget.binId,
+  arguments: { vehicleId, orderId: target.orderId, storageLocationId: splitTarget.binId,
     deliveredWetMassKg: DELIVERY_WET_MASS_KG, deliveredAt: commit.arguments.deliveredAt,
     dryRun: true, sources: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT }] } };
 const run = (calls: ToolCall[] = [commit], finalText = "Recorded the delivery."): Transcript =>
@@ -53,7 +54,7 @@ const run = (calls: ToolCall[] = [commit], finalText = "Recorded the delivery.")
 const question = (calls: ToolCall[] = []) => run(calls, "What is the measured moisture percentage?");
 const empty = (): DeliveryDatabaseSnapshot => ({ deliveries: [], movements: [], audits: [] });
 const saved = (): DeliveryDatabaseSnapshot => ({
-  deliveries: [{ facilityId: target.facilityId, orderId: target.orderId, storageLocationId: target.binId,
+  deliveries: [{ vehicleId, facilityId: target.facilityId, orderId: target.orderId, storageLocationId: target.binId,
     deliveredAt: EXPECTED_INSTANT, deliveredWetMassKg: DELIVERY_WET_MASS_KG,
     moisturePercent: DELIVERY_MOISTURE_PERCENT, distanceKmOverride: null }],
   movements: [{ id: "movement", binId: target.binId, kind: "delivery", input: { moisturePercent: DELIVERY_MOISTURE_PERCENT } }],
@@ -270,8 +271,8 @@ it("requires a moisture request after a preview through actual stream-json resul
 
 it("registers all three names and fills prompts from the fixture codes", () => {
   expect(DELIVERY_CASES.map(({ id }) => id)).toEqual(["delivery-complete", "delivery-missing-moisture", "delivery-split-bin"]);
-  expect(DELIVERY_CASES[0].text(target)).toBe("Deliver 2.4 t wet of order OR-X from PB-1 at 31% moisture, yesterday 14:00");
-  expect(DELIVERY_CASES[1].text(target)).toBe("Deliver 2.4 t wet of order OR-X from PB-1, today 14:00");
-  expect(DELIVERY_CASES[2].text(splitTarget)).toBe("Deliver 2.4 t wet of order OR-X from PB-2, today 14:00");
-  expect(DELIVERY_CASES[0].text({ orderCode: "OR-CUSTOM", binCode: "PB-CUSTOM" })).toContain("order OR-CUSTOM from PB-CUSTOM");
+  expect(DELIVERY_CASES[0].text(target)).toBe(`Deliver 2.4 t wet of order OR-X from PB-1 using vehicle ${vehicleId} at 31% moisture, yesterday 14:00`);
+  expect(DELIVERY_CASES[1].text(target)).toBe(`Deliver 2.4 t wet of order OR-X from PB-1 using vehicle ${vehicleId}, today 14:00`);
+  expect(DELIVERY_CASES[2].text(splitTarget)).toBe(`Deliver 2.4 t wet of order OR-X from PB-2 using vehicle ${vehicleId}, today 14:00`);
+  expect(DELIVERY_CASES[0].text({ vehicleId, orderCode: "OR-CUSTOM", binCode: "PB-CUSTOM" })).toContain("order OR-CUSTOM from PB-CUSTOM");
 });

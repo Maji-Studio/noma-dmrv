@@ -57,7 +57,7 @@ async function postedTruck() {
   const input = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: '2026-09-14T12:00:00.000Z',
     kind: 'delivery' as const, wetMassKg: 1000, moisturePercent: 30 };
   const preview = await previewOutputStock(f.ctx, input);
-  const delivery = await createDelivery(f.ctx, {
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
     code: `E2E-RACE-D-${f.tag}`, orderId: order.id, facilityId: f.facility.id,
     deliveryDate: new Date('2026-09-14T12:00:00.000Z'), storageLocationId: f.bin.id,
     deliveredWetMassKg: input.wetMassKg, moistureContentPercent: input.moisturePercent,

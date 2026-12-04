@@ -568,6 +568,7 @@ test.describe("Full Chain UI Smoke Test", () => {
       // Select the first available order (FormEntitySelect, not a native <select>)
       await selectFirstEntity(page, "Order");
       await selectEntityById(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+      await selectEntityById(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
 
       await page.fill('input[name="deliveredWetMassKg"]', "95");
       await fillStockMoisture(page, "delivery", "10");

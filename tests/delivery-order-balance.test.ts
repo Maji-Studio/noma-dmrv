@@ -46,7 +46,7 @@ describe("completed delivery order balance", () => {
   it("uses measured shipment moisture to remove dry solids", async () => {
     const f = await fixture(1000); const delivery = await postDelivery(f, 1000, 40);
     expect(delivery.massDryKg).toBe(600);
-    await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), moistureContentPercent: 5 })).resolves.toMatchObject({ massDryKg: 950, moistureContentPercent: 5 });
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), moistureContentPercent: 5 })).resolves.toMatchObject({ massDryKg: 950, moistureContentPercent: 5 });
     expect(await getOutputBinAllLayersDryKg(f.ctx, f.bin.id)).toBe(50);
   });
   it("closes the exact dry remainder across partial measured deliveries", async () => {
@@ -69,14 +69,14 @@ describe("completed delivery order balance", () => {
   it("keeps an unchanged metadata save from rewriting posted allocation history", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 50);
     const before = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
-    await updateDelivery(f.ctx, delivery.id, { expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-RENAMED-${f.tag}`, deliveredWetMassKg: 50 });
+    await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-RENAMED-${f.tag}`, deliveredWetMassKg: 50 });
     expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id))).toEqual(before);
   });
   it("blocks explicit stock correction after a downstream application exists", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 50);
     await createTestApplication(f.ctx, { code: `E2E-AP-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 25, fieldSizeHa: 1, evidenceMethod: "location" });
     await expect(correction(f, delivery.id, 40)).rejects.toThrow(/application/i);
-    await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), deliveredWetMassKg: 40 })).rejects.toThrow(/application/i);
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), deliveredWetMassKg: 40 })).rejects.toThrow(/application/i);
   });
   it("allows competing orders without reserving or over-allocating physical stock", async () => {
     const f = await fixture(800);
@@ -173,7 +173,7 @@ describe("completed delivery order balance", () => {
   });
   it("accepts unchanged stock fields on metadata edits but retains history on delete", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 60);
-    await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-D-${randomUUID().toUpperCase()}`, orderId: f.order.id, facilityId: f.facility.id,
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-D-${randomUUID().toUpperCase()}`, orderId: f.order.id, facilityId: f.facility.id,
       storageLocationId: f.bin.id, deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 60, moistureContentPercent: 0 })).resolves.toMatchObject({ massDryKg: 60 });
     await expect(runOperationInProcess(updateOrder, f.ctx, { orderId: f.order.id, expectedVersion: await labLogisticsVersion(f.ctx, "orders", f.order.id), quantityKg: 100, formulationId: f.pure.id })).resolves.toMatchObject({ quantityKg: 100 });
     await expect(deleteDelivery(f.ctx, delivery.id, await labLogisticsVersion(f.ctx, "deliveries", delivery.id))).resolves.toBeUndefined();

@@ -25,6 +25,8 @@ vi.mock("@/fn/fleet", () => ({
   deleteOperatorFn: mocks.deleteOperatorFn,
 }));
 
+import { creditBatchKeys } from "./credit-batch-query-keys";
+import { certificationKeys } from "./certification-query-keys";
 import { fleetKeys, useDeleteOperator, useUpdateVehicle } from "./use-fleet";
 
 const vehicle: Vehicle = {
@@ -92,15 +94,19 @@ afterEach(async () => {
 
 describe("fleet mutation caches", () => {
   it("merges the saved version into the settings list and the picker caches", async () => {
-    const saved = { ...vehicle, name: "Renamed truck", version: 4 };
+    const dependentKeys = [creditBatchKeys.emissionLines("facility", "batch"), creditBatchKeys.emissionsOverview("facility"),
+      certificationKeys.removalPreflight("facility", "removal")];
+    for (const key of dependentKeys) queryClient.setQueryData(key, {});
+    const saved = { ...vehicle, vehicleType: "trike", name: "Renamed truck", version: 4 };
     mocks.updateVehicleFn.mockResolvedValue({ success: true, data: saved });
     queryClient.setQueryData(fleetKeys.list("vehicle"), [vehicle, otherVehicle]);
     const update = await renderHook(() => useUpdateVehicle());
 
     await act(async () => {
-      await update.current.mutateAsync({ ...vehicle, vehicleId: vehicle.id, expectedVersion: 3, name: "Renamed truck" });
+      await update.current.mutateAsync({ ...vehicle, vehicleId: vehicle.id, expectedVersion: 3, vehicleType: "trike", name: "Renamed truck" });
     });
 
+    for (const key of dependentKeys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     const list = queryClient.getQueryData<Vehicle[]>(fleetKeys.list("vehicle"));
     expect(list?.map((row) => [row.id, row.version, row.name])).toEqual([
       ["veh-1", 4, "Renamed truck"],

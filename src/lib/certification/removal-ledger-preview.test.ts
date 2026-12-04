@@ -179,6 +179,52 @@ describe("buildRemovalLedgerPreview", () => {
     expect(byId.get("diesel")?.missingReason).toBeNull();
   });
 
+  it("keeps an earlier truck claim and a missing trike distance on their own components", () => {
+    const source = { scope: "operating", origin: "reviewed", entryPolicy: "additive", automaticSource: "delivery-transport" } as const;
+    const preview = buildRemovalLedgerPreview({
+      removalId: "current", memberBatchClaims: [], runs: [run("run")], lineages: [], attributionByRunId: new Map(),
+      runSummary: RUN_SUMMARY, requiredTransportCategories: ["biochar"],
+      lineSources: { trucks: { ...source, vehicleTypes: ["truck"] }, trikes: { ...source, vehicleTypes: ["trike"] } },
+      transportLegs: { feedstock: [], sample: [], biocharEarlierComponentIds: ["trucks"],
+        biochar: [{ id: "trip", vehicleType: "trike", loadMassKg: 10, distanceKm: 0 } as never] },
+    });
+    expect(preview.inputs.find(input => input.id === "trucks")).toMatchObject({ magnitude: 0, sentEarlier: true, missingReason: null });
+    const trike = preview.inputs.find(input => input.id === "trikes");
+    expect(trike).toMatchObject({ magnitude: null, missingReason: LEGS_CANNOT_BE_SUMMED });
+    expect(trike?.sentEarlier).toBeUndefined();
+  });
+
+  it("marks a transport input an earlier Removal already sent", () => {
+    vi.mocked(enrichWithTransportLegs).mockReturnValue({
+      ...AGGREGATE,
+      feedstockTransportMassDistanceTonneKm: 0,
+      biocharTransportMassDistanceTonneKm: 0,
+    } as never);
+
+    const preview = buildRemovalLedgerPreview({
+      removalId: "removal-1",
+      memberBatchClaims: [{
+        creditBatchId: "batch-1",
+        code: "CB-1",
+        claimedByRemovalId: null,
+        productionRunIds: ["run-1"],
+        applicationIds: ["application-1"],
+      }],
+      runs: [run("run-1")],
+      lineages: [lineage("application-1", "AP-1")],
+      transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true },
+      attributionByRunId: new Map(),
+      runSummary: RUN_SUMMARY,
+      requiredTransportCategories: ["feedstock", "biochar"],
+    });
+
+    const byId = new Map(preview.inputs.map((entry) => [entry.id, entry]));
+    expect(byId.get("feedstock-transport")?.magnitude).toBe(0);
+    expect(byId.get("feedstock-transport")?.sentEarlier).toBeUndefined();
+    expect(byId.get("biochar-transport")).toEqual(expect.objectContaining({ magnitude: 0, sentEarlier: true }));
+    expect(byId.get("diesel")?.sentEarlier).toBeUndefined();
+  });
+
   it("keeps claims and source records when numeric aggregation fails", () => {
     vi.mocked(aggregateProductionRuns).mockImplementation(() => {
       throw new Error("incomplete source data");

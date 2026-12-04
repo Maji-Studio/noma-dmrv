@@ -558,7 +558,8 @@ test.describe("Traceability Visualization", () => {
     await reactorNode.click();
     await expect(sheetHeading).toBeVisible();
     await sheet.getByRole("button", { name: "View full record" }).click();
-    await expect(adminPage).toHaveURL(/\/reactors/);
+    // The record itself on its list, not the bare list.
+    await expect(adminPage).toHaveURL(new RegExp(`/reactors\\?.*reactor=${seededData.reactor.id}`));
   });
 });
 

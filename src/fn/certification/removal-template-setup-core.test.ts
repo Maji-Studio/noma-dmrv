@@ -16,7 +16,7 @@ vi.mock("@/data-access/certifier-credentials", () => ({ resolveIsometricClient: 
 vi.mock("@/data-access/removal-template-observations", () => ({ getLatestTemplateObservation: mocks.latest, getPreviousTemplateObservation: mocks.previous }));
 vi.mock("@/data-access/removal-template-setup", async () => {
   const { DomainError } = await import("@/lib/domain-errors");
-  return { applySetupInTransaction: mocks.apply, listSetupCreditBatches: mocks.batches, staleSetupTemplate: () => new DomainError("stale_version", "The template changed in Isometric. Review it again.") };
+  return { applySetupInTransaction: mocks.apply, listSetupCreditBatches: mocks.batches, listSetupFleetTypes: async () => [], staleSetupTemplate: () => new DomainError("stale_version", "The template changed in Isometric. Review it again.") };
 });
 vi.mock("@/lib/isometric", async (original) => ({ ...await original<typeof import("@/lib/isometric")>(), listGhgEntryTemplates: mocks.templates, listComponentBlueprints: vi.fn(async () => []), listProjects: vi.fn(async () => [{ id: fixture.project_id, name: "Project" }]) }));
 vi.mock("@/lib/certification/removal-template-facts", () => ({ loadRemovalTemplateFacts: mocks.facts }));

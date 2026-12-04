@@ -7,10 +7,17 @@ import {
   draftMassDistanceFigure,
   entryFields,
   entryValues,
+  formatCo2eFactor,
   groupLines,
   lineMatches,
   lineCounts,
   lineTotalText,
+  withCo2ePreview,
+  CO2E_SEPARATOR,
+  splitCo2ePreview,
+  co2ePreviewKg,
+  countingValueEntryCount,
+  draftCo2eText,
   kgToTonnes,
   multiplyDecimals,
   tonnesToKg,
@@ -20,6 +27,7 @@ import {
   recordsHref,
   recordsText,
   recordsFigureText,
+  recordsMassNote,
 } from "./emission-line-display";
 import fixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
 import { normalizeTemplateDefinition, resolveLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
@@ -29,6 +37,24 @@ import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 import type { EmissionLine } from "./emission-line-display";
 
 const RUNS = { source: "productionRuns" as const, count: 22, figure: { magnitude: "120", unit: "L" } };
+
+it("counts only manual value entries that contribute to a step", () => {
+  const stopped = makeEntry({ counts: false });
+  const zero = makeEntry({ kind: "zero", total: null });
+  expect(countingValueEntryCount(makeLine({ entries: [makeEntry(), stopped, zero] }))).toBe(1);
+  expect(countingValueEntryCount(makeLine({ entries: [stopped, zero] }))).toBe(0);
+});
+
+describe("formatCo2eFactor", () => {
+  it.each([
+    [1.475e-7, "0.0000001475"],
+    [Number.MIN_VALUE, "5E-324"],
+    [0, "0"],
+    [2.71234567, "2.712346"],
+  ])("keeps %s kg CO₂e per J readable", (kgPerInputUnit, amount) => {
+    expect(formatCo2eFactor({ kgPerInputUnit, inputUnit: "J" })).toBe(`${amount} kg CO₂e per J`);
+  });
+});
 
 function sequestrationLine(applicationCount: number) {
   const definition = normalizeTemplateDefinition(fixture as GhgEntryTemplate);
@@ -253,7 +279,7 @@ describe("time-based lines", () => {
     makeLine({
       state: "filled",
       blueprintKey: "time_based_emissions",
-      timeEmission: { ratePerHour },
+      co2eFactor: ratePerHour === null ? null : { magnitude: String(ratePerHour), unit: "kgCO2e / hour", kgPerInputUnit: ratePerHour, inputUnit: "h", inputKind: "time" },
       unit: "h",
       total: { magnitude: "12.5", unit: "h" },
       inputShape: [{ key: "time", type: "monitored", quantityKind: "time", unit: "h" }],
@@ -280,5 +306,81 @@ describe("time-based lines", () => {
 
   it("shows the hours alone when the rate is unknown", () => {
     expect(lineTotalText(timeLine(null))).toBe("12.5 h");
+  });
+});
+
+describe("CO2E_SEPARATOR", () => {
+  it("is what withCo2ePreview joins with and splitCo2ePreview splits on", () => {
+    const line = makeLine({ co2eFactor: { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" } } as never);
+    const text = withCo2ePreview(line, { magnitude: "9", unit: "L" });
+    expect(text).toContain(CO2E_SEPARATOR);
+    expect(splitCo2ePreview(text)).toEqual({ figure: "9 L", co2e: "24.3 kg CO₂e" });
+    expect(splitCo2ePreview("9 L")).toEqual({ figure: "9 L", co2e: null });
+  });
+});
+
+describe("CO₂e preview on every line with a fixed factor", () => {
+  const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
+  const tonneKm = { magnitude: "0.27206", unit: "kgCO2e / kilometer / metric_ton", kgPerInputUnit: 0.27206, inputUnit: "km * tonne", inputKind: "mass_distance" as const };
+
+  it("adds the preview to a litres total and to a records or entry figure", () => {
+    const line = makeLine({ state: "filled", co2eFactor: litres, unit: "L", total: { magnitude: "46", unit: "L" } } as never);
+    expect(lineTotalText(line)).toBe("46 L · 124.2 kg CO₂e");
+    expect(withCo2ePreview(line, { magnitude: "9", unit: "L" })).toBe("9 L · 24.3 kg CO₂e");
+    expect(co2ePreviewKg(line, { magnitude: "1000", unit: "L" })).toBeCloseTo(2700, 9);
+  });
+
+  it("previews tonne-km and reaches tonnes from 1 t", () => {
+    const line = makeLine({ state: "filled", co2eFactor: tonneKm, unit: "km * tonne", total: { magnitude: "5000", unit: "km * tonne" } } as never);
+    expect(lineTotalText(line)).toBe("5,000 t·km · 1.36 t CO₂e");
+  });
+
+  it("shows the activity alone on a line with no factor", () => {
+    const line = makeLine({ state: "filled", co2eFactor: null, total: { magnitude: "42.5", unit: "kWh" } } as never);
+    expect(lineTotalText(line)).toBe("42.5 kWh");
+    expect(co2ePreviewKg(line, line.total)).toBeNull();
+  });
+});
+
+describe("draftCo2eText", () => {
+  const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
+  it("previews the typed litres and waits for a number", () => {
+    const line = makeLine({ co2eFactor: litres, unit: "L", inputShape: [{ key: "volume_of_fuel", type: "monitored", quantityKind: "volume", unit: "L" }] } as never);
+    expect(draftCo2eText(line, { volume_of_fuel: "9" })).toBe("24.3 kg CO₂e");
+    expect(draftCo2eText(line, { volume_of_fuel: "" })).toBeNull();
+    expect(draftCo2eText(makeLine(), { energy: "9" })).toBeNull();
+  });
+  it("previews a mass typed in kg times a distance", () => {
+    const factor = { magnitude: "0.936", unit: "kgCO2e / kilometer / metric_ton", kgPerInputUnit: 0.936, inputUnit: "km * tonne", inputKind: "mass_distance" as const };
+    const line = makeLine({ co2eFactor: factor, unit: "km * tonne", inputShape: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance", unit: "km * tonne" }] } as never);
+    expect(draftCo2eText(line, { "mass_distance:mass": "2", "mass_distance:distance": "6900" })).toBe("12.9 kg CO₂e");
+  });
+});
+
+describe("recordsMassNote", () => {
+  const margin = makeLine({ contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" } });
+  const delivery = makeLine({ contract: { scope: "operating", automaticSource: "delivery-transport", entryPolicy: "additive", origin: "reviewed" } });
+  const kg = (magnitude: string) => ({ magnitude, unit: "kg" });
+
+  it("names the produced mass beside the applied row figure when they differ", () => {
+    const note = recordsMassNote(margin, { figure: kg("3000"), producedDryMass: kg("5000") });
+    expect(note?.inline).toBe("of 5,000 kg produced");
+    expect(note?.hint).toContain("per tonne a Removal claims");
+  });
+
+  it("adds no inline line when everything produced is applied", () => {
+    expect(recordsMassNote(margin, { figure: kg("5000"), producedDryMass: kg("5000") })?.inline).toBeNull();
+  });
+
+  it("explains on delivery transport that the whole delivery counts once", () => {
+    const note = recordsMassNote(delivery, { figure: { magnitude: "100", unit: "km * tonne" } });
+    expect(note?.inline).toBeNull();
+    expect(note?.hint).toContain("first Removal that sends its transport");
+    expect(note?.hint).toContain("this credit batch's share of the delivered load");
+    expect(note?.hint).not.toContain("Later Removals");
+  });
+
+  it("says nothing on other lines", () => {
+    expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
   });
 });

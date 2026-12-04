@@ -1,3 +1,5 @@
+import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
+import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { type RemovalRunSummary } from "@/lib/certification/mass-accounting";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
@@ -21,6 +23,8 @@ export interface RemovalLedgerInput {
   unit: string;
   /** Why a required input has no magnitude. Null whenever `magnitude` is set. */
   missingReason: string | null;
+  /** A transport input this Removal sends as 0 because an earlier Removal already sent those trips. */
+  sentEarlier?: true;
 }
 
 export interface RemovalLedgerClaim {
@@ -73,13 +77,16 @@ function input(
   magnitude: number | null,
   unit: string,
   missingReason: string | null = null,
+  sentEarlier = false,
 ): RemovalLedgerInput {
-  return { id, component, input: label, magnitude, unit, missingReason };
+  return { id, component, input: label, magnitude, unit, missingReason, ...(sentEarlier ? { sentEarlier: true as const } : {}) };
 }
 
 export function buildRemovalLedgerPreview(args: {
   removalId: string | null;
   memberBatchClaims: MemberBatchClaim[];
+  lineSources?: LineSources;
+  removalTemplate?: { groups: { components: { id: string; display_name: string }[] }[] } | null;
   runs: ProductionRunForCertification[];
   lineages: ChainOfCustodyData[];
   transportLegs: TransportLegsByCategory;
@@ -162,7 +169,17 @@ export function buildRemovalLedgerPreview(args: {
         );
       }
       if (args.requiredTransportCategories.includes("biochar")) {
-        inputs.push(
+        const sources = args.lineSources ?? {};
+        const figures = deliveryComponentFigures(sources, args.transportLegs.biochar);
+        const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
+        for (const [id, contract] of Object.entries(sources)) {
+          const figure = deliveryFigureFor(figures, id, contract);
+          const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
+          if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
+            "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
+            figure.count === 0 && args.transportLegs.biocharEarlierComponentIds?.includes(id)));
+        }
+        if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(
           input(
             "biochar-transport",
             "Biochar delivery",
@@ -170,6 +187,7 @@ export function buildRemovalLedgerPreview(args: {
             aggregate.biocharTransportMassDistanceTonneKm,
             "t·km",
             transportGap(aggregate.biocharTransportMassDistanceTonneKm, args.transportLegs.biochar.length),
+            args.transportLegs.biochar.length === 0 && args.transportLegs.biocharTransportOwnedElsewhere === true,
           ),
         );
       }

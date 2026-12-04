@@ -1,9 +1,12 @@
+import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
+import type { DeliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { positiveOrNull } from "@/lib/calculations/transport-leg";
 import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { formatCount } from "@/lib/copy-utils";
 import { SafeError } from "@/lib/errors";
+import { batchTransportFigure } from "@/lib/certification/emission-figures";
 import type { ProductionRun, TransportLeg } from "@/db/schema";
 
 const TRANSPORT_FACTOR_REVIEW =
@@ -50,6 +53,8 @@ export interface AggregatedProductionData {
   // earlier runs; that production scope contributes a real zero.
   feedstockTransportMassDistanceTonneKm: number | null;
   biocharTransportMassDistanceTonneKm: number | null;
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
+  deliveryComponentFigures?: DeliveryComponentFigures;
   // Legacy sample shipment is optional: 0 when no legs exist.
   // Once entries are enabled the retired automatic source is null.
   sampleTransportMassDistanceTonneKm: number | null;
@@ -68,8 +73,8 @@ export type AggregatedProductionRunData = Omit<
 
 // §8.6.2 emission-input buckets (issue #349, ADR 0020). PRODUCTION sources
 // front-load IN FULL on the credit batch's claiming GHG entry — no
-// applied-mass weighting. DELIVERY and STORED sources scale with the mass
-// actually applied in this removal. The submit-side classification is the
+// applied-mass weighting. DELIVERY transport counts the full trip once.
+// STORED sources scale with the mass actually applied in this Removal. The submit-side classification is the
 // `bucket` on each aggregated-datapoint role in the semantic binding catalog
 // (semantic-binding-catalog.ts); tests/isometric-emission-buckets.test.ts
 // welds the two so they cannot drift.
@@ -139,16 +144,15 @@ export function transportVehicleAdvisories(
 ): string[] {
   if (legs.length === 0) return [];
   const advisories: string[] = [];
-  const recordedTypes = new Set(legs.flatMap((leg) => leg.vehicleType == null ? [] : [leg.vehicleType]));
+  const vehicleLegs = legs.filter(leg => !(leg.isDerived && leg.entityType === "biochar"));
+  const recordedTypes = new Set(vehicleLegs.flatMap((leg) => leg.vehicleType == null ? [] : [leg.vehicleType]));
   if (recordedTypes.size > 1) {
     advisories.push(
       `${categoryLabel} transport uses more than one vehicle type. ${TRANSPORT_FACTOR_REVIEW}`,
     );
   }
-  // Delivery-derived biochar legs have no vehicle input. Feedstock and sample legs do.
-  const missingVehicleTypeLegs = legs.filter((leg) =>
-    leg.vehicleType == null && !(leg.isDerived && leg.entityType === "biochar"),
-  );
+  // Split delivery templates identify missing vehicles through delivery readiness blockers.
+  const missingVehicleTypeLegs = vehicleLegs.filter(leg => leg.vehicleType == null);
   if (missingVehicleTypeLegs.length > 0) {
     advisories.push(
       `${categoryLabel} transport has ${formatCount(missingVehicleTypeLegs.length, "leg")} without a vehicle type (${missingVehicleTypeLegs.map(transportLegLabel).join(", ")}). Record the vehicle type on each leg when it is known.`,
@@ -180,11 +184,11 @@ export function transportMassDistanceAvailable(legs: TransportLeg[], requirePosi
     (!requirePositiveDistance || missingTransportDistanceLegs(legs).length === 0);
 }
 
-export function aggregateTransportMassDistance(
+function transportAggregationProblem(
   legs: TransportLeg[],
   categoryLabel: string,
   transportOwnedElsewhere = false,
-): TransportAggregationResult {
+): TransportAggregationResult | null {
   if (legs.length === 0) {
     return { massDistanceTonneKm: transportOwnedElsewhere ? 0 : null, warning: null };
   }
@@ -208,6 +212,12 @@ export function aggregateTransportMassDistance(
     };
   }
 
+  return null;
+}
+
+export function aggregateTransportMassDistance(legs: TransportLeg[], categoryLabel: string, transportOwnedElsewhere = false): TransportAggregationResult {
+  const problem = transportAggregationProblem(legs, categoryLabel, transportOwnedElsewhere);
+  if (problem) return problem;
   // Σⱼ(2 × distⱼ_km × massⱼ_tonnes). One mass-distance scalar per category:
   // the single SCALAR the blueprint expects (there is no LIST-shaped transport
   // input in the Certify catalog). Every leg counts its full round trip (×2 of
@@ -224,9 +234,9 @@ export function aggregateTransportMassDistance(
 }
 
 /** Shared biochar calculation for submission, coverage and evidence-ledger totals. */
-export function aggregateBiocharTransportMassDistance(legs: TransportLeg[]): TransportAggregationResult {
-  const checked = aggregateTransportMassDistance(legs, "Biochar");
-  if (checked.warning || !legs.length) return checked;
+export function aggregateBiocharTransportMassDistance(legs: TransportLeg[], ownedElsewhere = false): TransportAggregationResult {
+  const problem = transportAggregationProblem(legs, "Biochar", ownedElsewhere);
+  if (problem) return problem;
   const missingDistanceLegs = missingTransportDistanceLegs(legs);
   if (missingDistanceLegs.length > 0) {
     return {
@@ -234,7 +244,7 @@ export function aggregateBiocharTransportMassDistance(legs: TransportLeg[]): Tra
       warning: `Biochar transport has ${formatCount(missingDistanceLegs.length, "delivery", "deliveries")} without a positive distance (${missingDistanceLegs.map(transportLegLabel).join(", ")}). Record a positive distance for each delivery before submitting.`,
     };
   }
-  return checked;
+  return { massDistanceTonneKm: Number(batchTransportFigure(legs, "delivery-transport")!.magnitude), warning: null };
 }
 
 // Clamps a per-run attribution factor into [0, 1]. A removal can only count
@@ -352,8 +362,10 @@ export interface TransportLegsByCategory {
   feedstock: TransportLeg[];
   /** Linked feedstock exists, but none of its trips belong to this production scope. */
   feedstockTransportOwnedElsewhere?: boolean;
-  /** Removal-scoped delivery rows carrying immutable applied wet loads. */
-  biochar: TransportLeg[];
+  biocharTransportOwnedElsewhere?: boolean;
+  biocharEarlierComponentIds?: string[];
+  /** Whole loads of the deliveries counted by this Removal. */
+  biochar: (TransportLeg & { countedComponentId?: string })[];
   sample: TransportLeg[];
 }
 
@@ -362,13 +374,13 @@ export interface TransportLegsByCategory {
 // (mixed methods/factors, missing per-leg data) are appended to
 // `agg.warnings`, which the submission pipeline short-circuits on.
 //
-// Biochar legs already carry the Removal's immutable wet application slices.
+// The Removal counts each eligible delivery once.
 export function enrichWithTransportLegs<T extends AggregatedProductionRunData>(
   agg: T,
   legs: TransportLegsByCategory,
 ): Omit<T, keyof AggregatedProductionRunData> & AggregatedProductionRunData {
   const feedstock = aggregateTransportMassDistance(legs.feedstock, "Feedstock", legs.feedstockTransportOwnedElsewhere);
-  const biochar = aggregateBiocharTransportMassDistance(legs.biochar);
+  const biochar = aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere);
   const newWarnings = [
     feedstock.warning,
     biochar.warning,

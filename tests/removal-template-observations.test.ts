@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { activityEvents, facilities, organizations, users, removalTemplateObservations } from "@/db/schema";
-import { getLatestTemplateObservation, getTemplateObservationById, observeTemplate, reviewLineContracts } from "@/data-access/removal-template-observations";
+import { getLatestObservedComponentNames, getLatestTemplateObservation, getTemplateObservationById, observeTemplate, reviewLineContracts } from "@/data-access/removal-template-observations";
 import { normalizeTemplateDefinition, type GhgEntryTemplate, type TemplateEnrichment } from "@/lib/isometric/template-observations";
 import fixture from "./fixtures/isometric/sandbox-template-2026-10-15.json";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID, TEST_SITE_POSITION } from "./helpers/test-org";
@@ -59,6 +59,20 @@ afterAll(async () => {
 });
 
 describe("org-scoped template observations", () => {
+  it("uses the latest name before a component disappeared within the same organization", async () => {
+    const value = template();
+    const component = value.groups[0].components[0];
+    await observe(value);
+    component.display_name = "Truck transport";
+    await observe(value);
+    component.display_name = "Foreign name";
+    await observe(value, otherCtx);
+    value.groups[0].components = [];
+    await observe(value);
+    expect(await getLatestObservedComponentNames(ctx, "isometric", value.id, [component.id, "unknown"]))
+      .toEqual(new Map([[component.id, "Truck transport"]]));
+  });
+
   it("refreshes display positions on the same fingerprint row and preserves them through review", async () => {
     const value = template();
     const component = value.groups[0].components[0];

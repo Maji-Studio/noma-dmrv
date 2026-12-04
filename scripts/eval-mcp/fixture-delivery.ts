@@ -6,7 +6,7 @@ import { db } from "@/db";
 import {
   activityEvents, binMovements, biocharProducts, biocharProductSourceAllocations, customerLocations, customers,
   deliveries, facilities, formulationIngredients, formulations, members, orders, outputStockAllocations,
-  outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, transportLegs, users,
+  outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, transportLegs, users, vehicles,
 } from "@/db/schema";
 import { createApiKey } from "@/data-access/api-keys";
 import { createBiocharProduct } from "@/data-access/biochar-product-create";
@@ -96,11 +96,12 @@ export async function seedDeliveryFixture(caseId: DeliveryCaseId, now = new Date
       facilityId: fixture.facilityId, customerId: customer.id, customerLocationId: location.id, formulationId: formulation.id,
       orderDate: new Date(today), quantityKg: ORDER_QUANTITY_KG, packaging: "loose" }));
     const credential = await createApiKey(fixture.ctx, { name: "MCP evaluation", scopes, expiresIn: API_KEY_DEFAULT_EXPIRY_SECONDS });
+    const [vehicle] = await db.insert(vehicles).values({ organizationId: org, code: "E2E-VH-1", name: "E2E delivery truck", vehicleType: "truck" }).returning({ id: vehicles.id });
     const bin = splitBin ?? mixBin;
     return { ...fixture, key: credential.key, customer: { id: customer.id, code: customer.code }, locationId: location.id,
       formulation: { id: formulation.id, code: formulation.code }, mixBin: { id: mixBin.id, code: mixBin.code }, splitBin,
       products: products.map(({ id, code }) => ({ id, code })),
-      target: { facilityId: fixture.facilityId, timeZone, orderId: order.id, orderCode: order.code, binId: bin.id, binCode: bin.code },
+      target: { vehicleId: vehicle.id, facilityId: fixture.facilityId, timeZone, orderId: order.id, orderCode: order.code, binId: bin.id, binCode: bin.code },
       seededMovementIds: (await db.select({ id: binMovements.id }).from(binMovements).where(eq(binMovements.organizationId, org))).map(({ id }) => id),
     };
   } catch (error) {
@@ -122,7 +123,7 @@ export function deliveryTarget(fixture: DeliveryEvalFixture, startedAt: Date, fi
 export async function readDeliverySnapshot(fixture: DeliveryEvalFixture): Promise<DeliveryDatabaseSnapshot> {
   const org = fixture.ctx.organizationId;
   const [rows, movements, audits] = await Promise.all([
-    db.select({ facilityId: deliveries.facilityId, orderId: deliveries.orderId, storageLocationId: deliveries.storageLocationId,
+    db.select({ vehicleId: deliveries.vehicleId, facilityId: deliveries.facilityId, orderId: deliveries.orderId, storageLocationId: deliveries.storageLocationId,
       deliveredAt: deliveries.deliveryDate, deliveredWetMassKg: deliveries.deliveredWetMassKg,
       moisturePercent: deliveries.moistureContentPercent, distanceKmOverride: deliveries.distanceKmOverride })
       .from(deliveries).where(eq(deliveries.organizationId, org)),
@@ -140,7 +141,7 @@ export async function cleanupDeliveryFixture(fixture: IntakeFixture): Promise<vo
   // Remove posting children and logistics parents before the intake helper removes bins, runs and the facility.
   await db.transaction(async (tx) => {
     for (const table of [outputStockRunAllocations, outputStockMoistureReadings, outputStockAllocations, productIngredientSnapshots,
-      binMovements, transportLegs, deliveries, orders, biocharProductSourceAllocations, biocharProducts,
+      binMovements, transportLegs, deliveries, vehicles, orders, biocharProductSourceAllocations, biocharProducts,
       customerLocations, customers, formulationIngredients, formulations]) {
       await tx.delete(table).where(eq(table.organizationId, org));
     }

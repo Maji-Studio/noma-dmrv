@@ -85,7 +85,7 @@ describe("buildTrailSteps", () => {
     ];
 
     expect(buildTrailSteps(data)[0]?.massLine).toBe(
-      "Wet allocation: 3,000 kg",
+      "Wet drawn into runs: 3,000 kg",
     );
   });
 

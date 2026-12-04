@@ -104,19 +104,19 @@ Each model report stays separate beneath its practice:
 
 ```text
 ## Standards
-### Codex (gpt-6-astra)
+### Codex (gpt-6.2-astra)
 ### Opus
 
 ## Spec
-### Codex (gpt-6-astra)
+### Codex (gpt-6.2-astra)
 ### Opus
 
 ## Deep Correctness
-### Codex (gpt-6-astra)
+### Codex (gpt-6.2-astra)
 ### Opus
 
 ## Design
-### Codex (gpt-6-astra)
+### Codex (gpt-6.2-astra)
 ### Opus
 ```
 

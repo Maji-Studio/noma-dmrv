@@ -19,8 +19,8 @@ import {
   updateEmissionEntryFn,
 } from "@/fn/emission-entries";
 import { throwActionError } from "@/lib/stale-version";
-import { REMOVAL_TEMPLATE_BLOCKERS, removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
-import { EmissionLinesBlockedError } from "@/lib/certification/emission-lines-blocked-error";
+import { removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
+import { EmissionLinesBlockedError, isEmissionLinesBlocked } from "@/lib/certification/emission-lines-blocked-error";
 import type { ActionResult } from "@/types/actions";
 import { withoutRegistryCalculatedLines, type EmissionLineRecords, type EmissionRecordSource } from "@/lib/certification/emission-lines";
 import { creditBatchKeys } from "./credit-batch-query-keys";
@@ -56,13 +56,13 @@ export function useBatchEmissionLines(scope: EmissionBatchScope | null) {
     queryFn: async (): Promise<EmissionLine[]> => {
       const result = unwrapEntry(await getBatchEmissionLinesFn(scope!));
       if (result.status === "blocked") {
-        // Other reads may write the missing observation; retain the normal retry path.
-        if (result.blocker === "templateNotFullyRead") throw new Error(REMOVAL_TEMPLATE_BLOCKERS.templateNotFullyRead);
         throw new EmissionLinesBlockedError(removalTemplateBlocker(result.blocker));
       }
       return result.lines;
     },
-    retry: (failureCount, error) => !(error instanceof EmissionLinesBlockedError) && failureCount < EMISSION_LINES_RETRY_LIMIT,
+    // Other reads may write the missing observation, so this blocker can clear on retry.
+    retry: (failureCount, error) => failureCount < EMISSION_LINES_RETRY_LIMIT &&
+      (!isEmissionLinesBlocked(error) || error.blocker.code === "templateNotFullyRead"),
     enabled: !!scope,
     // Every display reads the lines without the one Isometric calculates.
     select: withoutRegistryCalculatedLines,

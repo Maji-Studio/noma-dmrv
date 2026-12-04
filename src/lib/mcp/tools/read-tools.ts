@@ -81,7 +81,7 @@ const guidance: Record<ResourcePath, string> = {
   suppliers: `${readDescriptions.suppliers} Use the supplier id with find_supplier_locations.`,
   "feedstock-types": "Use the feedstock type id to identify the delivered material.",
   "storage-locations": `${readDescriptions.storageLocations} Call whoami first for a facility id to pass as facilityId. Capacity is in kilograms. Filter by uncarbonized true or false to select bins by their tag. Tagged bins cannot supply biochar products.`,
-  vehicles: "Use the vehicle id to identify the intake vehicle.",
+  vehicles: "A vehicle id identifies an intake or delivery vehicle. Call find_vehicles for the vehicleId required to create a delivery.",
   drivers: "Use the driver id to identify the driver.",
   feedstocks: `Call whoami first for facility ids. ${FEEDSTOCK_UNITS} ${FEEDSTOCK_DATES}`,
   "biochar-products": `Call whoami first for facility ids. Filter by facilityId, formulationId, status or storageLocationId. ${BIOCHAR_PRODUCT_MASS}`,

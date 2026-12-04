@@ -42,7 +42,7 @@ function query(result: unknown[]) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  rows = [[{ id: removalId, updatedAt: new Date("2026-01-01"), metadata: null }], [{ batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
+  rows = [[{ id: removalId, updatedAt: new Date("2026-01-01"), metadata: null }], [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
   const tx = { select: () => query(rows.shift()!), insert: () => ({ values: insert }), update: () => ({ set: update }) };
   insert.mockImplementation((values) => query([{ ...values, id: "zero" }]));
   update.mockImplementation((values) => query([{ ...values, id: "zero", creditBatchId, kind: "zero", confirmedForRemovalId: removalId }]));
@@ -63,6 +63,20 @@ it("records a zero with the pinned binding and trimmed note, capturing the persi
     observationId: "observation", occurredOn: "2026-01-01", inputShape: shape, lineRule: "additive", note: "no emissions" }));
   expect(mocks.activity).toHaveBeenCalledWith(ctx, expect.anything(), "created", null, expect.objectContaining({ id: "zero", values: [] }));
 });
+it("records a zero for a remapped delivery line when the batch trip belongs to another Removal", async () => {
+  const line = { ...observation.lineSources.line, vehicleMappingEntry: true };
+  const component = { id: "line", displayName: "Delivery transport", blueprintKey: "mass_distance_based_ci_emissions",
+    inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] };
+  const current = { ...observation, definition: { groups: [{ id: "transport", key: "biochar-transport", components: [component] }] },
+    lineSources: { line }, enrichment: { line: { mass_distance: { unit: "km * tonne" } } } };
+  mocks.batch.mockResolvedValue({ batch: { id: creditBatchId, startDate: "2026-01-01" }, observation: current });
+  mocks.automatic.mockImplementation(async (_ctx, _ids, options) => ({ [creditBatchId]: {
+    automaticFigures: {}, deliveryComponentFigures: options.removalId === removalId ? {} : { line: { count: 1, magnitude: "2.002" } },
+  } }));
+  await expect(recordEmissionZeros(ctx, input)).resolves.toEqual({ entryIds: ["zero"] });
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ componentId: "line", confirmedForRemovalId: removalId }));
+});
+
 it("scopes the carry read to the entries on the member batches", async () => {
   mocks.facts.mockResolvedValue({ entries: [{ id: "held", componentId: "line", kind: "value", counts: true, creditBatchId, occurredOn: "2026-01-02", values: [], evidenceDocumentIds: [] }] });
   await expect(recordEmissionZeros(ctx, input)).rejects.toThrow("Only empty components");
@@ -123,7 +137,7 @@ it.each(["sent-single", "held-single", "omitted-production", "automatic-figure",
   }
   mocks.batch.mockResolvedValue({ batch: { id: creditBatchId, startDate: "2026-01-01",
     productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null }, observation: current });
-  rows[1] = [{ batch: { id: creditBatchId, startDate: "2026-01-01", productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null } }];
+  rows[1] = [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01", productionEmissionsClaimedByRemovalId: scenario === "omitted-production" ? "earlier" : null } }];
   await expect(recordEmissionZeros(ctx, input)).rejects.toThrow("Only empty components");
   expect(insert).not.toHaveBeenCalled();
 });
@@ -137,7 +151,7 @@ it("locks the Removal before its batch", async () => {
     expect(rows).toHaveLength(2);
     return { batch: { id: creditBatchId, startDate: "2026-01-01" }, observation };
   });
-  rows = [[{ id: removalId, updatedAt: new Date(), metadata: null }], [{ batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
+  rows = [[{ id: removalId, updatedAt: new Date(), metadata: null }], [{ applicationId: "application", batch: { id: creditBatchId, startDate: "2026-01-01" } }], []];
   await recordEmissionZeros(ctx, input);
 });
 
@@ -147,7 +161,7 @@ it("accepts the same empty line as the read when a value awaits a future applica
   mocks.available.mockResolvedValue([{ creditBatchId, applicationDate: new Date("2026-04-01") }]);
   expect(await recordEmissionZeros(ctx, input)).toEqual({ entryIds: ["zero"] });
   const tx = mocks.batch.mock.calls[0][1];
-  expect(mocks.automatic).toHaveBeenCalledWith(ctx, [creditBatchId], { removalId: input.removalId }, tx);
+  expect(mocks.automatic).toHaveBeenCalledWith(ctx, [creditBatchId], { removalId: input.removalId, applicationIdsByBatch: { [creditBatchId]: ["application"] }, sourcesByBatch: { [creditBatchId]: expect.objectContaining({ line: expect.any(Object) }) } }, tx);
   expect(mocks.available).toHaveBeenCalledWith(ctx, [creditBatchId], tx);
 });
 it("refuses undo with a stale Removal review token", async () => {

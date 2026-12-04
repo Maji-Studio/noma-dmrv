@@ -38,7 +38,7 @@ async function fixture() {
   const order = await db.transaction(tx => createOrderInTransaction(f.ctx, tx, { code: `E2E-FIFO-O-${f.tag}`, facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id, formulationId: f.recipe.id, orderDate: new Date('2026-09-12'), quantityKg: 5000, packaging: 'loose' }));
   const input = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: '2026-09-14T12:00:00.000Z', kind: 'delivery' as const, wetMassKg: 2000, moisturePercent: 30 };
   const preview = await previewOutputStock(f.ctx, input);
-  const deliveryInput = { code: `E2E-FIFO-D-${f.tag}`, orderId: order.id, facilityId: f.facility.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'), storageLocationId: f.bin.id, deliveredWetMassKg: 2000, moistureContentPercent: 30, idempotencyKey: randomUUID(), expectedProductVersions: preview.expectedProductVersions, basisFingerprint: preview.basisFingerprint };
+  const deliveryInput = { vehicleId: f.vehicle.id, code: `E2E-FIFO-D-${f.tag}`, orderId: order.id, facilityId: f.facility.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'), storageLocationId: f.bin.id, deliveredWetMassKg: 2000, moistureContentPercent: 30, idempotencyKey: randomUUID(), expectedProductVersions: preview.expectedProductVersions, basisFingerprint: preview.basisFingerprint };
   return { ...f, order, input, preview, deliveryInput };
 }
 async function post(f: { ctx: Awaited<ReturnType<typeof fixture>>['ctx'] }, input: OutputStockPreviewInput) {
@@ -74,7 +74,7 @@ describe('output FIFO transactions', () => {
       expect(a.basisSnapshot.solidsKg).toBeTruthy();
     }
     await expect(createDelivery(f.ctx, { ...f.deliveryInput, deliveredWetMassKg: 1900 })).rejects.toThrow('different values');
-    await expect(updateDelivery(f.ctx, delivery.id, { expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), deliveredWetMassKg: 1900 })).resolves.toMatchObject({ deliveredWetMassKg: 1900, massDryKg: 1091.667 });
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), deliveredWetMassKg: 1900 })).resolves.toMatchObject({ deliveredWetMassKg: 1900, massDryKg: 1091.667 });
     await expect(deleteDelivery(f.ctx, delivery.id, await labLogisticsVersion(f.ctx, "deliveries", delivery.id))).resolves.toBeUndefined();
     const [recorded] = await db.select({ wet: sql<number>`sum(${biocharProducts.massKg})`.mapWith(Number) }).from(biocharProducts).where(eq(biocharProducts.storageLocationId, f.bin.id));
     expect(recorded.wet).toBe(2500);
@@ -187,7 +187,7 @@ describe('output FIFO transactions', () => {
     for (const [index, wet, moisture] of [[0, 0.001, 40], [1, 0.004, 60]] as const) {
       const input = { storageLocationId: bin.id, facilityId: f.facility.id, occurredAt: '2026-09-14T12:00:00.000Z', kind: 'delivery' as const, wetMassKg: wet, moisturePercent: moisture };
       const preview = await previewOutputStock(f.ctx, input);
-      lastDelivery = await createDelivery(f.ctx, { code: `E2E-FIFO-TINY-D${index}-${f.tag}`, facilityId: f.facility.id, orderId: order.id, storageLocationId: bin.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'),
+      lastDelivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-FIFO-TINY-D${index}-${f.tag}`, facilityId: f.facility.id, orderId: order.id, storageLocationId: bin.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'),
         deliveredWetMassKg: wet, moistureContentPercent: moisture, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
     }
     const shares = await getDeliveryAllocationProvenance(f.ctx, [lastDelivery!.id]);

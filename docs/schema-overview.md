@@ -61,6 +61,11 @@ defaults, and drops `biochar_products.expires_at` without a backfill, so it
 fails on a database that still holds null legacy rows. Run `pnpm db:reset` locally; shared staging
 uses the manual reset workflow in [database.md](./database.md), announced first.
 
+Delivery transport ownership lives on `deliveries.transport_claimed_by_removal_id`.
+The first Removal sending the trip reserves the delivery with
+`transport_reserved_by_submission_id` before a registry write. Finalization
+converts the reservation to the permanent claim. Deleting the Removal releases it.
+
 Migration `0140_require_order_delivery_site` makes
 `orders.customer_location_id` NOT NULL. The location must belong to the selected
 customer. Create requires it; updates may omit it to keep the saved destination

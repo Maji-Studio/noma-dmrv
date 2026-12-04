@@ -44,12 +44,35 @@ export function curvePointAtX(sourceX: number, sourceY: number, targetX: number,
 }
 
 /**
- * Cubic bezier between two columns, like the buyer journey graph: it leaves
- * the source square level, bends at the midpoint, and arrives level.
+ * Where an edge that skips a column bends (graph x): level before `fromX`,
+ * level after `toX`, the bezier between. Its lane is cleared of the skipped
+ * column's records by the layout (`flow-waypoint-layout.ts`).
  */
-export function flowEdgePath(sourceX: number, sourceY: number, targetX: number, targetY: number) {
+export interface EdgeBend {
+  fromX: number;
+  toX: number;
+}
+
+/**
+ * Cubic bezier between two columns, like the buyer journey graph: it leaves
+ * the source square level, bends at the midpoint, and arrives level. With a
+ * bend, it runs level to `fromX`, bends to `toX`, and runs level on.
+ */
+export function flowEdgePath(sourceX: number, sourceY: number, targetX: number, targetY: number, bend?: EdgeBend) {
+  if (bend) {
+    const midX = (bend.fromX + bend.toX) / 2;
+    return `M${sourceX},${sourceY} L${bend.fromX},${sourceY} C${midX},${sourceY} ${midX},${targetY} ${bend.toX},${targetY} L${targetX},${targetY}`;
+  }
   const midX = (sourceX + targetX) / 2;
   return `M${sourceX},${sourceY} C${midX},${sourceY} ${midX},${targetY} ${targetX},${targetY}`;
+}
+
+/** The drawn edge's point at a given x, bend included. */
+export function edgePointAtX(sourceX: number, sourceY: number, targetX: number, targetY: number, x: number, bend?: EdgeBend): Point {
+  if (!bend) return curvePointAtX(sourceX, sourceY, targetX, targetY, x);
+  if (x <= bend.fromX) return { x, y: sourceY };
+  if (x >= bend.toX) return { x, y: targetY };
+  return curvePointAtX(bend.fromX, sourceY, bend.toX, targetY, x);
 }
 
 export interface LabelledEdge {

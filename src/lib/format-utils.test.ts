@@ -19,6 +19,7 @@ import {
   formatPercent,
   formatTonnes,
   massKgRoundsToZero,
+  formatVisibleMassKg,
 } from "./format-utils";
 
 describe("missing-value routing", () => {
@@ -236,5 +237,15 @@ describe("massKgRoundsToZero", () => {
   ])("matches the default mass display for %s kg", (kg, roundsToZero) => {
     expect(massKgRoundsToZero(kg)).toBe(roundsToZero);
     expect(formatMassKg(kg) === formatMassKg(0)).toBe(roundsToZero);
+  });
+});
+
+describe("formatVisibleMassKg", () => {
+  it("keeps the usual precision and never shows a positive movement as zero", () => {
+    expect(formatVisibleMassKg(28.84)).toBe("28.8 kg");
+    expect(formatVisibleMassKg(3_000)).toBe("3,000 kg");
+    expect(formatVisibleMassKg(0.04)).toBe("0.04 kg");
+    expect(formatVisibleMassKg(0)).toBe("0 kg");
+    expect(formatVisibleMassKg(null)).toBe("Not recorded");
   });
 });

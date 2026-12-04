@@ -12,9 +12,9 @@ export interface Quantity {
   label: string;
 }
 
-/** wouldClaim marks a pending production claim, entry send, or frozen delivery slice. */
+/** wouldClaim marks a pending production claim, entry send, or whole delivery send. */
 export interface PartBasis {
-  kind: "firstRun" | "run" | "load" | "recordedOnBatch" | "notYet" | "claim" | "slice" | "wouldClaim";
+  kind: "firstRun" | "run" | "load" | "recordedOnBatch" | "notYet" | "awaitingFirstSend" | "claim" | "slice" | "wouldClaim";
   /** Stored code or input label, without a prebuilt explanatory sentence. */
   label: string;
   kg: number | null;

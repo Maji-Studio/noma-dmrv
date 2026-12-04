@@ -4,15 +4,21 @@ import { Button } from "@/components/ui/button";
 import type { Icon } from "@phosphor-icons/react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { CSSProperties } from "react";
+import type { ChainStorageBinLineage } from "@/data-access/chain-of-custody";
 import {
   FLOW_HEADER_WIDTH,
   FLOW_ICON_SIZE,
   FLOW_NODE_BOX_HEIGHT,
   FLOW_NODE_BOX_WIDTH,
   FLOW_NODE_SIZE,
+  FLOW_WAYPOINT_BOX_HEIGHT,
+  FLOW_WAYPOINT_BOX_WIDTH,
+  FLOW_WAYPOINT_SIZE,
+  FLOW_WAYPOINT_TAGGED_BOX_HEIGHT,
+  UNCARBONIZED_WORD,
   type LineageNodeKind,
 } from "./chain-constants";
-import type { LineageDetailRow } from "./use-chain-graph";
+import type { LineageDetailRow, RowMass } from "./use-chain-graph";
 
 /** Lighting the Flow chart stamps on at render. */
 export interface FlowLighting {
@@ -45,6 +51,10 @@ export interface ChainNodeData extends FlowLighting {
   highlighted?: boolean;
   /** Batch Flow application record: its sheet offers "Trace rollback". */
   drillable?: boolean;
+  /** A storage bin's own record: its stock now and its Uncarbonized tag. */
+  bin?: ChainStorageBinLineage;
+  /** The figures behind the mass rows, by row label (use-chain-graph.ts `RowMass`). */
+  masses?: Record<string, RowMass>;
   [key: string]: unknown;
 }
 
@@ -70,6 +80,8 @@ export interface FlowColumnNodeData {
 }
 
 const DIMMED_OPACITY = 0.18;
+const WAYPOINT_ICON_SIZE = 11;
+const WAYPOINT_INSET = (FLOW_WAYPOINT_BOX_WIDTH - FLOW_WAYPOINT_SIZE) / 2;
 const SQUARE_INSET = (FLOW_NODE_BOX_WIDTH - FLOW_NODE_SIZE) / 2;
 const STACK_OFFSETS = [4, 2] as const;
 const RING_OFFSET = 3;
@@ -90,8 +102,8 @@ function ringStyle(on: boolean, strong: boolean): CSSProperties {
   };
 }
 
-function labelClass(lit: boolean | undefined) {
-  return `mt-6 block max-w-full truncate text-center font-mono text-[10px] font-medium leading-none tracking-[0.04em] ${
+function labelClass(lit: boolean | undefined, gap = "mt-6") {
+  return `${gap} block max-w-full truncate text-center font-mono text-[10px] font-medium leading-none tracking-[0.04em] ${
     lit ? "text-[var(--ink)]" : "text-[var(--color-text-secondary)]"
   }`;
 }
@@ -142,6 +154,52 @@ export function ChainNode({ data }: NodeProps) {
       </div>
       <span className={labelClass(lit || highlighted || current)}>{shortCode}</span>
     </NodeShell>
+  );
+}
+
+/**
+ * A storage bin as a waypoint on the links (Kenji's pick B, 2026-12-02): a
+ * small open circle in the bin type's accent with its name under it. A bin is
+ * a place material waits, not a dated record, so it is drawn open where
+ * records are solid squares. The node box keeps a 48px hit area; an
+ * Uncarbonized bin says so in words on a second line, so the chart needs no
+ * legend for it.
+ */
+export function BinWaypointNode({ data }: NodeProps) {
+  const { shortCode, icon: KindIcon, accent, accentInk, highlighted, dimmed, lit, current, bin } =
+    data as unknown as ChainNodeData;
+  const tagged = bin?.uncarbonized === true;
+  const handleTop = FLOW_NODE_SIZE / 2;
+  return (
+    <div
+      className="relative flex cursor-pointer flex-col items-center transition-opacity duration-150"
+      style={{
+        width: FLOW_WAYPOINT_BOX_WIDTH,
+        height: tagged ? FLOW_WAYPOINT_TAGGED_BOX_HEIGHT : FLOW_WAYPOINT_BOX_HEIGHT,
+        opacity: dimmed ? DIMMED_OPACITY : 1,
+      }}
+    >
+      <Handle type="target" position={Position.Left} className={HANDLE_CLASS} style={{ left: WAYPOINT_INSET, top: handleTop }} />
+      <div className="grid shrink-0 place-items-center" style={{ height: FLOW_NODE_SIZE }}>
+        <div
+          data-highlighted={highlighted ? "true" : undefined}
+          className={`grid place-items-center rounded-full bg-[var(--paper)] ${FOCUS_RING_CLASS}`}
+          style={{
+            width: FLOW_WAYPOINT_SIZE,
+            height: FLOW_WAYPOINT_SIZE,
+            border: `1.5px solid ${accent}`,
+            ...ringStyle(Boolean(highlighted || current), Boolean(highlighted)),
+          }}
+        >
+          <KindIcon size={WAYPOINT_ICON_SIZE} weight="bold" color={accentInk} aria-hidden />
+        </div>
+      </div>
+      <span className={labelClass(lit || highlighted || current, "mt-2")}>{shortCode}</span>
+      {tagged ? (
+        <span className={labelClass(false, "mt-2")}>{UNCARBONIZED_WORD}</span>
+      ) : null}
+      <Handle type="source" position={Position.Right} className={HANDLE_CLASS} style={{ right: WAYPOINT_INSET, top: handleTop }} />
+    </div>
   );
 }
 

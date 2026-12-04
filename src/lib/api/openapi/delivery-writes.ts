@@ -34,17 +34,17 @@ export function addDeliveryWritePaths(paths: Paths, { publishOutput, writeErrors
       }, [...queryParameters(mutationQuerySchema), idempotencyParameter(true)]),
     requestBody: requestBody(operationInput(recordDeliveryInput), {
       orderId: "ea31ace1-5b30-4443-adb4-26b43bfa5599", storageLocationId: "df0f2a35-884c-4293-8783-31aa9fc5e315",
-      deliveredAt: "2026-10-08T09:30:00Z", deliveredWetMassKg: 2400, moisturePercent: 31,
+      vehicleId: "81502ede-2f1a-432a-acd5-88268f865266", deliveredAt: "2026-10-08T09:30:00Z", deliveredWetMassKg: 2400, moisturePercent: 31,
     }),
   };
   paths["/deliveries/{idOrCode}"].patch = {
     ...privateOperation("update_delivery", "deliveries:write",
-      "Update delivery metadata by UUID with a strong If-Match; codes are refused in the path. Only code, driverId, vehicleId, distanceKmOverride, distanceSource and distanceNote can change. Mass, moisture, sources, time, order and bin are unknown keys and answer 422. Omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km; the server counts the round trip. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning.",
+      "Update delivery metadata by UUID with a strong If-Match; codes are refused in the path. Only code, driverId, vehicleId, distanceKmOverride, distanceSource and distanceNote can change. Mass, moisture, sources, time, order and bin are unknown keys and answer 422. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Other omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km; the server counts the round trip. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning.",
       {
         ...problemResponses([...writeErrors, 412, 413, 415, 428]),
         "412": { $ref: "#/components/responses/DeliveryProblem412" },
         "200": jsonResponse("Updated delivery or dry-run representation. ETag is absent on dry runs.", publishOutput(deliveryUpdateEnvelopeSchema), { ...etagHeader, ...writeHeaders }),
       }, [targetParameter(true), ...queryParameters(mutationQuerySchema), ifMatchParameter, idempotencyParameter(false)]),
-    requestBody: requestBody(operationInput(updateDeliveryApiInput.omit({ expectedVersion: true })), { distanceKmOverride: 25, distanceSource: "manual", distanceNote: "Route confirmed by the driver." }),
+    requestBody: requestBody(operationInput(updateDeliveryApiInput.omit({ expectedVersion: true })), { vehicleId: "81502ede-2f1a-432a-acd5-88268f865266", distanceKmOverride: 25, distanceSource: "manual", distanceNote: "Route confirmed by the driver." }),
   };
 }

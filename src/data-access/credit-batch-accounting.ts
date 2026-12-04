@@ -69,6 +69,10 @@ import type {
   CreditBatchLineageFacts,
 } from "./credit-batch-lineage-types";
 import { loadRunForwardFactsWithExecutor } from "./credit-batch-run-forward-facts";
+import {
+  lineageBinKeysFromFacts,
+  loadLineageBinFactsWithExecutor,
+} from "./chain-of-custody-bins";
 import { productionRunDateExpr } from "./production-runs/date-expr";
 import { requireOrgScope } from "./utils";
 export type {
@@ -651,6 +655,7 @@ async function loadCreditBatchRollupsWithExecutor(
   removalId?: string,
   unassignedOnly = false,
   includeRunForwards = false,
+  includeStorageBins = false,
 ): Promise<CreditBatchRollupsByBatch> {
   requireOrgScope(ctx);
   const ids = uniqueSorted(batchIds);
@@ -708,16 +713,29 @@ async function loadCreditBatchRollupsWithExecutor(
         executor,
       )
     : null;
-  return Object.fromEntries(
-    rollupIdentities.map(({ batch, feedstockType }) => {
-      const lineageFacts = runForwards
+  const withForwards = Object.fromEntries(
+    rollupIdentities.map(({ batch }) => [
+      batch.id,
+      runForwards
         ? {
             ...factsByBatch[batch.id],
             runForwards: Object.fromEntries(
               factsByBatch[batch.id].productionRunIds.map((runId) => [runId, runForwards[runId] ?? []]),
             ),
           }
-        : factsByBatch[batch.id];
+        : factsByBatch[batch.id],
+    ]),
+  );
+  // One bin read for every batch: the facts are keyed by record id, so each
+  // batch's projection only looks up the records it holds.
+  const binFacts = includeStorageBins
+    ? await loadLineageBinFactsWithExecutor(ctx, lineageBinKeysFromFacts(Object.values(withForwards)), executor)
+    : null;
+  return Object.fromEntries(
+    rollupIdentities.map(({ batch, feedstockType }) => {
+      const lineageFacts = binFacts
+        ? { ...withForwards[batch.id], binFacts }
+        : withForwards[batch.id];
       return [
         batch.id,
         {
@@ -744,6 +762,8 @@ export async function loadCreditBatchRollups(
     unassignedOnly?: boolean;
     /** Also load each member run's product layers and shipments (roll-forwards). */
     includeRunForwards?: boolean;
+    /** Also load the storage bins the lineage passed through (traceability). */
+    includeStorageBins?: boolean;
   },
   executor: Executor = db,
 ): Promise<CreditBatchRollupsByBatch> {
@@ -753,6 +773,7 @@ export async function loadCreditBatchRollups(
   if (executor !== db) {
     return loadCreditBatchRollupsWithExecutor(
       ctx, ids, executor, options?.removalId, options?.unassignedOnly, options?.includeRunForwards,
+      options?.includeStorageBins,
     );
   }
   return db.transaction((tx) =>
@@ -763,6 +784,7 @@ export async function loadCreditBatchRollups(
       options?.removalId,
       options?.unassignedOnly,
       options?.includeRunForwards,
+      options?.includeStorageBins,
     ),
     {
       isolationLevel: "repeatable read",

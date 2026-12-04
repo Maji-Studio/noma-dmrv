@@ -45,7 +45,7 @@ export async function certifyOutputLineage(f: Parents, lineage: CertifiedOutputL
   const order = await db.transaction(tx => createOrderInTransaction(f.ctx, tx, { code: `E2E-OSL-O-${suffix}`, facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id,
     formulationId: f.pure.id, orderDate: new Date(LINEAGE_TIME), quantityKg: DELIVERED_KG, packaging: "loose" }));
   const [delivery] = await db.insert(deliveries).values({ organizationId, code: `E2E-OSL-D-${suffix}`, facilityId: f.facility.id, orderId: order.id,
-    storageLocationId: lineage.deliveryBinId ?? f.bin.id, deliveryDate: new Date(LINEAGE_TIME), status: "delivered", deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
+    vehicleId: f.vehicle.id, storageLocationId: lineage.deliveryBinId ?? f.bin.id, deliveryDate: new Date(LINEAGE_TIME), status: "delivered", deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
   const [application] = await db.insert(applications).values({ organizationId, code: `E2E-OSL-A-${suffix}`, deliveryId: delivery.id,
     applicationDate: new Date(LINEAGE_TIME), biocharAppliedTons: APPLIED_TONNES, biocharAppliedDryTons: APPLIED_TONNES,
     fieldSizeHa: FIELD_SIZE_HA, gpsLatitude: FIELD_LATITUDE, gpsLongitude: FIELD_LONGITUDE }).returning();

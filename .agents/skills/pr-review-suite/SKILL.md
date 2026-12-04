@@ -65,8 +65,8 @@ node .agents/skills/pr-review-suite/scripts/run-pr-review-suite.mjs \
 ```
 
 Repeat `--prior` in round order to include more earlier reports.
-Use `--profile light` for Codex gpt-6.1-sol (high) and Opus (medium); the default
-`full` profile keeps Codex gpt-6-astra (medium) and Opus (high).
+Use `--profile light` for Codex gpt-6.2-sol (high) and Opus (medium); the default
+`full` profile keeps Codex gpt-6.2-astra (medium) and Opus (high).
 
 Reports are archived under `~/.claude/projects/<slug>/reviews/<branch>/`.
 The slug is the absolute main checkout path with each non-alphanumeric character

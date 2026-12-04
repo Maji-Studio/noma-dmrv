@@ -30,7 +30,7 @@ const BOUNDARY = { type: "Polygon", coordinates: [[[35.3, -8.3], [35.301, -8.3],
 
 /** Independent supply leaves every pre-existing fuzz record and stock unchanged. */
 export async function seedApplications(ctx: OrgContext, input: {
-  now: number;
+  now: number; vehicleId: string;
   facilityId: string; supplierId: string; formulationId: string;
   customerId: string; customerLocationId: string; gpsLatitude: number; gpsLongitude: number; timeZone: string;
 }) {
@@ -77,7 +77,7 @@ export async function seedApplications(ctx: OrgContext, input: {
     formulationId: input.formulationId, orderDate, quantityKg: DELIVERY_WET_MASS_KG, packaging: "loose",
   }, SCRIPT_OPTIONS)).data;
   const delivery = (await runOperation(recordDelivery, ctx, {
-    orderId: order.id, storageLocationId: productBin.id, deliveredAt: instant(DELIVERED_HOURS_AGO),
+    vehicleId: input.vehicleId, orderId: order.id, storageLocationId: productBin.id, deliveredAt: instant(DELIVERED_HOURS_AGO),
     deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT,
   }, SCRIPT_OPTIONS)).data.delivery;
   const application = (await runOperation(recordApplicationApi, ctx, {

@@ -98,7 +98,7 @@ describe("delivery operation races", { timeout: SUITE_TIMEOUT_MS }, () => {
   it.each([true, false])("UI stock correction versus metadata PATCH refuses the stale writer, correction first: %s", async correctionFirst => {
     const f = await fixture();
     const created = (await runOperation(recordDelivery, f.ctx, input(f), { pool: writerPool })).data.delivery;
-    const target = { deliveryId: created.id, expectedVersion: created.version };
+    const target = { deliveryId: created.id, vehicleId: f.vehicle.id, expectedVersion: created.version };
     const correct = () => runOperationInProcess(updatePostedDelivery, f.ctx, { ...target, deliveredWetMassKg: CORRECTED_WET_KG }, { pool: writerPool });
     const patch = () => runOperation(updateDeliveryOperation, f.ctx, { ...target, distanceNote: "PATCH note" }, { pool: writerPool });
     const [first, second] = await queue(f, correctionFirst ? [correct, patch] : [patch, correct]);

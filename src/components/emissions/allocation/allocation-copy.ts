@@ -24,7 +24,7 @@ export const GROUP_COPY: Record<GroupKey, { title: string; rule: string }> = {
 const REMOVAL_RULES: Record<GroupKey, string> = {
   feedstockTransport: "A feedstock delivery's whole transport goes with the Removal that claims the production of the batch whose first completed run drew from it. Lost mass never counts.",
   production: "A production run goes with the Removal that claims the production of its credit batch.",
-  deliveryTransport: "A biochar delivery is split by the biochar each Removal's applications took from the load.",
+  deliveryTransport: "A biochar delivery's whole transport goes with the first Removal that sends its transport. Later Removals count none of it.",
   manual: "A manual entry goes with the Removal that sends it for its credit batch.",
 };
 

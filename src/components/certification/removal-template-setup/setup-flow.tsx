@@ -18,15 +18,14 @@ import { facilityCertificationSettingsHref } from "@/lib/certification/links";
 import { getStaleVersionConflict } from "@/lib/stale-version";
 import {
   type Answers,
-  decisionQuestion,
   notOfferedReason,
-  openDecisions,
   startState,
-  toDecideLabel,
   type SetupStepKey,
 } from "@/lib/certification/removal-template-setup-copy";
+import { answersForServer, outstandingDecisions, unansweredNotice } from "@/lib/certification/removal-template-setup-check-groups";
 import { SETUP_GUTTER_CLASS } from "./layout";
-import { CheckStep, TemplateStep, type SetupData } from "./setup-steps";
+import { CheckStep } from "./check-step";
+import { TemplateStep, type SetupData } from "./setup-steps";
 import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
 
 const SET_LABEL = "Set template";
@@ -65,7 +64,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
   const [error, setError] = useState<ApplyError | null>(null);
 
   const template = data.fitting.find((candidate) => candidate.id === templateId) ?? null;
-  const open = template ? openDecisions(template.plan, answers) : [];
+  const open = template ? outstandingDecisions(template.plan, answers) : [];
   const allBlocked = data.fitting.every((candidate) => candidate.blockedReason);
 
   const go = (next: number) => {
@@ -94,7 +93,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
         removalTemplateId: template.id,
         fingerprints: { semanticFingerprint: template.semanticFingerprint, fullFingerprint: template.fullFingerprint },
         planFingerprint: template.planFingerprint,
-        answers,
+        answers: answersForServer(answers),
         overrides: {},
         // The read the flow started from; the server checks each version, it is not a selector.
         batchVersions: data.batchVersions,
@@ -131,7 +130,14 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
                 template={template}
                 answers={answers}
                 showMissing={showMissing}
-                onAnswer={(id, value) => setAnswers({ ...answers, [id]: value })}
+                onAnswers={(next) => setAnswers((current) => {
+                  const merged: Answers = { ...current };
+                  for (const [id, value] of Object.entries(next)) {
+                    if (value === undefined) delete merged[id];
+                    else merged[id] = value;
+                  }
+                  return merged;
+                })}
                 facilityId={facilityId}
               />
             )}
@@ -148,7 +154,7 @@ export function RemovalTemplateSetupFlow({ data: loadedData, facilityId, templat
         )}
         {showMissing && step === 0 && !allBlocked && <Notice tone="error">Pick a template to continue.</Notice>}
         {showMissing && step === 1 && open.length > 0 && (
-          <Notice tone="error">{`${toDecideLabel(open.length)}: ${open.map((decision) => decisionQuestion(decision)).join(" ")}`}</Notice>
+          <Notice tone="error">{template && unansweredNotice(template.plan, answers)}</Notice>
         )}
         <ServerError
           message={error?.message}

@@ -1,3 +1,4 @@
+import { getLatestObservedComponentNames } from "@/data-access/removal-template-observations";
 import { loadProductionClaimFeedstockScope } from "@/data-access/production-source-manifest";
 import type { CoveredContenders } from "@/lib/certification/covered-contenders";
 import { env } from "@/config/env";
@@ -31,7 +32,7 @@ import {
 } from "@/lib/isometric/utils/durability-aggregation";
 import { loadBatchEmissionContext, type BatchEmissionContextOptions } from "./batch-emission-context";
 import { buildCertifyEntityReadiness } from "./certify-entity-readiness";
-import { buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
 import {
   buildTransportCoverage,
   EMPTY_TRANSPORT_COVERAGE,
@@ -291,8 +292,9 @@ export async function buildRemovalContext(
     };
   }
 
-  // Stored and delivery quantities remain application-scoped, but the first
-  // Removal to claim a credit batch must carry every member run's production
+  // Stored quantities and mass-based biochar transport follow the application slices.
+  // Mass-distance transport counts the whole delivery on the first Removal to send it.
+  // The first Removal to claim a credit batch must carry every member run's production
   // inputs, including runs whose biochar has not yet been applied. Load that
   // whole production union; buildMassAccounting assigns unapplied runs a zero
   // stored-mass factor.
@@ -334,17 +336,26 @@ export async function buildRemovalContext(
   // Recorded facts must survive template drift for the dropped-source advisory.
   // Compilation still receives only required delivery transport, so an omitted
   // line cannot introduce unrelated route-completeness blockers.
-  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES);
+  const recordedTransportLegs = await loadTransportLegsByCategory(orgCtx, entityIds, lineages, TRANSPORT_CATEGORIES, scope.removalId);
   const transportLegs = {
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
   const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
+  const currentIds = new Set(components.map(component => component.id));
+  const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
+    leg.countedComponentId && !currentIds.has(leg.countedComponentId) ? [leg.countedComponentId] : []);
+  const previousNames = absentIds.length && templateFacts.removalTemplate
+    ? await getLatestObservedComponentNames(orgCtx, ISOMETRIC_PROVIDER, templateFacts.removalTemplate.id, absentIds)
+    : undefined;
   const submissionLineageBlockers = buildSubmissionLineageBlockers(
     lineages,
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
+    new Set(transportLegs.biochar.map(leg => leg.id)),
+    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),

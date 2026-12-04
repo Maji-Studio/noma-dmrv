@@ -480,6 +480,7 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue(case.headers["Idempotency-Key"])
         self.assertEqual(case.body["orderId"], FIXTURE_ID)
         self.assertEqual(case.body["storageLocationId"], PRODUCT_BIN_ID)
+        self.assertEqual(case.body["vehicleId"], FIXTURE_ID)
         self.assertEqual(case.body["deliveredWetMassKg"], 0.1)
         self.assertEqual(case.body["moisturePercent"], 10)
         delivered = datetime.fromisoformat(case.body["deliveredAt"])
@@ -492,7 +493,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(patch_case.path_parameters, {"idOrCode": FIXTURE_ID})
         self.assertEqual(patch_case.headers["If-Match"], DELIVERY_ETAG)
         self.assertEqual(patch_case.query, {"dryRun": "true"})
-        self.assertEqual(patch_case.body, {"distanceNote": "API fuzz delivery note"})
+        self.assertEqual(patch_case.body, {"distanceNote": "API fuzz delivery note", "vehicleId": FIXTURE_ID})
 
     def test_seeded_movement_create_pins_the_bin_and_posts_a_recent_loss(self):
         operation = schema["/storage-locations/{idOrCode}/stock-movements"]["POST"]

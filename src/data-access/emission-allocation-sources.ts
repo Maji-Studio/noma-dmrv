@@ -1,6 +1,7 @@
+import { canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
 import type { db, DbTransaction } from "@/db";
 import { and, eq, inArray } from "drizzle-orm";
-import { deliveries } from "@/db/schema";
+import { certificationSubmissions, deliveries } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
 import type { AllocationDeliveryFact, AllocationManualFact } from "@/lib/certification/emission-allocation-facts";
@@ -19,7 +20,7 @@ import { requireOrgScope, type Executor } from "./utils";
 export async function loadAllocationDeliveries(ctx: OrgContext,
   batches: { id: string; code: string; lineageFacts: CreditBatchLineageFacts }[], reader: Executor,
   timezone: string, sliceDeliveryIds: readonly string[] = [],
-): Promise<AllocationDeliveryFact[]> {
+) {
   requireOrgScope(ctx);
   const loads = new Map<string, AllocationDeliveryFact["loads"]>();
   for (const batch of batches) {
@@ -31,11 +32,26 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   }
   const ids = [...new Set([...loads.keys(), ...sliceDeliveryIds])];
   if (!ids.length) return [];
-  const rows = await reader.select().from(deliveries)
+  const rows = await reader.select({ delivery: deliveries, reservation: {
+    provider: certificationSubmissions.provider,
+    submissionType: certificationSubmissions.submissionType,
+    localEntityType: certificationSubmissions.localEntityType,
+    localEntityId: certificationSubmissions.localEntityId,
+    status: certificationSubmissions.status,
+    lockedAt: certificationSubmissions.lockedAt,
+    metadata: certificationSubmissions.metadata,
+  } }).from(deliveries)
+    .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
+      eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
     .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids)));
-  const legs = await loadBiocharDeliveryTransportLegs(ctx, rows.map(row => ({ deliveryId: row.id, loadMassKg: Number(row.deliveredWetMassKg ?? 0) })), reader);
+  const legs = await loadBiocharDeliveryTransportLegs(ctx, rows.map(({ delivery }) => ({ deliveryId: delivery.id, loadMassKg: delivery.deliveredWetMassKg })), reader);
   const byId = new Map(legs.map(leg => [leg.id, leg]));
-  return rows.map(row => ({ id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
+  const now = Date.now();
+  return rows.map(({ delivery: row, reservation }) => ({ claimedBy: row.transportClaimedByRemovalId,
+    hasReservation: !!row.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
+    reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
+    id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
+    vehicleType: byId.get(row.id)?.vehicleType ?? null,
     wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
     loads: loads.get(row.id) ?? [] }));
 }

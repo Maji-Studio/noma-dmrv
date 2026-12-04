@@ -164,6 +164,44 @@ describe("EmissionLineList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show all components" }));
     expect(onClear).toHaveBeenCalled();
   });
+  it("says which dry biochar mass the safety margin row counts, with the reason behind the (i)", () => {
+    renderList([
+      makeLine({
+        state: "filled",
+        contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+        records: { source: "applications", count: 1, figure: { magnitude: "3000", unit: "kg" }, producedDryMass: { magnitude: "5000", unit: "kg" } },
+        automaticFigure: { magnitude: "3000", unit: "kg" },
+        total: { magnitude: "3000", unit: "kg" },
+      } as never),
+    ], ["line-1"]);
+    const caption = screen.getByText("of 5,000 kg produced");
+    // Under the figure in the Amount cell, not under the records link.
+    expect(caption.closest('[role="cell"]')?.textContent).toContain("3,000 kg");
+    expect(caption.closest('[role="cell"]')?.querySelector("a")).toBeNull();
+  });
+
+  it("puts the safety margin caption between the figure and the CO₂e so it never reads as qualifying the CO₂e", () => {
+    renderList([
+      makeLine({
+        state: "filled",
+        contract: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+        co2eFactor: { magnitude: "0.01", unit: "kgCO2e / kilogram", kgPerInputUnit: 0.01, inputUnit: "kg", inputKind: "mass" },
+        records: { source: "applications", count: 1, figure: { magnitude: "3000", unit: "kg" }, producedDryMass: { magnitude: "5000", unit: "kg" } },
+        automaticFigure: { magnitude: "3000", unit: "kg" },
+        total: { magnitude: "3000", unit: "kg" },
+      } as never),
+    ], ["line-1"]);
+    const cell = screen.getByText("of 5,000 kg produced").closest('[role="cell"]') as HTMLElement;
+    const text = cell.textContent ?? "";
+    expect(text).toContain("30 kg CO₂e");
+    const figure = text.indexOf("3,000 kg");
+    const caption = text.indexOf("of 5,000 kg produced");
+    const co2e = text.indexOf("30 kg CO₂e");
+    expect(figure).toBeGreaterThan(-1);
+    expect(figure).toBeLessThan(caption);
+    expect(caption).toBeLessThan(co2e);
+  });
+
   it("expands as an accordion from the name button and the row header", () => {
     const line = makeLine();
     const actions = renderList([line]);
@@ -188,6 +226,19 @@ describe("EmissionLineList", () => {
     expect(within(table).getAllByText("Manual entries")).toHaveLength(1);
     expect(within(table).getByRole("rowheader", { name: "Total" })).toBeTruthy();
     expect(within(table).getByText("152.5 kWh")).toBeTruthy();
+  });
+  it("stacks the CO₂e preview of the Total under its figure on phones, as records and entry rows do", () => {
+    renderList([makeLine({
+      state: "filled",
+      co2eFactor: { magnitude: "0.5", unit: "kgCO2e / kilowatt_hour", kgPerInputUnit: 0.5, inputUnit: "kWh", inputKind: "energy" },
+      records: { source: "productionRuns", count: 3, figure: { magnitude: "72", unit: "kWh" } },
+      entries: [makeEntry(), SECOND_ENTRY],
+      total: { magnitude: "100", unit: "kWh" },
+    } as never)], ["line-1"]);
+    const table = within(screen.getByRole("region", { name: /details/ })).getByRole("table", { name: "Sources of Metered electricity use emissions" });
+    const total = within(table).getByRole("rowheader", { name: "Total" }).parentElement!;
+    const co2e = within(total).getByText("50 kg CO₂e");
+    expect(co2e.className).toContain("block");
   });
   it("marks an entry re-entered for a returned Removal as waiting for it to be resubmitted, and no other", () => {
     renderList([makeLine({

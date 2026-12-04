@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Maji dMRV - Biochar carbon credit MRV system",
   "private": true,
-  "packageManager": "pnpm@11.28.2",
+  "packageManager": "pnpm@11.28.13",
   "scripts": {
     "dev": "pnpm dev:docker",
     "dev:docker": "pnpm docker:up && pnpm db:wait && pnpm db:assert-local && pnpm db:migrate && pnpm db:verify-schema && next dev -p 3100",
@@ -92,7 +92,7 @@
     "drizzle-orm": "^0.45.3",
     "drizzle-zod": "^0.8.3",
     "exifr": "^7.1.3",
-    "maplibre-gl": "^5.24.0",
+    "maplibre-gl": "^5.24.1",
     "mcp-handler": "2.2.0",
     "next": "16.4.5",
     "nuqs": "^2.10.2",

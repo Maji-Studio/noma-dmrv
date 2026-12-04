@@ -228,6 +228,7 @@ export const activityFieldPolicies: Record<string, ActivityEntityPolicy> = {
     updatedAt: "ignore",
   } },
   delivery: { table: deliveries, fields: {
+    transportClaimedByRemovalId: { link: "removal" }, transportReservedBySubmissionId: { link: "submission" },
     recordedDistanceKm: "value", recordedDistanceSource: "value",
     allocations: "name", sources: "name",
     version: "ignore",

@@ -13,6 +13,8 @@ export const OPERATION_RETRY_MAX_DELAY_MS = 50;
 
 /** Whole-operation budget: pool acquisition, every statement and the commit. */
 export const OPERATION_DEADLINE_MS = 10_000;
+/** Allows for distant CI runners running CLI operations while requests keep `OPERATION_DEADLINE_MS`. */
+export const CLI_OPERATION_DEADLINE_MS = 120_000;
 
 /**
  * How long an idempotency claim waits on another transaction holding the same

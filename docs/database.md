@@ -380,6 +380,60 @@ These scripts share the rule, with explicit overrides for remote targets:
 - `pnpm feedstock:recalculate --include-sent`: `--allow-remote-include-sent`.
 - `pnpm db:ensure-admin` development bootstrap: `ALLOW_DEV_BOOTSTRAP=1`.
 
+## Backups and restore
+
+`backups.yml` runs at 01:17 UTC for production and staging. It uploads a
+verified `pg_dump` (PostgreSQL 18 client) to `noma-dmrv/postgres/<env>/` in
+the backup Space, then prunes. A dump stays while any rule claims it: every
+dump of the last 7 days, the first dump of each ISO week for 35 days, the first
+dump of each calendar month for 365 days, and always the newest. Dispatching
+with `apply_retention` unchecked still dumps and copies files but only prints
+the pruning plan. Every reset job in
+`migrate.yml` uploads a verified dump to `pre-reset/` first and stops before
+the wipe if that fails; pre-reset dumps are never pruned. DigitalOcean's own
+7-day cluster restore is the second line.
+
+The same run copies new uploaded files from each environment's storage prefix
+to `noma-dmrv/uploads/<env>/<logical key>`, with their content type and
+metadata. It never deletes. Uploaded files are not rewritten in place (keys
+carry a ULID or content hash, see [storage.md](./storage.md)), so a dump from
+any date plus this copy restores that date's state. Limits: a file uploaded
+after the night's copy reaches it the next night; a file uploaded and deleted
+within one day is never copied; a re-rendered evidence ledger PDF reuses its
+model-hash key, so the copy keeps only one rendering. To bring files back, copy the needed
+keys under the environment's storage prefix.
+
+Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
+(`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
+`DO_BACKUP_SPACE_REGION`). For now it holds a copy of the staging storage
+key and points at the app's `maji` Space, so one leaked key or one bad bulk
+delete can reach both the files and their backups. Moving to a Space of its own
+is an edit of this item after copying `noma-dmrv/` across, since `latest:` and
+retention only see the current Space. The file copy refuses to run when a storage prefix
+overlaps `noma-dmrv/postgres/` or `noma-dmrv/uploads/` in the same Space.
+Rotating the staging storage key means updating this item too, or the
+nightly run fails and resets stay blocked. `pnpm env:check` does not cover
+this item; a missing field fails the nightly run and blocks every reset job. Dumps only run against
+`noma_prod` and `noma_staging` (`scripts/backup/connection.mjs`).
+
+Restore into a fresh local database and compare table counts (PostgreSQL 18
+clients, or Docker as a fallback; export the four fields above for Spaces
+downloads):
+
+```sh
+scripts/restore-db.sh --from latest:staging --db noma_restore
+scripts/restore-db.sh --counts-only --db noma_restore
+pnpm env:run --1p-env=staging -- scripts/restore-db.sh --counts-only --target staging
+```
+
+`--from path/to/file.dump` restores a local archive. `--target staging` (or
+`--target production --allow-production`) replaces a remote database: it
+always saves a verified safety dump to `.backups/` and needs the database name
+typed in a terminal, and it refuses an archive named for the other
+environment. Local restores accept any readable archive, so pre-reset and
+safety dumps can be inspected there. Compare counts in a quiet period, since
+writes after the dump change them.
+
 ## Local Setup & Commands
 
 | Command | Use | Safety |
@@ -421,19 +475,21 @@ The manually confirmed empty-staging and production resets use `db:reset:plain`.
 `pnpm db:seed` creates the September 2026 Mafinga demo through the same server
 actions and Zod schemas as the forms, so every seeded row is one the UI would
 have accepted. Run `pnpm db:ensure-admin` first if the bootstrap admin or
-organization is missing. The entry is `src/db/seed-data.ts`; the steps live in
+organization is missing. The entry is `src/db/seed-data.ts` and the steps live in
 `src/lib/cli/seed/`, because they call server actions and `src/db/` must not
-import `src/fn/`. A repeat run matches the Mafinga facility by its code or its
-seeded name, then checks the completion marker (the delivery the seed creates
-last). A complete dataset exits without adding rows. A failed step aborts with
-its action error and leaves earlier steps in place, and a rerun refuses that
-partial dataset instead of duplicating it: run `pnpm db:reset` before
-reseeding.
+import `src/fn/`. The seed sets the facility code `FAC-MAFINGA` after all steps
+succeed. A rerun skips a facility with that code and any Application linked to
+its deliveries. A match by name without the code, or the legacy code without
+an Application, requires `pnpm db:reset` before reseeding.
 
 The demo covers infrastructure, suppliers, a customer, feedstock deliveries,
-completed production runs with imported CSV readings, a sampled credit batch
-with lab samples, BCF products, an order, and a delivery. It creates no
-application and no registry submission.
+completed production runs with imported CSV readings and in-process
+measurements, a sampled credit batch with lab samples, BCF products, an order,
+a delivery, an Application, and evidence files. When the facility is mapped,
+the seed also sets up the Removal template, records emission entries, and
+creates a draft Removal. It records zeros for the explicit demo list in
+`constants.ts` and for direct gases already accounted for by time-based
+components.
 
 Registry setup is driven by environment variables:
 

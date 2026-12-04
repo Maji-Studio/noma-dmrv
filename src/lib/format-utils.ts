@@ -15,6 +15,7 @@ import { format } from "date-fns/format";
 import { isValid } from "date-fns/isValid";
 import { parseISO } from "date-fns/parseISO";
 import { countedRoundTripKm } from "@/lib/calculations/round-trip";
+import { MASS_KG_STORAGE_DECIMALS } from "@/config/numeric-storage";
 import { MASS_KG_FORMAT_OPTIONS } from "@/lib/mass-precision";
 import { MISSING_VALUE, UNREADABLE_DATE, UNREADABLE_TIME } from "@/lib/copy-utils";
 import { formatFacilityTime, formatUtcDate, parseLocalDateString, SHORT_MONTH_NAMES } from "@/lib/date-utils";
@@ -29,9 +30,9 @@ const SHORT_DAY_FORMAT = "MMM d";
 const YEAR_FORMAT = "yyyy";
 const UTC_ZONE = "UTC";
 const KG_PER_TONNE = 1000;
-const CO2E_TONNES_MAX_FRACTION_DIGITS = 3;
+export const CO2E_TONNES_MAX_FRACTION_DIGITS = 3;
 /** A CO₂e preview shows kg to one decimal, so a short run does not read as zero. */
-const CO2E_PREVIEW_KG_FRACTION_DIGITS = 1;
+export const CO2E_PREVIEW_KG_FRACTION_DIGITS = 1;
 const CO2E_PREVIEW_MIN_KG = 0.1;
 const PERCENT_DEFAULT_FRACTION_DIGITS = 1;
 
@@ -245,6 +246,17 @@ export function formatMassKg(kg: number | null | undefined, opts?: { digits?: nu
     ...MASS_KG_FORMAT_OPTIONS,
     maximumFractionDigits: opts?.digits ?? MASS_KG_FORMAT_OPTIONS.maximumFractionDigits,
   })} kg`;
+}
+
+/**
+ * A moved mass at the first precision that keeps it visible: `formatMassKg`'s
+ * default, then the decimals a mass is stored at (`MASS_KG_STORAGE_DECIMALS`),
+ * so a positive movement never reads "0 kg" (the bin stock history's rule).
+ */
+export function formatVisibleMassKg(kg: number | null | undefined): string {
+  if (kg == null || Number.isNaN(kg) || kg === 0) return formatMassKg(kg);
+  const shown = formatMassKg(kg);
+  return shown === formatMassKg(0) || shown === formatMassKg(-0) ? formatMassKg(kg, { digits: MASS_KG_STORAGE_DECIMALS }) : shown;
 }
 
 /** Whether a mass displays as zero at formatMassKg's default precision. */

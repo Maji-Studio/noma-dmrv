@@ -36,7 +36,7 @@ describe("delivery version cascades", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () 
   ])("UI stock correction invalidates the ETag: %j", async changes => {
     const { f, before } = await fixture();
     await runOperationInProcess(updatePostedDelivery, f.ctx, {
-      deliveryId: before.data.id, expectedVersion: before.data.version, ...changes,
+      vehicleId: f.vehicle.id, deliveryId: before.data.id, expectedVersion: before.data.version, ...changes,
     });
     const after = await readDelivery(f, before.data.id);
     expectNewVersion(before, after);

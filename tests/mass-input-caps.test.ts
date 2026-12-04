@@ -19,6 +19,7 @@ const UUID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 describe("mass input caps", () => {
   it("rejects a delivery mass above the shared kg cap", () => {
     const result = deliveryFormSchema.safeParse({
+      vehicleId: UUID,
       orderId: UUID,
       storageLocationId: UUID,
       idempotencyKey: "delivery-request",
@@ -43,6 +44,7 @@ describe("mass input caps", () => {
 
   it("accepts a delivery mass exactly at the cap", () => {
     const result = deliveryFormSchema.safeParse({
+      vehicleId: UUID,
       orderId: UUID,
       storageLocationId: UUID,
       idempotencyKey: "delivery-request",
@@ -57,6 +59,7 @@ describe("mass input caps", () => {
 
   it("rejects negative delivery wet mass before the DB check", () => {
     const result = deliveryFormSchema.safeParse({
+      vehicleId: UUID,
       orderId: UUID,
       storageLocationId: UUID,
       idempotencyKey: "delivery-request",

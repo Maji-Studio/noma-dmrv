@@ -14,7 +14,7 @@ const ID = "00000000-0000-4000-8000-000000000001";
 const VERSION = 2;
 const ctx = { organizationId: "org", userId: "operator", orgRole: "admin" as const, isPlatformAdmin: false };
 const scope = { ctx, source: "form" as const, tx: {} as DbTransaction, activity: createOperationActivity(), afterCommit: vi.fn() };
-const input = { deliveryId: ID, expectedVersion: VERSION };
+const input = { vehicleId: ID, deliveryId: ID, expectedVersion: VERSION };
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -22,7 +22,7 @@ it("returns only delivery facts from registered PATCH, leaving native UI rows av
   const delivery = { id: ID, code: "DL-001", version: VERSION + 1 } as Delivery;
   mocks.update.mockResolvedValue({ ...delivery, savedProducts: [] });
   expect(await updateDeliveryOperation.execute(scope, input)).toEqual(delivery);
-  expect(mocks.update).toHaveBeenCalledWith(ctx, scope.tx, ID, { expectedVersion: VERSION }, scope.activity.capture);
+  expect(mocks.update).toHaveBeenCalledWith(ctx, scope.tx, ID, { vehicleId: ID, expectedVersion: VERSION }, scope.activity.capture);
   expect(await updatePostedDelivery.execute(scope, updatePostedDelivery.input.parse(input))).toEqual({ ...delivery, savedProducts: [] });
   expect(updatePostedDelivery.describe!(input, { ...delivery, savedProducts: [] })).toEqual({
     outcome: "updated", entityType: "delivery", entityIds: [ID], versionBefore: VERSION,
@@ -34,7 +34,7 @@ it("does not describe an already-posted UI delivery as a new write", async () =>
   const output = { delivery: { id: ID, version: VERSION }, basisFingerprint: "basis", allocations: [] };
   mocks.create.mockImplementationOnce(async (_ctx, _tx, _input, options) => { options.onReplay(); return output; });
   const input = recordDeliveryForUi.input.parse({
-    orderId: ID, storageLocationId: ID, deliveredAt: "2026-09-14T12:00:00Z",
+    vehicleId: ID, orderId: ID, storageLocationId: ID, deliveredAt: "2026-09-14T12:00:00Z",
     deliveredWetMassKg: 10, moisturePercent: 20, idempotencyKey: "form-key",
   });
   const saved = await recordDeliveryForUi.execute(scope, input);

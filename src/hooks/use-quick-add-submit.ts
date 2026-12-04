@@ -10,6 +10,7 @@
  * fields. A form that passes no handler keeps the message line.
  */
 
+import { fleetKeys } from "./fleet-query-keys";
 import { useCreateIntentKey } from "./use-create-intent-key";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -49,6 +50,7 @@ export function useQuickAddSubmit<TFormData>({
 
       intent.rotate();
       seedEntityCache(queryClient, entityType, result.data);
+      if (entityType === "vehicle") void queryClient.invalidateQueries({ queryKey: fleetKeys.list("vehicle") });
       onSuccess(result.data);
       onClose();
     } catch (err) {

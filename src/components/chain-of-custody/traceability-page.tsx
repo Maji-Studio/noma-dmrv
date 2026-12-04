@@ -31,11 +31,14 @@ import type { Node } from "@xyflow/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChainFlowGraph } from "./chain-flow-graph";
-import type { ChainNodeData } from "./chain-node";
-import { ChainNodeSheet, type ChainNodeSheetNode } from "./chain-node-sheet";
+import { mapGraphOf } from "./chain-graph-bins";
+import { ChainRecordSheet } from "./chain-record-sheet";
 import { ApplicationTraceMap, TraceMap } from "./map";
 import { type RunPickerOption } from "./run-picker";
 import { BatchSankey, SankeyEmpty } from "./sankey";
+import { Co2eSankey } from "./sankey/co2e-sankey";
+import { productBinNames } from "./sankey/product-bins";
+import { buildWaterfall } from "./sankey/waterfall-model";
 import { TraceabilityHeader } from "./traceability-header";
 import { ApplicationTrail } from "./trail";
 import {
@@ -156,7 +159,6 @@ export function TraceabilityPage() {
   const { facilityId, selectedFacility } = useFacilityContext();
   const { timeZone } = useFacilityClock(facilityId);
   const selectedApplicationId = searchParams.get("application");
-  const selectedRunId = searchParams.get("run");
   const batchSelection = useCreditBatchCardSelection(facilityId);
   // Only a batch returned by the current facility's layered list query may
   // anchor or appear selected. This prevents a prior facility's URL value
@@ -171,6 +173,10 @@ export function TraceabilityPage() {
       : "none";
   const applicationView = parseApplicationView(searchParams.get("view"));
   const batchView = parseBatchView(searchParams.get("view"));
+  // The stepped view in kg or in CO₂e (#1723). CO₂e always reads the whole credit batch.
+  const measure = searchParams.get("measure") === "co2e" ? "co2e" : "mass";
+  const co2eView = anchor === "batch" && batchView === "sankey" && measure === "co2e";
+  const selectedRunId = co2eView ? null : searchParams.get("run");
 
   // The Flow selection: the clicked record, whose lineage stays lit.
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -178,26 +184,9 @@ export function TraceabilityPage() {
 
   // Edge-label unit toggle (kg ⇄ branch-share %) for the graph views.
   const [massUnit, setMassUnit] = useState<"kg" | "pct">("kg");
-  // Node detail side-sheet: opened by a record click instead of navigating.
-  const [sheetNode, setSheetNode] = useState<ChainNodeSheetNode | null>(null);
-  const toSheetNode = (node: Node): ChainNodeSheetNode => {
-    const data = node.data as unknown as ChainNodeData;
-    return {
-      id: node.id,
-      label: data.label,
-      code: data.code,
-      icon: data.icon,
-      accentInk: data.accentInk,
-      status: data.status,
-      date: data.date,
-      details: data.details,
-      href: data.href,
-      drillable: data.drillable,
-    };
-  };
-  const openNodeSheet = (node: Node) => {
-    setSheetNode(toSheetNode(node));
-  };
+  // The record sheet: opened by a record click instead of navigating.
+  const [sheetNodeId, setSheetNodeId] = useState<string | null>(null);
+  const openNodeSheet = (node: Node) => setSheetNodeId(node.id);
 
   // The selection is keyed to the plotted source, so any change of source
   // drops it, not just the command bar's own handlers. A facility switch, the
@@ -210,6 +199,7 @@ export function TraceabilityPage() {
   if (detailSource !== detailSourceKey) {
     setDetailSource(detailSourceKey);
     setSelectedNodeId(null);
+    setSheetNodeId(null);
   }
 
   const {
@@ -228,9 +218,6 @@ export function TraceabilityPage() {
   const { nodes, edges } = useChainGraph(
     anchor === "application" ? chainData : undefined,
     {
-      // In split view, record clicks move the map's walk instead of
-      // navigating; links stay live in Flow view.
-      disableLinks: applicationView === "split",
       // Split lights the walk's step instead; a Flow-view ring would linger.
       highlightedNodeId: applicationView === "split" ? null : selectedNodeId,
       timeZone,
@@ -316,12 +303,15 @@ export function TraceabilityPage() {
     batchLineages,
     batchRollForwards,
     {
-      // Application records drill down instead of navigating, so links drop.
-      disableLinks: true,
       highlightedNodeId: selectedNodeId,
       timeZone,
     }
   );
+
+  // The maps keep their record-to-record chains: each record next to a bin
+  // names it in its values instead of a bin stage or step.
+  const mapGraph = mapGraphOf(nodes, edges);
+  const batchMapGraph = mapGraphOf(batchNodes, batchEdges);
 
   // The Flow focus: the selected record's reachable sub-chain, computed from
   // the active graph's edges. (Split lights the map walk's step instead.)
@@ -410,12 +400,36 @@ export function TraceabilityPage() {
     });
   };
 
-  /** Flow click: light the record's lineage and open its detail sheet. */
+  /** Flow click: light the record's lineage and open its record sheet. */
   const focusAndOpenNode = (node: Node) => {
     setSelectedNodeId(node.id);
     openNodeSheet(node);
   };
+  const activeNodes = anchor === "batch" ? batchNodes : nodes;
+  /** A sheet's "Came from" / "Went to" row: the focus and the sheet move there. */
+  const focusAndOpenById = (nodeId: string) => {
+    setSelectedNodeId(nodeId);
+    setSheetNodeId(nodeId);
+  };
 
+  /** The record sheet, with what its neighbour rows do. */
+  const recordSheet = (onOpenNode: (nodeId: string) => void) => (
+    <ChainRecordSheet
+      nodeId={sheetNodeId}
+      nodes={activeNodes}
+      edges={activeEdges}
+      onClose={() => setSheetNodeId(null)}
+      facilityId={facility?.id ?? null}
+      onOpenNode={onOpenNode}
+      onViewRecord={(href) => router.push(href)}
+      // Only the batch roll-up drills an application into its rollback.
+      onTrace={anchor === "batch" ? traceFromSheet : undefined}
+    />
+  );
+  // Split renders the sheet beside its Flow, so a row resolves against the
+  // walk as it is now: the same guards that reach Split's branch below.
+  const sheetInSplit = anchor === "application" && !!selectedApplicationId && !chainIsError && !chainLoading
+    && applicationView === "split";
 
   /** Sheet "Trace rollback" — drill the batch into the application's lineage. */
   const traceFromSheet = (nodeId: string) => {
@@ -473,8 +487,8 @@ export function TraceabilityPage() {
           key={detailSourceKey}
           applicationId={selectedApplicationId}
           chainData={chainData}
-          nodes={nodes}
-          edges={edges}
+          nodes={mapGraph.nodes}
+          edges={mapGraph.edges}
         />
       );
     }
@@ -487,26 +501,40 @@ export function TraceabilityPage() {
       );
     }
     // Split: the Flow lights the walk's current step, and a Flow pick moves
-    // the walk to that record.
+    // the walk to that record. The sheet sits here too: a neighbour row on a
+    // walk step moves the walk, as a Flow click there does, and the sheet
+    // closes; a bin or the reactor (no step) moves only the sheet. `pick` is
+    // the walk's own, read on every render, so a sheet opened before the map
+    // loaded still moves the walk once it has.
     return (
       <ApplicationTraceMap
         key={detailSourceKey}
         applicationId={selectedApplicationId}
         chainData={chainData}
-        nodes={nodes}
-        edges={edges}
+        nodes={mapGraph.nodes}
+        edges={mapGraph.edges}
         renderFlow={(stepNodeIds, pick) => (
-          <ChainFlowGraph
-            nodes={nodes}
-            edges={edges}
-            warnings={chainData?.warnings ?? []}
-            labelMode={massUnit}
-            focusNodeIds={stepNodeIds}
-            // A record on no step (the reactor) opens its sheet, as in Flow.
-            onNodeClick={(node) => {
-              if (!pick(node.id)) openNodeSheet(node);
-            }}
-          />
+          <>
+            <ChainFlowGraph
+              nodes={nodes}
+              edges={edges}
+              warnings={chainData?.warnings ?? []}
+              labelMode={massUnit}
+              // A sheet open on a record the walk could not take (a bin, the
+              // reactor, or any record while the map is loading or failed)
+              // lights that record's lineage; otherwise the walk's step.
+              focusNodeIds={sheetNodeId ? reachableNodeIds(sheetNodeId, edges) : stepNodeIds}
+              // A record on no step (the reactor, a bin) opens its sheet, as in Flow.
+              onNodeClick={(node) => {
+                if (pick(node.id)) return;
+                openNodeSheet(node);
+              }}
+            />
+            {recordSheet((nodeId) => {
+              if (pick(nodeId)) setSheetNodeId(null);
+              else focusAndOpenById(nodeId);
+            })}
+          </>
         )}
       />
     );
@@ -537,6 +565,14 @@ export function TraceabilityPage() {
       return <LoadingState label="Loading batch roll-up..." />;
     }
     if (!batchData) return null;
+    // Before the no-runs guard: manual entries and the template's blockers exist without member runs.
+    if (co2eView && selectedBatchId && facilityId) {
+      // The applications behind CO₂e stored are the mass view's applied column; without runs there is none.
+      const applied = batchData.rollForwards.length === 0 || batchData.lineages.length === 0
+        ? null
+        : buildWaterfall(batchData.sankey).items.find((item) => item.key === "applied") ?? null;
+      return <Co2eSankey batchId={selectedBatchId} facilityId={facilityId} applied={applied} />;
+    }
     if (batchData.rollForwards.length === 0) {
       return (
         <CenteredMessage>
@@ -574,8 +610,8 @@ export function TraceabilityPage() {
           key={detailSourceKey}
           batchId={selectedBatchId}
           runId={selectedRunId}
-          nodes={batchNodes}
-          edges={batchEdges}
+          nodes={batchMapGraph.nodes}
+          edges={batchMapGraph.edges}
           lineages={batchLineages ?? []}
           onTrace={drillDownToApplication}
         />
@@ -596,6 +632,7 @@ export function TraceabilityPage() {
       <BatchSankey
         sankey={sankeyData}
         batchCode={batchData.batch.code}
+        productBins={productBinNames(batchLineages ?? [], batchRollForwards ?? [])}
       />
     );
   })();
@@ -629,7 +666,7 @@ export function TraceabilityPage() {
             onSelectBatch={handleBatchChange}
             anchor={anchor}
             runOptions={runOptions}
-            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW}
+            showRunFilter={batchView !== TRACEABILITY_ACTIVITY_VIEW && !co2eView}
             selectedRunId={selectedRunId}
             onRunChange={handleRunChange}
             runFilterDisabled={batchLoading || runOptions.length === 0}
@@ -638,6 +675,12 @@ export function TraceabilityPage() {
             showMassToggle={showMassToggle}
             massUnit={massUnit}
             onMassUnitChange={setMassUnit}
+            showMeasureToggle={anchor === "batch" && batchView === "sankey"}
+            measure={measure}
+            onMeasureChange={(next) => updateParams((params) => {
+              if (next === "co2e") params.set("measure", next);
+              else params.delete("measure");
+            })}
             viewModes={viewModes}
             activeView={activeView}
             defaultView={defaultView}
@@ -684,22 +727,7 @@ export function TraceabilityPage() {
         </div>
       </div>
 
-      <ChainNodeSheet
-        node={sheetNode}
-        onOpenChange={(open) => {
-          if (!open) setSheetNode(null);
-        }}
-        onViewRecord={
-          sheetNode?.href
-            ? () => {
-                if (sheetNode.href) router.push(sheetNode.href);
-              }
-            : undefined
-        }
-        onTrace={
-          sheetNode?.drillable ? () => traceFromSheet(sheetNode.id) : undefined
-        }
-      />
+      {sheetInSplit ? null : recordSheet(focusAndOpenById)}
     </div>
   );
 }

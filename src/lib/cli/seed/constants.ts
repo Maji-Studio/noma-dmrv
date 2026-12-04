@@ -37,12 +37,18 @@ export const RUN = {
 };
 export const SAMPLE_DATES = ["2026-09-13", "2026-09-14", "2026-09-15"] as const;
 export const SAMPLE = {
+  weightGrams: 500,
   totalCarbonPercent: 78, organicCarbonPercent: 76, inorganicCarbonPercent: 2,
   totalHydrogenPercent: 2, totalNitrogenPercent: 1, totalOxygenPercent: 9,
   ashContentPercent: 10, moistureContentPercent: 10, ph: 9,
   randomReflectanceR0Percent: 2.5, sReflectanceFraction: 0.9,
-  residualCarbonPercent: 90, r0MeasurementCount: 100,
+  residualCarbonPercent: 90, r0MeasurementCount: 500,
 };
+export const IN_PROCESS_SAMPLE = {
+  time: "15:30", weightGrams: 250, volumeMl: 800, temperatureC: 38,
+  moistureContentPercent: RUN.biocharMoisturePercent,
+};
+export const SAMPLE_REFLECTANCE = { lowerBinPercent: 1.6, upperBinPercent: 2.6 };
 export const PRODUCT_DATES = ["2026-09-15", "2026-09-18"] as const;
 /** Facility wall clock the seeded products are mixed and placed at. */
 export const PRODUCT_TIME = "10:00";
@@ -50,6 +56,27 @@ export const PRODUCT_TIME = "10:00";
 export const PRODUCT = { biocharWetKg: 300, ingredientWetKg: 300, ingredientMoisturePercent: 30, moisturePercent: 10, waterAddedKg: 0 };
 export const ORDER = { date: "2026-09-20", quantityKg: 1000, packaging: "loose" } as const;
 export const SHIPMENT = { date: "2026-09-22", time: "09:00", wetMassKg: 1000, moisturePercent: 20 };
+export const APPLICATION = {
+  date: "2026-09-24", fieldIdentifier: "Coffee block A", fieldSizeHa: 0.4,
+  soilTemperatureC: 21, soilTemperatureSource: "baseline", applicationMethodType: "manual",
+} as const;
+/** Template used by the Dark Earth sandbox demo when several fit the facility. */
+export const DEMO_REMOVAL_TEMPLATE_ID = "rvt_1KS4S43VPSBXA26X";
+/** Operating components with no separate activity in the demo. */
+export const DEMO_ZERO_COMPONENTS = new Set([
+  "Laboratory analysis electricity use EU",
+  "Laboratory analysis electricity use India",
+  "Mass-distance-based CI emissions samples to EU",
+  "Mass-distance-based CI emissions samples to India",
+  "Sampling consumables",
+  "Staff travel flights",
+  "Staff travel local",
+]);
+export const STACK_TEST = {
+  flueGasKgPerHour: 5250,
+  concentrationPpmByComponent: { "Pyrolyzer CH₄ emissions": 2, "Pyrolyzer CO emissions": 8 },
+  fractionDenominator: { ppm: 1, "%": 10_000, dimensionless: 1_000_000 },
+} as const;
 export const EQUIPMENT = {
   reactor: { identifier: "Mafinga reactor 1", reactorType: "batch", nominalThroughputTph: 0.125 },
   driver: { name: "Demo driver" }, operator: { name: "Demo operator" },

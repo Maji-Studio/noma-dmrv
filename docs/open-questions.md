@@ -17,6 +17,10 @@ Deferred work lives here, never as a `TODO` in code.
 
 MCP, stock adjustments (lost mass and stock counts) and multi-bin runs are not ready yet: they still lack testing and concept work. `MCP_ENABLED`, `STOCK_ADJUSTMENTS_ENABLED` and `MULTI_BIN_RUNS_ENABLED` are off on staging and production and on locally and in CI. Gates: `src/lib/feature-switches.ts:mcpEnabled`, `requireStockAdjustmentsEnabled`, `requireMultiBinRunsEnabled`; UI: `src/components/providers/feature-switches-provider.tsx:useFeatureSwitches`. Finish the testing and concept work before setting a switch on a deployment.
 
+## Require a vehicle on every saved delivery (#1748)
+
+- Kenji chose to hold Removals containing an existing delivery without a vehicle until the operator selects one. Adding `NOT NULL` to `deliveries.vehicle_id` needs a shared staging reset. After that reset and constraint, remove the no-vehicle branch from `src/lib/certification/certify-lineage-blockers.ts:buildSubmissionLineageBlockers`.
+
 ## Counted transport IDs when an ownership write precedes a claim (#1490)
 
 - `src/fn/certification/submit-removal.ts:submitRemoval` builds tentative inputs
@@ -187,6 +191,30 @@ working facility. Still open:
 - `src/data-access/production-runs/delete.ts:deleteProductionRun` still uses the
   legacy deletion path without a run event. Route it through the operation runner
   or record on its own transaction; preserve document retirement events.
+
+## Emissions preview for one production run (`traceability/co2e-per-run`) - **open**
+
+On Traceability the CO₂e view always reads the whole credit batch and hides the run filter (#1723, Kenji's pick, 2026-12-01). His note on the pick: seeing the emissions of a single run "would be nice but not sure whats best". Run-level components (diesel, electricity, feedstock transport) could be narrowed to a run; sampling, staff travel and delivery transport belong to no run and would need a rule (leave out, or share by mass). Decide the rule before building.
+
+## Blend ingredient bins on the trace (`traceability/ingredient-bins`) - **open**
+
+A blended product records which bin each ingredient came from (`product_ingredient_snapshots.source_storage_location_id`, with the ingredient's dry solids), but ingredients are not lineage records: the trace draws the biochar's path only, so the product's Came from rows and the Map leave the ingredient bin and its draw out. Showing it needs ingredients as lineage records (a record kind, a column or an extra Came from row), a recorded bin to product link per ingredient draw, counted once across applications and roll-forwards, and kept apart from the Sankey and biochar accounting, which follow dry biochar only. Raised by the storage bins review (2026-12-02).
+
+## Naming stored biochar by bin in the Sankey (`traceability/sankey-stored-biochar-by-bin`) - **open**
+
+The Sankey's In storage step appears only for a lineage with no saved source allocation (docs/traceability.md): a posted application counts its product as the applied share, so a product drawn in full but applied in part shows no stored remainder and no bin name. Showing what still waits, and where, needs per-bin stock per member run (which layers of each run sit in which bin today), not the application slices the batch read takes, and a decision to change the Sankey's product column, which is out of scope for the storage bins work. Raised by the storage bins review (2026-12-02).
+
+## Bin chips on a focused lineage with mixed contributions (`traceability/bin-chip-mixed-keys`) - **open**
+
+A bin edge's chip shows on a focused lineage when any of its flow keys is on the lineage (`hopsOnLineage`). When one edge carries both a through key (`run>product`) and a draw-only key (`>product`, biochar another run moved into the bin, or a product placed elsewhere), focusing the first run shows the edge's total, which includes the other contribution. Fixing it needs the draw-only key to name its upstream record for lighting, or the chip to leave such an edge out; neither changes a figure. Raised by the storage bins review (2026-12-02).
+
+## Traceability chain read takes several snapshots (`traceability/chain-read-snapshot`) - **open**
+
+The application chain read (`getChainOfCustodyData`, records through `getChainOfCustodyRecords`) runs its record queries one by one on `db`, and the bin facts (`loadLineageBinFacts`) then read in their own repeatable-read transaction. A write landing between them can show a bin link and a record from different moments; nothing is stored from the read. One snapshot means threading one executor through every application chain loader, as the batch read already does (`credit-batch-accounting.ts` loads the facts and bins in one repeatable-read transaction). Raised by the storage bins review (2026-12-02).
+
+## Uncarbonized bins say "Dry biochar" on /storage-bins (`storage-bins/uncarbonized-dry-label`) - **open**
+
+The Traceability record sheet labels an Uncarbonized bin's dry stock "Dry mass" and its contents "Uncarbonized material" (GLOSSARY: its material never counts as biochar). The Storage bins sheet and sub-bin cards still say "Dry biochar" for every output bin. Align them in one change to the shared output-stock labels.
 
 ## Energy estimates paused (`energy/emission-factors`) - **dormant**
 
@@ -720,3 +748,15 @@ keeps unmatched runs visible; `loadRunEmissionContributors` in
 facility, type and end-day batch match. A matched batch still needs real applied
 biochar before a Removal can claim it; existing batch readiness remains in force.
 A later reporting destination needs a separate product decision.
+
+## Delivery transport across credit batches
+
+When one delivery contains several batches, the Emissions tab previews each
+batch's delivered wet share. The first Removal to send the trip claims the
+whole load, including the other batches' shares. Kenji accepted this for #1724 on 2026-12-03 (answer page q10): the tab keeps the batch share, as long as nothing is undercounted.
+A delivery with no application never enters a Removal. The batch preview uses
+[`src/data-access/batch-emission-automatic-figures.ts:loadBatchesEmissionAutomaticFacts`](../src/data-access/batch-emission-automatic-figures.ts).
+The Removal uses [`src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs`](../src/data-access/biochar-delivery-transport.ts).
+
+[Follow-up #1735](https://github.com/Maji-Studio/noma-dmrv/issues/1735) tracks the mass-based `biochar-transport` binding in [`src/lib/isometric/semantic-binding-catalog.ts`](../src/lib/isometric/semantic-binding-catalog.ts).
+It still counts application-scoped `totalBiocharDryMassKg`.

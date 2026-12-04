@@ -98,7 +98,7 @@ test.describe("Credit batch view sheet (Phase 5)", () => {
     // This fixture has no preview: no summary metric, and the derived figure is left out, not a placeholder.
     await expect(sheet.getByText("Estimated CO₂e stored", { exact: true })).toHaveCount(0);
     const carbonEstimate = sheet.getByRole("region", {
-      name: "Carbon estimate, before project emissions",
+      name: "CO₂e stored, before project emissions",
       exact: true,
     });
     await expect(carbonEstimate).toBeVisible();

@@ -211,6 +211,65 @@ describe("componentRows", () => {
       expect(row.state).toBe("included");
       expect(row.figure).toEqual({ text: "No legs recorded", quiet: true });
     });
+
+    it("a delivery-transport component whose trips an earlier Removal sent shows 0 t·km with the label as its reason", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" } })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.state).toBe("included");
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note: "Sent with an earlier Removal" });
+    });
+
+    it("a feedstock-transport component never gets the sent-earlier label, whatever the ledger says", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "feedstock-transport" } })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "feedstock-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false });
+    });
+
+    it("a split delivery transport labels only the truck row when only the truck trips were sent earlier", () => {
+      const lines = [
+        line({ componentId: "truck", displayName: "Truck transport", state: "filled", contract: { automaticSource: "delivery-transport" } }),
+        line({ componentId: "trike", displayName: "Trike transport", state: "filled", contract: { automaticSource: "delivery-transport" } }),
+      ];
+      const ledgerInput = (id: string, magnitude: number, sentEarlier?: true) => ({ id, component: id, input: "Mass and distance", magnitude, unit: "t·km", missingReason: null, ...(sentEarlier ? { sentEarlier } : {}) });
+      const rows = componentRows(input([lines], {
+        review: review([binding("truck", 0, "km * tonne"), binding("trike", 4, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [ledgerInput("truck", 0, true), ledgerInput("trike", 4)] },
+      }));
+      expect(rows[0].figure).toEqual({ text: "0 t·km", quiet: false, note: "Sent with an earlier Removal" });
+      expect(rows[1].figure?.note).toBeUndefined();
+    });
+
+    it("a split delivery transport gives the trike row its own missing-figure reason, not the truck's label", () => {
+      const lines = [
+        line({ componentId: "truck", displayName: "Truck transport", state: "filled", contract: { automaticSource: "delivery-transport" } }),
+        line({ componentId: "trike", displayName: "Trike transport", state: "filled", contract: { automaticSource: "delivery-transport" } }),
+      ];
+      const rows = componentRows(input([lines], {
+        review: review([]),
+        ledger: {
+          claims: [HERE],
+          inputs: [
+            { id: "truck", component: "Truck", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true },
+            { id: "trike", component: "Trike", input: "Mass and distance", magnitude: null, unit: "t·km", missingReason: "A trip has no distance" },
+          ],
+        },
+      }));
+      expect(rows[0].figure).toEqual({ text: "Sent with an earlier Removal", quiet: true });
+      expect(rows[1].figure).toEqual({ text: "A trip has no distance", quiet: true });
+    });
+
+    it("a delivery-transport component that still sends a positive figure shows the figure, not the sent-earlier label", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" } })]], {
+        review: review([binding("t", 120, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure?.quiet).toBe(false);
+      expect(row.figure?.text).toContain("120");
+    });
   });
 });
 

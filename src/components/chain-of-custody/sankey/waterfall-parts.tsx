@@ -20,7 +20,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { Notice } from "@/components/ui/notice";
-import { HATCH_BACKGROUND, HATCH_STROKE, LIT_FILL, LIT_INK, START_FILL, START_STROKE } from "@/components/ui/chart-tokens";
+import { HATCH_BACKGROUND, LIT_FILL, LIT_INK, START_FILL, START_STROKE, STEP_FILL } from "@/components/ui/chart-tokens";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { formatMassKg } from "@/lib/format-utils";
 import { LINEAGE_NODE_STYLES } from "../chain-constants";
@@ -34,8 +34,6 @@ import {
   type WaterfallStage,
 } from "./waterfall-model";
 
-/** Below this content width the chart turns into rows, like the product page on a phone. */
-export const ROWS_BELOW_PX = 720;
 export const MINUS = "−";
 
 export const ITEM_ICONS: Record<WaterfallItemKey, Icon> = {
@@ -73,16 +71,12 @@ export function itemInk(item: WaterfallItem): string {
   return LINEAGE_NODE_STYLES[item.recordKind].accentInk;
 }
 
-export const STEP_STROKE = "var(--clr-dark-purple-60)";
-/** Every exit but water is a plain box; hatching is reserved for water. */
-export const STEP_FILL = "var(--clr-dark-purple-10)";
-
 /** The fill of a column: hatched for water, light for exits, the dry fill for biochar left in storage. */
 export function stepFill(item: WaterfallItem): string {
   return item.key === "in_storage" ? START_FILL : STEP_FILL;
 }
 
-export { HATCH_BACKGROUND, HATCH_STROKE, LIT_FILL, LIT_INK, START_FILL, START_STROKE, useMeasuredWidth };
+export { HATCH_BACKGROUND, LIT_FILL, LIT_INK, START_FILL, START_STROKE, useMeasuredWidth };
 
 /** Number part of a mass ("1,563.5"), for figures that set the unit apart. */
 export function kgNumber(kg: number): string {

@@ -1,9 +1,11 @@
+import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { EMPTY_REMOVAL_LINE } from "@/lib/certification/emission-entry-messages";
 import type { RemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { removalLineBlockerMessage } from "@/lib/certification/removal-blockers";
 import { deriveBatchEmissionLines, type BatchEmissionLine } from "@/lib/certification/emission-lines";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations/normalize";
+import { deliveryContractForFigure, deliveryFigureFor } from "./delivery-component-figures";
 import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "@/lib/certification/removal-template-blockers";
 import { type LineSources } from "@/lib/isometric/template-observations/line-sources";
@@ -37,6 +39,7 @@ export interface ResolvedMonitoredInput {
 }
 
 export interface ResolvedTemplateInputs {
+  countsDeliveryTransport: boolean;
   monitored: ResolvedMonitoredInput[];
   fixed: ResolvedFixedInput[];
   datapointBodyByKey: Map<string, CreateDatapointRequest>;
@@ -53,7 +56,7 @@ export function resolveTemplateInputs(args: {
   agg: AggregatedProductionData;
   externalProjectId: string;
   sourceIds: string[];
-  sourceBindingPlan: RemovalSourceBindingPlanEntry[];
+  sourceBindingPlan?: RemovalSourceBindingPlanEntry[];
   omitProductionComponents: boolean;
 }): ResolvedTemplateInputs {
   const {
@@ -70,7 +73,7 @@ export function resolveTemplateInputs(args: {
   // Revalidate capabilities independently from the loaded line states.
   const lineDecisions = [...(args.emissionLines ?? []), ...deriveBatchEmissionLines({
     definition: normalizeTemplateDefinition(template), lineSources: withTemplateOrder(template, lineSources), problems: [],
-    enrichmentComplete: args.enrichmentComplete ?? true, automaticFigures: {}, entries: [],
+    enrichmentComplete: args.enrichmentComplete ?? true, automaticFigures: {}, unownedDeliveryCounts: agg.unownedDeliveryCounts, deliveryComponentFigures: agg.deliveryComponentFigures, entries: [],
     entriesCanSubmit: !!args.entryContributions,
   }).filter((line) => !args.entryContributions || line.blocker?.code !== "lineHasNoSource")];
 
@@ -78,12 +81,14 @@ export function resolveTemplateInputs(args: {
   const monitored: ResolvedMonitoredInput[] = [];
   const fixed: ResolvedFixedInput[] = [];
   const datapointBodyByKey = new Map<string, CreateDatapointRequest>();
+  let countsDeliveryTransport = false;
   const omittedTemplateComponentIds: string[] = [];
   const unboundFixedInputs: { component: string; inputKey: string }[] = [];
 
   for (const group of template.groups) {
     for (const component of group.components) {
-      const lineContract = ownValue(lineSources, component.id);
+      const stored = ownValue(lineSources, component.id);
+      const lineContract = deliveryContractForFigure(stored, deliveryFigureFor(agg.deliveryComponentFigures, component.id, stored));
       const entryInputs = args.entryContributions?.inputs.filter((input) => input.componentId === component.id) ?? [];
       const contract = lineContract && effectiveContract(lineContract);
       const blocker = lineDecisions.find((line) => line.componentId === component.id && line.blocker)?.blocker;
@@ -148,6 +153,7 @@ export function resolveTemplateInputs(args: {
           groupKey: group.key,
           componentBlueprintKey: component.blueprint_key,
           componentDisplayName: component.display_name,
+          componentId: component.id,
           lineContract,
           entryContribution: contribution?.value,
           carriedEntries: args.entryContributions?.carriedEntries?.filter(entry => entry.componentId === component.id),
@@ -158,13 +164,16 @@ export function resolveTemplateInputs(args: {
           projectId: externalProjectId,
           supplierRefId: "__placeholder__",
           sourceIds:
-            sourceBindingPlan.length > 0
+            sourceBindingPlan
               ? sourceIdsForDatapointTarget(sourceBindingPlan, {
                   componentId: component.id,
                   inputKey: rtcInput.input_key,
                 })
               : sourceIds,
         });
+        if (inputCountsDeliveryTransport(rtcInput.type, group.key, component.blueprint_key, rtcInput.input_key, lineContract)) {
+          countsDeliveryTransport = true;
+        }
         monitored.push({
           removalTemplateComponentId: component.id,
           componentBlueprintKey: component.blueprint_key,
@@ -191,6 +200,7 @@ export function resolveTemplateInputs(args: {
   }
 
   return {
+    countsDeliveryTransport,
     monitored,
     fixed,
     datapointBodyByKey,

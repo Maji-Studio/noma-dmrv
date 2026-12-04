@@ -14,9 +14,9 @@
  * least), so hover, focus and tap all go through one element.
  */
 import { useId } from "react";
+import { HATCH_ANGLE_DEG, HATCH_CELL, HATCH_STROKE, STEP_STROKE } from "@/components/ui/chart-tokens";
 import { cn } from "@/lib/utils";
 import {
-  HATCH_STROKE,
   ItemIcon,
   LIT_FILL,
   LIT_INK,
@@ -25,7 +25,6 @@ import {
   STAGE_ICONS,
   START_FILL,
   START_STROKE,
-  STEP_STROKE,
   stepFill,
 } from "./waterfall-parts";
 import { chartMaxKg, levelAfter, type WaterfallItemKey, type WaterfallModel } from "./waterfall-model";
@@ -53,8 +52,6 @@ const GRID_OVERHANG = 8;
 const TICK_LABEL_GAP = 14;
 const TICK_TEXT_BASELINE = 4;
 const VALUE_LIFT = 10;
-const HATCH_CELL = 6;
-const HATCH_ANGLE_DEG = 45;
 const HATCH_WIDTH = 1.25;
 const STROKE_WIDTH = 1.25;
 const CONNECTOR_DASH = "1 4";

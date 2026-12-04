@@ -102,9 +102,12 @@ submission data noma does not measure directly. Distinct from a measured value.
 kg CO₂e per unit of recorded activity (litre of diesel, kWh of grid
 electricity, tonne-km of road freight). Isometric applies its own **fixed
 constants** on the template to what is submitted; noma shows recorded
-activity only (ADR 0031), except a time-based line, which shows a
-display-only CO₂e preview next to its hours from the template's fixed rate
-([#1600](https://github.com/Maji-Studio/noma-dmrv/issues/1600)).
+activity, and next to it a display-only **CO₂e preview** wherever the
+**Removal template** gives the component exactly one monitored input and one
+fixed factor ([#1722](https://github.com/Maji-Studio/noma-dmrv/issues/1722),
+ADR 0031). noma has no factors of its own. A credit batch's **net preview**
+is its CO₂e stored less the previewed emissions; Isometric calculates the
+official figures.
 _Avoid_: carbon intensity (the registry's word for its template factor),
 emission estimate (a submission input, above).
 
@@ -481,7 +484,9 @@ than one Removal over time. A Removal aggregates the deduped union of
 basis splits by emission-input bucket (ADR 0020): **stored** quantities
 are ex-post applied-scoped (each run weighted by its applied share);
 the **production** bucket submits in full, once, on the claiming
-Removal; the **delivery** bucket is applied-scoped.
+Removal. For **delivery**, the first Removal to send a trip counts its whole load
+once for mass-distance transport (ADR 0020 decision 4). Mass-based biochar
+transport stays application-scoped.
 A Removal also sends the individual emissions entries its submission reserves,
 stamping itself as their sender so each entry is sent once.
 Submission is single-phase (`submitRemoval`) **to the registry**. There is
@@ -840,8 +845,9 @@ person's connection.
   union of **Production runs** reached through its frozen application slices;
   attribution basis splits by
   emission-input bucket (ADR 0020) — production is claimed in full once
-  by the claiming Removal, stored and delivery remain applied-biochar
-  scoped
+  by the claiming Removal. For mass-distance biochar transport, the first Removal
+  to send a delivery counts its whole load once (decision 4). Mass-based biochar
+  transport and stored quantities follow the application slices.
 - A **GHG Statement** rolls up many **Removals** by reporting-period
   date range
 - A **Removal** is built from **Monitored inputs** (per-submission data)

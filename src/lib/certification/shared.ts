@@ -1,7 +1,7 @@
+import { deliveryTripCountsForRemoval } from "./delivery-vehicle-types";
 import type { TransportCategory } from "@/lib/certification/readiness";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
-import { tonnesToKg } from "@/lib/calculations/unit-conversions";
 import type { OrgContext } from "@/lib/auth/server";
 import { env } from "@/config/env";
 import {
@@ -95,17 +95,21 @@ export async function loadTransportLegsByCategory(
   entityIds: TransportEntityIdsByCategory,
   lineages: ChainOfCustodyData[],
   requiredTransportCategories: readonly TransportCategory[],
+  removalId: string | null,
 ): Promise<TransportLegsByCategory> {
-  const [feedstock, biochar] = await Promise.all([
+  const [feedstock, recorded] = await Promise.all([
     getTransportLegsWithEvidenceForEntities(orgCtx, "feedstock", entityIds.feedstockIds),
-    // Accounting projects one frozen application × product × source-run slice
-    // per lineage; never recompute its share from mutable product totals.
     requiredTransportCategories.includes("biochar")
-      ? loadBiocharDeliveryTransportLegs(orgCtx, lineages.map(lineage => ({
-          deliveryId: lineage.delivery.id,
-          loadMassKg: tonnesToKg(lineage.application.biocharAppliedTons ?? 0),
-        })))
+      ? loadBiocharDeliveryTransportLegs(orgCtx, { deliveryIds: lineages.map(lineage => lineage.delivery.id) })
       : [],
   ]);
-  return { feedstock, biochar, sample: [], feedstockTransportOwnedElsewhere: entityIds.feedstockTransportOwnedElsewhere };
+  const biochar = recorded.filter(leg => deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId));
+  const earlierComponentIds = recorded.flatMap(leg => leg.countedComponentId &&
+    !deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId) ? [leg.countedComponentId] : []);
+  return {
+    biocharEarlierComponentIds: [...new Set(earlierComponentIds)],
+    feedstock, biochar, sample: [],
+    feedstockTransportOwnedElsewhere: entityIds.feedstockTransportOwnedElsewhere,
+    biocharTransportOwnedElsewhere: requiredTransportCategories.includes("biochar") && lineages.length > 0 && !biochar.length,
+  };
 }

@@ -237,7 +237,7 @@ it("discards stale sample automatic facts while retaining additive entries", () 
 
 it("records a biomass transport zero with no records when every linked trip is owned elsewhere", () => {
   const definition = normalizeTemplateDefinition(fixture as GhgEntryTemplate);
-  const automaticFigures = batchAutomaticFigures([], {
+  const { automaticFigures } = batchAutomaticFigures([], {
     feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true,
   });
   const lines = deriveBatchEmissionLines({ definition, lineSources: resolveLineSources({ definition }),

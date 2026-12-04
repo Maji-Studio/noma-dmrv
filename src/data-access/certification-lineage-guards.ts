@@ -489,11 +489,25 @@ export async function assertCanMutateCertifiedLineage(
   lineageRelationship?: "linked" | "selected",
 ): Promise<void> {
   requireOrgScope(ctx);
+  const refusal = await certifiedLineageMutationRefusal(ctx, tx, target, mutation, subjectEntityType, lineageRelationship);
+  if (refusal) throw refusal;
+}
+
+/** Holds the same artifact locks for writers that allow a narrower change on a sent record. */
+export async function certifiedLineageMutationRefusal(
+  ctx: OrgContext,
+  tx: DbTransaction,
+  target: CertifiedLineageTarget,
+  mutation: CertificationLineageMutation,
+  subjectEntityType: CertificationLineageLockEntityType = target.entityType,
+  lineageRelationship?: "linked" | "selected",
+): Promise<DomainError | null> {
+  requireOrgScope(ctx);
   const lineage = await getLockedCertifiedLineage(ctx, tx, target);
   const lock = recordLocks[target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
-  if (lock.level !== "sent") return;
+  if (lock.level !== "sent") return null;
 
-  throw new DomainError(
+  return new DomainError(
     "certification_locked",
     formatCertificationLineageLockMessage({
       mutation,

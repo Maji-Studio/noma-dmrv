@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-query";
 import type { StorageLocation } from "@/db/schema";
 import { outputStockKeys } from "./use-output-stock";
+import { chainOfCustodyKeys } from "./use-chain-of-custody";
 import type {
   StorageLocationFilterData,
   CreateStorageLocationData,
@@ -329,6 +330,8 @@ export function useArchiveStorageLocation(
         queryClient.invalidateQueries({
           queryKey: facilityKeys.storageLocations(data.facilityId),
         }),
+        // Traceability shows the bin's Archived tag.
+        queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all }),
       ]);
       await callbacks?.onSuccess?.(data, variables);
     },
@@ -369,6 +372,8 @@ export function useRestoreStorageLocation(
         queryClient.invalidateQueries({
           queryKey: facilityKeys.storageLocations(data.facilityId),
         }),
+        // Traceability shows the bin's Archived tag.
+        queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all }),
       ]);
       await callbacks?.onSuccess?.(data, variables);
     },

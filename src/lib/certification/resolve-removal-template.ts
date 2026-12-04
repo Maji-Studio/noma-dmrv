@@ -54,6 +54,8 @@ export function resolveRemovalTemplate(
       definition,
       lineSources: withTemplateOrder(facts.template, facts.observation!.lineSources),
       problems: facts.lineSourceProblems, enrichmentComplete: facts.enrichmentProblems.length === 0,
+      unownedDeliveryCounts: batchFacts[id]?.unownedDeliveryCounts,
+      deliveryComponentFigures: batchFacts[id]?.deliveryComponentFigures,
       automaticFigures: batchFacts[id]?.automaticFigures ?? {},
       lineFiles: batchFacts[id]?.lineFiles,
       recordsFileLocked: batchFacts[id]?.recordsFileLocked,
@@ -67,7 +69,7 @@ export function resolveRemovalTemplate(
   const emissionLines = !facts.observation ? null : Object.values(resolvedLines).flat();
   return {
     emissionLines, emissionLinesByBatchId, undecidedLineIds,
-    removalTemplate: facts.template, lineSources: facts.observation?.lineSources ?? {}, templateBlockers,
+    removalTemplate: facts.template, lineSources: withTemplateOrder(facts.template, sources ?? {}), templateBlockers,
     blueprintsForTemplate: facts.blueprintsForTemplate, unresolvedBlueprintKeys: facts.unresolvedBlueprintKeys,
     fixedInputValues: fixedInputValues(definition, facts.observation?.enrichment),
     unbindableTemplateInputs: contributions ? findUnbindableTemplateInputs(facts.template, { lineSources: facts.observation?.lineSources, entriesCanSubmit: true, enrichmentComplete: facts.enrichmentProblems.length === 0 }) : facts.unbindableTemplateInputs, requiredTransportCategories: facts.requiredTransportCategories,

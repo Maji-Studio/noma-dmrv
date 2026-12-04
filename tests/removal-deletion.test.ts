@@ -50,6 +50,7 @@ import { creditBatches, creditBatchApplications } from "@/db/schema/credits";
 import { certifierProductionBatches } from "@/db/schema/certifier-production-batches";
 import { buildProductionBatchReference } from "@/lib/isometric/production-batches";
 import { buildMeasurementSampleReference } from "@/lib/isometric/measurement-samples";
+import { deliveries } from "@/db/schema/logistics";
 import { applications } from "@/db/schema/application";
 import { facilities } from "@/db/schema/facilities";
 import { feedstockTypes } from "@/db/schema/feedstock";
@@ -336,6 +337,10 @@ describe("deleteRemoval", () => {
       metadata: interruptedMetadata(),
       reserveBatch: true,
     });
+    const [application] = await db.select({ deliveryId: applications.deliveryId }).from(applications)
+      .where(eq(applications.id, chain.applicationId));
+    await db.update(deliveries).set({ transportClaimedByRemovalId: fixture.removalId,
+      transportReservedBySubmissionId: submissionId }).where(eq(deliveries.id, application.deliveryId!));
     await db.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: fixture.removalId })
       .where(eq(creditBatches.id, fixture.creditBatchId));
     const sampleId = `sample-${fixture.runId}`;
@@ -422,6 +427,8 @@ describe("deleteRemoval", () => {
     expect(await registrationRowsFor(submissionId)).toEqual([]);
     expect(await registrationRowsFor(priorSubmissionId)).toEqual([]);
     expect(await removalExists(fixture.removalId)).toBe(false);
+    expect(await db.select({ owner: deliveries.transportClaimedByRemovalId, reserved: deliveries.transportReservedBySubmissionId })
+      .from(deliveries).where(eq(deliveries.id, application.deliveryId!))).toEqual([{ owner: null, reserved: null }]);
     const batchHistory = await listEntityActivity(makeTestOrgContext(), "credit_batch", fixture.creditBatchId);
     expect(batchHistory).toHaveLength(1);
     expect(batchHistory[0]).toMatchObject({

@@ -1,0 +1,162 @@
+name: Nightly backups
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      apply_retention:
+        description: Delete expired nightly dumps after verification
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noma-dmrv-backups
+  cancel-in-progress: false
+
+env:
+  OP_CLI_VERSION: "2.39.0"
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: production
+            DATABASE_URL: op://Environment Variables/noma-dmrv env production/DATABASE_URL
+            DATABASE_CA_CERT: op://Environment Variables/noma-dmrv env production/DATABASE_CA_CERT
+          - target: staging
+            DATABASE_URL: op://Environment Variables/noma-dmrv env staging/DATABASE_URL
+            DATABASE_CA_CERT: op://Environment Variables/noma-dmrv env staging/DATABASE_CA_CERT
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Load backup secrets from 1Password
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+          version: ${{ env.OP_CLI_VERSION }}
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          DATABASE_URL: ${{ matrix.DATABASE_URL }}
+          DATABASE_CA_CERT: ${{ matrix.DATABASE_CA_CERT }}
+          DO_BACKUP_SPACE_KEY: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_KEY
+          DO_BACKUP_SPACE_SECRET: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_SECRET
+          DO_BACKUP_SPACE_NAME: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_NAME
+          DO_BACKUP_SPACE_REGION: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_REGION
+
+      - name: Setup pnpm
+        # Version comes from packageManager in package.json.
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up PostgreSQL 18
+        uses: ./.github/actions/setup-postgres-client
+
+      - name: Back up database
+        run: scripts/backup/dump-db.sh --env "$TARGET" --kind nightly
+
+      - name: Apply nightly dump retention
+        env:
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply_retention }}
+        run: |
+          if [[ "$APPLY" == true ]]; then
+            pnpm exec tsx scripts/backup/spaces.ts prune "noma-dmrv/postgres/$TARGET/" --apply
+          else
+            pnpm exec tsx scripts/backup/spaces.ts prune "noma-dmrv/postgres/$TARGET/"
+          fi
+
+  uploads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: production
+            STORAGE_BUCKET: op://Environment Variables/noma-dmrv env production/STORAGE_BUCKET
+            STORAGE_REGION: op://Environment Variables/noma-dmrv env production/STORAGE_REGION
+            STORAGE_ENDPOINT: op://Environment Variables/noma-dmrv env production/STORAGE_ENDPOINT
+            STORAGE_PREFIX: op://Environment Variables/noma-dmrv env production/STORAGE_PREFIX
+            STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env production/STORAGE_ACCESS_KEY_ID
+            STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env production/STORAGE_SECRET_ACCESS_KEY
+          - target: staging
+            STORAGE_BUCKET: op://Environment Variables/noma-dmrv env staging/STORAGE_BUCKET
+            STORAGE_REGION: op://Environment Variables/noma-dmrv env staging/STORAGE_REGION
+            STORAGE_ENDPOINT: op://Environment Variables/noma-dmrv env staging/STORAGE_ENDPOINT
+            STORAGE_PREFIX: op://Environment Variables/noma-dmrv env staging/STORAGE_PREFIX
+            STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env staging/STORAGE_ACCESS_KEY_ID
+            STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env staging/STORAGE_SECRET_ACCESS_KEY
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Load backup secrets from 1Password
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+          version: ${{ env.OP_CLI_VERSION }}
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          STORAGE_BUCKET: ${{ matrix.STORAGE_BUCKET }}
+          STORAGE_REGION: ${{ matrix.STORAGE_REGION }}
+          STORAGE_ENDPOINT: ${{ matrix.STORAGE_ENDPOINT }}
+          STORAGE_PREFIX: ${{ matrix.STORAGE_PREFIX }}
+          STORAGE_ACCESS_KEY_ID: ${{ matrix.STORAGE_ACCESS_KEY_ID }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ matrix.STORAGE_SECRET_ACCESS_KEY }}
+          DO_BACKUP_SPACE_KEY: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_KEY
+          DO_BACKUP_SPACE_SECRET: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_SECRET
+          DO_BACKUP_SPACE_NAME: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_NAME
+          DO_BACKUP_SPACE_REGION: op://Environment Variables/noma-dmrv backups/DO_BACKUP_SPACE_REGION
+
+      - name: Setup pnpm
+        # Version comes from packageManager in package.json.
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Mirror uploaded files
+        run: pnpm exec tsx scripts/backup/spaces.ts mirror --env "$TARGET"
+
+  notify-failure:
+    needs: [database, uploads]
+    if: >-
+      ${{ always() && github.event_name == 'schedule' &&
+          (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/health-failure-notify.yml
+    with:
+      workflow-file: backups.yml
+      environment: production and staging

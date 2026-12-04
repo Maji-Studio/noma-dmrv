@@ -16,6 +16,7 @@ import { useQuickAddSubmit } from "@/hooks/use-quick-add-submit";
 import { useUpdateVehicle } from "@/hooks/use-fleet";
 import { useOpenSnapshot } from "@/hooks/use-open-snapshot";
 import { toSaveErrorMessage } from "@/lib/stale-version";
+import { VEHICLE_TYPE_EDIT_NOTICE } from "@/lib/fleet/messages";
 import type { SaveRefusalHandler } from "@/components/forms/use-save-refusal";
 import { QuickAddDialogShell, stopSubmitBubbling } from "./quick-add-dialog-shell";
 import type { EntityOption } from "./types";
@@ -97,7 +98,7 @@ export function VehicleQuickAddDialog({
     >
       {isEdit && (
         <Notice tone="info">
-          The vehicle type applies to every feedstock intake that uses this vehicle. It cannot change while a submitted credit batch uses it.
+          {VEHICLE_TYPE_EDIT_NOTICE}
         </Notice>
       )}
       <div className="contents" onSubmit={stopSubmitBubbling}>

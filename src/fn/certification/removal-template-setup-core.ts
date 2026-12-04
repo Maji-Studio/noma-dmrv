@@ -4,7 +4,7 @@ import { getCertifierProjectByFacility } from "@/data-access/certification";
 import { resolveIsometricClient } from "@/data-access/certifier-credentials";
 import { requireOrgFacility } from "@/data-access/utils";
 import { getLatestTemplateObservation, getPreviousTemplateObservation } from "@/data-access/removal-template-observations";
-import { applySetupInTransaction, listSetupCreditBatches, staleSetupTemplate } from "@/data-access/removal-template-setup";
+import { applySetupInTransaction, listSetupFleetTypes, listSetupCreditBatches, staleSetupTemplate } from "@/data-access/removal-template-setup";
 import { hasOrgRole, requireOrgRole, type OrgContext } from "@/lib/auth/server";
 import { SafeError } from "@/lib/errors";
 import { listComponentBlueprints, listGhgEntryTemplates, listProjects } from "@/lib/isometric";
@@ -32,8 +32,8 @@ async function setupContext(ctx: OrgContext, facilityId: string) {
 export async function loadRemovalTemplateSetupCore(ctx: OrgContext, facilityId: string) {
   const viewerCanManage = hasOrgRole(ctx, "admin");
   const { facility, mapping, client, templates } = await setupContext(ctx, facilityId);
-  const [batches, blueprints, projects] = await Promise.all([
-    listSetupCreditBatches(ctx, facilityId), listComponentBlueprints(client), listProjects(client),
+  const [batches, blueprints, projects, fleetTypes] = await Promise.all([
+    listSetupCreditBatches(ctx, facilityId), listComponentBlueprints(client), listProjects(client), listSetupFleetTypes(ctx),
   ]);
   const impact = (templateId: string | null) => ({
     batchesThatSwitch: batches.filter((batch) => !batch.reason && batch.removalTemplateId !== templateId)
@@ -75,7 +75,7 @@ export async function loadRemovalTemplateSetupCore(ctx: OrgContext, facilityId: 
       enrichmentProblems: facts?.enrichmentProblems ?? preview?.enrichmentProblems ?? [], lineSourceProblems: problems,
     }, changes);
     const verdict = removalTemplateVerdict(entry);
-    const plan = setupPlan(definition, sources, problems);
+    const plan = setupPlan(definition, sources, problems, fleetTypes);
     const blockedReason: string | null = verdict.setupBlocker ? REMOVAL_TEMPLATE_BLOCKERS[verdict.setupBlocker] : null;
     fitting.push({ id: template.id, name: template.display_name, ...impact(template.id),
       componentCount: entry.lines.length, plan, planFingerprint: setupPlanFingerprint(plan),

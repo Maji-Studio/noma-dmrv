@@ -1,3 +1,4 @@
+import { canTransferProductionReservation } from "@/lib/certification/production-reservation-policy";
 import { lockFailedEmissionBatchArtifacts } from "./failed-run-emission-write-guard";
 /**
  * Vehicles Data Access Layer: list, read, edit and delete.
@@ -12,7 +13,10 @@ import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import { isPgForeignKeyViolation, isPgUniqueViolation } from "@/db/errors";
 import {
+  certificationSubmissions,
+  certifierRemovals,
   creditBatchProductionRuns,
+  deliveries,
   feedstocks,
   productionRunFeedstocks,
   transportLegs,
@@ -86,6 +90,7 @@ export async function getVehicle(ctx: OrgContext, vehicleId: string): Promise<Ve
 
 interface VehicleReferences {
   feedstockIds: string[];
+  deliveryIds: string[];
 }
 
 /**
@@ -99,7 +104,9 @@ async function vehicleReferences(
   tx: DbTransaction,
   vehicleId: string,
   lockFeedstocks: boolean,
+  includeDeliveries: boolean,
 ): Promise<VehicleReferences> {
+  requireOrgScope(ctx);
   const feedstockQuery = tx
     .select({ id: feedstocks.id })
     .from(feedstocks)
@@ -109,14 +116,24 @@ async function vehicleReferences(
   // but not the KEY SHARE a foreign-key insert takes (a production run adding
   // a feedstock draw while it holds the lineage's certification locks).
   const feedstockRows = await (lockFeedstocks ? feedstockQuery.for("no key update") : feedstockQuery);
+  const deliveryRows = includeDeliveries ? await tx.select({ id: deliveries.id })
+    .from(deliveries).where(and(eq(deliveries.vehicleId, vehicleId), eq(deliveries.organizationId, ctx.organizationId)))
+    .orderBy(asc(deliveries.id)) : [];
   return {
+    deliveryIds: deliveryRows.map(row => row.id),
     feedstockIds: feedstockRows.map((row) => row.id),
   };
 }
 
+function vehicleDeliveryLock(deliveryCode: string, removalCode?: string) {
+  const holder = removalCode ? `Removal ${removalCode}` : "a Removal";
+  const message = `Delivery ${deliveryCode} using this vehicle is in ${holder}, so its type cannot change. Add a new vehicle for the other type.`;
+  return new DomainError("certification_locked", message, { issues: [{ path: ["vehicleType"], code: "certification_locked", message }] });
+}
+
 function sameReferences(a: VehicleReferences, b: VehicleReferences): boolean {
   const same = (x: string[], y: string[]) => x.length === y.length && x.every((id, index) => id === y[index]);
-  return same(a.feedstockIds, b.feedstockIds);
+  return same(a.feedstockIds, b.feedstockIds) && same(a.deliveryIds, b.deliveryIds);
 }
 
 /**
@@ -186,6 +203,8 @@ async function unsubmittedFeedstocks(
 }
 
 /**
+ * A delivery freezes its vehicle type when its trip is claimed or its reservation is protected.
+ * Membership in a sent Removal alone leaves the type editable.
  * One attempt at the edit. Lock order, shared with every feedstock and
  * delivery save: record rows, then certification artifact locks, then the
  * vehicle row (a save takes KEY SHARE on it only when it points a record at
@@ -212,8 +231,8 @@ async function updateVehicleOnce(
   let references: VehicleReferences | null = null;
   let submitted: LockedCertifiedLineageRow[] = [];
   if (snapshotChanged) {
-    references = await vehicleReferences(ctx, tx, vehicleId, true);
-    const lineage = await getLockedCertifiedLineageForTargetSet(ctx, tx, { ...references, deliveryIds: [] });
+    references = await vehicleReferences(ctx, tx, vehicleId, true, typeChanged);
+    const lineage = await getLockedCertifiedLineageForTargetSet(ctx, tx, references);
     const linkedRuns = references.feedstockIds.length ? await tx.selectDistinct({ id: productionRunFeedstocks.productionRunId })
       .from(productionRunFeedstocks).where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId),
         inArray(productionRunFeedstocks.feedstockId, references.feedstockIds))) : [];
@@ -226,13 +245,31 @@ async function updateVehicleOnce(
     submitted = lineage.filter(isSubmittedLineageRow);
   }
 
+  // Delivery writes acquire their artifact locks before the delivery row.
+  if (references?.deliveryIds.length) {
+    const rows = await tx.select({ code: deliveries.code, claimedBy: deliveries.transportClaimedByRemovalId, reservation: deliveries.transportReservedBySubmissionId }).from(deliveries)
+      .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, references.deliveryIds)))
+      .orderBy(asc(deliveries.id)).for("no key update");
+    for (const held of rows) {
+      if (held.claimedBy) {
+        const [removal] = await tx.select({ code: certifierRemovals.code }).from(certifierRemovals)
+          .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), eq(certifierRemovals.id, held.claimedBy)));
+        throw vehicleDeliveryLock(held.code, removal?.code);
+      }
+      if (!held.reservation) continue;
+      const [holder] = await tx.select({ owner: certificationSubmissions, code: certifierRemovals.code }).from(certificationSubmissions)
+        .leftJoin(certifierRemovals, and(eq(certifierRemovals.id, certificationSubmissions.localEntityId), eq(certifierRemovals.organizationId, ctx.organizationId)))
+        .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.id, held.reservation)));
+      if (!canTransferProductionReservation(holder?.owner, Date.now())) throw vehicleDeliveryLock(held.code, holder?.code ?? undefined);
+    }
+  }
   const locked = await lockedVehicle(ctx, tx, vehicleId, expectedVersion);
   if (locked.vehicleType !== current.vehicleType || locked.modelYear !== current.modelYear) {
     throw new VehicleReferencesChangedError();
   }
   // Under the vehicle lock no record can newly point here, and one that did
   // while we waited has committed. Any difference means locks we lack.
-  if (references && !sameReferences(references, await vehicleReferences(ctx, tx, vehicleId, false))) {
+  if (references && !sameReferences(references, await vehicleReferences(ctx, tx, vehicleId, false, typeChanged))) {
     throw new VehicleReferencesChangedError();
   }
 

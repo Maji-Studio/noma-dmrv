@@ -50,7 +50,7 @@ it.each([false, true])("refuses a changed preview before validating %s answers o
   // The transaction reads the facility and project mapping before the observation lock.
   const reads = [[{ id: input.facilityId, durabilityOption: null }], [{ externalProjectId: template.project_id }]];
   const select = vi.fn(() => ({ from: () => ({ where: () => ({ for: async () => reads.shift() }) }) }));
-  const tx = { select } as unknown as DbTransaction;
+  const tx = { select, selectDistinct: () => ({ from: () => ({ where: async () => [] }) }) } as unknown as DbTransaction;
   await expect(applySetupInTransaction(ctx, tx, planned, template, row)).rejects.toMatchObject({ code: "stale_version" });
   expect(mocks.observationLock).toHaveBeenCalledOnce();
   expect(mocks.latest).toHaveBeenCalledWith(ctx, "isometric", template.id, tx);

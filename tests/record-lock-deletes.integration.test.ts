@@ -108,13 +108,13 @@ it.each(['none', 'removal'] as const)('free fields use the same In use and Sent 
     const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, f.deliveryId));
     const [order] = await db.select().from(orders).where(eq(orders.id, f.orderId));
     if (blocking === 'none') {
-      await expect(updateDelivery(ctx, delivery.id, { expectedVersion: delivery.version, code: `${delivery.code}-EDIT`, distanceNote: 'Reference corrected' })).resolves.toMatchObject({ distanceNote: 'Reference corrected' });
+      await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, code: `${delivery.code}-EDIT`, distanceNote: 'Reference corrected' })).resolves.toMatchObject({ distanceNote: 'Reference corrected' });
       await expect(runOperationInProcess(updateOrder, ctx, { orderId: order.id, expectedVersion: order.version, code: `${order.code}-EDIT` })).resolves.toBeDefined();
     } else {
-      await expect(updateDelivery(ctx, delivery.id, { expectedVersion: delivery.version, distanceNote: 'Reference corrected' })).rejects.toMatchObject({ code: 'certification_locked' });
+      await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, distanceNote: 'Reference corrected' })).rejects.toMatchObject({ code: 'certification_locked' });
       await expect(runOperationInProcess(updateOrder, ctx, { orderId: order.id, expectedVersion: order.version, code: `${order.code}-EDIT` })).rejects.toMatchObject({ code: 'certification_locked' });
     }
-    await expect(updateDelivery(ctx, delivery.id, { expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, deliveredWetMassKg: 1 })).rejects.toMatchObject({ code: 'certification_locked' });
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, deliveredWetMassKg: 1 })).rejects.toMatchObject({ code: 'certification_locked' });
   }, blocking);
 });
 

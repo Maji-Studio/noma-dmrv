@@ -8,6 +8,7 @@ export const certificationKeys = {
   removalSheetFacts: (removalId: string) => ["certification", "removal-sheet-facts", removalId] as const,
   removalEmptyLines: (removalId: string) => ["certification", "removal-empty-lines", removalId] as const,
   removalTemplateSetup: (facilityId: string) => ["certification", "removal-template-setup", facilityId] as const,
+  removalTemplateFactors: (facilityId: string) => ["certification", "removal-template-factors", facilityId] as const,
   all: ["certification"] as const,
   /** Whether a submitted Removal or GHG statement freezes the record's files. */
   recordLocks: () => [...certificationKeys.all, "record-lock"] as const,

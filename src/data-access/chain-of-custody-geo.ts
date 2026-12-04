@@ -3,7 +3,7 @@ import { deliveryProductAllocations } from "./delivery-allocation-provenance";
 /**
  * Chain of custody — geo payload (map-integration Phase 2).
  *
- * Sibling resolver to `getChainOfCustodyData`: reuses the same lineage
+ * Sibling resolver to `getChainOfCustodyRecords`: reuses the same lineage
  * resolution, then extends every chain node with coordinates (own GPS,
  * leg-origin for feedstocks, or facility-inherited) and returns the chain's
  * transport legs with endpoint identity + distance provenance. The existing
@@ -24,7 +24,7 @@ import { resolveChainSources } from "@/lib/chain-of-custody/sources";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
 import { and, eq, inArray, or, type SQL } from "drizzle-orm";
 import {
-  getChainOfCustodyData,
+  getChainOfCustodyRecords,
   type ChainFacility,
   type ChainFeedstockLineage,
   type ChainOfCustodyData,
@@ -134,7 +134,7 @@ export async function getChainOfCustodyGeoData(
 ): Promise<ChainOfCustodyGeoData> {
   requireOrgScope(ctx);
 
-  const chain = await getChainOfCustodyData(ctx, applicationId);
+  const chain = await getChainOfCustodyRecords(ctx, applicationId);
   return projectChainOfCustodyGeoData(ctx, chain);
 }
 

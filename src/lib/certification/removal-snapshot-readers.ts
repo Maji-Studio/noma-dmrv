@@ -19,6 +19,13 @@ import type { BiocharApplicationIntent } from "./biochar-application-intents";
 import type { CandidateSourceDocument } from "./source-candidates";
 import { z } from "zod";
 
+/** Identities are frozen inside the hashed semantic payload, including the empty set. */
+export function readTransportDeliveryIds(snapshot: unknown): string[] | undefined {
+  const parsed = z.object({ semantic: z.object({ transportDeliveryIds: z.array(z.string().min(1)).optional() }).optional() }).safeParse(snapshot ?? {});
+  if (!parsed.success) throw new SafeError("The saved delivery transport could not be read. Refresh the Removal review.");
+  return parsed.data.semantic?.transportDeliveryIds;
+}
+
 export interface ResolvedFixedInput {
   removalTemplateComponentId: string;
   inputKey: string;

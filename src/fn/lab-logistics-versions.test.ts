@@ -27,7 +27,7 @@ const INITIAL_VERSION = 1;
 const cases = [
   { entity: "sample", update: updateSampleFn, remove: deleteSampleFn, identity: { sampleId: ID }, fields: {} },
   { entity: "order", update: updateOrderFn, remove: deleteOrderFn, identity: { orderId: ID }, fields: {} },
-  { entity: "delivery", update: updateDeliveryFn, remove: deleteDeliveryFn, identity: { deliveryId: ID }, fields: {} },
+  { entity: "delivery", update: updateDeliveryFn, remove: deleteDeliveryFn, identity: { deliveryId: ID }, fields: { vehicleId: ID } },
   { entity: "application", update: updateApplicationFn, remove: deleteApplicationFn, identity: { applicationId: ID }, fields: {} },
   { entity: "creditBatch", update: updateCreditBatchFn, remove: deleteCreditBatchFn, identity: { creditBatchId: ID }, fields: {} },
   { entity: "transportLeg", update: updateTransportLegFn, remove: deleteTransportLegFn, identity: { id: ID }, fields: { distanceKm: 10, loadMassKg: 1 } },

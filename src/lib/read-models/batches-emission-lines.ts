@@ -15,8 +15,9 @@ import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/d
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
-import { canonicalUnit } from "@/lib/isometric/template-observations/units";
-import { TIME_BASED_BLUEPRINT_KEY, TIME_RATE_INPUT_KEY, timeEmissionRatePerHour } from "@/lib/isometric/template-observations/time-emission";
+import { deriveCo2eFactor } from "@/lib/isometric/template-observations/factor-emission";
+import { catalogCandidates } from "@/lib/isometric/template-observations/catalog-sources";
+import { canonicalDecimal, canonicalUnit } from "@/lib/isometric/template-observations/units";
 import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { withRemovedEntryComponents } from "@/lib/certification/emission-line-definition";
 import { isEnrichmentComplete, validateLineSources } from "@/lib/isometric/template-observations";
@@ -52,7 +53,7 @@ export async function loadBatchesEmissionLines(
   const claimedReadyIds = batches.filter((batch) => readyIdSet.has(batch.id) && batch.productionEmissionsClaimedByRemovalId).map((batch) => batch.id);
   const [previous, automatic, storedComments, carryEntries, lineFiles, contenders, fileReservations] = await Promise.all([
     getTemplateObservationsByIds(ctx, previousIds),
-    loadBatchesEmissionAutomaticFacts(ctx, readyIds),
+    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { sourcesByBatch: Object.fromEntries(batches.filter(batch => readyIdSet.has(batch.id)).map(batch => [batch.id, byTemplate.get(batch.removalTemplateId!)!.lineSources])) }),
     comments && readyIds.length ? listEmissionLineCommentsForBatches(ctx, readyIds) : [],
     loadBatchEmissionEntryCarry(ctx, readyIds),
     listEmissionLineFilesForBatches(ctx, readyIds),
@@ -96,7 +97,7 @@ export function buildBatchEmissionLines(
   observation: EntryObservation,
   entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts)[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
-  automaticFacts: Pick<BatchEmissionLineFacts, "automaticFigures" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
+  automaticFacts: Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],
   lineFiles: NonNullable<BatchEmissionLineFacts["lineFiles"]> = [],
   sentDocumentIds: ReadonlySet<string> = new Set(),
@@ -104,15 +105,21 @@ export function buildBatchEmissionLines(
   const currentComponents = new Set(observation.definition.groups.flatMap((group) => group.components.map((component) => component.id)));
   const commentsByComponent = new Map(comments.map((comment) => [comment.componentId, comment]));
   const definition = withRemovedEntryComponents(observation.definition, entries, previousObservations);
-  return deriveBatchEmissionLines({
+  const problems = validateLineSources(observation.definition, observation.lineSources);
+  const lines = deriveBatchEmissionLines({
     definition,
     lineSources: observation.lineSources,
-    problems: validateLineSources(observation.definition, observation.lineSources),
+    problems,
     enrichmentComplete: isEnrichmentComplete(observation.definition, observation.enrichment),
     ...automaticFacts,
     lineFiles,
     entries,
-  }).map((line) => {
+  });
+  const assignedSources = new Set(lines.flatMap(({ componentId, contract }) =>
+    currentComponents.has(componentId) && contract?.scope === "operating" && contract.automaticSource
+      ? [contract.automaticSource] : [],
+  ));
+  return lines.map((line) => {
     const component = definition.groups
       .flatMap((group) => group.components)
       .find((component) => component.id === line.componentId)!;
@@ -128,13 +135,18 @@ export function buildBatchEmissionLines(
               : null,
         };
       });
-    // A time-based line: the template's fixed rate in kgCO2e per hour (null when it is missing or its unit unknown).
-    const rate = observation.enrichment[component.id]?.[TIME_RATE_INPUT_KEY];
-    const timeEmission = component.blueprintKey === TIME_BASED_BLUEPRINT_KEY
-      ? { ratePerHour: rate && !("status" in rate) ? timeEmissionRatePerHour(rate.unit, rate.fixedValue) : null }
-      : null;
     // Retired entry components remain visible for re-entry, but their comments do not.
     const removedFromTemplate = !currentComponents.has(line.componentId);
+    // Effective contracts leave pending assignments unassigned. Only activity without an owner adds a gap.
+    const hasUnresolvedAutomaticSource = !removedFromTemplate &&
+      (!line.contract || line.contract.scope === "unassigned") &&
+      catalogCandidates(component, line.groupKey).some((source) => {
+        if (source === "sequestration" || assignedSources.has(source)) return false;
+        // Transport counted on another credit batch can give this batch a zero without local activity.
+        const figure = automaticFacts.automaticFigures[source];
+        return (figure != null && canonicalDecimal(figure.magnitude) !== "0") || (automaticFacts.automaticRecordCounts?.[source] ?? 0) > 0 ||
+          automaticFacts.automaticSourcesWithMissingReadings?.includes(source);
+      });
     const comment = removedFromTemplate ? undefined : commentsByComponent.get(line.componentId);
     const file = lineFiles.find(row => row.anchor.componentId === line.componentId);
     return {
@@ -150,7 +162,8 @@ export function buildBatchEmissionLines(
       label: line.displayName,
       description: component.description,
       inputShape,
-      timeEmission,
+      co2eFactor: removedFromTemplate ? null : deriveCo2eFactor(component, observation.enrichment),
+      ...(hasUnresolvedAutomaticSource ? { hasUnresolvedAutomaticSource } : {}),
       unit: inputShape.length === 1 ? inputShape[0].unit : null,
       entryPolicy: line.contract?.entryPolicy ?? "none",
       entries: entries.filter((entry) => entry.componentId === line.componentId),

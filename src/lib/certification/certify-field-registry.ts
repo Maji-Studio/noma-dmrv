@@ -365,10 +365,12 @@ export const CERTIFY_FIELD_REGISTRY: Record<
   // walk (which covers production runs, samples, and transport legs); their
   // descriptors drive form/detail badges and the list readiness pills.
   delivery: [
+    { key: "vehicleId", label: "Vehicle", kind: "entered", chipOnly: true },
     {
       key: "deliveredWetMassKg",
       label: "Biochar product wet mass",
       kind: "entered",
+      mappings: [mapping("biocharTransportMassDistanceTonneKm")],
     },
     {
       // The one-way distance feeds biochar transport tonne·km. Lists carry the
@@ -400,12 +402,10 @@ export const CERTIFY_FIELD_REGISTRY: Record<
     // dry biochar is allocated proportionally from the selected delivery's
     // tracked dry biochar. Delivery moisture is independent evidence.
     {
-      // Frozen applied wet mass feeds delivery transport via
-      // data-access/biochar-delivery-transport.ts → loadBiocharDeliveryTransportLegs.
       key: "biocharAppliedTons",
       label: "Biochar product applied",
       kind: "entered",
-      mappings: [mapping("biocharTransportMassDistanceTonneKm")],
+      mappings: [mapping("totalBiocharDryMassKg")],
     },
     {
       key: "biocharAppliedDryTons",

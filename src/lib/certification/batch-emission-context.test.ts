@@ -115,7 +115,7 @@ it("loads three batches once per bulk loader and matches the per-batch entry fac
   const ids = batches.map(batch => batch.id);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, ["previous", "missing"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: undefined });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: null, applicationIdsByBatch: Object.fromEntries(ids.map(id => [id, []])), sourcesByBatch: Object.fromEntries(ids.map(id => [id, observation.lineSources])) });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(requireOrgFacility).toHaveBeenCalledExactlyOnceWith(ctx, "facility");
   expect(listEmissionEntries).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ it("only loads batches with a readable observation, including batches without en
     readable: { entries: [], previousObservations: new Map(), automaticFigures: {} },
   });
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: undefined });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: null, applicationIdsByBatch: { readable: [] }, sourcesByBatch: { readable: observation.lineSources } });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
   vi.clearAllMocks();
   expect(await loadBatchEmissionContext(ctx, "facility", batches.slice(1), facilityFacts)).toEqual({ batchFacts: {} });
@@ -347,7 +347,7 @@ it("shares discovery across different Removals but reads each Removal's retained
   const removalIds = ["first", "second", "third"];
   const loaded = await Promise.all(removalIds.map(ownedRemovalId => loadBatchEmissionContext(ctx, "facility",
     [{ id: "one", removalTemplateId: "template" }], facilityFacts, { carryReads: cache, ownedRemovalId })));
-  for (const removalId of removalIds) expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["one"], { removalId });
+  for (const removalId of removalIds) expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["one"], { removalId, applicationIdsByBatch: { one: [] }, sourcesByBatch: { one: observation.lineSources } });
   const calls = vi.mocked(loadFacilityEmissionEntryCarry).mock.calls;
   expect(calls.filter(call => !call[5])).toHaveLength(1);
   expect(calls.filter(call => call[5]).map(call => call[4]?.ownedRemovalId).sort()).toEqual([...removalIds].sort());
@@ -441,4 +441,24 @@ it.each(["stale", "rejected", "correction", "closed", "other-removal", "other-ba
   expect(batchFacts.one.recordsFileLocked).toBe(locked);
   expect(resolveRemovalTemplate(batches, facts, batchFacts).emissionLinesByBatchId.one[0].blocker?.code)
     .toBe(locked ? undefined : "lineMissingEvidence");
+});
+
+it("keeps the unmapped delivery gap on the Removal review", async () => {
+  const facts = structuredClone(facilityFacts);
+  const current = facts.templatesById.template!;
+  const group = current.template.groups[0];
+  group.key = "biochar-transport";
+  Object.assign(group.components[0], { blueprint_key: "mass_distance_based_ci_emissions",
+    inputs: [{ input_key: "mass_distance", type: "monitored", quantity_kind: "mass_distance" }] });
+  current.observation!.definition = normalizeTemplateDefinition(current.template);
+  current.observation!.lineSources.line = { scope: "operating", entryPolicy: "additive", origin: "reviewed",
+    automaticSource: "delivery-transport", vehicleTypes: ["truck"] };
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ one: { automaticFigures: {}, unownedDeliveryCounts: { missingVehicle: 0, unmappedType: 1 },
+    deliveryComponentFigures: { '["truck"]': { count: 0, magnitude: "0" } } } });
+  const batches = [{ id: "one", removalTemplateId: "template", applicationIds: ["applied"] }];
+  const { batchFacts } = await loadBatchEmissionContext(makeTestOrgContext(), "facility", batches, facts);
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(expect.anything(), ["one"], expect.objectContaining({ applicationIdsByBatch: { one: ["applied"] } }));
+  expect(resolveRemovalTemplate(batches, facts, batchFacts).emissionLines).toMatchObject([{
+    state: "empty", automaticFigure: null, records: { count: 0, unownedDeliveryCounts: { missingVehicle: 0, unmappedType: 1 } },
+  }]);
 });

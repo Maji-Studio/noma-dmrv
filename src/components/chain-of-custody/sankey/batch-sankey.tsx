@@ -10,12 +10,13 @@
 import { useSearchParams } from "next/navigation";
 import { ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { Button, EmptyState } from "@/components/ui";
+import { ROWS_BELOW_PX } from "@/components/ui/chart-tokens";
 import { SANKEY_EMPTY_DESCRIPTION, SANKEY_NO_DRY_MASS_DESCRIPTION, SANKEY_RUN_EMPTY_DESCRIPTION } from "@/lib/chain-of-custody/copy";
 import type { CreditBatchSankeyData } from "@/lib/chain-of-custody/sankey";
 import { RecordRows, RecordsPanel, RecordsSummaryLine } from "./records-panel";
 import { WaterfallChart } from "./waterfall-chart";
 import { buildWaterfall, DEFAULT_COLUMN } from "./waterfall-model";
-import { HeadlineFigure, MassWarnings, ROWS_BELOW_PX, UnbalancedNotice, useColumnFocus, useMeasuredWidth } from "./waterfall-parts";
+import { HeadlineFigure, MassWarnings, UnbalancedNotice, useColumnFocus, useMeasuredWidth } from "./waterfall-parts";
 import { WaterfallRows } from "./waterfall-rows";
 
 const PLOT_HEIGHT_PX = 168;
@@ -23,11 +24,13 @@ const PLOT_HEIGHT_PX = 168;
 export interface BatchSankeyProps {
   sankey: CreditBatchSankeyData;
   batchCode: string;
+  /** Product id → its product bin, named on the In storage rows. */
+  productBins?: ReadonlyMap<string, string>;
 }
 
-export function BatchSankey({ sankey, batchCode }: BatchSankeyProps) {
+export function BatchSankey({ sankey, batchCode, productBins }: BatchSankeyProps) {
   const facilityId = useSearchParams().get("facility");
-  const model = buildWaterfall(sankey);
+  const model = buildWaterfall(sankey, { productBins });
   const focus = useColumnFocus(DEFAULT_COLUMN);
   const [width, measure] = useMeasuredWidth();
   const [chartWidth, measureChart] = useMeasuredWidth();
