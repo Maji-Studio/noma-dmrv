@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
+import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 
 vi.mock("@/lib/certification/certify-context-core", () => ({
   loadRemovalSubmissionContext: vi.fn(),
@@ -69,7 +70,7 @@ describe("assertClaimedRemovalPayloadFresh", () => {
       semanticPayload: { hash: "hash-claimed" },
     } as never);
 
-    const observedMemberEntries = [{ entryId: "unselected-member-entry", contentRevision: 2 }];
+    const observedMemberEntries: ObservedEntryRevision[] = [{ entryId: "unselected-member-entry", contentRevision: 2, version: 3 }];
     vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({ observedMemberEntries } as never);
     await expect(assertFresh()).resolves.toEqual(observedMemberEntries);
     expect(buildRemovalSubmissionBuild).toHaveBeenCalledWith(

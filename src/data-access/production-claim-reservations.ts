@@ -9,6 +9,8 @@ import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
+import { ownsFrozenEntryReservation } from "@/lib/certification/frozen-removal-entries";
+import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
@@ -33,8 +35,6 @@ import { pluralize } from "@/lib/copy-utils";
 import { canTransferProductionReservation, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { rejectDraftSubmission } from "./submission-rejection";
 import { requireOrgScope } from "./utils";
-
-type EntryRevision = { entryId: string; contentRevision: number };
 
 type SubmissionRow = Pick<
   typeof certificationSubmissions.$inferSelect,
@@ -72,8 +72,8 @@ export async function reserveProductionEmissionsClaims(
     frozenLineFileSet?: { anchorId: string; version: number }[];
     entryClaim?: {
       memberBatchIds: string[];
-      frozenEntrySet: EntryRevision[];
-      observedMemberEntries?: EntryRevision[];
+      frozenEntrySet: { entryId: string; contentRevision: number }[];
+      observedMemberEntries?: ObservedEntryRevision[];
     };
   },
 ): Promise<void> {
@@ -215,22 +215,23 @@ export async function reserveProductionEmissionsClaims(
       })) throw entryChanged();
     }
     const resumeFrozen = Boolean(current.externalId) || hasPossibleExternalMutation(current);
-    // Existing claims committed atomically. Only a fresh owner must recheck the member entries.
-    const ownsReservation = batches.some(batch => memberIds.includes(batch.id) &&
-      batch.productionEmissionsClaimReservedBySubmissionId === current.id) ||
-      (entries.length > 0 && entries.every(entry => entry.sendReservedBySubmissionId === current.id)) ||
-      deliveryRows.some(row => row.transportReservedBySubmissionId === current.id);
+    const ownsProductionReservation = batches.some(batch => memberIds.includes(batch.id) &&
+      batch.productionEmissionsClaimReservedBySubmissionId === current.id);
+    const ownsReservation = ownsFrozenEntryReservation(current.id, ownsProductionReservation, frozen, entries);
     if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
       // Every current member must be among the batches locked above.
       if (memberIds.some(id => !entryClaim.memberBatchIds.includes(id))) throw entryChanged();
-      const live = await tx.select({ id: emissionEntries.id, contentRevision: emissionEntries.contentRevision })
+      const live = await tx.select({ id: emissionEntries.id, contentRevision: emissionEntries.contentRevision, version: emissionEntries.version })
         .from(emissionEntries).where(and(
           eq(emissionEntries.organizationId, ctx.organizationId),
           inArray(emissionEntries.creditBatchId, memberIds),
           isNull(emissionEntries.deletedAt),
         ));
-      const observed = new Map(entryClaim.observedMemberEntries.map(entry => [entry.entryId, entry.contentRevision]));
-      if (live.length !== observed.size || live.some(entry => observed.get(entry.id) !== entry.contentRevision)) {
+      const observed = new Map(entryClaim.observedMemberEntries.map(entry => [entry.entryId, entry]));
+      if (live.length !== observed.size || live.some(entry => {
+        const prior = observed.get(entry.id);
+        return prior?.contentRevision !== entry.contentRevision || prior.version !== entry.version;
+      })) {
         throw entryChanged();
       }
     }

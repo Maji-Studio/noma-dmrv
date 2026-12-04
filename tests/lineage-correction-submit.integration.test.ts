@@ -1,6 +1,6 @@
-import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
-import { makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
 // The harness registers its module mocks on import, so it must load before any module that pulls in the mocked ones.
+import { makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
+import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import type { TransportLeg } from "@/db/schema";
 import { classifyRemovalSourceCandidate } from "@/lib/certification/removal-source-bindings";
 import { generatedEvidenceFacts } from "@/lib/certification/generated-evidence-facts";

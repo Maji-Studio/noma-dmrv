@@ -33,7 +33,7 @@ import { markSubmissionSubmitted, retireStaleSubmissionDraft } from "@/data-acce
 import { claimRemovalDeletion, finalizeRemovalDeletion } from "@/data-access/certifier-removal-deletion";
 import { loadBatchEmissionEntryFacts } from "@/data-access/emission-entry-facts";
 import { deriveRemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
-import { readRemovalEntrySnapshot } from "@/lib/certification/removal-entry-snapshot";
+import { readRemovalEntrySnapshot, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { cleanupLineageFixture, createLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID, TEST_SITE_POSITION } from "./helpers/test-org";
 
@@ -84,8 +84,8 @@ afterEach(async () => {
   await db.delete(activityEvents).where(eq(activityEvents.actorUserId, userId));
   await db.delete(users).where(eq(users.id, userId));
 });
-async function value() {
-  return createEmissionEntry(ctx, { creditBatchId: fixture.batchId, componentId: "line", occurredOn: "2026-06-10",
+async function value(occurredOn = "2026-06-10") {
+  return createEmissionEntry(ctx, { creditBatchId: fixture.batchId, componentId: "line", occurredOn,
     values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2", unit: "kWh" }] });
 }
 async function draft(frozenEntrySet: { entryId: string; contentRevision: number }[], removalId = fixture.removalId, version = 1) {
@@ -95,7 +95,10 @@ async function draft(frozenEntrySet: { entryId: string; contentRevision: number 
   }).returning();
   return row;
 }
-function reserve(row: Awaited<ReturnType<typeof draft>>, production = true, observedMemberEntries?: { entryId: string; contentRevision: number }[]) {
+function observedEntry({ id, contentRevision, version }: Pick<typeof emissionEntries.$inferSelect, "id" | "contentRevision" | "version">): ObservedEntryRevision {
+  return { entryId: id, contentRevision, version };
+}
+function reserve(row: Awaited<ReturnType<typeof draft>>, production = true, observedMemberEntries?: ObservedEntryRevision[]) {
   return reserveProductionEmissionsClaims(ctx, { removalId: row.localEntityId, submissionId: row.id,
     creditBatchIds: production ? [fixture.batchId] : [], entryClaim: { observedMemberEntries, memberBatchIds: [fixture.batchId], frozenEntrySet: readRemovalEntrySnapshot(row).frozenEntrySet } });
 }
@@ -114,14 +117,14 @@ it("atomically races entry and production reservations for overlapping Removals"
 it.each(["added", "edited", "deleted"] as const)("rejects when a member entry is %s before reserving entries, delivery or production", async change => {
   const reviewed = await value();
   const frozenEntrySet = [{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }];
-  const observedMemberEntries = [...frozenEntrySet];
+  const observedMemberEntries = [observedEntry(reviewed)];
   const row = await draft(frozenEntrySet);
   // Exercise a previously unselected entry so the frozen-entry guard cannot catch the change.
   if (change === "added") {
     await value();
   } else {
     const extra = await value();
-    observedMemberEntries.push({ entryId: extra.id, contentRevision: extra.contentRevision });
+    observedMemberEntries.push(observedEntry(extra));
     if (change === "deleted") await deleteEmissionEntry(ctx, extra.id, extra.version);
     else await updateEmissionEntry(ctx, { id: extra.id, expectedVersion: extra.version, occurredOn: "2026-06-20" });
   }
@@ -142,27 +145,87 @@ async function readBatchReservation() {
   return batch.productionEmissionsClaimReservedBySubmissionId;
 }
 
+it("rejects when another Removal releases an in-window member entry after the freshness read", async () => {
+  second = await createLineageFixture("none");
+  await db.update(creditBatchApplications).set({ creditBatchId: fixture.batchId }).where(and(
+    eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, second.removalId),
+  ));
+  const inWindowDate = "2026-06-15";
+  const reviewed = await value(inWindowDate);
+  const extra = await value(inWindowDate);
+  const other = await draft([{ entryId: extra.id, contentRevision: extra.contentRevision }], second.removalId);
+  await reserve(other, false);
+
+  const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
+  const reserved = await getEmissionEntry(ctx, extra.id);
+  expect(reserved.sendReservedBySubmissionId).toBe(other.id);
+  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved)];
+
+  await rejectSubmissionAndReleaseProductionClaims(ctx, {
+    submissionId: other.id, expectedLockedAt: other.lockedAt!, errorMessage: "fixture failure",
+  });
+  expect(await getEmissionEntry(ctx, extra.id)).toMatchObject({
+    sendReservedBySubmissionId: null, contentRevision: reserved.contentRevision, version: reserved.version + 1,
+  });
+
+  await expect(reserve(row, true, observedMemberEntries)).rejects.toMatchObject({
+    code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true,
+  });
+  expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBeNull();
+  expect((await getEmissionEntry(ctx, extra.id)).sendReservedBySubmissionId).toBeNull();
+  expect(await readBatchReservation()).toBeNull();
+});
+
+it("rejects a member entry added after the freshness read on a delivery-only retry", async () => {
+  const row = await draft([]);
+  const args = {
+    removalId: fixture.removalId, submissionId: row.id, creditBatchIds: [], countedDeliveryIds: [fixture.deliveryId],
+    entryClaim: { memberBatchIds: [fixture.batchId], frozenEntrySet: [], observedMemberEntries: [] },
+  };
+  await reserveProductionEmissionsClaims(ctx, args);
+  try {
+    const [delivery] = await db.select().from(deliveries).where(and(
+      eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, fixture.deliveryId),
+    ));
+    expect(delivery.transportReservedBySubmissionId).toBe(row.id);
+    expect(await readBatchReservation()).toBeNull();
+
+    const extra = await value();
+    await expect(reserveProductionEmissionsClaims(ctx, args)).rejects.toMatchObject({
+      code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true,
+    });
+    expect((await getEmissionEntry(ctx, extra.id)).sendReservedBySubmissionId).toBeNull();
+  } finally {
+    await rejectSubmissionAndReleaseProductionClaims(ctx, {
+      submissionId: row.id, expectedLockedAt: row.lockedAt!, errorMessage: "fixture cleanup",
+    });
+  }
+});
+
 it.each(["deleted", "outside the window"])("reserves the reviewed set when the new entry is %s", async kind => {
   const reviewed = await value();
   const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
   const extra = await value();
   if (kind === "deleted") await deleteEmissionEntry(ctx, extra.id, extra.version);
   else await updateEmissionEntry(ctx, { id: extra.id, expectedVersion: extra.version, occurredOn: "2026-06-20" });
-  const observedMemberEntries = [{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }];
+  const observedMemberEntries = [observedEntry(reviewed)];
   if (kind !== "deleted") {
-    const live = await getEmissionEntry(ctx, extra.id);
-    observedMemberEntries.push({ entryId: live.id, contentRevision: live.contentRevision });
+    observedMemberEntries.push(observedEntry(await getEmissionEntry(ctx, extra.id)));
   }
   await reserve(row, true, observedMemberEntries);
   expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBe(row.id);
+  const [unselected] = await db.select().from(emissionEntries).where(and(
+    eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.id, extra.id),
+  ));
+  expect(unselected.sendReservedBySubmissionId).toBeNull();
   expect(await readBatchReservation()).toBe(row.id);
 });
 it("resumes an entry-only reservation after another entry becomes eligible", async () => {
   const reviewed = await value();
   const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
-  await reserve(row, false, readRemovalEntrySnapshot(row).frozenEntrySet);
+  await reserve(row, false, [observedEntry(reviewed)]);
   const extra = await value();
-  await reserve(row, false, readRemovalEntrySnapshot(row).frozenEntrySet);
+  await reserve(row, false, [observedEntry(await getEmissionEntry(ctx, reviewed.id))]);
   expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBe(row.id);
   expect((await getEmissionEntry(ctx, extra.id)).sendReservedBySubmissionId).toBeNull();
 });
@@ -175,12 +238,13 @@ it.each(["stale", "reviewed"])("checks new entries before taking a %s predecesso
   await db.update(certificationSubmissions).set(kind === "stale" ? { lockedAt: new Date(0) } : {
     metadata: { externalMutation: "none", lastAttemptOutcome: "interrupted", evidenceRefreshCandidates: [] },
   }).where(eq(certificationSubmissions.id, previous.id));
+  const observedMemberEntries = [observedEntry(await getEmissionEntry(ctx, reviewed.id))];
   const next = await draft(frozen, fixture.removalId, 2);
   if (kind === "reviewed") await db.update(certificationSubmissions).set({
     metadata: { supersedePreviousId: previous.id },
   }).where(eq(certificationSubmissions.id, next.id));
   await value();
-  await expect(reserve(next, true, frozen)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
+  await expect(reserve(next, true, observedMemberEntries)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
   expect(await readBatchReservation()).toBe(previous.id);
   expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBe(previous.id);
 });
@@ -326,14 +390,14 @@ it.each(["discard", "orphan GC"])("deletes ledger-less zeros through %s with act
 
 it("retries an empty frozen set after production reservation and a new entry", async () => {
   const row = await draft([]);
-  await reserve(row);
+  await reserve(row, true, []);
   await value();
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, fixture.batchId));
   const entryFacts = await loadBatchEmissionEntryFacts(ctx, fixture.batchId, observation);
   const frozen = frozenEntriesForAttempt(row, { batchFacts: { [fixture.batchId]: { ...entryFacts, automaticFigures: {},
     productionReservationSubmissionId: batch.productionEmissionsClaimReservedBySubmissionId } } });
   expect(frozen).toEqual([]);
-  await reserve(row);
+  await reserve(row, true, []);
   await markSubmissionSubmitted(ctx, row.id, { externalId: "empty-fixture", expectedLockedAt: row.lockedAt!,
     productionEmissionsClaim: { removalId: fixture.removalId, creditBatchIds: [fixture.batchId] } });
   const entries = await db.select().from(emissionEntries).where(eq(emissionEntries.creditBatchId, fixture.batchId));
@@ -522,7 +586,7 @@ it("rejects a member entry whose writer commits while the reservation waits for 
   let reservationPid: number | undefined;
   const reservationAcquired = (client: PoolClient) => { reservationPid = (client as PoolClient & { processID: number }).processID; };
   db.$client.once("acquire", reservationAcquired);
-  const reservation = reserve(row, true, frozenEntrySet);
+  const reservation = reserve(row, true, [observedEntry(reviewed)]);
   const refused = expect(reservation).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
   try {
     await vi.waitFor(async () => {

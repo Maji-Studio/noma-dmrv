@@ -2,6 +2,8 @@ import type { BatchEmissionContext } from "./batch-emission-context";
 import { z } from "zod";
 import { SafeError } from "@/lib/errors";
 
+export type ObservedEntryRevision = { entryId: string; contentRevision: number; version: number };
+
 /** Older drafts predate entries; malformed new snapshots must never select a fresh set. */
 export function readRemovalEntrySnapshot(row: { payloadSnapshot: unknown }): {
   templateObservationId: string | null;
@@ -21,8 +23,8 @@ export function isInFrozenEntrySet(entry: { entryId: string; contentRevision: nu
 }
 
 /** All live member entries from the batch read, before Removal eligibility or frozen-set filtering. */
-export function collectObservedMemberEntries(batchFacts: BatchEmissionContext) {
+export function collectObservedMemberEntries(batchFacts: BatchEmissionContext): ObservedEntryRevision[] {
   return Object.values(batchFacts).flatMap(batch =>
-    batch.entries.map(({ id, contentRevision }) => ({ entryId: id, contentRevision })),
+    batch.entries.map(({ id, contentRevision, version }) => ({ entryId: id, contentRevision, version })),
   );
 }

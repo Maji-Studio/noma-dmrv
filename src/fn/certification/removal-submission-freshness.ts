@@ -9,6 +9,7 @@ import { loadRemovalSubmissionContext } from "@/lib/certification/certify-contex
 import { retireClaimedRemovalDraftForDrift } from "./production-claim-gate";
 import { buildRemovalSubmissionBuild } from "@/lib/certification/removal-submission-build";
 import { prepareRemovalSubmission } from "@/lib/certification/removal-submission-prepare";
+import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 
 // These blockers do not prove the Removal's data or settings changed. Read
 // failures can make other blockers reflect an unread template, and build
@@ -41,12 +42,13 @@ export function assertRemovalPreflightBlockers(
   throw new SafeError(blockers[0].message);
 }
 
+/** Returns the observed member entry revisions for callers to pass to the reservation. */
 export async function assertClaimedRemovalPayloadFresh(args: {
   orgCtx: OrgContext;
   removalId: string;
   row: CertificationSubmissionRow;
   preserveForReconciliation: boolean;
-}) {
+}): Promise<ObservedEntryRevision[]> {
   const { orgCtx, removalId, row } = args;
   const retireForDrift = (reason: string, changed: boolean) =>
     retireClaimedRemovalDraftForDrift({

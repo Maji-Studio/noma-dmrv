@@ -1,6 +1,6 @@
-import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 /** DB-backed claim/freshness/reservation regression. Registry I/O uses the orchestrator harness. */
 import { isometricClientFake, makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
+import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { updateApplicationInTransaction } from "@/data-access/application-writes";
 import { loadRemovalEntryCorrection } from "@/lib/certification/removal-correction-core";
@@ -155,7 +155,10 @@ it.each([
   vi.mocked(isometric.createGhgEntry).mockImplementation(vi.fn(fakeExternalIds(`rmv-${FILE_TAG}`)) as never);
   if (entryRace) {
     vi.mocked(reservations.reserveProductionEmissionsClaims).mockImplementationOnce(async (ctx, args) => {
-      expect(args.entryClaim?.observedMemberEntries).toEqual(expect.arrayContaining([expect.objectContaining({ entryId: added.id })]));
+      const current = await getEmissionEntry(ctx, added.id);
+      expect(args.entryClaim?.observedMemberEntries).toContainEqual({
+        entryId: current.id, contentRevision: current.contentRevision, version: current.version,
+      });
       await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
         values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });
       await realReservations.reserveProductionEmissionsClaims(ctx, args);
