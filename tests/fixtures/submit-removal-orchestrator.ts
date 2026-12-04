@@ -816,7 +816,9 @@ beforeEach(() => {
         row.status = "superseded";
         row.supersededAt = new Date();
         row.lockedAt = null;
+        return true;
       }
+      return false;
     },
   );
   vi.mocked(ledger.appendSyncEvent).mockResolvedValue(undefined as never);

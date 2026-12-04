@@ -451,8 +451,22 @@ async function createDraft<H>(
       // so a duplicate attempt resolves here instead of dying on the
       // unique constraint below.
       const lockedLatest = await getLatestSubmissionWithExecutor(ctx, tx, args.key);
+      let latestActiveSubmittedId: string | null = null;
+      if (lockedLatest?.status === "superseded" || lockedLatest?.status === "rejected") {
+        const [previous] = await tx.select({ id: certificationSubmissions.id })
+          .from(certificationSubmissions)
+          .where(and(
+            eq(certificationSubmissions.organizationId, ctx.organizationId),
+            submissionKeyFilter(ctx, args.key),
+            inArray(certificationSubmissions.status, ["submitted", "accepted"]),
+          ))
+          .orderBy(desc(certificationSubmissions.version))
+          .limit(1);
+        latestActiveSubmittedId = previous?.id ?? null;
+      }
       const locked = decideSubmissionClaim({
         latest: lockedLatest,
+        latestActiveSubmittedId,
         payloadHash: finalHash,
         now: Date.now(),
         lockTtlMs: LOCK_TTL_MS,
@@ -585,6 +599,17 @@ export async function getLatestSubmissionWithExecutor(
   return row;
 }
 
+function submissionKeyFilter(ctx: OrgContext, key: SubmissionKey) {
+  requireOrgScope(ctx);
+  return and(
+    eq(certificationSubmissions.provider, key.provider),
+    eq(certificationSubmissions.submissionType, key.submissionType),
+    eq(certificationSubmissions.localEntityType, key.localEntityType),
+    eq(certificationSubmissions.localEntityId, key.localEntityId),
+    eq(certificationSubmissions.organizationId, ctx.organizationId),
+  );
+}
+
 async function readLatestSubmission(
   ctx: OrgContext,
   executor: DbTransaction | typeof db,
@@ -593,15 +618,7 @@ async function readLatestSubmission(
   const [row] = await executor
     .select()
     .from(certificationSubmissions)
-    .where(
-      and(
-        eq(certificationSubmissions.provider, key.provider),
-        eq(certificationSubmissions.submissionType, key.submissionType),
-        eq(certificationSubmissions.localEntityType, key.localEntityType),
-        eq(certificationSubmissions.localEntityId, key.localEntityId),
-        eq(certificationSubmissions.organizationId, ctx.organizationId),
-      ),
-    )
+    .where(submissionKeyFilter(ctx, key))
     .orderBy(desc(certificationSubmissions.version))
     .limit(1);
   return row ?? null;

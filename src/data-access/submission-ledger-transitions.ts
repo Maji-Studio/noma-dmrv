@@ -12,6 +12,7 @@ import { certificationSubmissions } from "@/db/schema/certification";
 import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
 import type { OrgContext } from "@/lib/auth/server";
 import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
+import { SUBMISSION_LOCK_CHANGED_MESSAGE } from "@/lib/certification/submission-lock-message";
 import { SafeError } from "@/lib/errors";
 import { DELIVERY_TRANSPORT_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { pluralize } from "@/lib/copy-utils";
@@ -59,7 +60,7 @@ export async function markSubmissionSubmitted(
       )
       .returning({ id: certificationSubmissions.id, payloadSnapshot: certificationSubmissions.payloadSnapshot });
     if (updated.length === 0) {
-      throw new SafeError("The submission changed before it could be finalized. Refresh and try again.");
+      throw new SafeError(SUBMISSION_LOCK_CHANGED_MESSAGE);
     }
     if (args.supersedePreviousId) {
       await tx
@@ -177,9 +178,9 @@ export async function retireStaleSubmissionDraft(
   ctx: OrgContext,
   id: string,
   args: { expectedLockedAt: Date; reason: string },
-): Promise<void> {
+): Promise<boolean> {
   requireOrgScope(ctx);
-  await withCertificationStatusActivity(ctx, [id], async (tx) => {
+  return withCertificationStatusActivity(ctx, [id], async (tx) => {
     const [retired] = await tx
       .update(certificationSubmissions)
       .set({
@@ -202,7 +203,9 @@ export async function retireStaleSubmissionDraft(
           ) not in (${SUBMISSION_EXTERNAL_MUTATIONS.possible}::text, ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed}::text)`,
         ),
       ).returning({ removalId: certificationSubmissions.localEntityId });
-    if (retired) await releaseSubmissionReservations(ctx, tx, id, retired.removalId);
+    if (!retired) return false;
+    await releaseSubmissionReservations(ctx, tx, id, retired.removalId);
+    return true;
   });
 }
 

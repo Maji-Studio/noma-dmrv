@@ -20,6 +20,7 @@ import {
   type CertificationSubmissionRow,
 } from "@/data-access/certification";
 import { listProductionClaimDraftContenders } from "@/data-access/certifier-removals";
+import { SUBMISSION_LOCK_CHANGED_MESSAGE } from "@/lib/certification/submission-lock-message";
 import { SafeError } from "@/lib/errors";
 import {
   INTERRUPTED_REMOVAL_RECHECK_FAILED_MESSAGE,
@@ -58,11 +59,11 @@ export async function retireClaimedRemovalDraftForDrift(args: {
     if (args.changed) throw new InterruptedRemovalChangedError();
     throw new SafeError(INTERRUPTED_REMOVAL_RECHECK_FAILED_MESSAGE);
   }
-  if (!args.expectedLockedAt) return;
-  await retireStaleSubmissionDraft(args.orgCtx, args.submissionId, {
+  const retired = args.expectedLockedAt && await retireStaleSubmissionDraft(args.orgCtx, args.submissionId, {
     expectedLockedAt: args.expectedLockedAt,
     reason: args.reason,
   });
+  if (!retired) throw new SafeError(SUBMISSION_LOCK_CHANGED_MESSAGE);
 }
 
 // See module docblock: one fresh scope read verifies lineage and claim state.

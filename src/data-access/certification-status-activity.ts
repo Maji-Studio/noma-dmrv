@@ -14,13 +14,13 @@ export interface CertificationActivityOrigin {
 }
 
 /** Lock before reading so concurrent writers record the actual predecessor. */
-export async function withCertificationStatusActivity(
+export async function withCertificationStatusActivity<T>(
   ctx: OrgContext,
   ids: string[],
-  write: (tx: DbTransaction) => Promise<void>,
+  write: (tx: DbTransaction) => Promise<T>,
   callerTx?: DbTransaction,
   origin: CertificationActivityOrigin = { source: "form" },
-): Promise<void> {
+): Promise<T> {
   requireOrgScope(ctx);
   const run = async (tx: DbTransaction) => {
     const before = await tx.select().from(certificationSubmissions)
@@ -28,7 +28,7 @@ export async function withCertificationStatusActivity(
         inArray(certificationSubmissions.id, ids),
         eq(certificationSubmissions.organizationId, ctx.organizationId),
       )).orderBy(certificationSubmissions.id).for("update");
-    await write(tx);
+    const result = await write(tx);
     const after = await tx.select().from(certificationSubmissions).where(and(
       inArray(certificationSubmissions.id, ids),
       eq(certificationSubmissions.organizationId, ctx.organizationId),
@@ -60,8 +60,9 @@ export async function withCertificationStatusActivity(
         registryAt: origin.registryAt ?? null,
       });
     }
+    return result;
   };
-  await (callerTx ? run(callerTx) : db.transaction(run));
+  return callerTx ? run(callerTx) : db.transaction(run);
 }
 
 function remoteStatus(metadata: unknown): string | null {

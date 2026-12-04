@@ -58,6 +58,8 @@ export const REMOVAL_SUBMISSION_CLAIM_POLICY = {
 
 export interface SubmissionClaimInput {
   latest: SubmissionClaimRow | null;
+  /** Resolved under the create lock when retrying a rejected or superseded version. */
+  latestActiveSubmittedId?: string | null;
   payloadHash: string;
   /** Injected for determinism; pass `Date.now()`. */
   now: number;
@@ -155,7 +157,7 @@ export function decideSubmissionClaim(
       return {
         kind: "create-new-version",
         nextVersion: latest.version + 1,
-        supersedePreviousId: null,
+        supersedePreviousId: input.latestActiveSubmittedId ?? null,
         reason: "rejected-hash-changed",
       };
     }
@@ -164,7 +166,7 @@ export function decideSubmissionClaim(
       return {
         kind: "create-new-version",
         nextVersion: latest.version + 1,
-        supersedePreviousId: null,
+        supersedePreviousId: input.latestActiveSubmittedId ?? null,
         reason: "after-superseded",
       };
 

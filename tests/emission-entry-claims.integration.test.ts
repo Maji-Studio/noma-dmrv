@@ -402,11 +402,11 @@ it.each([
     expect(resumed).toMatchObject({ kind: "claimed", resumed: true, row: { id: row.id } });
     if (resumed.kind !== "claimed" || !resumed.row.lockedAt) throw new Error("Expected a renewed draft lease");
     const secondLease = resumed.row.lockedAt;
-    await retire(firstLease);
+    expect(await retire(firstLease)).toBe(false);
     expect(await readSubmission()).toMatchObject({ status: "draft", lockedAt: secondLease });
     expect(await markSubmissionAttemptStarted(ctx, row.id, secondLease)).toBe(true);
-    await retire(firstLease);
-    await retire(secondLease);
+    expect(await retire(firstLease)).toBe(false);
+    expect(await retire(secondLease)).toBe(false);
     expect(await readSubmission()).toMatchObject({ status: "draft", lockedAt: secondLease,
       metadata: { [SUBMISSION_METADATA_KEYS.externalMutation]: SUBMISSION_EXTERNAL_MUTATIONS.possible } });
     expect((await getEmissionEntry(ctx, entry.id)).sendReservedBySubmissionId).toBe(row.id);
@@ -414,7 +414,7 @@ it.each([
     expect(await batchReservation()).toBe(row.id);
     return;
   }
-  await retire(firstLease);
+  expect(await retire(firstLease)).toBe(true);
   expect(await readSubmission()).toMatchObject({ status: "superseded", lockedAt: null });
   expect(await deliveryReservation()).toBeNull();
   const released = await getEmissionEntry(ctx, entry.id);

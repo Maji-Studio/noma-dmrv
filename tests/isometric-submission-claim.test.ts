@@ -351,7 +351,7 @@ describe("decideSubmissionClaim", () => {
       ).toEqual({ kind: "resume", resumeRowId: "sub_1", resumeVersion: 2 });
     });
 
-    it("creates a new version (no superseded pointer) when unlinked and hash differs", () => {
+    it.each([null, "active-id"])("creates a new version after rejection when unlinked and hash differs (active predecessor %s)", (latestActiveSubmittedId) => {
       const latest = row({
         status: "rejected",
         externalId: null,
@@ -361,6 +361,7 @@ describe("decideSubmissionClaim", () => {
         expect(
           decideSubmissionClaim({
             latest,
+            latestActiveSubmittedId,
             payloadHash: OTHER_HASH,
             now: NOW,
             lockTtlMs: LOCK_TTL_MS,
@@ -369,19 +370,20 @@ describe("decideSubmissionClaim", () => {
         ).toEqual({
           kind: "create-new-version",
           nextVersion: 3,
-          supersedePreviousId: null,
+          supersedePreviousId: latestActiveSubmittedId,
           reason: "rejected-hash-changed",
         });
       }
     });
   });
 
-  it("creates a new version (no superseded pointer) when latest is superseded", () => {
+  it.each([null, "active-id"])("creates a new version when latest is superseded (active predecessor %s)", (latestActiveSubmittedId) => {
     const latest = row({ status: "superseded", version: 5 });
     for (const policy of [SUPERSEDE, INVALID]) {
       expect(
         decideSubmissionClaim({
           latest,
+          latestActiveSubmittedId,
           payloadHash: HASH,
           now: NOW,
           lockTtlMs: LOCK_TTL_MS,
@@ -390,7 +392,7 @@ describe("decideSubmissionClaim", () => {
       ).toEqual({
         kind: "create-new-version",
         nextVersion: 6,
-        supersedePreviousId: null,
+        supersedePreviousId: latestActiveSubmittedId,
         reason: "after-superseded",
       });
     }

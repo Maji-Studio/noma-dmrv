@@ -1,3 +1,5 @@
+import { SUBMISSION_LOCK_CHANGED_MESSAGE } from "@/lib/certification/submission-lock-message";
+import { SafeError } from "@/lib/errors";
 import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
@@ -114,6 +116,15 @@ describe("assertClaimedRemovalPayloadFresh", () => {
     expect(retiredAsChanged()).toBe(true);
     expect(prepareRemovalSubmission).not.toHaveBeenCalled();
     expect(buildRemovalSubmissionBuild).not.toHaveBeenCalled();
+  });
+
+  it("propagates a lost lease during drift retirement", async () => {
+    vi.mocked(prepareRemovalSubmission).mockReturnValue({
+      prepared: null, blockers: [{ code: "durabilityUnavailable", message: "unavailable" }],
+    });
+    const lockChanged = new SafeError(SUBMISSION_LOCK_CHANGED_MESSAGE);
+    vi.mocked(retireClaimedRemovalDraftForDrift).mockRejectedValueOnce(lockChanged);
+    await expect(assertFresh()).rejects.toBe(lockChanged);
   });
 
   it("retires the draft when the template stopped being a REMOVAL template", async () => {
