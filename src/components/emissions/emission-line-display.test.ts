@@ -410,6 +410,27 @@ describe("recordsMassNote", () => {
     expect(recordsMassNote(dryMass, heldOn)?.hint).not.toContain("margin");
   });
 
+  it("reads records no Removal can send after not-held and before awaiting, with a read-only form", () => {
+    const base = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" } };
+    const both = { ...base, noEligibleRemoval: ["d1", "d2"], awaitingFirstSend: ["d3"] };
+    expect(recordsStatusText(both)).toBe("In a Removal that cannot send its transport");
+    expect(recordsStatusText(both, true)).toBe("In a Removal that does not send its transport");
+    expect(recordsText(both)).toBe("2 deliveries, in a Removal that cannot send its transport");
+    expect(recordsStatusText({ ...both, notHeld: ["d4"] })).toBe(NOT_HELD);
+    expect(recordsFigureText({ ...base, noEligibleRemoval: ["d1"] })).toBe("0 t·km");
+    expect(isRecordsGap({ ...base, noEligibleRemoval: ["d1"] })).toBe(true);
+  });
+
+  it("keeps a waiting record ahead of Counted on in the chip, label, gap and source text", () => {
+    const records = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["d1"], countedOn: [{ creditBatchId: "b1", code: "CB-26-001" }] };
+    expect(recordsChipText(records)).toBe(NOT_HELD);
+    expect(recordsText(records)).toBe("1 delivery, not in a Removal yet");
+    expect(isRecordsGap(records)).toBe(true);
+    // Nothing waiting: Counted on still reads as handled.
+    expect(recordsChipText({ ...records, notHeld: undefined })).toBe("Counted on CB-26-001");
+    expect(isRecordsGap({ ...records, notHeld: undefined })).toBe(false);
+  });
+
   it("never labels not-held records with the awaiting wording", () => {
     const records = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["d2"], awaitingFirstSend: ["d1"] };
     expect(recordsChipText(records)).toBe(NOT_HELD);

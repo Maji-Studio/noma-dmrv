@@ -34,6 +34,7 @@ import {
   recordsText,
   recordsSourceText,
   recordsStatusText,
+  waitingRecordLink,
   stoppedEntries,
   valueEntries,
   withCo2ePreview,
@@ -136,10 +137,11 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   const text = recordsSourceText(records);
   const status = recordsStatusText(records, readOnly);
   const split = text.lastIndexOf(" ") + 1;
+  const single = waitingRecordLink(records, scope.facilityId);
   const link = (
     <Link
-      href={recordsHref(records, scope)}
-      aria-label={`${text}. ${openSourceLabel(records.source)}`}
+      href={single?.href ?? recordsHref(records, scope)}
+      aria-label={`${text}. ${single?.label ?? openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",

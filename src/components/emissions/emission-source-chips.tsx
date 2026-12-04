@@ -36,6 +36,7 @@ import {
   manualEntriesText,
   openSourceLabel,
   recordsChipText,
+  recordsStatusText,
   recordsHref,
   recordsText,
   stoppedEntries,
@@ -116,11 +117,12 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
       <>
         <SourceIcon size={ICON_SIZE} aria-hidden="true" />
         {recordsChipText(records, readOnly)}
-        {interactive && !isCountedElsewhere(records) && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="text-[var(--color-text-tertiary)]" />}
+        {interactive && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="text-[var(--color-text-tertiary)]" />}
       </>
     );
     chips.push(
-      isCountedElsewhere(records) ? (
+      // A waiting record keeps the chip a link to the records: Counted on would read as handled.
+      isCountedElsewhere(records) && !recordsStatusText(records, readOnly) ? (
         <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records, readOnly)}>
           <SourceIcon size={ICON_SIZE} aria-hidden="true" />
           {records.countedOn.length === 1 ? (

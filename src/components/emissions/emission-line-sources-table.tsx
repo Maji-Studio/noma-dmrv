@@ -17,6 +17,7 @@ import { Button } from "@/components/ui";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { formatDayString } from "@/lib/format-utils";
 import { recordHref } from "@/lib/record-links";
+import { INLINE_HIT_AREA } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
@@ -51,7 +52,7 @@ interface RecordRow {
 
 /**
  * What the credit batch's Removals send, row by row (#1749): the batch's own row (its figure once, and any missing reading),
- * then a zero row for records no Removal holds, a zero row for deliveries awaiting the first send, then one zero row per trip another batch carries.
+ * then a zero row for records no Removal holds, a zero row for deliveries whose Removals cannot send them, a zero row for deliveries awaiting the first send, then one zero row per trip another batch carries.
  * With no local figure the first status row stands in as the own row and keeps the produced caption.
  */
 function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
@@ -61,10 +62,11 @@ function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
     : (records.countedOn ?? []).map(batch => ({ key: batch.creditBatchId, batch, trip: undefined }));
   const statuses = [
     { key: "not-held", ids: records.notHeld },
+    { key: "no-eligible", ids: records.noEligibleRemoval },
     { key: "awaiting", ids: records.awaitingFirstSend },
   ].filter(status => status.ids?.length);
   if (!statuses.length && !trips.length) return [{ key: "own", records, holdsFile: true }];
-  const base = { ...records, countedOn: undefined, tripsCountedOn: undefined, notHeld: undefined, awaitingFirstSend: undefined };
+  const base = { ...records, countedOn: undefined, tripsCountedOn: undefined, notHeld: undefined, noEligibleRemoval: undefined, awaitingFirstSend: undefined };
   const hasOwn = records.count > 0 || !!records.hasMissingReadings;
   const own: RecordRow[] = hasOwn ? [{ key: "own", records: base, holdsFile: true }] : [];
   const statusRows: RecordRow[] = statuses.map((status, index) => ({
@@ -72,6 +74,7 @@ function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
     records: {
       ...base, count: 0, figure: zero, hasMissingReadings: false,
       notHeld: status.key === "not-held" ? status.ids : undefined,
+      noEligibleRemoval: status.key === "no-eligible" ? status.ids : undefined,
       awaitingFirstSend: status.key === "awaiting" ? status.ids : undefined,
       // The produced caption belongs to the batch's own row.
       ...(hasOwn || index > 0 ? { producedDryMass: undefined } : {}),
@@ -205,12 +208,12 @@ function RecordsRow({ line, row, scope, readOnly }: { line: EmissionLine; row: R
 function TripSource({ trip, records, scope }: { trip: CountedOnTrip; records: LineRecords; scope: EmissionBatchScope }) {
   const SourceIcon = SOURCE_ICON[records.source];
   return (
-    <span className="inline-flex min-h-24 flex-wrap items-baseline gap-x-8 body-small text-[var(--color-text-primary)]">
+    <span className="inline-flex min-h-24 flex-wrap items-baseline gap-x-8 gap-y-20 body-small text-[var(--color-text-primary)]">
       <span className="inline-flex items-baseline gap-6">
         <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
         <Link
           href={recordHref(trip.recordKind, trip.recordId, { facilityId: scope.facilityId })}
-          className="underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current"
+          className={cn("underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current", INLINE_HIT_AREA)}
         >
           {trip.label}
         </Link>

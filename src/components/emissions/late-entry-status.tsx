@@ -14,6 +14,7 @@ import { ArrowBendDownRightIcon, CheckIcon, ClockIcon } from "@phosphor-icons/re
 import { READ_ONLY_CARRY_DETAILS, READ_ONLY_WAITING_LEAD } from "@/lib/certification/emission-entry-carry";
 import { lateEntryView, type LateEntryDestination, type LateEntryFacts } from "@/lib/certification/late-entry-view";
 import { cn } from "@/lib/utils";
+import { NOT_HELD, NOT_HELD_READ_ONLY } from "./emission-line-display";
 import { useCanManageTemplates } from "./template-permission";
 
 const ICON = 14;
@@ -82,9 +83,18 @@ export function LateEntryDestinationLine({ destination, className, withAction = 
  * Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report.
  * `withDestination` off drops the destination line: on the receiving batch it would point at itself.
  */
-export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true, withBatches = true }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean; withBatches?: boolean }) {
+export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true, withBatches = true }: { entry: LateEntryFacts & { waitingAfterClaim?: boolean }; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean; withBatches?: boolean }) {
   const canManage = useCanManageTemplates();
   const view = lateEntryView(entry, facilityId, { canManage });
+  // The entry counts 0 here and no Removal or reason is known: state the plain fact, as the records rows do.
+  if (!view && entry.waitingAfterClaim && withDestination) {
+    return (
+      <span className={cn(LINE, "text-[var(--st-wait)]", className)} data-late-entry>
+        <ClockIcon size={ICON} weight="bold" aria-hidden className="mt-2 shrink-0" />
+        <span>{readOnly ? NOT_HELD_READ_ONLY : NOT_HELD}</span>
+      </span>
+    );
+  }
   if (!view || (!withDestination && !view.recordedAfter)) return null;
   return (
     <span className={cn("flex flex-col gap-2", className)} data-late-entry>

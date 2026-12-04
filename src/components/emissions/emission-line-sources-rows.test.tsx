@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmissionLineList } from "./emission-line-list";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 import type { EmissionLine } from "./emission-line-display";
+import { formatDayString } from "@/lib/format-utils";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/emissions/cb" }));
 vi.mock("@/hooks/use-emission-line-comments", () => ({
@@ -47,7 +48,10 @@ describe("records rows that no Removal holds", () => {
   it("keeps the count in the link and shows the status beside it, with the hint behind an (i)", () => {
     renderLines([deliveries({ notHeld: ["d1"] })]);
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
-    expect(table.getByRole("link", { name: "1 delivery. Open deliveries" }).textContent).toContain("1 delivery");
+    // One record in the group: the link opens that record, not the list.
+    const link = table.getByRole("link", { name: "1 delivery. Open delivery" });
+    expect(link.textContent).toContain("1 delivery");
+    expect(link.getAttribute("href")).toBe("/deliveries?facility=fac&delivery=d1");
     expect(table.getByText("Not in a Removal yet")).toBeTruthy();
     expect(table.getByRole("button", { name: /Metered electricity use emissions|explanation|info/i })).toBeTruthy();
   });
@@ -63,6 +67,38 @@ describe("records rows that no Removal holds", () => {
     renderLines([deliveries({ notHeld: ["d1"] })], { expanded: false });
     const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" });
     expect(chip.textContent).toBe("Not in a Removal yet");
+  });
+
+  it("keeps a waiting record visible on the collapsed chip while another record is counted elsewhere", () => {
+    const other = { creditBatchId: "b1", code: "CB-26-001" };
+    renderLines([deliveries({ notHeld: ["d1"], countedOn: [other] })], { expanded: false });
+    const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" });
+    expect(chip.textContent).toBe("Not in a Removal yet");
+    expect(screen.queryByText(/Counted on/)).toBeNull();
+  });
+
+  it("puts records no Removal can send between the not-held and awaiting statuses", () => {
+    const records = { notHeld: ["d1"], noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] };
+    renderLines([deliveries(records)], { expanded: false });
+    expect(screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" })).toBeTruthy();
+    cleanup();
+    renderLines([deliveries({ noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] })], { expanded: false });
+    expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send its transport. Open deliveries" })).toBeTruthy();
+  });
+
+  it("gives deliveries in a Removal that cannot send them their own zero row", () => {
+    renderLines([deliveries({ noEligibleRemoval: ["d2"], awaitingFirstSend: ["d3", "d4"] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("In a Removal that cannot send its transport")).toBeTruthy();
+    expect(table.getByText("Counted with the first Removal sent")).toBeTruthy();
+    expect(table.getByRole("link", { name: "1 delivery. Open delivery" }).getAttribute("href")).toBe("/deliveries?facility=fac&delivery=d2");
+    expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
+    expect(table.getAllByText("0 t·km")).toHaveLength(2);
+  });
+
+  it("words the same group as a fact on a read-only record", () => {
+    renderLines([deliveries({ noEligibleRemoval: ["d2"] })], { readOnly: true });
+    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("In a Removal that does not send its transport")).toBeTruthy();
   });
 });
 
@@ -81,7 +117,8 @@ describe("mixed rows: own figure, then one row per status group, then trips", ()
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
     expect(statusRows(table).notHeld).toHaveLength(1);
     expect(statusRows(table).awaiting).toHaveLength(1);
-    expect(table.getAllByRole("link", { name: "1 delivery. Open deliveries" })).toHaveLength(own.count ? 2 : 1);
+    expect(table.queryAllByRole("link", { name: "1 delivery. Open deliveries" })).toHaveLength(own.count ? 1 : 0);
+    expect(table.getByRole("link", { name: "1 delivery. Open delivery" })).toBeTruthy();
     expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
     expect(table.getAllByText("0 t·km")).toHaveLength(2);
     expect(table.queryAllByText("480 t·km")).toHaveLength(own.count ? 1 : 0);
@@ -108,7 +145,12 @@ describe("mixed rows: own figure, then one row per status group, then trips", ()
     expect(table.getByRole("link", { name: "DL-0007" }).getAttribute("href")).toBe("/deliveries?facility=fac&delivery=dl-7");
     expect(table.getByRole("link", { name: "DL-0008" })).toBeTruthy();
     expect(table.queryAllByText("Whole credit batch")).toHaveLength(0);
-    expect(table.getAllByText(/Jun 2026|2026/).length).toBeGreaterThan(1);
+    // Each row carries its own date.
+    const rowOf = (name: string) => within(table.getByRole("link", { name }).closest("[role=row]") as HTMLElement);
+    expect(rowOf("DL-0007").getAllByText(formatDayString("2026-06-15")).length).toBeGreaterThan(0);
+    expect(rowOf("DL-0007").queryByText(formatDayString("2026-06-20"))).toBeNull();
+    expect(rowOf("DL-0008").getAllByText(formatDayString("2026-06-20")).length).toBeGreaterThan(0);
+    expect(rowOf("DL-0008").queryByText(formatDayString("2026-06-15"))).toBeNull();
   });
 
   it("keeps a missing local feedstock leg beside another batch's trip, without marking the trip row missing", () => {
@@ -144,7 +186,7 @@ describe("applications no Removal holds, loader-shaped", () => {
     expect(table.getAllByText("of 5,000 kg produced")).toHaveLength(1);
     expect(table.getByText("2,000 kg")).toBeTruthy();
     expect(table.getByText("0 kg")).toBeTruthy();
-    expect(table.getByRole("link", { name: "1 application. Open applications" })).toBeTruthy();
+    expect(table.getByRole("link", { name: "1 application. Open application" })).toBeTruthy();
     expect(table.getByRole("link", { name: "2 applications. Open applications" })).toBeTruthy();
   });
 });
@@ -255,5 +297,19 @@ describe("manual entries another credit batch counts", () => {
     expect(table.getByText("0 kWh")).toBeTruthy();
     expect(table.getByText("120 kWh recorded")).toBeTruthy();
     expect(table.getByText(/Waiting for a Removal\./)).toBeTruthy();
+  });
+
+  it("waiting after claim with no destination or reason: the plain status, read-only worded without yet", () => {
+    // A partial-batch shape: only the flag and the recorded amount, nothing about where it goes.
+    const waiting = () => [makeLine({ entries: [entry({ waitingAfterClaim: true })] })];
+    renderLines(waiting());
+    let table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("0 kWh")).toBeTruthy();
+    expect(table.getByText("120 kWh recorded")).toBeTruthy();
+    expect(table.getByText("Not in a Removal yet")).toBeTruthy();
+    cleanup();
+    renderLines(waiting(), { readOnly: true });
+    table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("Not in any Removal")).toBeTruthy();
   });
 });
