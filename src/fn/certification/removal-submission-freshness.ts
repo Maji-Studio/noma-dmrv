@@ -46,7 +46,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
   removalId: string;
   row: CertificationSubmissionRow;
   preserveForReconciliation: boolean;
-}): Promise<void> {
+}) {
   const { orgCtx, removalId, row } = args;
   const retireForDrift = (reason: string, changed: boolean) =>
     retireClaimedRemovalDraftForDrift({
@@ -95,7 +95,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
     readProductionSourceManifest(row.payloadSnapshot),
     readProductionSourceManifest(freshBuild.semanticPayload),
   );
-  if (freshHash === row.payloadHash && sourcesMatch) return;
+  if (freshHash === row.payloadHash && sourcesMatch) return freshCtx.observedMemberEntries ?? [];
 
   await retireForDrift(
     `semantic payload drift: snapshot ${String(row.payloadHash)} != current ${freshHash}`,

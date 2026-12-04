@@ -1,3 +1,4 @@
+import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import { getLatestObservedComponentNames } from "@/data-access/removal-template-observations";
 import { loadProductionClaimFeedstockScope } from "@/data-access/production-source-manifest";
 import type { CoveredContenders } from "@/lib/certification/covered-contenders";
@@ -252,6 +253,7 @@ export async function buildRemovalContext(
       mapping: facilityFacts.mapping,
       project: facilityFacts.project,
       ...templateFacts,
+      observedMemberEntries: collectObservedMemberEntries(batchEmissionFacts),
       removalEntryContext,
       correctionWindowOpen,
       memberBatches: memberBatchesWithSubmissionGates,
@@ -409,6 +411,7 @@ export async function buildRemovalContext(
     mapping: facilityFacts.mapping,
     project: facilityFacts.project,
     ...templateFacts,
+    observedMemberEntries: collectObservedMemberEntries(batchEmissionFacts),
     removalEntryContext,
     correctionWindowOpen,
     entryCorrectionsByBatchId: Object.fromEntries(Object.entries(batchEmissionFacts).map(([id, batch]) => [id, batch.corrections ?? []])),

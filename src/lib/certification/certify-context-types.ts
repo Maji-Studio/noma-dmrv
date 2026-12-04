@@ -123,6 +123,8 @@ export interface RemovalSubmissionContext extends Omit<RemovalCertifyContext, "e
   /** Datapoints fixed in the template, for the compiled review's value column. */
   fixedInputValues?: readonly FixedInputValue[];
   correctionWindowOpen?: boolean;
+  /** Raw member entry revisions for the claim check. Empty for contexts without entries. */
+  observedMemberEntries?: { entryId: string; contentRevision: number }[];
   removalEntryContext?: Omit<NonNullable<Awaited<ReturnType<typeof loadRemovalEntryContext>>>, "batchFacts">;
   lineages: ChainOfCustodyData[];
   runs: ProductionRunForCertification[];

@@ -157,7 +157,10 @@ it.each([new Date(0), new Date()])("loads context, Empty lines and overview afte
   vi.mocked(loadBatchEmissionContext).mockResolvedValue({ batchFacts: { "batch-1": { entries: [{ id: "entry", componentId: "removed-line", creditBatchId: "batch-1",
     kind: "value", contentRevision: 2, counts: false, values: [], evidenceDocumentIds: [], occurredOn: "2026-01-02" }],
     previousObservations: new Map(), automaticFigures: {} } } } as never);
-  await expect(loadRemovalSubmissionContext(ctx, "removal-1")).resolves.toMatchObject({ latestSubmission: { id: "crashed" } });
+  await expect(loadRemovalSubmissionContext(ctx, "removal-1")).resolves.toMatchObject({
+    latestSubmission: { id: "crashed" },
+    observedMemberEntries: [{ entryId: "entry", contentRevision: 2 }],
+  });
   await expect(loadRemovalEmptyLines(ctx, "removal-1")).resolves.toMatchObject({ editable: true, batches: expect.any(Array) });
   await expect(loadCertificationOverview(scope.facilityId)).resolves.toMatchObject({ success: true, data: { removals: [{ removalId: scope.removalId }] } });
 });

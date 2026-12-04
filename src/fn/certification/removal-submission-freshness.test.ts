@@ -69,7 +69,9 @@ describe("assertClaimedRemovalPayloadFresh", () => {
       semanticPayload: { hash: "hash-claimed" },
     } as never);
 
-    await expect(assertFresh()).resolves.toBeUndefined();
+    const observedMemberEntries = [{ entryId: "unselected-member-entry", contentRevision: 2 }];
+    vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({ observedMemberEntries } as never);
+    await expect(assertFresh()).resolves.toEqual(observedMemberEntries);
     expect(buildRemovalSubmissionBuild).toHaveBeenCalledWith(
       expect.objectContaining({ prepared: PREPARED }),
     );

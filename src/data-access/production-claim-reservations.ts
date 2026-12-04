@@ -13,7 +13,7 @@ import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { nextVersion } from "./row-version";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   certificationSubmissions,
@@ -33,6 +33,8 @@ import { pluralize } from "@/lib/copy-utils";
 import { canTransferProductionReservation, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { rejectDraftSubmission } from "./submission-rejection";
 import { requireOrgScope } from "./utils";
+
+type EntryRevision = { entryId: string; contentRevision: number };
 
 type SubmissionRow = Pick<
   typeof certificationSubmissions.$inferSelect,
@@ -68,7 +70,11 @@ export async function reserveProductionEmissionsClaims(
     now?: Date;
     frozenProductionSourceManifest?: ProductionSourceManifest | null;
     frozenLineFileSet?: { anchorId: string; version: number }[];
-    entryClaim?: { memberBatchIds: string[]; frozenEntrySet: { entryId: string; contentRevision: number }[] };
+    entryClaim?: {
+      memberBatchIds: string[];
+      frozenEntrySet: EntryRevision[];
+      observedMemberEntries?: EntryRevision[];
+    };
   },
 ): Promise<void> {
   requireOrgScope(ctx);
@@ -209,6 +215,25 @@ export async function reserveProductionEmissionsClaims(
       })) throw entryChanged();
     }
     const resumeFrozen = Boolean(current.externalId) || hasPossibleExternalMutation(current);
+    // Existing claims committed atomically. Only a fresh owner must recheck the member entries.
+    const ownsReservation = batches.some(batch => memberIds.includes(batch.id) &&
+      batch.productionEmissionsClaimReservedBySubmissionId === current.id) ||
+      (entries.length > 0 && entries.every(entry => entry.sendReservedBySubmissionId === current.id)) ||
+      deliveryRows.some(row => row.transportReservedBySubmissionId === current.id);
+    if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
+      // Every current member must be among the batches locked above.
+      if (memberIds.some(id => !entryClaim.memberBatchIds.includes(id))) throw entryChanged();
+      const live = await tx.select({ id: emissionEntries.id, contentRevision: emissionEntries.contentRevision })
+        .from(emissionEntries).where(and(
+          eq(emissionEntries.organizationId, ctx.organizationId),
+          inArray(emissionEntries.creditBatchId, memberIds),
+          isNull(emissionEntries.deletedAt),
+        ));
+      const observed = new Map(entryClaim.observedMemberEntries.map(entry => [entry.entryId, entry.contentRevision]));
+      if (live.length !== observed.size || live.some(entry => observed.get(entry.id) !== entry.contentRevision)) {
+        throw entryChanged();
+      }
+    }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
     const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));
     const available = checkedRows.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);

@@ -566,7 +566,7 @@ async function submitRemovalCore(
           preserveForReconciliation: attempt.externalMutation !== "none",
         };
         // Check live entries before the reservation freezes the draft’s entry set.
-        await assertClaimedRemovalPayloadFresh(freshnessCheck);
+        const observedMemberEntries = await assertClaimedRemovalPayloadFresh(freshnessCheck);
         await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
@@ -579,7 +579,11 @@ async function submitRemovalCore(
           frozenLineFileSet: [...new Map(readRemovalSourceBindingPlan(claimed.row)
             .filter(file => file.nomaRole === "emission_line_file" && file.lineFile && productionClaimBatchIds.includes(file.lineFile.creditBatchId))
             .map(file => [file.lineage.entityId, { anchorId: file.lineage.entityId, version: file.lineFile!.anchorVersion }])).values()],
-          entryClaim: { memberBatchIds: ctx.memberBatches.map((batch) => batch.id), frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet },
+          entryClaim: {
+            memberBatchIds: ctx.memberBatches.map((batch) => batch.id),
+            frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet,
+            observedMemberEntries,
+          },
         });
         await assertClaimedRemovalPayloadFresh(freshnessCheck);
         if (claimed.reason === "rejected-hash-changed") {

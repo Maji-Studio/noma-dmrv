@@ -1,11 +1,13 @@
+import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 /** DB-backed claim/freshness/reservation regression. Registry I/O uses the orchestrator harness. */
-import { makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
+import { isometricClientFake, makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
+import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { updateApplicationInTransaction } from "@/data-access/application-writes";
 import { loadRemovalEntryCorrection } from "@/lib/certification/removal-correction-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, certificationSubmissions, certifierGhgStatements, certifierProjects, certifierRemovals, creditBatches,
+import { deliveries, applications, certificationSubmissions, certifierGhgStatements, certifierProjects, certifierRemovals, creditBatches,
   emissionEntries, emissionEntryValues, facilities, removalTemplateObservations, users, activityEvents } from "@/db/schema";
 import { createLineageFixture, cleanupLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
@@ -59,7 +61,8 @@ it.each([
   { interrupt: false, shrink: false },
   { interrupt: true, shrink: false },
   { interrupt: false, shrink: true },
-])("submits a returned Removal through claim and freshness: %j", async ({ interrupt, shrink }) => {
+  { interrupt: false, shrink: false, entryRace: true },
+])("submits a returned Removal through claim and freshness: %j", async ({ interrupt, shrink, entryRace }) => {
   // Component-file windows read the latest sent version through the real ledger.
   vi.mocked(ledger.getLatestSubmissionsForEntities).mockImplementation((await vi.importActual<typeof ledger>("@/data-access/certification")).getLatestSubmissionsForEntities);
   returnedEntryIds.splice(0, returnedEntryIds.length, ORIGINAL_EXTERNAL_ID);
@@ -137,7 +140,7 @@ it.each([
     const facts = await loadBatchEmissionContext(org, f.facilityId, scope.memberBatches, facilityFacts,
       { claimedAttempt: { removalId: f.removalId, submissionId: options?.claimedSubmissionId }, loadCorrection: loadRemovalEntryCorrection });
     const entries = await loadRemovalEntryContext(org, scope, facts, facilityFacts);
-    const result = makeContext(undefined, { facilityId: f.facilityId, removalId: f.removalId, removalTemplate: template, lineSources,
+    const result = makeContext(undefined, { observedMemberEntries: collectObservedMemberEntries(facts.batchFacts), facilityId: f.facilityId, removalId: f.removalId, removalTemplate: template, lineSources,
       latestSubmission: null, memberBatchClaims: [], batchesWithSamples, removalEntryContext: entries });
     result.memberBatches[0] = { ...result.memberBatches[0], id: f.batchId, removalTemplateId: template.id };
     result.mapping = { ...result.mapping!, facilityId: f.facilityId };
@@ -150,6 +153,30 @@ it.each([
   vi.mocked(sources.resolveSourceBindingCandidates).mockImplementation(async (_ctx, args) => args.candidates.map(candidate => ({ ...candidate, sourceId: `src-${candidate.documentId}` })));
   vi.mocked(isometric.createDatapoint).mockImplementation(vi.fn(fakeExternalIds("dp")) as never);
   vi.mocked(isometric.createGhgEntry).mockImplementation(vi.fn(fakeExternalIds(`rmv-${FILE_TAG}`)) as never);
+  if (entryRace) {
+    vi.mocked(reservations.reserveProductionEmissionsClaims).mockImplementationOnce(async (ctx, args) => {
+      expect(args.entryClaim?.observedMemberEntries).toEqual(expect.arrayContaining([expect.objectContaining({ entryId: added.id })]));
+      await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
+        values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });
+      await realReservations.reserveProductionEmissionsClaims(ctx, args);
+    });
+    await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).rejects.toMatchObject({
+      code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true,
+    });
+    expect(isometric.createGhgEntry).not.toHaveBeenCalled();
+    expect(isometricClientFake.post).not.toHaveBeenCalled();
+    const memberEntries = await db.select().from(emissionEntries).where(and(
+      eq(emissionEntries.organizationId, org.organizationId), eq(emissionEntries.creditBatchId, f.batchId)));
+    expect(memberEntries).toHaveLength(zeros.entryIds.length + 2);
+    expect(memberEntries.every(entry => entry.sendReservedBySubmissionId === null)).toBe(true);
+    const [batch] = await db.select().from(creditBatches).where(and(
+      eq(creditBatches.organizationId, org.organizationId), eq(creditBatches.id, f.batchId)));
+    const [delivery] = await db.select().from(deliveries).where(and(
+      eq(deliveries.organizationId, org.organizationId), eq(deliveries.id, f.deliveryId)));
+    expect(batch.productionEmissionsClaimReservedBySubmissionId).toBeNull();
+    expect(delivery.transportReservedBySubmissionId).toBeNull();
+    return;
+  }
   if (interrupt) {
     // Model process loss: the committed draft survives without failure cleanup.
     vi.mocked(reservations.rejectSubmissionAndReleaseProductionClaims).mockResolvedValueOnce(undefined);

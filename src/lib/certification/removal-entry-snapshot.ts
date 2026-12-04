@@ -1,3 +1,4 @@
+import type { BatchEmissionContext } from "./batch-emission-context";
 import { z } from "zod";
 import { SafeError } from "@/lib/errors";
 
@@ -17,4 +18,11 @@ export function readRemovalEntrySnapshot(row: { payloadSnapshot: unknown }): {
 /** Identity and revision must both match the reviewed contribution set. */
 export function isInFrozenEntrySet(entry: { entryId: string; contentRevision: number }, frozen: readonly { entryId: string; contentRevision: number }[] | undefined): boolean {
   return frozen?.some((item) => item.entryId === entry.entryId && item.contentRevision === entry.contentRevision) ?? false;
+}
+
+/** All live member entries from the batch read, before Removal eligibility or frozen-set filtering. */
+export function collectObservedMemberEntries(batchFacts: BatchEmissionContext) {
+  return Object.values(batchFacts).flatMap(batch =>
+    batch.entries.map(({ id, contentRevision }) => ({ entryId: id, contentRevision })),
+  );
 }
