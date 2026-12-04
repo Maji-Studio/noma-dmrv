@@ -13,6 +13,7 @@ import { ORS_ROUTING_PROFILE, ROUTE_CACHE_COORD_DECIMALS } from "@/config/geo";
 import { db } from "@/db";
 import { geoRouteCache } from "@/db/schema";
 import { isRoutingConfigured, routeGeometry, type GeoPoint, type RouteGeometry } from "@/lib/geo";
+import { fetchRouteGeometryBatch } from "@/lib/geo/route-geometry-batch";
 import { logger } from "@/lib/log";
 import type { OrgContext } from "@/lib/auth/server";
 import { requireOrgScope } from "./utils";
@@ -74,7 +75,7 @@ export async function getRouteGeometries(
   }
 
   // Distinct endpoint pairs — several legs can share a route (e.g. multiple
-  // feedstocks from one supplier), and each pair costs at most one ORS call.
+  // feedstocks from one supplier), and each pair shares one fetch and retry budget.
   const keyByRequestId = new Map<string, CacheKey>();
   const uniqueKeys = new Map<string, CacheKey>();
   for (const request of requests) {
@@ -84,18 +85,24 @@ export async function getRouteGeometries(
   }
 
   const cached = await readCache([...uniqueKeys.values()]);
-  let misses = 0;
+  const misses = [...uniqueKeys].filter(([key]) => !cached.has(key));
+  const { geometries, retries } = await fetchRouteGeometryBatch(
+    misses.map(([, key]) => ({
+      origin: { lat: key.originLat, lng: key.originLng },
+      destination: { lat: key.destinationLat, lng: key.destinationLng },
+    })),
+    routeGeometry
+  );
   let failures = 0;
 
-  for (const [keyStr, key] of uniqueKeys) {
-    if (cached.has(keyStr)) continue;
-    misses++;
+  for (const [index, [keyStr, key]] of misses.entries()) {
+    const geometry = geometries[index];
+    if (geometry === null) {
+      failures++;
+      continue;
+    }
+    cached.set(keyStr, geometry);
     try {
-      const geometry = await routeGeometry(
-        { lat: key.originLat, lng: key.originLng },
-        { lat: key.destinationLat, lng: key.destinationLng }
-      );
-      cached.set(keyStr, geometry);
       await db
         .insert(geoRouteCache)
         .values({
@@ -105,20 +112,21 @@ export async function getRouteGeometries(
           distanceKm: geometry.distanceKm,
         })
         .onConflictDoNothing();
-    } catch (error) {
-      // Unroutable pair (no road, provider error) — the viewer falls back to
-      // a straight dashed line for these legs. Not cached: a transient ORS
-      // failure should not pin the fallback forever.
+    } catch {
       failures++;
-      log.debug(
-        { err: error instanceof Error ? error.message : String(error) },
-        "route geometry fetch failed"
-      );
+      log.debug("route geometry cache insert failed");
     }
   }
 
   log.info(
-    { action: "route-geometries", legs: requests.length, pairs: uniqueKeys.size, misses, failures },
+    {
+      action: "route-geometries",
+      legs: requests.length,
+      pairs: uniqueKeys.size,
+      misses: misses.length,
+      failures,
+      retries,
+    },
     "route geometries resolved"
   );
 

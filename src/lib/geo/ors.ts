@@ -12,19 +12,29 @@ import {
   GEOCODE_MAX_RESULTS,
   ORS_GEOCODE_BASE_URL,
   ORS_REQUEST_TIMEOUT_MS,
+  ORS_ROUTE_GEOMETRY_TIMEOUT_MS,
   ORS_ROUTING_BASE_URL,
   ORS_ROUTING_PROFILE,
   ORS_SNAP_RADIUS_METERS,
 } from "@/config/geo";
 import { SafeError } from "@/lib/errors";
 import { logger } from "@/lib/log";
-import type { GeocodeResult, GeoPoint, GeoProvider, RouteGeometry } from "./types";
+import {
+  TransientGeoError,
+  type GeocodeResult,
+  type GeoPoint,
+  type GeoProvider,
+  type RouteGeometry,
+} from "./types";
 
 const log = logger.child({ mod: "geo" });
 
 const METERS_PER_KM = 1000;
 /** Routed distances are estimates — one decimal is plenty of precision. */
 const DISTANCE_DECIMALS = 1;
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_SERVER_ERROR_MIN = 500;
+const HTTP_SERVER_ERROR_MAX = 599;
 
 function requireKey(): string {
   const key = env.OPENROUTESERVICE_API_KEY;
@@ -39,20 +49,22 @@ function requireKey(): string {
 async function orsFetch(
   action: string,
   url: string,
-  init: RequestInit
+  init: RequestInit,
+  timeoutMs = ORS_REQUEST_TIMEOUT_MS
 ): Promise<unknown> {
   const startedAt = Date.now();
+  const signal = AbortSignal.timeout(timeoutMs);
+  const timeoutMessage =
+    "The routing service did not respond in time. Try again, or enter the distance manually.";
   let response: Response;
   try {
-    response = await fetch(url, {
-      ...init,
-      signal: AbortSignal.timeout(ORS_REQUEST_TIMEOUT_MS),
-    });
+    response = await fetch(url, { ...init, signal });
   } catch (error) {
     // `AbortSignal.timeout` rejects with a DOMException named "TimeoutError";
     // anything else (DNS, TLS, refused) is a genuine connectivity failure.
     // Collapsing both into "could not reach" reads as if the operator's own
     // network were at fault, which sends them debugging the wrong thing.
+    // Both are transient: a later attempt can succeed.
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
     log.error(
       {
@@ -62,37 +74,48 @@ async function orsFetch(
       },
       timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
     );
-    throw new SafeError(
-      timedOut
-        ? "The routing service did not respond in time. Try again, or enter the distance manually."
-        : "Could not reach the routing service. Try again."
+    throw new TransientGeoError(
+      timedOut ? timeoutMessage : "Could not reach the routing service. Try again."
     );
   }
 
   if (!response.ok) {
+    const { status } = response;
     log.error(
-      {
-        action,
-        status: response.status,
-        code: "http",
-        duration_ms: Date.now() - startedAt,
-      },
+      { action, status, code: "http", duration_ms: Date.now() - startedAt },
       "ors request failed (http)"
     );
-    if (response.status === 401 || response.status === 403) {
+    if (status === 401 || status === 403) {
       throw new SafeError("The routing service rejected the configured key.");
     }
-    if (response.status === 429) {
-      throw new SafeError("Routing service rate limit reached. Try again shortly.");
+    if (status === HTTP_TOO_MANY_REQUESTS) {
+      throw new TransientGeoError("Routing service rate limit reached. Try again shortly.");
     }
-    throw new SafeError("The routing service returned an error. Try again.");
+    const message = "The routing service returned an error. Try again.";
+    if (status >= HTTP_SERVER_ERROR_MIN && status <= HTTP_SERVER_ERROR_MAX) {
+      throw new TransientGeoError(message);
+    }
+    throw new SafeError(message);
   }
 
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    // The deadline also covers reading the body; a long route's GeoJSON can
+    // still be streaming when it fires. Malformed JSON stays non-transient.
+    if (!signal.aborted) throw error;
+    log.error(
+      { action, code: "timeout", duration_ms: Date.now() - startedAt },
+      "ors request failed (timeout)"
+    );
+    throw new TransientGeoError(timeoutMessage);
+  }
   log.debug(
     { action, status: response.status, duration_ms: Date.now() - startedAt },
     "ors request ok"
   );
-  return response.json();
+  return body;
 }
 
 /** Minimal shape of an ORS/Pelias geocode response we rely on. */
@@ -205,7 +228,8 @@ export const orsProvider: GeoProvider = {
           ],
           radiuses: [ORS_SNAP_RADIUS_METERS, ORS_SNAP_RADIUS_METERS],
         }),
-      }
+      },
+      ORS_ROUTE_GEOMETRY_TIMEOUT_MS
     )) as OrsDirectionsGeoJsonResponse;
 
     const feature = body.features?.[0];
