@@ -5,6 +5,16 @@
  * `GEO_PROVIDER` (ors | stub).
  */
 
+import { SafeError } from "@/lib/errors";
+
+/** A provider failure that can succeed on a later attempt. */
+export class TransientGeoError extends SafeError {
+  constructor(message: string) {
+    super(message);
+    this.name = "TransientGeoError";
+  }
+}
+
 export interface GeoPoint {
   lat: number;
   lng: number;
@@ -45,6 +55,6 @@ export interface GeoProvider {
   reverseGeocode(point: GeoPoint): Promise<string | null>;
   /** Road distance in km between two points (routed estimate, not measured). */
   routeDistanceKm(origin: GeoPoint, destination: GeoPoint): Promise<number>;
-  /** Road route polyline between two points (viewer-time, cacheable). */
+  /** Road route polyline (viewer-time, cacheable). Transient failures throw TransientGeoError. */
   routeGeometry(origin: GeoPoint, destination: GeoPoint): Promise<RouteGeometry>;
 }
