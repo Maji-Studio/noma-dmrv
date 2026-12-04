@@ -124,17 +124,26 @@ export interface RecordsMassNote {
 
 const SAFETY_MARGIN_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. The margin is taken per tonne a Removal claims, so applied biochar not in a Removal adds nothing until a Removal holds it.";
 const HELD_DRY_MASS_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. Applied biochar not in a Removal adds nothing until a Removal holds it.";
-const DELIVERY_TRANSPORT_HINT = "A delivery's whole transport counts once, with the Removal that sends it. Of that Removal's credit batches with biochar on the delivery, the one that starts first carries it. The others show 0 and link to it. Not in a Removal yet: it counts once a Removal holds it. In a Removal that cannot send delivery transport: the Removal is already sent or being deleted, or its Removal template has no delivery transport line. Several draft Removals: it counts with the first one sent.";
+const DELIVERY_TRANSPORT_RULE = "A delivery's whole transport counts once, with the Removal that sends it. Of that Removal's credit batches with biochar on the delivery, the one that starts first carries it. The others show 0 and link to it.";
+const DELIVERY_TRANSPORT_WAITING: Record<WaitingGroupKey, string> = {
+  notHeld: "Not in a Removal yet: it counts once a Removal holds it.",
+  noEligibleRemoval: "In a Removal that cannot send delivery transport: the Removal is already sent or being deleted, or its Removal template has no delivery transport line.",
+  awaitingFirstSend: "Several draft Removals: it counts with the first one sent.",
+};
 
-type MassNoteRecords = Pick<LineRecords, "figure" | "producedDryMass"> & Partial<Pick<LineRecords, "count" | "notHeld" | "countedOn">>;
+type MassNoteRecords = Pick<LineRecords, "figure" | "producedDryMass"> & Partial<Pick<LineRecords, "count" | "countedOn" | WaitingGroupKey>>;
 
 /**
  * What the records row of the delivery-transport, safety-margin and biochar-dry-mass lines tells beside its figure (#1724), or null for any other line.
- * The (i) shows on every such row, Counted on and not-held rows included; the inline "of X produced" caption on the batch's own row whenever its figure differs from production (a held 0 included), never on a Counted on row.
+ * The (i) shows once per line, on its first records row, and the delivery-transport one explains only the waiting groups the line has; the inline "of X produced" caption on the batch's own row whenever its figure differs from production (a held 0 included), never on a Counted on row.
  */
 export function recordsMassNote(line: Pick<EmissionLine, "contract">, records: MassNoteRecords): RecordsMassNote | null {
   const source = line.contract?.automaticSource;
-  if (source === "delivery-transport") return { inline: null, hint: DELIVERY_TRANSPORT_HINT };
+  if (source === "delivery-transport") {
+    // The rule, then one sentence per waiting group present on the records passed (the whole line's, so the (i) can sit on one row).
+    const waiting = WAITING_GROUP_KEYS.filter(key => records[key]?.length).map(key => DELIVERY_TRANSPORT_WAITING[key]);
+    return { inline: null, hint: [DELIVERY_TRANSPORT_RULE, ...waiting].join(" ") };
+  }
   if (source === "biochar-dry-mass") return { inline: null, hint: HELD_DRY_MASS_HINT };
   if (source !== "safety-margin") return null;
   const applied = records.figure;

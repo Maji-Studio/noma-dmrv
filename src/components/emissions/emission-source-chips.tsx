@@ -40,6 +40,7 @@ import {
   recordsHref,
   recordsText,
   stoppedEntries,
+  waitingRecordLink,
   valueEntries,
   type EmissionLine,
   type LineRecords,
@@ -87,14 +88,14 @@ export function CountedOnLink({ batch, facilityId, interactive = true, wrap = fa
   prefix?: string;
 }) {
   return (
-    <span className={cn("inline-flex items-center gap-x-6", wrap && "flex-wrap")}>
+    <span className={cn("inline-flex items-center gap-x-6", wrap && "min-w-0 max-w-full flex-wrap")}>
       <span className="whitespace-nowrap">{prefix}</span>
       {interactive ? (
         <Link
           href={countedOnHref(batch.creditBatchId, facilityId)}
           onClick={(event) => event.stopPropagation()}
           aria-label={`Open credit batch ${batch.code}`}
-          className={cn(RECORD_CODE_LINK, INLINE_HIT_AREA)}
+          className={cn(RECORD_CODE_LINK, INLINE_HIT_AREA, wrap && "min-w-0 whitespace-normal [overflow-wrap:anywhere]")}
         >
           {batch.code}
         </Link>
@@ -131,6 +132,8 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
         {interactive && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)]" />}
       </>
     );
+    // A waiting group of one record opens that record; groups keep the list.
+    const single = waitingRecordLink(records, ids.facilityId);
     chips.push(
       // A waiting record keeps the chip a link to the records: Counted on would read as handled.
       isCountedElsewhere(records) && !recordsStatusText(records, readOnly) ? (
@@ -143,9 +146,9 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
       ) : interactive ? (
         <Link
           key="records"
-          href={recordsHref(records, ids)}
+          href={single?.href ?? recordsHref(records, ids)}
           onClick={(event) => event.stopPropagation()}
-          aria-label={`${recordsText(records, readOnly)}. ${openSourceLabel(records.source)}`}
+          aria-label={`${recordsText(records, readOnly)}. ${single?.label ?? openSourceLabel(records.source)}`}
           className={cn(CHIP, look, CENTRED_HIT_AREA, PHONE_LINK, "md:hover:border-[var(--color-border-primary)]")}
         >
           {body}

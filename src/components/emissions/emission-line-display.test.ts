@@ -388,10 +388,20 @@ describe("recordsMassNote", () => {
     expect(note?.inline).toBeNull();
     expect(note?.hint).toContain("whole transport counts once, with the Removal that sends it");
     expect(note?.hint).toContain("the one that starts first carries it");
-    expect(note?.hint).toContain("Not in a Removal yet: it counts once a Removal holds it.");
-    expect(note?.hint).toContain("its Removal template has no delivery transport line");
+    // No waiting group on the line: the rule alone.
+    expect(note?.hint).not.toContain("Not in a Removal yet");
+    expect(note?.hint).not.toContain("no delivery transport line");
     expect(note?.hint).not.toMatch(/map/);
     expect(note?.hint).not.toContain("share");
+  });
+
+  it("adds one sentence per waiting group present on the line", () => {
+    const records = { figure: { magnitude: "0", unit: "km * tonne" }, notHeld: ["a"], noEligibleRemoval: ["b"] };
+    const hint = recordsMassNote(delivery, records)?.hint ?? "";
+    expect(hint).toContain("Not in a Removal yet: it counts once a Removal holds it.");
+    expect(hint).toContain("its Removal template has no delivery transport line");
+    expect(hint).not.toContain("first one sent");
+    expect(hint.startsWith("A delivery's whole transport counts once")).toBe(true);
   });
 
   it("reads a delivery several drafts use as counted with the first one sent", () => {

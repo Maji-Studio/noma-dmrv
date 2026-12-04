@@ -63,16 +63,29 @@ describe("records rows that no Removal holds", () => {
     expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
   });
 
-  it("shows the status in place of the count on the collapsed chip", () => {
+  it("shows the status in place of the count on the collapsed chip, linked to the one record it stands for", () => {
     renderLines([deliveries({ notHeld: ["d1"] })], { expanded: false });
-    const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" });
+    const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open delivery" });
     expect(chip.textContent).toBe("Not in a Removal yet");
+    expect(chip.getAttribute("href")).toBe("/deliveries?facility=fac&delivery=d1");
+  });
+
+  it("keeps the list link on a collapsed chip whose waiting group holds several records", () => {
+    renderLines([deliveries({ notHeld: ["d1", "d2"] })], { expanded: false });
+    expect(screen.getByRole("link", { name: "2 deliveries, not in a Removal yet. Open deliveries" })).toBeTruthy();
+  });
+
+  it("shows one (i) on the line, with the rule and one sentence per waiting group present", () => {
+    const trip = { key: "t1", creditBatchId: "b1", code: "CB-26-001", figure: zero, recordKind: "delivery" as const, recordId: "dl-7", label: "DL-0007", date: "2026-06-15" };
+    renderLines([deliveries({ notHeld: ["d1"], awaitingFirstSend: ["d2"], tripsCountedOn: [trip], countedOn: [trip] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getAllByRole("button", { name: /^About / })).toHaveLength(1);
   });
 
   it("keeps a waiting record visible on the collapsed chip while another record is counted elsewhere", () => {
     const other = { creditBatchId: "b1", code: "CB-26-001" };
     renderLines([deliveries({ notHeld: ["d1"], countedOn: [other] })], { expanded: false });
-    const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" });
+    const chip = screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open delivery" });
     expect(chip.textContent).toBe("Not in a Removal yet");
     expect(screen.queryByText(/Counted on/)).toBeNull();
   });
@@ -80,7 +93,7 @@ describe("records rows that no Removal holds", () => {
   it("puts records no Removal can send between the not-held and awaiting statuses", () => {
     const records = { notHeld: ["d1"], noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] };
     renderLines([deliveries(records)], { expanded: false });
-    expect(screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open delivery" })).toBeTruthy();
     cleanup();
     renderLines([deliveries({ noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] })], { expanded: false });
     expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send delivery transport. Open deliveries" })).toBeTruthy();
@@ -355,5 +368,26 @@ describe("manual entries another credit batch counts", () => {
     renderLines(waiting(), { readOnly: true });
     table = within(screen.getByRole("table", { name: /Sources of/ }));
     expect(table.getByText("Not in any Removal")).toBeTruthy();
+  });
+
+  it("stopped row that is also waiting: keeps the recorded reading struck through and the wait status", () => {
+    renderLines([makeLine({ entries: [entry({ counts: false, waitingAfterClaim: true })] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("120 kWh").closest("[role=cell]")?.className).toContain("line-through");
+    expect(table.queryByText("0 kWh")).toBeNull();
+    expect(table.getByText("Not in a Removal yet")).toBeTruthy();
+    expect(table.getByText(/Stopped counting after a template change/)).toBeTruthy();
+  });
+
+  it("stopped row counted on another batch: keeps the recorded reading, no wait status", () => {
+    renderLines([makeLine({ entries: [entry({ counts: false, countedOn: { creditBatchId: "b9", code: "CB-26-009" } })] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("120 kWh").closest("[role=cell]")?.className).toContain("line-through");
+    expect(table.queryByText("Not in a Removal yet")).toBeNull();
+  });
+
+  it("stopped waiting row, read-only: the read-only wait wording", () => {
+    renderLines([makeLine({ entries: [entry({ counts: false, waitingAfterClaim: true })] })], { readOnly: true });
+    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("Not in any Removal")).toBeTruthy();
   });
 });
