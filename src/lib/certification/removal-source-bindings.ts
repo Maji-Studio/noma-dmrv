@@ -47,6 +47,7 @@ export type RemovalSourceIntendedTarget = EvidenceIntendedTarget | {
 };
 
 export interface ClassifiedRemovalSource {
+  transportComponentId?: string;
   lineFile?: { creditBatchId: string; anchorVersion: number };
   carriedEntry?: Pick<CarriedEntryNote, "creditBatchCode" | "occurredOn">;
   nomaRole: NomaEvidenceRole;
@@ -264,6 +265,14 @@ export function classifyRemovalSourceCandidate(
     metadata.kind === TRANSPORT_EVIDENCE_LEDGER_KIND
   ) {
     rule = SOURCE_BINDING_RULES.transportEvidenceLedger;
+    if (metadata.componentId !== undefined || metadata.groupKey !== undefined) {
+      if (typeof metadata.componentId !== "string" || !metadata.componentId) return null;
+      const intendedTarget = EVIDENCE_TARGETS.transport_evidence_ledger?.find(target => target.groupKey === metadata.groupKey);
+      if (!intendedTarget) return null;
+      return { nomaRole: rule.nomaRole, nomaRoleLabel: rule.nomaRoleLabel, lineage, intendedTarget,
+        transportComponentId: metadata.componentId, mappingRevision: SOURCE_BINDING_MAPPING_REVISION };
+    }
+    // A frozen pre-component candidate retains its historical targets until regeneration.
   } else if (
     isCurrentRemovalLedger &&
     metadata.kind === DURABILITY_EVIDENCE_LEDGER_KIND
@@ -533,6 +542,9 @@ export function buildRemovalSourceBindingPlan(args: {
                 (input) => input.input_key === target.inputKey,
               ),
           );
+        if (binding.nomaRole === "transport_evidence_ledger" && binding.transportComponentId) {
+          matchingComponents = matchingComponents.filter(component => component.id === binding.transportComponentId);
+        }
         if (matchingComponents.length > 1 && source) {
           matchingComponents = matchingComponents.filter((component) => {
             const contract = args.lineSources?.[component.id];

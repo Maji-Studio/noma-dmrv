@@ -50,7 +50,7 @@ it.each([
   ["1000_year", "571b6a6a8e44759fb9153158121b55db1400daf365fe95fd917f9800080aeeeb", "c110345ca85c513ac1592d1fef99a901eac0dec4e437d1195aee91e7dc96ee34"],
 ] as const)("preserves frozen fingerprints and ledger content for %s", (tier, durability, modelHash) => {
   const ctx = context(tier);
-  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v3", transport: "cd977aea589d4819e58f092fdf33c74cdba4b62357c430d193666292a8209e41", durability });
+  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v4", transport: "94bb7350342ed23b0c431eb1d9eeee17edfab24cd8435ef35b9057459b7bb05b", durability });
   expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("762a1802d960971a0d73699e495c5024a0be813f913f5c83c4d3bb4780524c9b");
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon").model)).toBe(modelHash);
 });
@@ -73,7 +73,7 @@ it("renders and fingerprints only counted delivery trips, including their vehicl
   const rows = () => transportLedgerModel(ctx, "Facility", "today", "Operator").categories.find(row => row.key === "biochar")!.legs;
   const hash = () => generatedEvidenceFacts(ctx).transport;
   const baseline = hash();
-  expect(baseline).toBe("3a4259e13a0a1e660820839c8fe9336a4b21968004f0f6e1d3f3b60a1b1ba6ca");
+  expect(baseline).toBe("a0de53ac91c9efa3cf985d300683c5f1264601d660ec0e4d66670f3cc3d673d1");
   expect(compareGeneratedEvidenceFacts(generatedEvidenceFacts(ctx), { format: "ledger-inputs-v2", transport: "old", durability: null }))
     .toEqual({ status: "unknown", changed: [] });
   const coverage = buildTransportCoverage(ctx.transportLegs, { feedstockIds: [], biocharProductIds: [], sampleIds: [] });
@@ -85,4 +85,15 @@ it("renders and fingerprints only counted delivery trips, including their vehicl
   sent.vehicleType = "tractor";
   expect(rows().map(row => row.vehicle)).toEqual(["tractor"]);
   expect(hash()).not.toBe(baseline);
+});
+
+it("ignores trips that no component ledger shows", () => {
+  // The template has no feedstock or sample transport line, so their legs get no PDF.
+  const ctx = context("200_year");
+  const baseline = generatedEvidenceFacts(ctx).transport;
+  ctx.transportLegs.feedstock[0].distanceKm += 1;
+  ctx.transportLegs.sample[0].distanceKm += 1;
+  expect(generatedEvidenceFacts(ctx).transport).toBe(baseline);
+  ctx.transportLegs.biochar[0].distanceKm += 1;
+  expect(generatedEvidenceFacts(ctx).transport).not.toBe(baseline);
 });

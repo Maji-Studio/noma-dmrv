@@ -1,4 +1,4 @@
-import { countedTransportLedgerLegs } from "./certify-transport-coverage";
+import { transportLedgerLines } from "./transport-ledger-lines";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { RemovalSubmissionContext } from "./certify-context-types";
@@ -9,7 +9,7 @@ import { selectTransportLedgerRows, selectThousandYearLedgerRows, selectTwoHundr
 // A format discriminator, not a formula/mapping revision. Model-hash baselines
 // cannot be compared to input hashes and must remain unknown.
 export const generatedEvidenceFactsSchema = z.object({
-  format: z.literal("ledger-inputs-v3"),
+  format: z.literal("ledger-inputs-v4"),
   transport: z.string().nullable(),
   durability: z.string().nullable(),
 });
@@ -46,14 +46,17 @@ function durabilityInputs(ctx: RemovalSubmissionContext) {
  * derived outputs, formula constants and blueprint versions never enter hashes.
  */
 export function generatedEvidenceFacts(ctx: RemovalSubmissionContext): GeneratedEvidenceFacts {
-  const empty: GeneratedEvidenceFacts = { format: "ledger-inputs-v3", transport: null, durability: null };
+  const empty: GeneratedEvidenceFacts = { format: "ledger-inputs-v4", transport: null, durability: null };
   if (!ctx.mapping || !ctx.memberBatches.length) return empty;
-  const categories = selectTransportLedgerRows(countedTransportLedgerLegs(ctx), "canonical")
-    .map(category => category.rows.map(row => row.input));
+  // One entry per component ledger: trips no ledger shows never enter the hash.
+  const lines = transportLedgerLines(ctx).map(({ component, legs }) => ({
+    componentId: component.id,
+    rows: selectTransportLedgerRows(legs, "canonical").flatMap(category => category.rows.map(row => row.input)),
+  }));
   const durability = durabilityInputs(ctx);
   return {
     ...empty,
-    transport: categories.some(legs => legs.length) ? fingerprint(categories) : null,
+    transport: lines.length ? fingerprint(lines) : null,
     durability: durability ? fingerprint(durability) : null,
   };
 }

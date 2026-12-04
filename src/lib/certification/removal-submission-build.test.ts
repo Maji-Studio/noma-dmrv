@@ -652,7 +652,7 @@ describe("buildRemovalSubmissionBuild", () => {
       },
     ] as const;
 
-    const evidenceFacts = { format: "ledger-inputs-v3" as const, transport: "transport-input-fingerprint", durability: null };
+    const evidenceFacts = { format: "ledger-inputs-v4" as const, transport: "transport-input-fingerprint", durability: null };
     const semanticPayload = { removalId: "removal-1" };
     const snapshot = materializeRemovalSubmissionSnapshot({
       compiled: {
