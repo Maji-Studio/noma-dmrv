@@ -298,7 +298,7 @@ describe("transport component ledgers", () => {
       agg: {
         sourceProductionRunIds: [], warnings: [], earliestStartTime: new Date(0), latestEndTime: new Date(0),
         weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
-        totalBiocharDryMassKg: 0, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0,
+        totalBiocharDryMassKg: 0, heldSliceDryMassKg: null, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0,
         totalGensetDieselLitres: 0, totalDieselLitres: 0, totalElectricityKwh: 0,
         feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,
         deliveryComponentFigures: deliveryComponentFigures(ctx.lineSources, ctx.transportLegs.biochar),
