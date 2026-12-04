@@ -25,7 +25,7 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
 import { activityEvents, certificationSubmissions, creditBatchApplications, creditBatches, emissionEntries, emissionEntryValues,
   removalTemplateObservations, users, certifierRemovals, certifierGhgStatements, certifierProductionBatches, organizations, facilities, certifierProjects, samples } from "@/db/schema";
-import { createEmissionEntry, deleteEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
+import { createEmissionEntry, createEmissionEntryInTransaction, deleteEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
 import { assertEmissionEntryDocumentWritable, lockEmissionEntryBatch } from "@/data-access/emission-entry-lock";
 import { isRemovalZeroEditable, recordEmissionZeros, undoEmissionZeros } from "@/data-access/emission-zeros";
 import { reserveProductionEmissionsClaims, rejectSubmissionAndReleaseProductionClaims } from "@/data-access/production-claim-reservations";
@@ -502,6 +502,41 @@ it("supersedes the old attempt and stamps the current set without releasing tomb
   expect(rows.find((row) => row.id === entry.id)?.deletedAt).not.toBeNull();
   const [prior] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, original.id));
   expect(prior.status).toBe("superseded");
+});
+
+it("rejects a member entry whose writer commits while the reservation waits for the batch lock", async () => {
+  const reviewed = await value();
+  const frozenEntrySet = [{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }];
+  const row = await draft(frozenEntrySet);
+  let release!: () => void;
+  let acquired!: () => void;
+  const ready = new Promise<void>((resolve) => { acquired = resolve; });
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const writer = db.transaction(async (tx) => {
+    await createEmissionEntryInTransaction(ctx, tx, { creditBatchId: fixture.batchId, componentId: "line", occurredOn: "2026-06-10",
+      values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2", unit: "kWh" }] });
+    acquired();
+    await hold;
+  });
+  await ready;
+  let reservationPid: number | undefined;
+  const reservationAcquired = (client: PoolClient) => { reservationPid = (client as PoolClient & { processID: number }).processID; };
+  db.$client.once("acquire", reservationAcquired);
+  const reservation = reserve(row, true, frozenEntrySet);
+  const refused = expect(reservation).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
+  try {
+    await vi.waitFor(async () => {
+      expect(reservationPid).toBeDefined();
+      const [activity] = await db.select().from(correctionActivity).where(eq(correctionActivity.pid, reservationPid!));
+      expect(activity?.waitEventType).toBe("Lock");
+    }, { timeout: CORRECTION_LOCK_WAIT_MS });
+  } finally {
+    db.$client.off("acquire", reservationAcquired);
+    release();
+    await writer;
+    await refused;
+  }
+  expect(await db.select().from(emissionEntries).where(eq(emissionEntries.sendReservedBySubmissionId, row.id))).toEqual([]);
 });
 
 it("serializes a sent-entry write behind statement submission's lineage lock", async () => {
