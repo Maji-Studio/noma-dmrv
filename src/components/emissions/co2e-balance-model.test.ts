@@ -464,3 +464,39 @@ it.each([
     expect(balanceSentence(balance)).not.toContain(unmappedTypeReason);
   }
 });
+
+describe("displaced sent trips", () => {
+  const gap = (tripCount: number, componentId = "truck") => ({
+    componentId, tripCount, fact: `${tripCount} trips`, instruction: "Fix it.", href: `/fix/${componentId}`, eligible: true,
+  });
+  const stored = { tonnes: 4, gap: null };
+
+  it("counts the trips as one reason in the sentence and leaves countedLines alone", () => {
+    const one = buildCo2eBalance([diesel], stored, [gap(1)]);
+    expect(balanceSentence(one)).toBe("4 t CO₂e stored, less at least 270 kg CO₂e from 1 component. One delivery trip is not in this preview, so the net can only be lower.");
+    expect(one.countedLines).toBe(1);
+    expect(one.netIsUpperBound).toBe(true);
+    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(4)]))).toContain("4 delivery trips are not in this preview, so the net can only be lower.");
+    // Two components add up: the sentence counts trips, the notices say which component.
+    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(3), gap(2, "van")]))).toContain("5 delivery trips are not in this preview");
+    expect(balanceSentence(buildCo2eBalance([diesel, direct], stored, [gap(1)])))
+      .toContain("One component has no preview and 1 delivery trip is not in this preview, so the net can only be lower.");
+  });
+
+  it("does not repeat the repair text in the sentence", () => {
+    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(2)]))).not.toContain("Fix it.");
+  });
+
+  it("is not 'No emissions recorded yet' when only trips are left out", () => {
+    const only = buildCo2eBalance([], stored, [gap(2)]);
+    expect(only.countedLines).toBe(0);
+    expect(balanceSentence(only)).toBe("2 delivery trips are not in this preview.");
+    expect(balanceSentence(buildCo2eBalance([], stored))).toBe("No emissions recorded yet.");
+  });
+
+  it("shows a gap line on the batch summary when nothing has a preview", () => {
+    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(1)]))).toBe("Sent delivery trips are not in the preview");
+    expect(netPreviewLine(buildCo2eBalance([], stored))).toBeNull();
+    expect(netPreviewLine(buildCo2eBalance([diesel], stored, [gap(1)]))).toBe("at most 3.73 t after emissions (preview)");
+  });
+});

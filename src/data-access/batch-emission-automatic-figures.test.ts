@@ -1,3 +1,4 @@
+import { removalTemplateSetupHref, removalTemplatesSettingsHref } from "@/lib/certification/links";
 import { buildBatchEmissionLines, displacedTripPreviewGaps } from "@/lib/read-models/batches-emission-lines";
 import { balanceSentence, buildCo2eBalance } from "@/components/emissions/co2e-balance-model";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
@@ -362,14 +363,14 @@ it.each(["removed", "ineligible", "last component"])("keeps a sent delivery visi
     else expect(lines.find(line => line.componentId === "trike")).toMatchObject({
       state: "filled", automaticFigure: { magnitude: "0" }, entries: [],
     });
-    const gaps = displacedTripPreviewGaps(removed, batchFacts.sentDeliveryTrips, new Map([["truck", "Truck transport"]]));
-    expect(gaps).toEqual([{ componentId: "truck", reason: expect.stringContaining("Delivery DL-1's trip was sent to Isometric on Truck transport") }]);
+    const gaps = displacedTripPreviewGaps(removed, batchFacts.sentDeliveryTrips, "facility", new Map([["truck", "Truck transport"]]));
+    expect(gaps).toEqual([expect.objectContaining({ componentId: "truck", tripCount: 1, fact: expect.stringContaining("Delivery DL-1's trip was sent to Isometric on Truck transport") })]);
     const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
     expect(balance.netIsUpperBound).toBe(true);
-    expect(balanceSentence(balance)).toContain(scenario === "ineligible"
+    expect(gaps[0].instruction).toBe(scenario === "ineligible"
       ? "Restore the delivery transport input on Truck transport in Isometric."
       : "Add Truck transport back to the template in Isometric, or ask Isometric support.");
-    if (removalId === "R2") expect(displacedTripPreviewGaps(original, facts.a.sentDeliveryTrips)).toEqual([]);
+    if (removalId === "R2") expect(displacedTripPreviewGaps(original, facts.a.sentDeliveryTrips, "facility")).toEqual([]);
   }
 });
 
@@ -392,10 +393,24 @@ it("bounds the net once for two trips on a removed component and keeps both coun
     deliveryComponentFigures: { '["trike"]': { count: 1, magnitude: "4" }, '["van"]': { count: 1, magnitude: "6" } },
   });
   expect(lines.map(line => [line.state, line.total?.magnitude])).toEqual([["filled", "4"], ["filled", "6"]]);
-  const gaps = displacedTripPreviewGaps(template, ["DL-1", "DL-2"].map(code => ({ code, componentId: "retired-id" })));
-  expect(gaps).toEqual([{ componentId: "retired-id", reason: expect.stringContaining("a delivery transport component") }]);
-  expect(gaps[0].reason).not.toContain("retired-id");
+  const gaps = displacedTripPreviewGaps(template, ["DL-1", "DL-2"].map(code => ({ code, componentId: "retired-id" })), "facility");
+  expect(gaps).toEqual([expect.objectContaining({ componentId: "retired-id", tripCount: 2, fact: expect.stringContaining("2 delivery trips (DL-1, DL-2) were sent to Isometric on a delivery transport component") })]);
+  expect(gaps[0].fact).not.toContain("retired-id");
   const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
   expect(balance).toMatchObject({ emissionsKg: 5, netKg: 995, netIsUpperBound: true, previewedLines: 2, incompleteCount: 0 });
   expect(balance.groups[0].lines.map(step => step.incomplete)).toEqual([false, false]);
+});
+
+it("links a displaced component to the Check step while a vehicle can still be mapped, and to Removal templates otherwise", () => {
+  const input = [{ key: "mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }];
+  const component = (inputs: typeof input) => ({ id: "truck", displayName: "Truck transport", description: null, blueprintKey: "mass_distance_based_ci_emissions", inputs });
+  const template = (inputs: typeof input): EntryObservation => ({
+    externalTemplateId: "template", enrichment: {}, lineSources: { truck: { scope: "operating", entryPolicy: "additive", origin: "reviewed" } },
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "", components: [component(inputs)] }] },
+  });
+  const trips = [{ code: "DL-1", componentId: "truck" }, { code: "DL-2", componentId: "truck" }];
+  const [mappable] = displacedTripPreviewGaps(template(input), trips, "facility");
+  expect(mappable).toMatchObject({ eligible: true, tripCount: 2, href: removalTemplateSetupHref("facility", { step: "check", templateId: "template" }) });
+  const [stuck] = displacedTripPreviewGaps(template([]), trips, "facility");
+  expect(stuck).toMatchObject({ eligible: false, href: removalTemplatesSettingsHref("facility") });
 });

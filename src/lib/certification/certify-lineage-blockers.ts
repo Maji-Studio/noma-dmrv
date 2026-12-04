@@ -48,12 +48,19 @@ export function displacedDeliveryComponent(componentId: string, sources: LineSou
   return { component, present, eligible };
 }
 
-export function displacedTripCopy({ code, name, present, eligible }: {
-  code: string; name?: string; present: boolean; eligible: boolean;
+/** Trip codes the fact names; beyond this it gives the count, and the Certify blocker list names each trip. */
+const MAX_NAMED_TRIPS = 3;
+
+/** One statement per component: the trips sent on it, and what to do once. */
+export function displacedTripCopy({ codes, name, present, eligible }: {
+  codes: readonly string[]; name?: string; present: boolean; eligible: boolean;
 }) {
   const label = name || "a delivery transport component";
-  const fact = present ? `Delivery ${code}'s trip was sent to Isometric on ${label}.`
-    : `Delivery ${code}'s trip was sent to Isometric on ${label}, which the Removal template no longer has.`;
+  const tail = present ? "." : ", which the Removal template no longer has.";
+  const count = codes.length;
+  const trips = count === 1 ? `Delivery ${codes[0]}'s trip was`
+    : `${count} delivery trips${count <= MAX_NAMED_TRIPS ? ` (${codes.join(", ")})` : ""} were`;
+  const fact = `${trips} sent to Isometric on ${label}${tail}`;
   const target = name || "the component";
   const instruction = eligible ? `Map a vehicle type to ${target} in the Removal template setup.`
     : present ? `Restore the delivery transport input on ${target} in Isometric.`
@@ -72,7 +79,7 @@ export function displacedTripBlockers(
     if (!displaced) return [];
     const { component, present, eligible } = displaced;
     const code = codes.get(leg.id) ?? leg.id;
-    const { fact, instruction } = displacedTripCopy({ code, name: component?.name || previousNames?.get(leg.countedComponentId), present, eligible });
+    const { fact, instruction } = displacedTripCopy({ codes: [code], name: component?.name || previousNames?.get(leg.countedComponentId), present, eligible });
     const href = eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
     return [{ kind: "deliveryVehicle", vehicleCause: "displacedTrip", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
       record: { id: leg.id, code, href } }];

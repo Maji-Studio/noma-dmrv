@@ -5,7 +5,8 @@
  * the emissions alone when there is no stored figure, linking to the Emissions
  * tab. Nothing on the Emissions tab itself (its headline says it), while the
  * lines load or fail, without a Removal template, and before any component has
- * a preview.
+ * a preview. Sent delivery trips the preview leaves out show a short gap line
+ * instead of the net when nothing else has a preview.
  */
 import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";

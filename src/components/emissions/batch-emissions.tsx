@@ -224,7 +224,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
             <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
-          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
+          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} withFix={!readOnly} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
           <div
             className="flex flex-col gap-12"

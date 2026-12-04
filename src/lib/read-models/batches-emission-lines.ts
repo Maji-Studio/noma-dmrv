@@ -1,3 +1,4 @@
+import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "@/lib/certification/links";
 import { displacedDeliveryComponent, displacedTripCopy, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
 import { batchComponentFileLocked } from "@/lib/certification/component-file-lock";
@@ -34,7 +35,7 @@ type StoredEntries = Awaited<ReturnType<typeof listEmissionEntriesForBatches>>;
 /** Shared display read for an already authorized set of batches. */
 export async function loadBatchesEmissionLines(
   ctx: OrgContext,
-  batches: readonly { id: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
+  batches: readonly { id: string; facilityId: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
   { comments = false }: { comments?: boolean } = {},
 ): Promise<Map<string, BatchEmissionLinesResult>> {
   if (!batches.length) return new Map();
@@ -104,27 +105,42 @@ export async function loadBatchesEmissionLines(
     const recordsFileReplaceable = !!batch.productionEmissionsClaimedByRemovalId && !recordsFileLocked;
     const lines = buildBatchEmissionLines(observation, entries, byId, { ...automatic[batch.id], recordsFileLocked, recordsFileReplaceable },
       commentsByBatch.get(batch.id), groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === batch.id)), sentDocumentIds);
-    const displacedTripGaps = displacedTripPreviewGaps(observation, automatic[batch.id]?.sentDeliveryTrips, historicalNames.get(observation.externalTemplateId));
+    const displacedTripGaps = displacedTripPreviewGaps(observation, automatic[batch.id]?.sentDeliveryTrips, batch.facilityId, historicalNames.get(observation.externalTemplateId));
     return [batch.id, { status: "ready", lines, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
   }));
 }
 
-export function displacedTripPreviewGaps(observation: EntryObservation, trips: BatchAutomaticFacts["sentDeliveryTrips"], previousNames?: ReadonlyMap<string, string>) {
-  const byComponent = new Map<string, { facts: Set<string>; instruction: string }>();
-  if (trips?.length) {
-    const components = repairComponentsFromDefinition(observation.definition);
-    for (const { componentId, code } of trips) {
-      const gap = displacedDeliveryComponent(componentId, observation.lineSources, components);
-      if (!gap) continue;
-      const { fact, instruction } = displacedTripCopy({ code, ...gap, name: gap.component?.name || previousNames?.get(componentId) });
-      const group = byComponent.get(componentId) ?? { facts: new Set<string>(), instruction };
-      group.facts.add(fact);
-      byComponent.set(componentId, group);
-    }
+/** A delivery component that sent trips cannot take them any more: one gap per component, with where to fix it. */
+export interface DisplacedTripGap {
+  componentId: string;
+  /** How many sent trips sit on the component. */
+  tripCount: number;
+  fact: string;
+  instruction: string;
+  /** The Check step of the Removal template setup when a vehicle can be mapped, Removal templates settings otherwise. */
+  href: string;
+  eligible: boolean;
+}
+
+export function displacedTripPreviewGaps(
+  observation: EntryObservation, trips: BatchAutomaticFacts["sentDeliveryTrips"], facilityId: string, previousNames?: ReadonlyMap<string, string>,
+): DisplacedTripGap[] {
+  if (!trips?.length) return [];
+  const byComponent = new Map<string, { codes: Set<string>; gap: NonNullable<ReturnType<typeof displacedDeliveryComponent>> }>();
+  const components = repairComponentsFromDefinition(observation.definition);
+  for (const { componentId, code } of trips) {
+    const gap = displacedDeliveryComponent(componentId, observation.lineSources, components);
+    if (!gap) continue;
+    const group = byComponent.get(componentId) ?? { codes: new Set<string>(), gap };
+    group.codes.add(code);
+    byComponent.set(componentId, group);
   }
-  return [...byComponent].map(([componentId, { facts, instruction }]) => ({
-    componentId, reason: [...facts, instruction].join(" "),
-  }));
+  return [...byComponent].map(([componentId, { codes, gap }]) => {
+    const { fact, instruction } = displacedTripCopy({ codes: [...codes], ...gap, name: gap.component?.name || previousNames?.get(componentId) });
+    const templateId = observation.externalTemplateId;
+    const href = gap.eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
+    return { componentId, tripCount: codes.size, fact, instruction, href, eligible: gap.eligible };
+  });
 }
 
 /** The same display derivation is used by the detail page and facility overview. */
