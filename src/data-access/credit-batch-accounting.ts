@@ -176,6 +176,7 @@ async function loadLineageWithExecutor(
     ? await executor
         .select({
           id: applications.id,
+          removalId: creditBatchApplications.removalId,
           creditBatchId: creditBatchApplications.creditBatchId,
           code: applications.code,
           status: applications.status,
@@ -357,6 +358,7 @@ async function loadLineageWithExecutor(
       );
     }
     const application: BatchLineageApplicationFact = {
+      removalId: row.removalId,
       id: row.id, code: row.code, status: row.status,
       applicationDate: row.applicationDate, fieldIdentifier: row.fieldIdentifier,
       evidenceMethod: row.evidenceMethod,

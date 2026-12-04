@@ -14,6 +14,7 @@ import { ArrowBendDownRightIcon, CheckIcon, ClockIcon } from "@phosphor-icons/re
 import { READ_ONLY_CARRY_DETAILS, READ_ONLY_WAITING_LEAD } from "@/lib/certification/emission-entry-carry";
 import { lateEntryView, type LateEntryDestination, type LateEntryFacts } from "@/lib/certification/late-entry-view";
 import { cn } from "@/lib/utils";
+import { NOT_HELD, NOT_HELD_READ_ONLY } from "./emission-line-display";
 import { useCanManageTemplates } from "./template-permission";
 
 const ICON = 14;
@@ -25,16 +26,26 @@ function stop(event: { stopPropagation: () => void }) {
   event.stopPropagation();
 }
 
+/** One wait line: the clock and the plain reason, in wait ink. The late-entry line and the records row both read it, so a wait looks the same on both. */
+export function WaitStatus({ text, className, lateEntry = false }: { text: string; className?: string; lateEntry?: boolean }) {
+  return (
+    <span className={cn(LINE, "text-[var(--st-wait)]", className)} data-late-entry={lateEntry ? "" : undefined}>
+      <ClockIcon size={ICON} weight="bold" aria-hidden className="mt-2 shrink-0" />
+      <span>{text}</span>
+    </span>
+  );
+}
+
 function CodeLink({ href, children }: { href: string; children: string }) {
   return <Link href={href} className={RECORD_CODE_LINK} onClick={stop}>{children}</Link>;
 }
 
 /** "Goes into RM-26-010 of credit batch CB-26-010." or "Reported in RM-26-010 of credit batch CB-26-010." */
-function placedText(destination: Extract<LateEntryDestination, { kind: "draft" | "reported" }>) {
+function placedText(destination: Extract<LateEntryDestination, { kind: "draft" | "reported" }>, withBatches: boolean) {
   const removal = <CodeLink href={destination.removalHref}>{destination.removalCode}</CodeLink>;
   const lead = destination.kind === "reported" ? "Reported in" : "Goes into";
   const { creditBatches } = destination;
-  if (creditBatches.length === 0) return <>{lead} {removal}.</>;
+  if (!withBatches || creditBatches.length === 0) return <>{lead} {removal}.</>;
   return (
     <>
       {lead} {removal} of {creditBatches.length === 1 ? "credit batch" : "credit batches"}{" "}
@@ -45,12 +56,14 @@ function placedText(destination: Extract<LateEntryDestination, { kind: "draft" |
   );
 }
 
-export function LateEntryDestinationLine({ destination, className, withAction = true, readOnly = false }: {
+export function LateEntryDestinationLine({ destination, className, withAction = true, readOnly = false, withBatches = true }: {
   destination: LateEntryDestination;
   className?: string;
   withAction?: boolean;
   /** A read-only record states the wait as a fact: no repair step, no link. */
   readOnly?: boolean;
+  /** Off names the Removal alone: a row that already names the batch that counts the entry. */
+  withBatches?: boolean;
 }) {
   if (destination.kind === "waiting") {
     const text = readOnly ? `${READ_ONLY_WAITING_LEAD} ${READ_ONLY_CARRY_DETAILS[destination.reason]}` : destination.text;
@@ -71,16 +84,23 @@ export function LateEntryDestinationLine({ destination, className, withAction = 
       <Icon size={ICON} weight="bold" aria-hidden className={cn("mt-2 shrink-0", tone)} />
       <span>{destination.kind === "revision"
         ? <>Goes into the revision of <CodeLink href={destination.removalHref}>{destination.removalCode}</CodeLink>.</>
-        : placedText(destination)}</span>
+        : placedText(destination, withBatches)}</span>
     </span>
   );
 }
 
-/** Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report. */
-export function LateEntryStatus({ entry, facilityId, className, readOnly = false }: { entry: LateEntryFacts; facilityId: string; className?: string; readOnly?: boolean }) {
+/**
+ * Both lines under an entry. Nothing for an entry no other credit batch's Removal reports or will report.
+ * `withDestination` off drops the destination line: on the receiving batch it would point at itself.
+ */
+export function LateEntryStatus({ entry, facilityId, className, readOnly = false, withDestination = true, withBatches = true }: { entry: LateEntryFacts & { waitingAfterClaim?: boolean }; facilityId: string; className?: string; readOnly?: boolean; withDestination?: boolean; withBatches?: boolean }) {
   const canManage = useCanManageTemplates();
   const view = lateEntryView(entry, facilityId, { canManage });
-  if (!view) return null;
+  // The entry counts 0 here and no Removal or reason is known: state the plain fact, as the records rows do.
+  if (!view && entry.waitingAfterClaim && withDestination) {
+    return <WaitStatus text={readOnly ? NOT_HELD_READ_ONLY : NOT_HELD} className={className} lateEntry />;
+  }
+  if (!view || (!withDestination && !view.recordedAfter)) return null;
   return (
     <span className={cn("flex flex-col gap-2", className)} data-late-entry>
       {view.recordedAfter && (
@@ -88,7 +108,7 @@ export function LateEntryStatus({ entry, facilityId, className, readOnly = false
           Recorded after <CodeLink href={view.recordedAfter.removalHref}>{view.recordedAfter.removalCode}</CodeLink> was sent.
         </span>
       )}
-      <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} />
+      {withDestination && <LateEntryDestinationLine destination={view.destination} readOnly={readOnly} withBatches={withBatches} />}
     </span>
   );
 }

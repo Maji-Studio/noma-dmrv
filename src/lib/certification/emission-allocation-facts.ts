@@ -36,6 +36,7 @@ export interface AllocationDeliveryFact {
   oneWayKm: number | null;
   /** Existing emissionDeliveryShares, grouped once per batch and delivery. */
   loads: { creditBatchId: string; code: string; kg: number | null }[];
+  carryingBatchId?: string;
   awaitingFirstSend?: boolean;
   /** Whole delivery held by its claiming Removal or the sole eligible draft. */
   removalLoads?: { removalId: string; code: string; kg: number | null; pending?: boolean }[];
@@ -51,6 +52,8 @@ export interface AllocationManualFact {
   quantities: Quantity[];
   omittedInputKeys: string[];
   removalId?: string | null;
+  stoppedOnBatchId?: string;
+  countingBatchId?: string | null;
   pending?: boolean;
 }
 

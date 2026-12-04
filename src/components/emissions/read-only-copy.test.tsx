@@ -22,6 +22,14 @@ describe("read-only Emissions copy", () => {
     );
   });
 
+  it.each([{ waitingAfterClaim: true }, { countedOn: { creditBatchId: "carrier", code: "CB-2" } }])(
+    "explains what confirming an ownership zero does (%j)", disposition => {
+      const entry = makeEntry({ canConfirm: true, ...disposition });
+      expect(stoppedEntryMessage(entry, true)).toBe("Stopped counting after a template change. Confirm it to keep the reading.");
+      expect(stoppedEntryMessage(entry, true, true)).toBe("Stopped counting after a template change.");
+    },
+  );
+
   it("H7: the template setup notice drops its Settings action and repair step", () => {
     const blocker = removalTemplateBlocker("unpinnedTemplate");
     render(<TemplateSetupNotice blocker={blocker} facilityId="fac" creditBatchId="cb" readOnly />);

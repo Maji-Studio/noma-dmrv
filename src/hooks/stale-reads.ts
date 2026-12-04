@@ -13,7 +13,7 @@ import { energyKeys } from "./energy-query-keys";
 /** Refresh cached readiness and activity and, when relevant, derived CO₂e previews. */
 export function invalidateCertificationReadiness(
   queryClient: QueryClient,
-  options?: { creditBatchPreviews?: boolean },
+  options?: { creditBatchPreviews?: boolean; removalFacilityId?: string },
 ) {
   const invalidations = [
     queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionAllocationPrefix() }),
@@ -26,6 +26,12 @@ export function invalidateCertificationReadiness(
     // The dashboard's Needs attention counts draft Removals ("N to fix") from the same readiness.
     queryClient.invalidateQueries({ queryKey: dashboardOverviewKeys.all }),
   ];
+  if (options?.removalFacilityId) {
+    invalidations.push(
+      queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLinesForFacility(options.removalFacilityId) }),
+      queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(options.removalFacilityId) }),
+    );
+  }
   if (options?.creditBatchPreviews) {
     invalidations.push(
       queryClient.invalidateQueries({
@@ -42,11 +48,9 @@ export function invalidateEmissionEntryReads(
   scope: { facilityId: string; creditBatchId: string },
 ) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLines(scope.facilityId, scope.creditBatchId) }),
-    queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(scope.facilityId) }),
     queryClient.invalidateQueries({ queryKey: energyKeys.all }),
     // Batch health, batch-health summaries, the certification overview, removal preflight,
     // activity and the emission allocation previews.
-    invalidateCertificationReadiness(queryClient),
+    invalidateCertificationReadiness(queryClient, { removalFacilityId: scope.facilityId }),
   ]);
 }

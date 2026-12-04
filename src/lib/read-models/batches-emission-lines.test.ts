@@ -1,5 +1,6 @@
+import { lateEntryRows } from "@/lib/certification/late-entry-list";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
-import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { co2eFloorReasons, hasValuesToReview, co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { balanceSentence, buildCo2eBalance, netPreviewLine, notInPreviewReason } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail } from "@/components/emissions/co2e-chart-model";
@@ -71,7 +72,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { sourcesByBatch: { ready: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, sourcesByBatch: { ready: observation.lineSources } });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -90,7 +91,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { sourcesByBatch: {} });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, sourcesByBatch: {} });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -387,6 +388,11 @@ it.each([
   expect(margin.records?.producedDryMass).toEqual(produced);
   expect(margin.total).toEqual({ magnitude: "400", unit: "kg" });
   expect(co2ePreviewKg(margin, margin.total)).toBe(40);
+  const zero = { magnitude: "0", unit: "kg" };
+  const zeroLine = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic, automaticFigures: { "safety-margin": zero }, applicationNotHeld: ["application"],
+  }).find(line => line.componentId === "margin");
+  expect(zeroLine?.records).toMatchObject({ figure: zero, producedDryMass: produced });
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 60, previewedLines: 2, missing: [], incomplete: [] });
 });
 
@@ -396,6 +402,45 @@ it("avoids all reads for an empty set", async () => {
   expect(listEmissionEntriesForBatches).not.toHaveBeenCalled();
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
   expect(loadBatchesEmissionAutomaticFacts).not.toHaveBeenCalled();
+});
+
+it.each(["receiver", "reportedIn"])("moves an entry to its %s batch even when each tab is read alone", async kind => {
+  const carryingBatch = { creditBatchId: "sibling", code: "CB-002" };
+  const destination = { removalId: "removal", removalCode: "RM-002", creditBatchCodes: ["CB-002"], creditBatchIds: ["sibling"], anotherCreditBatch: true };
+  const entry = { id: "late", occurredOn: "2026-06-10", creditBatchId: "ready", observationId: observation.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValueOnce([entry] as never).mockResolvedValueOnce([]);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, carryingBatch, creditBatchCode: "CB-001", entryObservation: observation,
+    carry: { receiver: kind === "receiver" ? destination : null, waitingReason: null }, reportedIn: kind === "reportedIn" ? destination : null }] as never);
+  for (const id of ["ready", "sibling"]) {
+    const result = (await loadBatchesEmissionLines(ctx, [{ ...batches[0], id }])).get(id)!;
+    assert(result.status === "ready");
+    expect(result.lines[0].total).toEqual({ magnitude: id === "ready" ? "0" : "120", unit: "kWh" });
+    expect(lateEntryRows(result.lines, "facility").map(row => [row.id, row.total])).toEqual(
+      id === "ready" ? [["late", { magnitude: "120", unit: "kWh" }]] : [],
+    );
+    expect(result.lines[0].entries[0].countedOn).toEqual(id === "ready" ? carryingBatch : undefined);
+  }
+});
+
+it.each([true, false])("preserves the recorded reading and previews a waiting entry according to its late status (%s)", async waitingAfterClaim => {
+  const template = structuredClone(observation);
+  template.definition.groups[0].components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor",
+  });
+  template.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+  const entry = { id: "waiting", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim,
+    carry: { receiver: null, waitingReason: waitingAfterClaim ? "noDraft" : null } }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const [line] = result.lines;
+  expect(line.entries[0].values).toEqual(entry.values);
+  expect(line.total).toEqual({ magnitude: waitingAfterClaim ? "0" : "120", unit: "kWh" });
+  expect(lineCo2eKg(line)).toBe(waitingAfterClaim ? 0 : 60);
 });
 
 it("exposes carry destinations, revisions, waiting reasons and actual senders on the existing batch lines", async () => {
@@ -534,13 +579,49 @@ it("offers Replace in the correction window only for a set Isometric holds a fil
     documents: [{ id: "sent-file", sent: true }, { id: "new-file", sent: false }] });
 });
 
+it("keeps both waiting meter readings as detail and uses zero for their contribution", async () => {
+  const template = structuredClone(observation);
+  const keys = ["initial_readout", "final_readout"];
+  template.definition.groups[0].components[0].inputs = keys.map(key => ({ key, type: "monitored", quantityKind: "energy" }));
+  template.enrichment.electricity = Object.fromEntries(keys.map(key => [key, { unit: "kWh" }]));
+  template.lineSources.electricity.entryPolicy = "single";
+  const values = keys.map((inputKey, index) => ({ inputKey, unit: "kWh", magnitude: String(index + 1) }));
+  const entry = { id: "meter", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value", values, documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim: true }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const zero = { magnitude: "0", unit: "kWh" };
+  expect(result.lines[0]).toMatchObject({ total: zero, entries: [{ total: zero, recordedTotal: null, values }] });
+});
+
+it("keeps the local MWh total and the stopped incoming kWh review facts", () => {
+  const current = structuredClone(observation);
+  current.id = "current";
+  current.enrichment.electricity.electricity_use = { unit: "MWh" };
+  const previous = new Map([[observation.id, observation], [current.id, current]]);
+  const stored = [current, observation].map(obs => ({
+    id: obs.id, observationId: obs.id, componentId: "electricity", kind: "value", documentCount: 1,
+    values: [{ inputKey: "electricity_use", magnitude: "2", unit: obs === current ? "MWh" : "kWh" }],
+  }));
+  const [local, incoming] = deriveEmissionEntryFacts(stored as never, current, previous);
+  const [line] = buildBatchEmissionLines(current, [local, { ...incoming, carriedFromBatchId: "origin", carriedFromBatchCode: "CB-origin" }], previous, { automaticFigures: {} });
+  expect(line.total).toEqual({ magnitude: "2", unit: "MWh" });
+  expect(line.entries[1]).toMatchObject({ counts: false, unitMismatch: true, recordedTotal: { unit: "kWh", magnitude: "2" } });
+  expect(hasValuesToReview(line)).toBe(true);
+  expect(co2eFloorReasons(line).needsReentry).toBe(true);
+});
+
 it("resolves a removed trip component from observation history without adding a task line", async () => {
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, definition: { groups: [] }, lineSources: {} }] as never);
   vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
     automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired" }],
-  } });
+  }, sibling: { automaticFigures: {}, sentDeliveryTrips: [] } });
   vi.mocked(getLatestObservedComponentNames).mockResolvedValue(new Map([["retired", "Truck transport"]]));
-  const result = (await loadBatchesEmissionLines(ctx, batches)).get("ready");
+  const results = await loadBatchesEmissionLines(ctx, [batches[0], { ...batches[0], id: "sibling" }]);
+  expect(results.get("sibling")).toEqual({ status: "ready", lines: [], storedEntries: [] });
+  const result = results.get("ready");
   expect(getLatestObservedComponentNames).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", "template", ["retired"]);
   expect(result).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ componentId: "retired", tripCount: 1, eligible: false,
     fact: "Delivery DL-1's trip was sent to Isometric on Truck transport, which the Removal template no longer has.",

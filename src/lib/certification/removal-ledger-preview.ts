@@ -1,7 +1,6 @@
 import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
-import { type RemovalRunSummary } from "@/lib/certification/mass-accounting";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import {
   aggregateProductionRuns,
@@ -91,7 +90,6 @@ export function buildRemovalLedgerPreview(args: {
   lineages: ChainOfCustodyData[];
   transportLegs: TransportLegsByCategory;
   attributionByRunId: Map<string, number>;
-  runSummary: RemovalRunSummary;
   requiredTransportCategories: readonly ("feedstock" | "biochar" | "sample")[];
 }): RemovalLedgerPreview {
   const claims: RemovalLedgerClaim[] = args.memberBatchClaims.map((batch) => ({

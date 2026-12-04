@@ -53,7 +53,7 @@ const PRE_637_FIELD_SOURCES: Record<string, string[]> = {
     "biocharTransportMassDistanceTonneKm",
     "sampleTransportMassDistanceTonneKm",
   ],
-  "application.biocharAppliedTons": ["totalBiocharDryMassKg"],
+  "application.biocharAppliedTons": ["totalBiocharDryMassKg", "heldSliceDryMassKg"],
   "delivery.deliveredWetMassKg": ["biocharTransportMassDistanceTonneKm"],
   "customerLocation.facilityDistances": ["biocharTransportMassDistanceTonneKm"],
   "delivery.effectiveDistanceKm": ["biocharTransportMassDistanceTonneKm"],
@@ -79,7 +79,6 @@ const PRE_637_LITERAL_TUPLES: Record<string, string[]> = {
     "biomass-feedstock-transport/specific_volume_based_emissions/feedstock_mass",
   ],
   "productionRun.biocharOutputKg": [
-    "biochar-transport/specific_volume_based_emissions/feedstock_mass",
     "co2-stored/carbon_rich_substance_sequestration/product_mass",
   ],
   "productionRun.dieselOperationLiters": [PYROLYSIS_DIESEL],
@@ -100,8 +99,8 @@ const RESOLVED_FIELD_TUPLES: Record<string, string[]> = {
   "productionRun.feedstockMoisturePercent": [
     "biomass-feedstock-transport/specific_volume_based_emissions/feedstock_mass",
   ],
-  "productionRun.biocharOutputKg": BIOCHAR_DRY_MASS_TUPLES,
-  "productionRun.biocharMoisturePercent": BIOCHAR_DRY_MASS_TUPLES,
+  "productionRun.biocharOutputKg": ["co2-stored/carbon_rich_substance_sequestration/product_mass"],
+  "productionRun.biocharMoisturePercent": ["co2-stored/carbon_rich_substance_sequestration/product_mass"],
   "productionRun.dieselOperationLiters": [PYROLYSIS_DIESEL],
   "productionRun.preprocessingFuelLiters": [PYROLYSIS_DIESEL],
   "productionRun.dieselGensetLiters": [PYROLYSIS_DIESEL],
@@ -206,6 +205,7 @@ describe("certify field registry through the catalog", () => {
     for (const [field, tuples] of Object.entries(PRE_637_LITERAL_TUPLES)) {
       expect(resolved[field], field).toEqual(expect.arrayContaining(tuples));
     }
+    expect(resolved["productionRun.biocharOutputKg"]).not.toContain("biochar-transport/specific_volume_based_emissions/feedstock_mass");
     expect(resolved).toEqual(RESOLVED_FIELD_TUPLES);
   });
 });

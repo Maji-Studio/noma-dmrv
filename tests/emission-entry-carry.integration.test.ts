@@ -18,7 +18,9 @@ import { activityEvents, certificationSubmissions, certifierGhgStatements, certi
   emissionEntries, emissionEntryValues, productionProcesses, productionRuns, removalTemplateObservations, users } from "@/db/schema";
 import { createEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
 import { listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
-import { loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
+import { loadBatchesEmissionLines } from "@/lib/read-models/batches-emission-lines";
+import { getEmissionAllocation } from "@/data-access/emission-allocation";
+import { loadBatchEmissionEntryCarry, loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
 import { lockEmissionCorrectionScope, revalidateEmissionCorrectionScope } from "@/data-access/emission-entry-corrections";
 import { reserveProductionEmissionsClaims, rejectSubmissionAndReleaseProductionClaims } from "@/data-access/production-claim-reservations";
 import { markSubmissionSubmitted } from "@/data-access/submission-ledger-transitions";
@@ -107,7 +109,93 @@ it("derives a receiver, refuses stock left under lock, then stamps the original 
   await markSubmissionSubmitted(ctx, row.id, { externalId: "carried", expectedLockedAt: row.lockedAt!,
     productionEmissionsClaim: { removalId: receiving.removalId, creditBatchIds: [] } });
   expect(await getEmissionEntry(ctx, entry.id)).toMatchObject({ sentByRemovalId: receiving.removalId, creditBatchId: origin.batchId, occurredOn: "2026-06-10", sendReservedBySubmissionId: null });
+  const incoming = await loadBatchEmissionEntryCarry(ctx, [receiving.batchId]);
+  expect(incoming.find(row => row.id === entry.id)).toMatchObject({ creditBatchId: origin.batchId, sentByRemovalId: receiving.removalId,
+    carryingBatch: { creditBatchId: receiving.batchId } });
 });
+it("counts a late value only on the receiving batch and matches the compiled Removal", async () => {
+  const pin = observation.externalTemplateId;
+  await db.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: origin.removalId }).where(eq(creditBatches.id, origin.batchId));
+  await db.update(certificationSubmissions).set({ submittedAt: new Date("2026-06-01") })
+    .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
+  const member = and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, receiving.batchId));
+  const lineFor = async (id: string) => {
+    const batch = (await loadBatchesEmissionLines(ctx, [{ id, facilityId: origin.facilityId, removalTemplateId: pin }])).get(id);
+    if (batch?.status !== "ready") throw new Error("Expected pinned batch lines");
+    return batch.lines.find(line => line.componentId === "line")!;
+  };
+  // This origin still has 95 dry kg available. Cross-batch carry is ineligible.
+  await db.update(productionRuns).set({ biocharDryMassKg: 285 }).where(eq(productionRuns.id, origin.productionRunId));
+  const partial = await lineFor(origin.batchId);
+  expect(partial.entries[0]).toMatchObject({ waitingAfterClaim: true, carry: { receiver: null, waitingReason: null },
+    recordedTotal: { magnitude: "120", unit: "kWh" } });
+  expect(partial.total).toEqual({ magnitude: "0", unit: "kWh" });
+  const unassigned = await getEmissionAllocation(ctx, { creditBatchId: origin.batchId });
+  expect(unassigned.records.find(record => record.id === entry.id)?.parts).toMatchObject([
+    { key: "notYet", fraction: 1 }, { key: origin.batchId, fraction: 0 },
+  ]);
+  await db.update(productionRuns).set({ biocharDryMassKg: 190 }).where(eq(productionRuns.id, origin.productionRunId));
+  await db.update(creditBatchApplications).set({ removalId: null }).where(member);
+  try {
+    const waiting = await lineFor(origin.batchId);
+    expect(waiting.total).toEqual({ magnitude: "0", unit: "kWh" });
+    expect(waiting.entries[0]).toMatchObject({ waitingAfterClaim: true, values: [{ magnitude: "120" }] });
+  } finally {
+    await db.update(creditBatchApplications).set({ removalId: receiving.removalId }).where(member);
+  }
+  const facility = { templatesById: { [pin]: { observation } } };
+  const scope = await resolveScopeForRemoval(ctx, receiving.removalId);
+  const facts = await loadBatchEmissionContext(ctx, scope.facilityId, scope.memberBatches, facility, { ownedRemovalId: receiving.removalId });
+  const compiled = await loadRemovalEntryContext(ctx, scope, facts, facility);
+  const value = compiled?.contributions.inputs.find(input => input.componentId === "line")?.value;
+  expect(value).toEqual({ magnitude: "120", unit: "kWh" });
+  expect((await lineFor(origin.batchId)).total).toEqual({ magnitude: "0", unit: "kWh" });
+  expect((await lineFor(receiving.batchId)).total).toEqual(value);
+  const allocation = await getEmissionAllocation(ctx, { creditBatchId: receiving.batchId });
+  expect(allocation.records.find(record => record.id === entry.id)?.parts).toMatchObject([
+    { key: receiving.batchId, fraction: 1 }, { key: origin.batchId, fraction: 0 },
+  ]);
+});
+
+it("shows zero for a fully applied batch's unheld value recorded before its production claim", async () => {
+  await db.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: origin.removalId }).where(eq(creditBatches.id, origin.batchId));
+  // Both Removals end on the June 16 application. The June 17 entry is inside the June batch.
+  await db.update(emissionEntries).set({ occurredOn: "2026-06-17", createdAt: new Date("2026-07-01") }).where(eq(emissionEntries.id, entry.id));
+  await db.update(certificationSubmissions).set({ submittedAt: new Date("2026-07-02") })
+    .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
+  const batch = (await loadBatchesEmissionLines(ctx, [{ id: origin.batchId, facilityId: origin.facilityId, removalTemplateId: observation.externalTemplateId }])).get(origin.batchId);
+  if (batch?.status !== "ready") throw new Error("Expected pinned origin lines");
+  const line = batch.lines.find(line => line.componentId === "line");
+  expect(line?.entries[0]).toMatchObject({ carry: { receiver: null, waitingReason: "noDraft" },
+    recordedTotal: { magnitude: "120", unit: "kWh" } });
+  expect(line?.total).toEqual({ magnitude: "0", unit: "kWh" });
+});
+
+it.each([false, true])("excludes a retained value after receiver template drift (different template pin: %s)", async repinned => {
+  const row = await attempt();
+  await reserve(row);
+  const receiverPin = repinned ? `receiver-${crypto.randomUUID()}` : observation.externalTemplateId;
+  const [changed] = await db.insert(removalTemplateObservations).values({ ...observation,
+    id: crypto.randomUUID(), externalTemplateId: receiverPin, semanticFingerprint: "changed",
+    lastObservedAt: new Date(observation.lastObservedAt.getTime() + 1), enrichment: { line: { electricity_use: { unit: "MWh" } } } }).returning();
+  try {
+    await db.update(creditBatches).set({ removalTemplateId: receiverPin }).where(eq(creditBatches.id, receiving.batchId));
+    const receiver = (await loadBatchesEmissionLines(ctx, [{ id: receiving.batchId, facilityId: origin.facilityId, removalTemplateId: receiverPin }])).get(receiving.batchId);
+    if (receiver?.status !== "ready") throw new Error("Expected pinned receiver lines");
+    const line = receiver.lines.find(line => line.componentId === "line");
+    expect(line?.entries[0]).toMatchObject({ counts: false, recordedTotal: { magnitude: "120", unit: "kWh" } });
+    expect(line?.total).toBeNull();
+    const allocation = await getEmissionAllocation(ctx, { creditBatchId: receiving.batchId });
+    const record = allocation.records.find(record => record.id === entry.id);
+    expect(record?.quantities).toMatchObject([{ unit: "kWh", value: 120 }]);
+    expect(record?.parts).toMatchObject([{ key: "notYet", fraction: 1 }, { key: receiving.batchId, fraction: 0 }, { key: origin.batchId, fraction: 0 }]);
+    expect(record?.removalParts).toMatchObject([{ key: receiving.removalId }]);
+  } finally {
+    await db.update(creditBatches).set({ removalTemplateId: observation.externalTemplateId }).where(eq(creditBatches.id, receiving.batchId));
+    await db.delete(removalTemplateObservations).where(eq(removalTemplateObservations.id, changed.id));
+  }
+});
+
 it("releases a carried claim after a definitive failed attempt", async () => {
   const row = await attempt();
   await reserve(row);

@@ -247,3 +247,23 @@ it("tests lateness against the elected owner's attempt, not the batch's latest o
   expect(discovered.earlierRemovalId).toBe("other");
   expect(discovered.revisionOf).toEqual({ removalId: "own", removalCode: "RM-009" });
 });
+
+it.each([
+  { laterDraft: false, released: false }, { laterDraft: true, released: false }, { laterDraft: true, released: true },
+])("previews a partially applied batch after its claim: %j", async ({ laterDraft, released }) => {
+  const origin = { ...batch, facilityId: "facility", productionEmissionsClaimedByRemovalId: removal.id };
+  const later = { ...removal, id: "later", code: "RM-010", ghgStatementId: null };
+  const draft = { removal: later, batch: origin, applicationDate: batch.endDate };
+  const draftMembers = laterDraft ? [draft] : [];
+  mocks.candidates.mockResolvedValue([]);
+  const value = { ...entry, sendReservedBySubmissionId: released ? "released" : null };
+  (released ? mocks.owned : mocks.unsent).mockResolvedValue([{ entry: value, batch: origin, timezone: "UTC" }]);
+  mocks.hydrate.mockResolvedValue([value]);
+  if (released) mocks.reservations.mockResolvedValue([{ submissionId: "released", removalId: "receiver", status: "rejected", lockedAt: null, metadata: {} }]);
+  mocks.members.mockImplementation((_ctx, _facility, _executor, origins) => Promise.resolve(origins
+    ? [{ removal, batch: origin, applicationDate: batch.endDate }, ...draftMembers] : draftMembers));
+  mocks.lineage.mockResolvedValue(ownLineage([{ ...statement, status: "VERIFIED" }]));
+  const result = await loadFacilityEmissionEntryCarry(ctx, "facility", undefined, undefined, { ownedBatchIds: [batch.id], includeClaimedBatchDrafts: true });
+  expect(result.entries[0]).toMatchObject({ waitingAfterClaim: !laterDraft, ownerRemovalId: laterDraft ? later.id : null,
+    carry: { receiver: null, waitingReason: null } });
+});

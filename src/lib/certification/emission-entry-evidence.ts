@@ -27,3 +27,8 @@ export function entryFileMissing(
 ): boolean {
   return entryNeedsFile(policy, entry) && !entry.hasEvidence;
 }
+
+/** A carried entry keeps its proof files on the originating credit batch. */
+export function localEntryFileMissing(policy: FilePolicy, entry: Parameters<typeof entryFileMissing>[1] & { carriedFromBatchId?: string }) {
+  return !entry.carriedFromBatchId && entryFileMissing(policy, entry);
+}

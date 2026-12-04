@@ -70,6 +70,7 @@ export interface ChainApplicationLineage {
   gisBoundary: GisBoundary | null;
   biocharAppliedTons?: number | null;
   biocharAppliedDryTons: number | null;
+  allocatedDryMassKg?: number | null;
   /**
    * The application site's own declared annual-average soil temperature (°C),
    * or null. Used only to reconcile against the facility reference value
@@ -242,6 +243,7 @@ export function projectChainOfCustodyFromBatchFacts(
       gisBoundary: application.gisBoundary,
       biocharAppliedTons: application.biocharAppliedTons,
       biocharAppliedDryTons: application.biocharAppliedDryTons,
+      allocatedDryMassKg: application.sourceAllocation?.allocatedDryMassKg,
       soilTemperatureC: application.soilTemperatureC,
       href: CHAIN_HREFS.application,
     },

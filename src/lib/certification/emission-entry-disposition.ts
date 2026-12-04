@@ -6,6 +6,8 @@ import type { loadEmissionEntryReservations } from "@/data-access/emission-entry
 import type { getTemplateObservationsByIds, getLatestTemplateObservations } from "@/data-access/removal-template-observations";
 import type { readRecordLockLineage } from "@/data-access/record-lock-lineage";
 import type { loadPersistedEmissionCorrectionLineages } from "@/data-access/emission-entry-revisions";
+import { compareCarryingBatches } from "./delivery-transport-ownership";
+import type { CountedOnBatch } from "./emission-lines";
 import { facilityToday } from "@/lib/date-utils";
 import { creditBatchApplicationMass, isCreditBatchFullyApplied } from "@/lib/credit-batches/application-mass";
 import { removalEntryCarryOwner, type CarryContender, type EntryCarryDestination, type EntryRevisionDestination } from "@/lib/certification/emission-entry-carry";
@@ -97,15 +99,23 @@ export function deriveEmissionEntryDisposition({
       .sort((a, b) => b.submittedAt!.getTime() - a.submittedAt!.getTime() || a.id.localeCompare(b.id))[0];
     // Display only: an uncertain conservative owner must not announce a returned revision.
     const ownerId = removalEntryOwner(resolved, ownContenders);
-    const owner = ownContenders.find(contender => contender.removalId === ownerId && contender.contenderKind === "correction");
+    const correctionOwner = ownContenders.find(contender => contender.removalId === ownerId && contender.contenderKind === "correction");
     const ownerLineage = correctionLineages.get(entry.creditBatchId);
     // Late against the elected owner's own sent attempt, not the batch's latest one.
-    const ownerSentBefore = owner && attempts.some(attempt => attempt.localEntityId === owner.removalId && attempt.submittedAt && attempt.submittedAt <= entry.createdAt);
+    const ownerSentBefore = correctionOwner && attempts.some(attempt => attempt.localEntityId === correctionOwner.removalId && attempt.submittedAt && attempt.submittedAt <= entry.createdAt);
     const revisionRemoval = !entry.deletedAt && entry.kind === "value" && !entry.sentByRemovalId && !entry.heldForRemovalId &&
-      !retained && resolved.reservationKnownInactive && ownerSentBefore && ownerLineage && readsAsCorrectionWindowOpenFromPersisted(owner.removalId, ownerLineage)
-      ? removals.find(removal => removal.id === owner.removalId) : null;
-    const revisionOf = revisionRemoval ? { removalId: revisionRemoval.id, removalCode: revisionRemoval.code } : null;
-    return [{ ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
+      !retained && resolved.reservationKnownInactive && correctionOwner && ownerLineage && readsAsCorrectionWindowOpenFromPersisted(correctionOwner.removalId, ownerLineage)
+      ? removals.find(removal => removal.id === correctionOwner.removalId) : null;
+    const revisionOf = revisionRemoval && ownerSentBefore ? { removalId: revisionRemoval.id, removalCode: revisionRemoval.code } : null;
+    const receiver = (entry.sentByRemovalId ? destination : carry.receiver);
+    const first = receiver?.anotherCreditBatch ? memberships.filter(row => row.removalId === receiver.removalId)
+      .map(row => row.batch).sort(compareCarryingBatches)[0] : undefined;
+    const carryingBatch = first ? { creditBatchId: first.id, code: first.code } : undefined;
+    // A conservative correction contender prevents carry, but only an open revision takes the value.
+    const hasOwner = holdingId || revisionRemoval || carry.receiver || (ownerId && !correctionOwner);
+    const waitingAfterClaim = entry.kind === "value" && !hasOwner &&
+      (!!batch.productionEmissionsClaimedByRemovalId || carry.waitingReason !== null);
+    return [{ waitingAfterClaim, carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,
       earlierRemovalCode: removals.find(removal => removal.id === earlier?.localEntityId)?.code,
       earlierRemovalId: removals.find(removal => removal.id === earlier?.localEntityId)?.id,
       creditBatchCode: batch.code, entryObservation: observation }];
@@ -114,6 +124,8 @@ export function deriveEmissionEntryDisposition({
 }
 
 export type CarryEntry = ReturnType<typeof deriveEmissionEntryFacts>[number] & {
+  waitingAfterClaim: boolean;
+  carryingBatch?: CountedOnBatch;
   ownerRemovalId: string | null;
   reservedByRemovalId: string | null; reservationKnownInactive: boolean;
   carry: ReturnType<typeof removalEntryCarryOwner>; reportedIn: EntryCarryDestination | null;
