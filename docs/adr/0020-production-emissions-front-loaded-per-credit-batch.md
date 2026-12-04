@@ -129,8 +129,8 @@ start → latest application).
      totals**, no applied-mass weighting.
    - **delivery** — biochar transport. The mass-distance input
      (`biocharTransportMassDistanceTonneKm`) uses the whole wet load of each
-     counted delivery. The mass-based `biochar-transport` binding
-     (`totalBiocharDryMassKg`) stays application-scoped.
+     counted delivery. The mass-based `biochar-transport` binding uses the
+     held slices' exact dry mass (`heldSliceDryMassKg`, Decision 4, #1749).
    - **stored** — sequestered product mass and carbon content. Ex-post
      applied-scoped, unchanged from ADR 0003.
 2. **Front-load on the claiming entry.** The removal that first submits a
