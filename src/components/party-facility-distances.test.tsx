@@ -59,14 +59,14 @@ it("merges a delayed estimate into the current form value without reverting anot
   ]);
 });
 
-it("uses saved per-facility CERT status while the draft changes and shows the counted round trip", () => {
+it("uses saved per-facility CERT status while the draft changes and shows no counted cue", () => {
   renderToStaticMarkup(<PartyFacilityDistances isEditMode
     savedValue={[{ facilityId: "first", distanceKm: 20, distanceSource: "manual" }]}
     value={[{ facilityId: "second", distanceKm: 30, distanceSource: "manual" }]}
     onChange={vi.fn()} idPrefix="distance" locationPoint={null} />);
   expect(captured.rows.map(row => row.certifyStatus)).toEqual(["satisfied", "missing"]);
   expect(captured.rows.every(row => row.certifyRequired)).toBe(true);
-  expect(captured.rows[1].cue).toBe("60 km round trip counted");
+  expect(captured.rows[1].cue).toBeUndefined();
 });
 
 it("keeps create chips neutral and excludes archived contextual facilities", () => {

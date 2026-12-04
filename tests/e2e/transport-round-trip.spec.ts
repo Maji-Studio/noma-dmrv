@@ -1,11 +1,11 @@
 /**
- * Transport round trip E2E Tests (issue #852)
+ * Transport one-way E2E Tests (issues #852, #1767)
  *
- * Every transport leg counts as a round trip: the vehicle returns empty, so
- * the entered one-way distance counts twice in emissions (Transportation
- * module v1.1 §5). There is no trip type choice anywhere. Covers:
- * - Feedstock form: no trip type control; the one-way entry shows the counted
- *   round trip, and the saved record shows both figures.
+ * Every transport leg counts its one-way distance: the registry's GLEC road
+ * factors already include the empty return. There is no trip type choice
+ * anywhere. Covers:
+ * - Feedstock form: no trip type control; the route shows the one-way entry,
+ *   and the saved record shows the same figure.
  * - Biochar delivery form: same, with the destination's stored distance.
  * - Organization defaults: no default trip type setting.
  * - The one-way (per leg) distance copy on the supplier and customer-location
@@ -47,8 +47,8 @@ async function createOrderViaUi(page: Page, seededData: SeededChainData) {
   await waitForSideSheetClose(page);
 }
 
-test.describe("Transport round trip (#852)", () => {
-  test("feedstock form has no trip type and shows the counted round trip", async ({
+test.describe("Transport one way (#852, #1767)", () => {
+  test("feedstock form has no trip type and shows the one-way route", async ({
     adminPage: page,
     seededData,
     cleanupTestData,
@@ -82,10 +82,10 @@ test.describe("Transport round trip (#852)", () => {
     // The seeded supplier location has no facility distance: enter one as an override.
     await dialog.getByRole("button", { name: "Override the one-way distance" }).click();
     await page.fill('input[name="transportDistanceKm"]', "40");
-    // The route under the entry counts the round trip.
+    // The route under the entry shows the one-way entry.
     await expect(
       dialog.getByRole("list", { name: "Feedstock to processing route" })
-    ).toContainText(/80 km\s*round trip/);
+    ).toContainText(/40 km\s*one way/);
     await page.fill('input[name="totalWetMassKg"]', "100");
     await page.fill('input[name="moisturePercent"]', "25");
     await selectEntity(
@@ -97,7 +97,7 @@ test.describe("Transport round trip (#852)", () => {
     await dialog.locator('button:has-text("Create feedstock")').click();
     await waitForSideSheetClose(page);
 
-    // Reopen: the route rail shows the one-way entry with the counted round trip.
+    // Reopen: the route rail shows the one-way entry.
     await expect(page.locator("table tbody tr", { hasText: PAST_DATE_LABEL }).first()).toBeVisible();
     // Target the row by its date: a bare first row can race the re-sort.
     await page.locator("table tbody tr", { hasText: PAST_DATE_LABEL }).first().click();
@@ -106,10 +106,9 @@ test.describe("Transport round trip (#852)", () => {
       .locator('[role="dialog"]')
       .getByRole("list", { name: "Feedstock to processing route" });
     await expect(feedstockRoute).toContainText("40 km one way", { timeout: 15000 });
-    await expect(feedstockRoute).toContainText(/80 km\s*round trip/);
   });
 
-  test("delivery form has no trip type and shows the counted round trip", async ({
+  test("delivery form has no trip type and shows the one-way route", async ({
     adminPage: page,
     seededData,
     cleanupTestData,
@@ -135,7 +134,7 @@ test.describe("Transport round trip (#852)", () => {
     // The seeded customer location is 25 km one way from the facility.
     await expect(
       dialog.getByRole("list", { name: "Biochar distribution route" })
-    ).toContainText(/50 km\s*round trip/);
+    ).toContainText(/25 km\s*one way/);
     await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
     await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
     await page.fill('input[name="deliveredWetMassKg"]', "45");
@@ -151,7 +150,6 @@ test.describe("Transport round trip (#852)", () => {
       .locator('[role="dialog"]')
       .getByRole("list", { name: "Biochar distribution route" });
     await expect(deliveryRoute).toContainText("25 km one way", { timeout: 15000 });
-    await expect(deliveryRoute).toContainText(/50 km\s*round trip/);
   });
 
   test("organization defaults have no trip type setting", async ({ adminPage: page }) => {
@@ -183,7 +181,7 @@ test.describe("Transport round trip (#852)", () => {
     ).toBeVisible();
     const supplierRow = supplierLocationDialog.getByTestId(`facility-distance-${seededData.facility.id}`);
     await supplierRow.getByRole("spinbutton").fill("25");
-    await expect(supplierRow).toContainText("50 km round trip counted");
+    await expect(supplierRow).not.toContainText("round trip");
     await page.keyboard.press("Escape");
 
     // Customer detail → Add location dialog.
@@ -198,6 +196,6 @@ test.describe("Transport round trip (#852)", () => {
     ).toBeVisible({ timeout: 10000 });
     const customerRow = page.getByRole("dialog", { name: "Add location" }).getByTestId(`facility-distance-${seededData.facility.id}`);
     await customerRow.getByRole("spinbutton").fill("30");
-    await expect(customerRow).toContainText("60 km round trip counted");
+    await expect(customerRow).not.toContainText("round trip");
   });
 });

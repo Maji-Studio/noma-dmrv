@@ -18,7 +18,7 @@ describe("buildJourney", () => {
     const [only] = buildJourney([leg()]).legs;
 
     expect(only.oneWayKm).toBe(15);
-    expect(only.countedKm).toBe(15);
+    expect(only.oneWayKm).toBe(15);
     expect(only.sourceLabel).toBe("Manual entry");
   });
 
@@ -27,7 +27,7 @@ describe("buildJourney", () => {
 
     expect(journey.loadOnLegs).toBe(true);
     expect(journey.sharedLoadKg).toBeNull();
-    expect(journey.totalCountedKm).toBe(15);
+    expect(journey.totalKm).toBe(15);
   });
 
   it("reads one shared load under the total when several legs move the same cargo", () => {
@@ -38,7 +38,7 @@ describe("buildJourney", () => {
 
     expect(journey.loadOnLegs).toBe(false);
     expect(journey.sharedLoadKg).toBe(2000);
-    expect(journey.totalCountedKm).toBe(115);
+    expect(journey.totalKm).toBe(115);
   });
 
   it("names each leg's load when the loads differ or one is missing", () => {
@@ -104,8 +104,8 @@ describe("buildJourney", () => {
     const journey = buildJourney([leg(), leg({ originName: "Plant", distanceKm: null })]);
 
     expect(journey.missingDistances).toBe(1);
-    expect(journey.totalCountedKm).toBe(15);
-    expect(journey.legs[1].countedKm).toBeNull();
+    expect(journey.totalKm).toBe(15);
+    expect(journey.legs[1].oneWayKm).toBeNull();
   });
 
   it("keeps each end's coordinates for the route map", () => {

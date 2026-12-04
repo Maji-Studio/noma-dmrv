@@ -357,42 +357,15 @@ export function formatDistanceKm(km: number | null | undefined): string {
 }
 
 /**
- * A leg's one-way distance with the round trip it counts in emissions, e.g.
- * "240 km one way · 480 km round trip counted". Every leg counts its round
- * trip (`@/lib/calculations/round-trip`), so wherever a leg distance is shown
- * the counted figure sits beside what the operator entered.
+ * A leg's one-way distance, e.g. "240 km one way". The stored distance is what
+ * every calculation uses: the registry's GLEC road factors already include the
+ * empty return, so nothing is doubled.
  */
 export function formatLegDistanceKm(oneWayKm: number | null | undefined): string {
   if (oneWayKm == null) return MISSING_VALUE.notRecorded;
-  return `${formatDistanceKm(oneWayKm)} one way · ${formatRoundTripKm(oneWayKm)}`;
+  return `${formatDistanceKm(oneWayKm)} one way`;
 }
 
-/**
- * The compact pair for chips and rails where the full sentence does not fit:
- * "240 km · 480 km counted". Pair it with `formatLegDistanceKm` as the
- * accessible name so screen readers still hear "one way" and "round trip".
- */
-export function formatLegDistanceCompactKm(oneWayKm: number | null | undefined): string {
-  if (oneWayKm == null) return MISSING_VALUE.notRecorded;
-  return `${formatDistanceKm(oneWayKm)} · ${formatDistanceKm(oneWayKm)} counted`;
-}
-
-/** Just the counted part, "480 km round trip counted", for a one-way figure shown elsewhere. */
-export function formatRoundTripKm(oneWayKm: number): string {
-  return `${formatDistanceKm(oneWayKm)} round trip counted`;
-}
-
-/** Static cue for a one-way distance field: the counted round trip once a value exists. */
-export function oneWayDistanceCue(
-  oneWayKm: number | null | undefined,
-  emptyCue: string,
-): string {
-  return oneWayKm != null && Number.isFinite(oneWayKm) && oneWayKm > 0
-    ? formatRoundTripKm(oneWayKm)
-    : emptyCue;
-}
-
-export const ONE_WAY_EACH_DELIVERY_CUE = "One way. Each delivery counts the round trip.";
 export const ONE_WAY_CUE = "One way";
 
 export const BYTES_PER_KB = 1024;

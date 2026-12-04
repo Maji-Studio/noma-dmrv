@@ -34,7 +34,7 @@ interface DistanceCalcFieldProps {
   fieldName?: string;
   label: string;
   helperText?: string;
-  /** Visible line under the control (FormField `cue`), e.g. the counted round trip. */
+  /** Visible line under the control (FormField `cue`), e.g. "One way". */
   cue?: string;
   error?: string;
   required?: boolean;

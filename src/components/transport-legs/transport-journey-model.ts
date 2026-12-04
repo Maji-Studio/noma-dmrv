@@ -31,7 +31,6 @@ export interface JourneyLeg {
   method: string;
   oneWayKm: number | null;
   /** The one-way distance used in transport totals. */
-  countedKm: number | null;
   sourceLabel: string | null;
   loadKg: number | null;
   /**
@@ -43,8 +42,8 @@ export interface JourneyLeg {
 
 export interface Journey {
   legs: JourneyLeg[];
-  /** Sum of the counted distances the legs record; null when none do. */
-  totalCountedKm: number | null;
+  /** Sum of the one-way distances the legs record; null when none do. */
+  totalKm: number | null;
   /** Legs without a distance, so a total is never read as complete. */
   missingDistances: number;
   /** Each leg names its own load: one leg, or legs whose loads differ. */
@@ -112,15 +111,14 @@ export function buildJourney(
       destinationPoint,
       method: input.transportMethodType,
       oneWayKm,
-      countedKm: oneWayKm,
       sourceLabel: input.distanceSource ? DISTANCE_SOURCE_LABELS[input.distanceSource] : null,
       loadKg: options.hideLoad ? null : finiteOrNull(input.loadMassKg),
       startsNewStop,
     };
   });
 
-  const counted = legs
-    .map((leg) => leg.countedKm)
+  const distances = legs
+    .map((leg) => leg.oneWayKm)
     .filter((km): km is number => km != null);
   const loads = legs.map((leg) => leg.loadKg).filter((kg): kg is number => kg != null);
   // A leg without a load is not the same cargo as one with it, so it keeps the
@@ -131,8 +129,8 @@ export function buildJourney(
 
   return {
     legs,
-    totalCountedKm: counted.length > 0 ? counted.reduce((sum, km) => sum + km, 0) : null,
-    missingDistances: legs.length - counted.length,
+    totalKm: distances.length > 0 ? distances.reduce((sum, km) => sum + km, 0) : null,
+    missingDistances: legs.length - distances.length,
     loadOnLegs,
     sharedLoadKg: !options.hideLoad && !loadOnLegs ? (loads[0] ?? null) : null,
   };

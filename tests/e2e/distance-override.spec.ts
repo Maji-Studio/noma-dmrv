@@ -219,7 +219,7 @@ test.describe("Distance override (#420)", () => {
       await page.fill('input[name="distanceKmOverride"]', String(DELIVERY_OVERRIDE_KM));
       await sheet.getByRole("textbox", { name: "Distance note" }).fill(OVERRIDE_NOTE);
       await expect(sheet.getByRole("list", { name: "Biochar distribution route" }))
-        .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM * 2} km\\s*round trip`));
+        .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM} km\\s*one way`));
 
       await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
 

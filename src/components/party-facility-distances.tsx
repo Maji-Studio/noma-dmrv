@@ -1,7 +1,6 @@
 "use client";
 
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
-import { formatRoundTripKm } from "@/lib/format-utils";
 import { DistanceCalcField } from "@/components/forms/distance-calc-field";
 import { useFacilityContext } from "@/hooks/use-facility-context";
 import type { Facility } from "@/db/schema";
@@ -35,8 +34,7 @@ export function PartyFacilityDistances({ value = [], savedValue = [], isEditMode
         id={`${idPrefix}-${item.id}`}
         fieldName={valueIndex >= 0 ? `facilityDistances.${valueIndex}.distanceKm` : undefined}
         label={`Distance ${fromFacility ? "from" : "to"} ${item.name}`}
-        helperText="One-way road distance. GPS estimates are editable estimates. Every delivery counts the round trip."
-        cue={draftRow?.distanceKm != null ? formatRoundTripKm(draftRow.distanceKm) : undefined}
+        helperText="One-way road distance. GPS estimates are editable estimates."
         certifyRequired={isCertifyFormField(fromFacility ? "customerLocation" : "supplierLocation", "facilityDistances")}
         certifyStatus={!isEditMode ? "neutral" : savedValue.some(row => row.facilityId === item.id && row.distanceKm != null) ? "satisfied" : "missing"}
         disabled={disabled}

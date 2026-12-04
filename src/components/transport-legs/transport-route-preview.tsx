@@ -20,7 +20,7 @@ interface TransportRoutePreviewProps {
   /** Coordinates of each end; with both, the route offers its map. */
   originPoint?: RoutePointInput;
   destinationPoint?: RoutePointInput;
-  /** One-way distance; the rail adds the round trip it counts. */
+  /** One-way distance; the rail shows it as one way. */
   distanceKm: number | null | undefined;
   distanceSource: DistanceSourceValue | null | undefined;
   loadMassKg: number | null | undefined;

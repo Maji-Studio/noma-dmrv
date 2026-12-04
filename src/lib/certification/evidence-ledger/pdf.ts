@@ -282,11 +282,12 @@ const METHOD_NOTE_COMBINED =
   "by the registry. Vehicle type and model year are Transportation module records. noma prepares distance and mass; Certify computes " +
   "the sum of (distance × mass) over legs, times that factor. This sheet shows the " +
   "per-leg breakdown behind each prepared value. The per-leg bills of lading remain attached " +
-  "as Sources on the Removal.";
+  "as Sources on the Removal. Legs count one way because the registry's GLEC road factors already include the empty return.";
 
 const METHOD_NOTE_COMPONENT =
   "Certify multiplies the value by the component's transport factor. " +
-  "Vehicle type and model year are Transportation module records.";
+  "Vehicle type and model year are Transportation module records. " +
+  "Legs count one way because the registry's GLEC road factors already include the empty return.";
 
 function apparatus(model: LedgerModel): ReactElement {
   const componentMethod = "Each leg's contribution is one-way distance × mass. " +

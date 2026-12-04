@@ -29,7 +29,7 @@ import {
 } from "@/schemas/distance-source";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 import { nextTransportDistanceSource } from "./distance-provenance";
-import { ONE_WAY_CUE, oneWayDistanceCue } from "@/lib/format-utils";
+import { ONE_WAY_CUE } from "@/lib/format-utils";
 import type { TransportLeg } from "@/db/schema";
 import { TransportEvidencePanel } from "./transport-evidence-documents";
 import { numberInputConstraintsFor } from "@/lib/number-input-constraints";
@@ -250,8 +250,7 @@ export function TransportLegForm({
             <DistanceCalcField
               id="distanceKm"
               label="Distance"
-              // Every leg counts its round trip; show what the entry counts.
-              cue={oneWayDistanceCue(distanceKm, ONE_WAY_CUE)}
+              cue={ONE_WAY_CUE}
               required
               certifyRequired={isTransportLegCertifyField("distanceKm")}
               certifyStatus={certStatus("distanceKm")}
