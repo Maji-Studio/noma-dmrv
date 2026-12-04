@@ -31,7 +31,8 @@ vi.mock("@/data-access/certifier-removals", () => ({
 vi.mock("@/data-access/removal-entry-correction", () => ({
   getSentRemovalForComparison: async () => null,
 }));
-vi.mock("@/lib/certification/certify-context-core", () => ({
+vi.mock("@/lib/certification/certify-context-core", async () => ({
+  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
   loadRemovalSubmissionContext: vi.fn(),
 }));
 vi.mock("@/lib/certification/removal-submission-build", async (importOriginal) => ({

@@ -22,7 +22,8 @@ vi.mock("@/lib/certification/removal-entry-correction", () => ({
 vi.mock("@/data-access/utils", () => ({ requireOrgScope: () => undefined }));
 vi.mock("@/lib/isometric/utils/lock", () => ({ isLockedInFlight: () => false }));
 vi.mock("@/lib/certification/from-submission", () => ({ isRemovalSubmissionInterruptedFromSubmission: () => false }));
-vi.mock("@/lib/certification/certify-context-core", () => ({
+vi.mock("@/lib/certification/certify-context-core", async () => ({
+  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
   loadFacilityCertifierFacts: async () => { if (mocks.factsError) throw mocks.factsError; return {}; },
   resolveScopeForRemoval: async (_ctx: unknown, id: string) => { if (id === "scope-broken") throw new Error("scope failed"); return { id }; },
   buildRemovalContext: async (_ctx: unknown, scope: { id: string }) => {

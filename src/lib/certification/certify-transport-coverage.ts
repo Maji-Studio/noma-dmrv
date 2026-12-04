@@ -1,3 +1,7 @@
+import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
+import { inputCountsDeliveryTransport } from "./delivery-transport-input";
+import { deliveryComponentTrips, deliveryContractForFigure } from "./delivery-component-figures";
+import type { RemovalSubmissionContext } from "./certify-context-types";
 import { missingFeedstockTransportIds } from "@/lib/certification/submission-readiness";
 import { aggregateBiocharTransportMassDistance, transportVehicleAdvisories } from "@/lib/isometric/utils/aggregation";
 import {
@@ -60,6 +64,30 @@ export function deriveRequiredTransportCategories(
     }
   }
   return TRANSPORT_CATEGORIES.filter((category) => seen.has(category) && category !== "sample");
+}
+
+export function countedDeliveryTrips(
+  template: IsometricGhgEntryTemplate | null, lineSources: LineSources,
+  legs: TransportLegsByCategory["biochar"], omitted: readonly string[],
+) {
+  const sources = Object.fromEntries((template?.groups ?? []).flatMap(group =>
+    group.components.flatMap(component => {
+      const stored = lineSources[component.id];
+      if (!stored || omitted.includes(component.id)) return [];
+      // A former owner with a manual entry still takes the trips it already sent.
+      const contract = deliveryContractForFigure(stored, stored.vehicleMappingEntry);
+      return component.inputs.some(input => inputCountsDeliveryTransport(input.type, group.key, component.blueprint_key, input.input_key, contract))
+        ? [[component.id, stored] as const] : [];
+    })));
+  return deliveryComponentTrips(sources, legs);
+}
+
+export function countedTransportLedgerLegs(ctx: RemovalSubmissionContext): TransportLegsByCategory {
+  const legs = ctx.transportLegs;
+  if (!legs.biochar.length) return legs;
+  const trips = countedDeliveryTrips(ctx.removalTemplate, ctx.lineSources, legs.biochar, ctx.removalEntryContext?.contributions.sentSingleComponentIds ?? []);
+  const counted = new Set(trips.map(trip => trip.deliveryId));
+  return { ...legs, biochar: legs.biochar.filter(leg => counted.has(leg.id)) };
 }
 
 export function buildTransportCoverage(

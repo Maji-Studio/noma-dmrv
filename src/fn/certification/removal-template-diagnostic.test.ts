@@ -14,7 +14,8 @@ vi.mock("@/data-access/utils", () => ({
   requireOrgFacility: mocks.requireOrgFacility,
 }));
 
-vi.mock("@/lib/certification/certify-context-core", () => ({
+vi.mock("@/lib/certification/certify-context-core", async () => ({
+  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
   loadFacilityCertifierFacts: mocks.loadFacilityCertifierFacts,
 }));
 

@@ -1,3 +1,4 @@
+import { countedTransportLedgerLegs } from "./certify-transport-coverage";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { RemovalSubmissionContext } from "./certify-context-types";
@@ -47,7 +48,7 @@ function durabilityInputs(ctx: RemovalSubmissionContext) {
 export function generatedEvidenceFacts(ctx: RemovalSubmissionContext): GeneratedEvidenceFacts {
   const empty: GeneratedEvidenceFacts = { format: "ledger-inputs-v2", transport: null, durability: null };
   if (!ctx.mapping || !ctx.memberBatches.length) return empty;
-  const categories = selectTransportLedgerRows(ctx.transportLegs, "canonical")
+  const categories = selectTransportLedgerRows(countedTransportLedgerLegs(ctx), "canonical")
     .map(category => category.rows.map(row => row.input));
   const durability = durabilityInputs(ctx);
   return {

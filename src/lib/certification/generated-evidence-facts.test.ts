@@ -17,9 +17,12 @@ function context(tier: "200_year" | "1000_year"): RemovalSubmissionContext {
   }) as Sample;
   return {
     mapping: { externalProjectId: "project" }, memberBatches: [{ id: "z", code: "CB-Z" }, { id: "a", code: "CB-A" }],
+    removalTemplate: { groups: [{ key: "biochar-transport", components: [{ id: "distribution", blueprint_key: "mass_distance_based_ci_emissions",
+      inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
+    lineSources: { distribution: { scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive" } },
     transportLegs: {
       feedstock: [leg("z", 12.345, null, "road", "2026-01-02"), leg("a", 7.25, 1234, "rail", "2026-01-01")],
-      biochar: [leg("z", 8.75, 250, "road"), leg("a", 2.5, 100, "road")],
+      biochar: [leg("z", 8.75, 250, "road"), leg("a", 2.5, 100, "road")].map(row => ({ ...row, countedComponentId: "distribution" })),
       sample: [leg("z", 3.5, -1, ""), leg("a", 4.25, 2, "air")],
     },
     batchesWithSamples: [
@@ -58,4 +61,21 @@ it.each(["200_year", "1000_year"] as const)("invalidates rendered ledger hashes 
     .not.toBe(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "later", "Another Operator")));
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "first", "Example Carbon").model))
     .not.toBe(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "later", "Another Operator").model));
+});
+
+it("renders and fingerprints only counted delivery trips, including their vehicle type", () => {
+  const ctx = context("200_year");
+  ctx.lineSources.distribution = { scope: "operating", origin: "reviewed", entryPolicy: "additive", vehicleMappingEntry: true };
+  const sent = { ...ctx.transportLegs.biochar[0], vehicleType: "trike" };
+  const manual = { ...ctx.transportLegs.biochar[1], countedComponentId: undefined, vehicleType: "truck" };
+  ctx.transportLegs.biochar = [manual, sent];
+  const rows = () => transportLedgerModel(ctx, "Facility", "today", "Operator").categories.find(row => row.key === "biochar")!.legs;
+  const hash = () => generatedEvidenceFacts(ctx).transport;
+  const baseline = hash();
+  expect(rows().map(row => row.vehicle)).toEqual(["trike"]);
+  manual.vehicleType = "van";
+  expect(hash()).toBe(baseline);
+  sent.vehicleType = "tractor";
+  expect(rows().map(row => row.vehicle)).toEqual(["tractor"]);
+  expect(hash()).not.toBe(baseline);
 });

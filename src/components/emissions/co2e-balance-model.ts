@@ -110,6 +110,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
     group.missingVehicle ||= reasons.missingVehicle;
+    group.displacedTripReason ||= reasons.displacedTripReason;
     group.unmappedTrips ||= reasons.unmappedTrips;
     group.missingReading ||= reasons.missingReading;
     group.awaitingConfirmation ||= reasons.awaitingConfirmation;
@@ -164,7 +165,7 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.stoppedEntry && "a manual entry no longer counts",
   ].filter(Boolean).join(" and ");
   return [reasons && `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.`,
-    step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
+    step.displacedTripReason, step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
 }
 
 type Co2eBound = "lower" | "upper";
@@ -337,7 +338,7 @@ export function notInPreviewReason(line: EmissionLine): string | null {
   if (lineCo2eKg(line) !== null) return null;
   const { awaitingConfirmation, needsReentry, stoppedEntry, missingVehicle, unmappedTrips } = co2eFloorReasons(line);
   return [
-    gapReason(line),
+    line.displacedTripReason || gapReason(line),
     missingVehicle && MISSING_VEHICLE_REASON,
     unmappedTrips && UNMAPPED_TRIP_REASON,
     awaitingConfirmation && "A manual entry awaits confirmation.",

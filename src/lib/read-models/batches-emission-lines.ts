@@ -1,3 +1,5 @@
+import { displacedDeliveryComponent } from "@/lib/certification/certify-lineage-blockers";
+import { isDeliveryTransportCandidate } from "@/lib/certification/removal-template-setup-vehicles";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
 import { batchComponentFileLocked } from "@/lib/certification/component-file-lock";
 import { loadComponentFileReservations } from "@/data-access/component-file-reservations";
@@ -12,7 +14,7 @@ import { loadBatchEmissionEntryCarry } from "@/data-access/emission-entry-carry"
 import type { OrgContext } from "@/lib/auth/server";
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
-import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
+import { loadBatchesEmissionAutomaticFacts, type BatchAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { deriveCo2eFactor } from "@/lib/isometric/template-observations/factor-emission";
@@ -97,7 +99,7 @@ export function buildBatchEmissionLines(
   observation: EntryObservation,
   entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts)[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
-  automaticFacts: Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
+  automaticFacts: BatchAutomaticFacts & Pick<BatchEmissionLineFacts, "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],
   lineFiles: NonNullable<BatchEmissionLineFacts["lineFiles"]> = [],
   sentDocumentIds: ReadonlySet<string> = new Set(),
@@ -105,6 +107,25 @@ export function buildBatchEmissionLines(
   const currentComponents = new Set(observation.definition.groups.flatMap((group) => group.components.map((component) => component.id)));
   const commentsByComponent = new Map(comments.map((comment) => [comment.componentId, comment]));
   const definition = withRemovedEntryComponents(observation.definition, entries, previousObservations);
+  const components = observation.definition.groups.flatMap(group => group.components.map(component => ({
+    id: component.id, name: component.displayName, eligible: isDeliveryTransportCandidate(component, group.key),
+  })));
+  const displaced = automaticFacts.sentDeliveryTrips?.flatMap(trip => {
+    const gap = displacedDeliveryComponent(trip.componentId, observation.lineSources, components);
+    if (!gap) return [];
+    const name = gap.component?.name || trip.componentId;
+    return [gap.present
+      ? `Delivery ${trip.code}'s trip was sent to Isometric on ${name}. This component can no longer count the trip.`
+      : `Delivery ${trip.code}'s trip was sent to Isometric on ${name}, which the Removal template no longer has.`];
+  }).join(" ");
+  const gapComponents = new Set(components.filter(component => component.eligible).map(component => component.id));
+  if (displaced && !gapComponents.size) {
+    // A template may have lost its last delivery component. Keep the gap in the display projection.
+    const id = "missing-delivery-transport";
+    gapComponents.add(id);
+    definition.groups.push({ id, key: "biochar-transport", displayName: "Biochar transport", description: "",
+      components: [{ id, displayName: "Sent delivery trips", blueprintKey: "", description: null, inputs: [] }] });
+  }
   const problems = validateLineSources(observation.definition, observation.lineSources);
   const lines = deriveBatchEmissionLines({
     definition,
@@ -112,6 +133,7 @@ export function buildBatchEmissionLines(
     problems,
     enrichmentComplete: isEnrichmentComplete(observation.definition, observation.enrichment),
     ...automaticFacts,
+    displacedTripComponents: displaced ? gapComponents : undefined,
     lineFiles,
     entries,
   });
@@ -151,6 +173,7 @@ export function buildBatchEmissionLines(
     const file = lineFiles.find(row => row.anchor.componentId === line.componentId);
     return {
       ...line,
+      ...(displaced && gapComponents.has(line.componentId) ? { displacedTripReason: displaced } : {}),
       lineFile: line.filePolicy === "lineFile" ? { anchorId: file?.anchor.id ?? null,
         version: file?.anchor.version ?? null,
         documents: (file?.documents ?? []).map((document) => ({ ...document, sent: sentDocumentIds.has(document.id) })),

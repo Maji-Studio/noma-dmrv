@@ -34,6 +34,16 @@ interface VehicleMapping {
   previousNames?: ReadonlyMap<string, string>;
 }
 
+export function displacedDeliveryComponent(componentId: string, sources: LineSources, components?: VehicleMapping["components"]) {
+  const stored = sources[componentId];
+  const owner = stored && effectiveContract(stored);
+  const component = components?.find(item => item.id === componentId);
+  const present = components ? !!component : !!stored;
+  const eligible = component?.eligible ?? present;
+  if (eligible && (owner?.automaticSource === "delivery-transport" || owner?.vehicleMappingEntry)) return null;
+  return { component, present, eligible };
+}
+
 export function displacedTripBlockers(
   lineages: readonly ChainOfCustodyData[],
   { sources, legs, facilityId, templateId, components, previousNames }: VehicleMapping,
@@ -41,12 +51,9 @@ export function displacedTripBlockers(
   const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
   return legs.flatMap(leg => {
     if (!leg.countedComponentId) return [];
-    const stored = sources[leg.countedComponentId];
-    const owner = stored && effectiveContract(stored);
-    const component = components?.find(item => item.id === leg.countedComponentId);
-    const present = components ? !!component : !!stored;
-    const eligible = component?.eligible ?? present;
-    if (eligible && (owner?.automaticSource === "delivery-transport" || owner?.vehicleMappingEntry)) return [];
+    const displaced = displacedDeliveryComponent(leg.countedComponentId, sources, components);
+    if (!displaced) return [];
+    const { component, present, eligible } = displaced;
     const code = codes.get(leg.id) ?? leg.id;
     const name = component?.name || previousNames?.get(leg.countedComponentId) || leg.countedComponentId;
     const fact = present ? `Delivery ${code}'s trip was sent to Isometric on ${name}.`

@@ -36,7 +36,8 @@ vi.mock("@/lib/log", () => ({
   },
 }));
 
-vi.mock("@/lib/certification/certify-context-core", () => ({
+vi.mock("@/lib/certification/certify-context-core", async () => ({
+  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
   buildCreditBatchContexts: mocks.buildCreditBatchContexts,
   loadFacilityCertifierFacts: mocks.loadFacilityCertifierFacts,
 }));

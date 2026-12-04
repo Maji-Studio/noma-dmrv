@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
 
-vi.mock("@/lib/certification/certify-context-core", () => ({
+vi.mock("@/lib/certification/certify-context-core", async () => ({
+  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
   loadRemovalSubmissionContext: vi.fn(),
 }));
 vi.mock("./production-claim-gate", () => ({

@@ -559,12 +559,6 @@ async function submitRemovalCore(
           ctx.memberBatchClaims,
           claimed.row.id,
         );
-        await assertClaimedRemovalPayloadFresh({
-          orgCtx,
-          removalId,
-          row: claimed.row,
-          preserveForReconciliation: attempt.externalMutation !== "none",
-        });
         await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
@@ -578,6 +572,12 @@ async function submitRemovalCore(
             .filter(file => file.nomaRole === "emission_line_file" && file.lineFile && productionClaimBatchIds.includes(file.lineFile.creditBatchId))
             .map(file => [file.lineage.entityId, { anchorId: file.lineage.entityId, version: file.lineFile!.anchorVersion }])).values()],
           entryClaim: { memberBatchIds: ctx.memberBatches.map((batch) => batch.id), frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet },
+        });
+        await assertClaimedRemovalPayloadFresh({
+          orgCtx,
+          removalId,
+          row: claimed.row,
+          preserveForReconciliation: attempt.externalMutation !== "none",
         });
         if (claimed.reason === "rejected-hash-changed") {
           log.warn(

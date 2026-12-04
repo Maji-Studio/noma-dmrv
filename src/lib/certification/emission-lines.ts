@@ -65,6 +65,7 @@ export interface BatchEmissionLineFacts {
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
   unownedDeliveryCounts?: UnownedDeliveryCounts;
   deliveryComponentFigures?: DeliveryComponentFigures;
+  displacedTripComponents?: ReadonlySet<string>;
   automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
   /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
@@ -101,7 +102,9 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const { filteredDelivery } = componentFigure;
     const hasUnownedTrips = (contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry) &&
       !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
-    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
+    const displacedTrip = facts.displacedTripComponents?.has(component.id);
+    const automaticFigure = (hasUnownedTrips || displacedTrip) && !filteredDelivery?.count
+      ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {
@@ -132,7 +135,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       const instruction = LINE_FILE_MISSING_INSTRUCTION;
       blocker = { code: "lineMissingEvidence", message: instruction, copy: { instruction }, fixTarget: "emissions",
         lineRef: { componentId: component.id, displayName: component.displayName } };
-    } else if (hasUnownedTrips && (automaticFigure || counting.length)) state = "needsReview";
+    } else if ((hasUnownedTrips || displacedTrip) && (automaticFigure || counting.length)) state = "needsReview";
     else if (automaticFigure || values.length) state = "filled";
     else if (counting.some((entry) => entry.kind === "zero")) state = "confirmedZero";
     // Display completeness only: preserve the binding decision's submission blocker.

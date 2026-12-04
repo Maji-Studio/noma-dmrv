@@ -14,6 +14,8 @@ import {
   newLedgerRow,
   storedRows,
 } from "./fixtures/submit-removal-orchestrator";
+// Load the fixture before importing the reservation mock it registers.
+import { reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
 import { describe, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "./helpers/test-org";
 import * as ledger from "@/data-access/certification";
@@ -543,9 +545,12 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
     vi.mocked(certifyContext.loadRemovalSubmissionContext)
       .mockResolvedValueOnce(original)
       .mockImplementation(async () => {
-        // The second context read occurs after snapshot insertion, before POST.
         expect(storedRows).toHaveLength(1);
         expect(storedRows[0].status).toBe("draft");
+        expect(reserveProductionEmissionsClaims).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ submissionId: storedRows[0].id }),
+        );
         return fresh;
       });
     const createDatapointFake = vi.fn(fakeExternalIds("dp"));

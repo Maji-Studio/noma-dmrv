@@ -20,6 +20,7 @@ export type {
 export { loadFacilityCertifierFacts, type FacilityCertifierFacts } from "./facility-certifier-facts";
 export type { LinkedGhgStatementStatus } from "./linked-ghg-statement-status";
 export type { MemberCreditBatch } from "./member-credit-batch";
+export { deliveryRepairComponents } from "./certify-lineage-blockers";
 export { resolveScopeForRemoval } from "./removal-scope";
 export type { SelectableBatch, SelectableBatchesData } from "./selectable-batches";
 
