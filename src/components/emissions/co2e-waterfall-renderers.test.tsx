@@ -136,7 +136,6 @@ it("dims the other steps' bars but keeps their figures and gap labels at full in
 
 const FIT_COLUMNS = 13;
 const FIT_WIDTH_STEP = 1;
-const PARTIAL_PREFIX = "at least ";
 
 function powerLine(index: number, partial: boolean) {
   return makeLine({
@@ -151,15 +150,14 @@ function powerLine(index: number, partial: boolean) {
   });
 }
 
-it("keeps a chart of 13 columns with one partial step at the width it fits with that step's plain label", () => {
+it("keeps a chart of 13 columns with one partial step at the same width as a complete one", () => {
   const lines = Array.from({ length: FIT_COLUMNS - 2 }, (_, index) => powerLine(index, index === 0));
   const partial = buildChartModel(buildCo2eBalance(lines, { tonnes: 4, gap: null }), { perGroup: false, breakAxis: true });
   const partialColumn = partial.columns.find((column) => column.incomplete);
-  expect(partialColumn?.value).toMatch(/^at least /);
-  expect(valueLines(partialColumn!, 0)).toEqual([PARTIAL_PREFIX.trim(), partialColumn!.value.slice(PARTIAL_PREFIX.length)]);
-  // Same chart with the step's label as the plain figure the other steps show.
-  const plain = { columns: partial.columns.map((column) => (column.incomplete ? { ...column, value: partialColumn!.value.slice(PARTIAL_PREFIX.length) } : column)) };
+  expect(partialColumn?.value).not.toMatch(/at least/);
+  expect(valueLines(partialColumn!, 0)).toEqual([partialColumn!.value]);
+  const complete = buildChartModel(buildCo2eBalance(lines.map((line, index) => (index === 0 ? powerLine(index, false) : line)), { tonnes: 4, gap: null }), { perGroup: false, breakAxis: true });
   let width = FIT_WIDTH_STEP;
-  while (!chartFits(plain, width)) width += FIT_WIDTH_STEP;
+  while (!chartFits(complete, width)) width += FIT_WIDTH_STEP;
   expect(chartFits(partial, width)).toBe(true);
 });
