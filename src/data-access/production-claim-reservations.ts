@@ -6,6 +6,7 @@ import { assertComponentFileClaimFresh } from "./component-file-claim";
 import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
+import { loadMemberEntryFingerprints } from "./emission-entries";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
@@ -15,7 +16,7 @@ import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { nextVersion } from "./row-version";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   certificationSubmissions,
@@ -222,21 +223,8 @@ export async function reserveProductionEmissionsClaims(
     // Taking ownership bumps row versions. A retry still checks live eligibility
     // after commit, but cannot compare against the pre-reservation fingerprint.
     if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
-      const liveRows = await tx.select({
-        id: emissionEntries.id,
-        contentRevision: emissionEntries.contentRevision,
-        version: emissionEntries.version,
-        replacesEntryId: emissionEntries.replacesEntryId,
-      })
-        .from(emissionEntries).where(and(
-          eq(emissionEntries.organizationId, ctx.organizationId),
-          inArray(emissionEntries.creditBatchId, memberIds),
-          isNull(emissionEntries.deletedAt),
-        ));
-      const liveHolds = await loadEmissionEntryHolds(ctx, liveRows, tx);
-      const liveFingerprints = liveRows.map(({ id, contentRevision, version }) => ({
-        entryId: id, contentRevision, version, heldForRemovalId: liveHolds.get(id) ?? null,
-      }));
+      // collectObservedMemberEntries builds the matching fingerprints before reservation.
+      const liveFingerprints = await loadMemberEntryFingerprints(ctx, memberIds, tx);
       if (!memberEntryFingerprintsMatch(entryClaim.observedMemberEntries, liveFingerprints)) throw entryChanged();
     }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);

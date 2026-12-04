@@ -397,6 +397,33 @@ describe("production-emissions claim reservations", () => {
   });
 
   it.each([
+    { effect: "possible external mutation", productionClaim: "with" },
+    { effect: "possible external mutation", productionClaim: "without" },
+    { effect: "external ID", productionClaim: "with" },
+    { effect: "external ID", productionClaim: "without" },
+  ])("skips the live recheck for a draft with $effect, $productionClaim a production claim", async ({ effect, productionClaim }) => {
+    const { batchId, removalAId } = await createFixture();
+    const draft = await insertDraft(removalAId, 1);
+    const ctx = makeTestOrgContext(TEST_USER_ID);
+    const creditBatchIds = productionClaim === "with" ? [batchId] : [];
+
+    if (effect === "possible external mutation") {
+      expect(await markSubmissionAttemptStarted(ctx, draft.id, draft.lockedAt)).toBe(true);
+    } else {
+      await db.update(certificationSubmissions).set({ externalId: `rmv-${draft.id}` })
+        .where(eq(certificationSubmissions.id, draft.id));
+    }
+
+    await expect(reserveProductionEmissionsClaims(ctx, {
+      removalId: removalAId,
+      submissionId: draft.id,
+      creditBatchIds,
+      now: draft.lockedAt,
+    })).resolves.toBe(false);
+    expect(await readReservation(batchId)).toBe(creditBatchIds.length ? draft.id : null);
+  });
+
+  it.each([
     SUBMISSION_EXTERNAL_MUTATIONS.possible,
     SUBMISSION_EXTERNAL_MUTATIONS.confirmed,
   ])("retains a stale reservation after a %s external mutation", async (mutation) => {
