@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
-import { is, sql } from "drizzle-orm";
+import { and, eq, is, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { db } from "@/db";
@@ -134,6 +134,21 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     expect(facts.productRunDraws).toEqual({ [`${ids.product}:${ids.run}`]: { wetKg: PRODUCT_WET_KG, dryKg: 540 } });
     // No saved shipment allocations: the recorded share is left out, the trace still reads.
     expect(facts.deliveryRunShipments).toEqual({});
+  });
+
+  it("uses the frozen dry mass for products put in the bin", async () => {
+    const frozenDryMassKg = 500;
+    const allocations = schema.biocharProductSourceAllocations;
+    await executor.update(allocations)
+      .set({ allocatedDryMassKg: frozenDryMassKg })
+      .where(and(
+        eq(allocations.biocharProductId, ids.product),
+        eq(allocations.organizationId, ctx.organizationId),
+      ));
+
+    const { productPlacements } = await loadLineageBinFactsWithExecutor(ctx, keys(), executor);
+
+    expect(productPlacements[ids.product].dryBiocharKg).toBe(frozenDryMassKg);
   });
 
   it("reads each run's share of the delivery from saved provenance, as the roll-forward does", async () => {
