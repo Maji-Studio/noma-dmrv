@@ -218,7 +218,7 @@ export function aggregateTransportMassDistance(legs: TransportLeg[], categoryLab
   const problem = transportAggregationProblem(legs, categoryLabel, transportOwnedElsewhere);
   if (problem) return problem;
   // Sum one-way distance × load mass into one scalar per Certify component.
-  // The GLEC road factors used in Certify already account for empty running.
+  // One-way distance per the #1767 decision (docs/archive/2026-12-04-transport-one-way.md).
   let massDistanceTonneKm = 0;
   for (const leg of legs) {
     massDistanceTonneKm +=

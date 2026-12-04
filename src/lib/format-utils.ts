@@ -358,15 +358,13 @@ export function formatDistanceKm(km: number | null | undefined): string {
 
 /**
  * A leg's one-way distance, e.g. "240 km one way". The stored distance is what
- * every calculation uses: the registry's GLEC road factors already include the
- * empty return, so nothing is doubled.
+ * every calculation uses, per the #1767 decision
+ * (docs/archive/2026-12-04-transport-one-way.md).
  */
 export function formatLegDistanceKm(oneWayKm: number | null | undefined): string {
   if (oneWayKm == null) return MISSING_VALUE.notRecorded;
   return `${formatDistanceKm(oneWayKm)} one way`;
 }
-
-export const ONE_WAY_CUE = "One way";
 
 export const BYTES_PER_KB = 1024;
 export const BYTES_PER_MB = 1024 * 1024;

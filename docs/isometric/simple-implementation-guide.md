@@ -48,7 +48,7 @@ measurement.
 The unchanged Readings file gates readiness by presence. Its contents remain
 the operator's responsibility; parsed readings are independent and there is no
 reactor time-series upload. Transport aggregation uses the stored one-way
-distances. The Certify GLEC road factors account for empty running. Operators
+distances (#1767). Operators
 can record vehicle type and model year. Emission factors stay in the registry
 template.
 

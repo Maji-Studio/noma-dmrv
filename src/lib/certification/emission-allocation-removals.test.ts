@@ -48,7 +48,7 @@ describe("Removal allocation follows submission ownership", () => {
     const delivery = records.find(record => record.group === "deliveryTransport")!;
     expect(delivery.removalParts).toEqual([{ key: FIRST, fraction: 1,
       basis: [{ kind: "claim", label: FIRST, kg: LOAD_KG, recordId: "delivery" }] }]);
-    expect(delivery.removalParts[0].fraction * delivery.quantities[0].value!).toBe(6);
+    expect(delivery.removalParts[0].fraction * delivery.quantities[0].value!).toBe(3);
     expect(records.find(record => record.group === "manual")?.removalParts[0]).toMatchObject({ key: FOLLOWUP, fraction: 1 });
     expect(input).toEqual(snapshot);
   });
