@@ -124,7 +124,7 @@ export interface RecordsMassNote {
 
 const SAFETY_MARGIN_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. The margin is taken per tonne a Removal claims, so applied biochar not in a Removal adds nothing until a Removal holds it.";
 const HELD_DRY_MASS_HINT = "The row counts the dry biochar in this credit batch's Removals, drafts included. Applied biochar not in a Removal adds nothing until a Removal holds it.";
-const DELIVERY_TRANSPORT_HINT = "A delivery's whole transport counts once, with the Removal that sends it. Of that Removal's credit batches with biochar on this delivery, the one that starts first carries it. Other credit batches on the load show 0 and link to it. A delivery no Removal holds counts on no credit batch yet. A delivery in a Removal that cannot send its transport (already sent, being deleted, or a template that does not map delivery transport) counts on no credit batch until that Removal or its template is fixed.";
+const DELIVERY_TRANSPORT_HINT = "A delivery's whole transport counts once, with the Removal that sends it. Of that Removal's credit batches with biochar on the delivery, the one that starts first carries it. The others show 0 and link to it. Not in a Removal yet: it counts once a Removal holds it. In a Removal that cannot send it: the Removal is already sent or being deleted, or its Removal template has no delivery transport line. Several draft Removals: it counts with the first one sent.";
 
 type MassNoteRecords = Pick<LineRecords, "figure" | "producedDryMass"> & Partial<Pick<LineRecords, "count" | "notHeld" | "countedOn">>;
 
@@ -218,7 +218,8 @@ export function hasRecordsFigure(records: LineRecords | null): records is LineRe
 
 /** Every record this row links is carried by another credit batch, so the row counts none of it. */
 export function isCountedElsewhere(records: LineRecords | null): records is LineRecords & { countedOn: NonNullable<LineRecords["countedOn"]> } {
-  return !!records?.countedOn?.length && !records.count;
+  // A missing local reading is this batch's own gap: the row is not wholly counted elsewhere.
+  return !!records?.countedOn?.length && !records.count && !records.hasMissingReadings;
 }
 
 /** Records no Removal holds yet. Editable views say "yet": a Removal can still take them. */
@@ -228,22 +229,38 @@ export const NOT_HELD_READ_ONLY = "Not in any Removal";
 /** Deliveries several draft Removals use count with whichever is sent first. */
 export const AWAITING_FIRST_SEND = "Counted with the first Removal sent";
 /** Deliveries in a Removal that cannot send their transport: the fix is on the Removal or its template, not another Removal. */
-export const NO_ELIGIBLE_REMOVAL = "In a Removal that cannot send its transport";
-export const NO_ELIGIBLE_REMOVAL_READ_ONLY = "In a Removal that does not send its transport";
+export const NO_ELIGIBLE_REMOVAL = "In a Removal that cannot send this delivery's transport";
+export const NO_ELIGIBLE_REMOVAL_READ_ONLY = "In a Removal that does not send this delivery's transport";
+
+/** The waiting groups of a row in the order a status reads. */
+export const WAITING_GROUP_KEYS = ["notHeld", "noEligibleRemoval", "awaitingFirstSend"] as const;
+export type WaitingGroupKey = (typeof WAITING_GROUP_KEYS)[number];
 
 /** The waiting groups in the order a status reads: records no Removal holds, then deliveries no Removal can send, then deliveries awaiting the first send. */
 function waitingGroups(records: LineRecords, readOnly: boolean) {
-  return [
-    { ids: records.notHeld, text: readOnly ? NOT_HELD_READ_ONLY : NOT_HELD },
-    { ids: records.noEligibleRemoval, text: readOnly ? NO_ELIGIBLE_REMOVAL_READ_ONLY : NO_ELIGIBLE_REMOVAL },
-    { ids: records.awaitingFirstSend, text: AWAITING_FIRST_SEND },
-  ];
+  const text: Record<WaitingGroupKey, string> = {
+    notHeld: readOnly ? NOT_HELD_READ_ONLY : NOT_HELD,
+    noEligibleRemoval: readOnly ? NO_ELIGIBLE_REMOVAL_READ_ONLY : NO_ELIGIBLE_REMOVAL,
+    awaitingFirstSend: AWAITING_FIRST_SEND,
+  };
+  return WAITING_GROUP_KEYS.map(key => ({ key, ids: records[key], text: text[key] }));
+}
+
+/** The first nonempty waiting group, whether or not the row also counts something. */
+function firstWaitingGroup(records: LineRecords, readOnly = false) {
+  return waitingGroups(records, readOnly).find(group => group.ids?.length) ?? null;
 }
 
 /** The first waiting group of a row, or null when the row counts something or waits on nothing. */
 function firstWaiting(records: LineRecords, readOnly = false) {
   if (records.count) return null;
-  return waitingGroups(records, readOnly).find(group => group.ids?.length) ?? null;
+  return firstWaitingGroup(records, readOnly);
+}
+
+/** A row that counts some records and still has a group waiting: "1 not in a Removal yet". */
+function partialWaitingTail(records: LineRecords, readOnly = false): string | null {
+  const group = records.count ? firstWaitingGroup(records, readOnly) : null;
+  return group ? `${formatMagnitude(group.ids?.length ?? 0)} ${clause(group.text)}` : null;
 }
 
 /** Why the waiting records are not counted ("Not in a Removal yet"), or null when every record is held (or the row counts something). */
@@ -289,9 +306,17 @@ export function isCalculatedByRegistry(records: LineRecords | null | undefined):
 
 /** The source exists but holds nothing for this line. */
 export function isRecordsGap(records: LineRecords | null): boolean {
-  if (!records || showsFigure(records) || isCalculatedByRegistry(records)) return false;
+  if (!records) return false;
+  // Records still waiting for a Removal are an open item even when the rest counts.
+  if (partialWaitingTail(records)) return true;
+  if (showsFigure(records) || isCalculatedByRegistry(records)) return false;
   // A waiting record is a gap even when other records on the row are carried by another batch.
   return !!recordsStatusText(records) || !isCountedElsewhere(records);
+}
+
+function withWaitingTail(text: string, records: LineRecords, readOnly: boolean): string {
+  const tail = partialWaitingTail(records, readOnly);
+  return tail ? `${text}, ${tail}` : text;
 }
 
 function countWords(count: number, one: string, many: string): string {
@@ -309,7 +334,8 @@ export function recordsChipText(records: LineRecords, readOnly = false): string 
   if (waiting) return waiting;
   if (isCountedElsewhere(records)) return countedOnText(records);
   const words = SOURCE_WORDS[records.source];
-  if (showsFigure(records) || isCalculatedByRegistry(records)) return countWords(records.count, words.shortOne, words.shortMany);
+  if (showsFigure(records) || isCalculatedByRegistry(records)) return withWaitingTail(countWords(records.count, words.shortOne, words.shortMany), records, readOnly);
+  if (records.hasMissingReadings && records.countedOn?.length && !records.count) return MISSING_VALUE.notRecorded;
   if (records.count > 0) return `None on ${countWords(records.count, words.shortOne, words.shortMany)}`;
   return `No ${words.many} yet`;
 }
@@ -321,8 +347,9 @@ export function recordsText(records: LineRecords, readOnly = false): string {
   if (isCountedElsewhere(records)) return countedOnText(records);
   const words = SOURCE_WORDS[records.source];
   const counted = countWords(records.count, words.one, words.many);
-  if (isCalculatedByRegistry(records)) return counted;
-  if (showsFigure(records)) return `${formatFigure(records.figure)} from ${counted}`;
+  if (isCalculatedByRegistry(records)) return withWaitingTail(counted, records, readOnly);
+  if (showsFigure(records)) return withWaitingTail(`${formatFigure(records.figure)} from ${counted}`, records, readOnly);
+  if (records.hasMissingReadings && records.countedOn?.length && !records.count) return MISSING_VALUE.notRecorded;
   if (records.count === 0) return `No ${words.many} yet`;
   return `Not recorded on ${counted}`;
 }
@@ -330,7 +357,7 @@ export function recordsText(records: LineRecords, readOnly = false): string {
 /** The records row's amount, including figures calculated by the registry. */
 export function recordsFigureText(records: LineRecords): string {
   if (isCalculatedByRegistry(records)) return CALCULATED_BY_ISOMETRIC;
-  return records.figure && (records.notHeld?.length || records.noEligibleRemoval?.length || records.awaitingFirstSend?.length || showsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
+  return records.figure && (WAITING_GROUP_KEYS.some(key => records[key]?.length) || showsFigure(records) || isCountedElsewhere(records)) ? formatFigure(records.figure) : MISSING_VALUE.notRecorded;
 }
 
 /** "1 delivery": the source count of the records behind the row's status. */

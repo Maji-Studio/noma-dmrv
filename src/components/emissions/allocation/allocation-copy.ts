@@ -16,7 +16,7 @@ export const GROUP_COPY: Record<GroupKey, { title: string; rule: string }> = {
   },
   manual: {
     title: "Manual entries",
-    rule: "A manual entry counts on the credit batch it was recorded on. If a Removal of another credit batch sends it, it counts on that Removal's first credit batch instead.",
+    rule: "A manual entry counts on the credit batch it was recorded on. If a Removal of another credit batch sends it, it counts on that Removal's first credit batch instead. After the batch's production claim is sent, a late entry stays unallocated until a Removal takes it.",
   },
 };
 

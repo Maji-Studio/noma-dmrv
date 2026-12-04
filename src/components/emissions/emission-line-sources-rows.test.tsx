@@ -83,13 +83,13 @@ describe("records rows that no Removal holds", () => {
     expect(screen.getByRole("link", { name: "1 delivery, not in a Removal yet. Open deliveries" })).toBeTruthy();
     cleanup();
     renderLines([deliveries({ noEligibleRemoval: ["d2", "d3"], awaitingFirstSend: ["d4"] })], { expanded: false });
-    expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send its transport. Open deliveries" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "2 deliveries, in a Removal that cannot send this delivery's transport. Open deliveries" })).toBeTruthy();
   });
 
   it("gives deliveries in a Removal that cannot send them their own zero row", () => {
     renderLines([deliveries({ noEligibleRemoval: ["d2"], awaitingFirstSend: ["d3", "d4"] })]);
     const table = within(screen.getByRole("table", { name: /Sources of/ }));
-    expect(table.getByText("In a Removal that cannot send its transport")).toBeTruthy();
+    expect(table.getByText("In a Removal that cannot send this delivery's transport")).toBeTruthy();
     expect(table.getByText("Counted with the first Removal sent")).toBeTruthy();
     expect(table.getByRole("link", { name: "1 delivery. Open delivery" }).getAttribute("href")).toBe("/deliveries?facility=fac&delivery=d2");
     expect(table.getByRole("link", { name: "2 deliveries. Open deliveries" })).toBeTruthy();
@@ -98,7 +98,7 @@ describe("records rows that no Removal holds", () => {
 
   it("words the same group as a fact on a read-only record", () => {
     renderLines([deliveries({ noEligibleRemoval: ["d2"] })], { readOnly: true });
-    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("In a Removal that does not send its transport")).toBeTruthy();
+    expect(within(screen.getByRole("table", { name: /Sources of/ })).getByText("In a Removal that does not send this delivery's transport")).toBeTruthy();
   });
 });
 
@@ -163,6 +163,43 @@ describe("mixed rows: own figure, then one row per status group, then trips", ()
     expect(table.getByText("Not recorded")).toBeTruthy();
     expect(table.getByRole("link", { name: "Intake FS-1" })).toBeTruthy();
     expect(table.getAllByText("0 t·km")).toHaveLength(1);
+  });
+
+  it("collapsed, the chip shows the local gap and links to the feedstock records", () => {
+    const feedstockTrip = { ...trip, key: "leg1", recordKind: "feedstock" as const, recordId: "fs-1", label: "Intake FS-1" };
+    renderLines([makeLine({
+      state: "needsReview", contract: contract("feedstock-transport"),
+      records: { source: "transportLegs", count: 0, figure: null, hasMissingReadings: true, tripsCountedOn: [feedstockTrip], countedOn: [feedstockTrip] },
+    })], { expanded: false });
+    const chip = screen.getByRole("link", { name: "Not recorded. Open transport legs" });
+    expect(chip.getAttribute("href")).toBe("/feedstock-intake?facility=fac");
+    expect(screen.queryByText(/Counted on/)).toBeNull();
+  });
+});
+
+describe("every counting batch stays linked when the trips cover only some", () => {
+  const trip = { key: "t1", creditBatchId: "b1", code: "CB-26-001", figure: zero, recordKind: "delivery" as const, recordId: "dl-1", label: "DL-0001", date: "2026-06-15" };
+
+  it("adds a batch-only Counted on row for each batch the trips do not name", () => {
+    renderLines([deliveries({
+      figure: null, tripsCountedOn: [trip],
+      countedOn: [{ creditBatchId: "b1", code: "CB-26-001" }, { creditBatchId: "b2", code: "CB-26-002" }],
+    })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getAllByRole("link", { name: "Open credit batch CB-26-001" })).toHaveLength(1);
+    expect(table.getAllByRole("link", { name: "Open credit batch CB-26-002" })).toHaveLength(1);
+    expect(table.getAllByText("Counted on")).toHaveLength(2);
+  });
+});
+
+describe("waiting rows leave the Date empty", () => {
+  it("keeps Whole credit batch on the own row only", () => {
+    renderLines([deliveries({ count: 1, figure: { magnitude: "480", unit: TKM }, notHeld: ["d2"] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getAllByText("Whole credit batch")).toHaveLength(2);
+    cleanup();
+    renderLines([deliveries({ notHeld: ["d2"] })]);
+    expect(within(screen.getByRole("table", { name: /Sources of/ })).queryByText("Whole credit batch")).toBeNull();
   });
 });
 
@@ -271,6 +308,13 @@ describe("manual entries another credit batch counts", () => {
     expect(table.getByRole("link", { name: "Open credit batch CB-26-003" })).toBeTruthy();
     expect(table.queryByText("CB-26-002")).toBeNull();
     expect(table.getByText(/Goes into/).textContent).toBe("Goes into RM-26-010.");
+  });
+
+  it("stopped origin row: keeps the Counted on link to the batch that carries the entry", () => {
+    renderLines([makeLine({ entries: [entry({ counts: false, countedOn: { creditBatchId: "b9", code: "CB-26-009" } })] })]);
+    const table = within(screen.getByRole("table", { name: /Sources of/ }));
+    expect(table.getByText("Counted on")).toBeTruthy();
+    expect(table.getByRole("link", { name: "Open credit batch CB-26-009" }).getAttribute("href")).toContain("/b9");
   });
 
   it("stopped row: links the batch the entry was recorded on", () => {

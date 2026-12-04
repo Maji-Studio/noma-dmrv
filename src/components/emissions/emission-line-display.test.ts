@@ -383,7 +383,9 @@ describe("recordsMassNote", () => {
     expect(note?.inline).toBeNull();
     expect(note?.hint).toContain("whole transport counts once, with the Removal that sends it");
     expect(note?.hint).toContain("the one that starts first carries it");
-    expect(note?.hint).toContain("A delivery no Removal holds counts on no credit batch yet.");
+    expect(note?.hint).toContain("Not in a Removal yet: it counts once a Removal holds it.");
+    expect(note?.hint).toContain("its Removal template has no delivery transport line");
+    expect(note?.hint).not.toMatch(/map/);
     expect(note?.hint).not.toContain("share");
   });
 
@@ -413,9 +415,9 @@ describe("recordsMassNote", () => {
   it("reads records no Removal can send after not-held and before awaiting, with a read-only form", () => {
     const base = { source: "deliveries" as const, count: 0, figure: { magnitude: "0", unit: "km * tonne" } };
     const both = { ...base, noEligibleRemoval: ["d1", "d2"], awaitingFirstSend: ["d3"] };
-    expect(recordsStatusText(both)).toBe("In a Removal that cannot send its transport");
-    expect(recordsStatusText(both, true)).toBe("In a Removal that does not send its transport");
-    expect(recordsText(both)).toBe("2 deliveries, in a Removal that cannot send its transport");
+    expect(recordsStatusText(both)).toBe("In a Removal that cannot send this delivery's transport");
+    expect(recordsStatusText(both, true)).toBe("In a Removal that does not send this delivery's transport");
+    expect(recordsText(both)).toBe("2 deliveries, in a Removal that cannot send this delivery's transport");
     expect(recordsStatusText({ ...both, notHeld: ["d4"] })).toBe(NOT_HELD);
     expect(recordsFigureText({ ...base, noEligibleRemoval: ["d1"] })).toBe("0 t·km");
     expect(isRecordsGap({ ...base, noEligibleRemoval: ["d1"] })).toBe(true);
@@ -452,6 +454,21 @@ describe("recordsMassNote", () => {
     expect(isCountedElsewhere(records)).toBe(false);
     expect(recordsChipText(records)).not.toContain("Counted on");
     expect(isCountedElsewhere({ ...records, count: 0 })).toBe(true);
+  });
+
+  it("a missing local leg is not counted elsewhere: the chip reads Not recorded, in the gap tone", () => {
+    const records = { source: "transportLegs" as const, count: 0, figure: null, hasMissingReadings: true, countedOn: [{ creditBatchId: "b", code: "CB-2" }] };
+    expect(isCountedElsewhere(records)).toBe(false);
+    expect(isRecordsGap(records)).toBe(true);
+    expect(recordsChipText(records)).toBe("Not recorded");
+  });
+
+  it("a batch that counts some records and has one waiting says so in the chip, text and gap tone", () => {
+    const records = { source: "applications" as const, count: 2, figure: kg("2000"), notHeld: ["a3"] };
+    expect(recordsChipText(records)).toBe("2 applications, 1 not in a Removal yet");
+    expect(recordsChipText(records, true)).toBe("2 applications, 1 not in any Removal");
+    expect(recordsText(records)).toBe("2,000 kg from 2 applications, 1 not in a Removal yet");
+    expect(isRecordsGap(records)).toBe(true);
   });
 
   it("says nothing on other lines", () => {

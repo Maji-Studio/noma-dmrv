@@ -101,6 +101,15 @@ export function CountedOnLink({ batch, facilityId, interactive = true, wrap = fa
   );
 }
 
+/** "Counted on CB-…" or "Recorded on CB-…" as the caption line of an entry row. */
+export function CountedOnCaption(props: Parameters<typeof CountedOnLink>[0]) {
+  return (
+    <span className="body-caption text-[var(--color-text-secondary)]">
+      <CountedOnLink {...props} wrap />
+    </span>
+  );
+}
+
 export function SourceChips({ line, ids, onEntries, interactive = true, quietText = true, emptyAction, readOnly = false }: SourceChipsProps) {
   if (line.state === "needsSetup") {
     return <span className="body-caption text-[var(--color-text-tertiary)]">{EMISSION_LINE_STATE_LABELS.needsSetup}</span>;

@@ -21,8 +21,8 @@ import { INLINE_HIT_AREA } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
-import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
-import { CountedOnLink, SOURCE_ICON } from "./emission-source-chips";
+import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, WAITING_GROUP_KEYS, type EmissionEntry, type EmissionLine, type LineRecords, type WaitingGroupKey } from "./emission-line-display";
+import { CountedOnCaption, CountedOnLink, SOURCE_ICON } from "./emission-source-chips";
 import { LateEntryStatus } from "./late-entry-status";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
@@ -46,6 +46,8 @@ interface RecordRow {
   records: LineRecords;
   /** The trip a Counted on row stands for; absent on the batch's own and status rows. */
   trip?: CountedOnTrip;
+  /** A waiting-group row: it stands for specific records, so its Date stays empty. */
+  status?: boolean;
   /** The row that holds the credit batch's proof file: the first one that is not a Counted on row. */
   holdsFile: boolean;
 }
@@ -53,29 +55,27 @@ interface RecordRow {
 /**
  * What the credit batch's Removals send, row by row (#1749): the batch's own row (its figure once, and any missing reading),
  * then a zero row for records no Removal holds, a zero row for deliveries whose Removals cannot send them, a zero row for deliveries awaiting the first send, then one zero row per trip another batch carries.
+ * A batch that counts the records but has no trip for them still gets its own Counted on row, so every counting batch stays linked.
  * With no local figure the first status row stands in as the own row and keeps the produced caption.
  */
 function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
   const zero = { magnitude: "0", unit: records.figure?.unit ?? zeroUnit };
-  const trips = records.tripsCountedOn?.length
-    ? records.tripsCountedOn.map(trip => ({ key: trip.key, batch: trip, trip }))
-    : (records.countedOn ?? []).map(batch => ({ key: batch.creditBatchId, batch, trip: undefined }));
-  const statuses = [
-    { key: "not-held", ids: records.notHeld },
-    { key: "no-eligible", ids: records.noEligibleRemoval },
-    { key: "awaiting", ids: records.awaitingFirstSend },
-  ].filter(status => status.ids?.length);
+  const tripBatchIds = new Set((records.tripsCountedOn ?? []).map(trip => trip.creditBatchId));
+  const trips = [
+    ...(records.tripsCountedOn ?? []).map(trip => ({ key: trip.key, batch: trip, trip })),
+    ...(records.countedOn ?? []).filter(batch => !tripBatchIds.has(batch.creditBatchId)).map(batch => ({ key: `batch-${batch.creditBatchId}`, batch, trip: undefined })),
+  ];
+  const statuses = WAITING_GROUP_KEYS.map(key => ({ key, ids: records[key] })).filter(status => status.ids?.length);
   if (!statuses.length && !trips.length) return [{ key: "own", records, holdsFile: true }];
   const base = { ...records, countedOn: undefined, tripsCountedOn: undefined, notHeld: undefined, noEligibleRemoval: undefined, awaitingFirstSend: undefined };
   const hasOwn = records.count > 0 || !!records.hasMissingReadings;
   const own: RecordRow[] = hasOwn ? [{ key: "own", records: base, holdsFile: true }] : [];
   const statusRows: RecordRow[] = statuses.map((status, index) => ({
     key: status.key,
+    status: true,
     records: {
       ...base, count: 0, figure: zero, hasMissingReadings: false,
-      notHeld: status.key === "not-held" ? status.ids : undefined,
-      noEligibleRemoval: status.key === "no-eligible" ? status.ids : undefined,
-      awaitingFirstSend: status.key === "awaiting" ? status.ids : undefined,
+      ...Object.fromEntries(WAITING_GROUP_KEYS.map((key: WaitingGroupKey) => [key, key === status.key ? status.ids : undefined])),
       // The produced caption belongs to the batch's own row.
       ...(hasOwn || index > 0 ? { producedDryMass: undefined } : {}),
     },
@@ -183,7 +183,8 @@ function RecordsRow({ line, row, scope, readOnly }: { line: EmissionLine; row: R
   // Counted elsewhere: the file belongs to the batch that counts the records.
   const lineFile = row.holdsFile && !isCountedElsewhere(records) ? line.lineFile : null;
   const note = recordsMassNote(line, records);
-  const dateText = trip ? formatDayString(trip.date) : RECORDS_DATE;
+  // Status rows stand for specific records, not the whole batch: their Date stays empty.
+  const dateText = trip ? formatDayString(trip.date) : row.status ? "" : RECORDS_DATE;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
       <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} figureNote={note?.inline} />
@@ -192,11 +193,11 @@ function RecordsRow({ line, row, scope, readOnly }: { line: EmissionLine; row: R
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <span role="cell" className={SOURCE_CELL}>
-        <span className="flex flex-wrap items-center gap-x-4">
+        <span className="flex flex-wrap items-center gap-x-8">
           {trip ? <TripSource trip={trip} records={records} scope={scope} /> : <RecordsSourceLink records={records} scope={scope} className="self-start" readOnly={readOnly} />}
           {note && <ExplanationInfo title={line.displayName} hint={note.hint} />}
         </span>
-        <span className="body-small text-[var(--color-text-secondary)] md:hidden">{dateText}</span>
+        {dateText && <span className="body-small text-[var(--color-text-secondary)] md:hidden">{dateText}</span>}
       </span>
       <span role="cell" className={DATE_CELL}>{dateText}</span>
       {lineFile ? <RecordsFileCells line={line} lineFile={lineFile} scope={scope} readOnly={readOnly} amount={amount} /> : amount}
@@ -260,11 +261,7 @@ function EntrySource({ groupLabel, dateText, muted }: { groupLabel: string | nul
 /** "Recorded on CB-…": where a carried-in entry was made. */
 function RecordedOn({ entry, facilityId }: { entry: EmissionEntry; facilityId: string }) {
   if (!entry.carriedFromBatchId) return null;
-  return (
-    <span className="body-caption text-[var(--color-text-secondary)]">
-      <CountedOnLink batch={{ creditBatchId: entry.carriedFromBatchId, code: entry.carriedFromBatchCode }} facilityId={facilityId} prefix="Recorded on" wrap />
-    </span>
-  );
+  return <CountedOnCaption batch={{ creditBatchId: entry.carriedFromBatchId, code: entry.carriedFromBatchCode }} facilityId={facilityId} prefix="Recorded on" />;
 }
 
 function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }: {
@@ -285,7 +282,7 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
       <span role="cell" className={DATE_CELL}>{dateText}</span>
       <span role="cell" className={DETAIL_CELL}>
         <EntryEvidence entry={entry} filePolicy={line.filePolicy} scope={scope} actions={actions} readOnly={readOnly} />
-        {entry.countedOn && <CountedOnLink batch={entry.countedOn} facilityId={scope.facilityId} wrap />}
+        {entry.countedOn && <CountedOnCaption batch={entry.countedOn} facilityId={scope.facilityId} />}
         <RecordedOn entry={entry} facilityId={scope.facilityId} />
         {/* The elected batch is named above, so the destination line names the Removal alone. */}
         <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} withDestination={!entry.carriedFromBatchId} withBatches={!entry.countedOn} />
@@ -321,6 +318,7 @@ function StoppedRow({ line, entry, scope, groupLabel, canEnterAgain, readOnly, o
       <span role="cell" className={cn(DATE_CELL, "text-[var(--color-text-tertiary)]")}>{dateText}</span>
       <span role="cell" className={cn(DETAIL_CELL, "flex flex-col items-start gap-8")}>
         <span className="body-caption text-[var(--st-wait)]">{stoppedEntryMessage(entry, canEnterAgain, readOnly)}</span>
+        {entry.countedOn && <CountedOnCaption batch={entry.countedOn} facilityId={scope.facilityId} />}
         <RecordedOn entry={entry} facilityId={scope.facilityId} />
         {!readOnly && entry.canConfirm && <Button size="small" variant="primary" busy={confirming} onClick={() => void confirmEntry()}>Confirm</Button>}
         {!readOnly && !entry.canConfirm && canEnterAgain && <Button size="small" variant="primary" onClick={onEnterAgain}>Enter again</Button>}

@@ -11,7 +11,7 @@ import Link from "next/link";
 import { ArrowUpRightIcon, ClockIcon, FileIcon, PlusIcon, WarningIcon } from "@phosphor-icons/react/dist/ssr";
 import { ServerError } from "@/components/forms/server-error";
 import { Button, Notice } from "@/components/ui";
-import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
+import { INLINE_HIT_AREA, PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { removalTemplateSetupHref, removalTemplatesSettingsHref, DECIDE_LINES_LINK_LABEL, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "@/lib/certification/links";
 import { entryFileMissing } from "@/lib/certification/emission-entry-evidence";
@@ -144,6 +144,7 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
       aria-label={`${text}. ${single?.label ?? openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
+        status && INLINE_HIT_AREA,
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",
         !status && className,
       )}
@@ -161,7 +162,7 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   );
   if (!status) return link;
   return (
-    <span className={cn("flex flex-wrap items-baseline gap-x-8", className)}>
+    <span className={cn("flex flex-wrap items-baseline gap-x-12", className)}>
       {link}
       <span className="body-caption text-[var(--color-text-tertiary)]">{status}</span>
     </span>
@@ -179,9 +180,8 @@ export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2
   const total = (figure: EmissionFigure) => (line ? withCo2ePreview(line, figure) : formatFigure(figure));
   // Another credit batch counts it, or no Removal holds it yet: this batch counts 0.
   if (entry.countedOn || entry.waitingAfterClaim) {
-    const zero = entry.total ?? (first && entry.values.every(value => value.unit === first.unit) ? { magnitude: "0", unit: first.unit } : null);
     const recorded = entry.waitingAfterClaim ? entry.values.map(({ magnitude, unit }) => formatFigure({ magnitude, unit })).join(", ") : null;
-    return { figures: [zero ? total(zero) : "0"], detail: recorded ? `${recorded} recorded` : null };
+    return { figures: [entry.total ? total(entry.total) : "0"], detail: recorded ? `${recorded} recorded` : null };
   }
   if (entry.total && entry.values.length === 1) {
     const md = first?.massDistanceDetail;
