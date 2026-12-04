@@ -1,4 +1,4 @@
-import { loadArchivedBatchFailedContributors } from "./archived-batch-failed-contributors";
+import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
 import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
@@ -47,14 +47,9 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
       .where(and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.facilityId, facilityId))),
     loadDeliveryRemovalOwnership(ctx, facilityId, executor),
   ]);
-  const archived = Object.values(rollups).map(({ batch }) => batch).filter(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId);
-  const archivedIds = new Set(archived.map(batch => batch.id));
-  const [live, frozen] = await Promise.all([
-    loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor),
-    loadArchivedBatchFailedContributors(ctx, archived, executor),
-  ]);
-  const contributors = [...live.filter(run => !run.creditBatchId || !archivedIds.has(run.creditBatchId)), ...frozen.runs];
-  for (const contributor of contributors) {
+  const live = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
+  const replay = await replayArchivedBatchContributors(ctx, Object.values(rollups).map(({ batch }) => batch), live, executor);
+  for (const contributor of replay.runs) {
     if (contributor.creditBatchId) batchByRun.set(contributor.runId, contributor.creditBatchId);
   }
   // Include unbatched complete and failed runs so their recorded activity has a not-yet column.
@@ -63,7 +58,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   const { removals, deliveryMemberships } = ownership;
   const [production, feedstocks, deliveries, manual] = await Promise.all([
     loadAllocationProductionClaims(ctx, Object.values(rollups).map(rollup => rollup.batch), executor),
-    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, frozen.owners),
+    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, replay.transportOwner),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
     loadAllocationManualEntries(ctx, Object.values(rollups).map(({ batch }) => batch), facilityId, executor),

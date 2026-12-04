@@ -30,3 +30,15 @@ it("waits for first send only when distinct eligible drafts compete for a free t
   expect(deliveryDisposition(free, ["a", "b"], eligible)).toEqual({ ownerId: null, awaitingFirstSend: true });
   expect(deliveryDisposition({ ...free, hasReservation: true }, ["a", "b"], eligible).awaitingFirstSend).toBe(false);
 });
+
+it("projects a free trip to either reviewing member until one reserves or sends it", () => {
+  const members = ["first", "second"];
+  const eligible = new Set(members);
+  const free = { claimedBy: null, hasReservation: false, reservedBy: null };
+  for (const removalId of members) {
+    expect(deliveryDisposition(free, members, eligible, removalId)).toEqual({ ownerId: removalId, awaitingFirstSend: false });
+    expect(deliveryDisposition({ ...free, hasReservation: true, reservedBy: "second" }, members, eligible, removalId).ownerId).toBe("second");
+    expect(deliveryDisposition({ ...free, claimedBy: "first" }, members, eligible, removalId).ownerId).toBe("first");
+  }
+  expect(deliveryDisposition(free, members, eligible, "nonmember")).toEqual({ ownerId: null, awaitingFirstSend: true });
+});

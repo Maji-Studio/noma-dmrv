@@ -9,7 +9,12 @@ export function deliveryTransportOwner(claim: DeliveryClaim, eligibleDraftIds: r
   return claim.claimedBy ?? (claim.hasReservation ? claim.reservedBy : drafts.length === 1 ? drafts[0] : null);
 }
 
-export function deliveryDisposition(claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>) {
+export function deliveryDisposition(claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>, removalId?: string | null) {
+  // Each member previews the trip it would send first until a claim or live reservation settles it.
+  // Only a member that can send it: a sent or deleting Removal never takes an unclaimed trip.
+  if (removalId && members.includes(removalId) && eligible.has(removalId) && !claim.claimedBy && !claim.hasReservation) {
+    return { ownerId: removalId, awaitingFirstSend: false };
+  }
   const drafts = [...new Set(members.filter(id => eligible.has(id)))];
   return { ownerId: deliveryTransportOwner(claim, drafts),
     awaitingFirstSend: !claim.claimedBy && !claim.hasReservation && drafts.length > 1 };

@@ -63,10 +63,10 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     else membersByDelivery.set(deliveryId, [removalId]);
   }
   const facilityByRemoval = new Map(removalRows.map(row => [row.id, row.facilityId]));
-  function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string; vehicleType: string | null }) {
+  function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string; vehicleType: string | null }, removalId?: string | null) {
     const members = (membersByDelivery.get(delivery.id) ?? []).filter(id => facilityByRemoval.get(id) === delivery.facilityId);
     const eligibleDraftIds = new Set(members.filter(id => hasDeliveryVehicleOwner(eligibleDrafts.get(id) ?? [], delivery.vehicleType)));
-    const { ownerId, awaitingFirstSend } = deliveryDisposition(delivery, members, eligibleDraftIds);
+    const { ownerId, awaitingFirstSend } = deliveryDisposition(delivery, members, eligibleDraftIds, removalId);
     return { hasMemberRemoval: members.length > 0, owner: ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined, awaitingFirstSend };
   }
   return { removals, ownerFor, batchById, deliveryMemberships };

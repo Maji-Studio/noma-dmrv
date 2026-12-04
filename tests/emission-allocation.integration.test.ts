@@ -10,7 +10,7 @@ import {
   productionRunFeedstocks, productionRuns, transportLegs,
 } from "@/db/schema";
 import sandbox from "./fixtures/isometric/sandbox-template-2026-10-15.json";
-import { normalizeTemplateDefinition, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
+import { normalizeTemplateDefinition, resolveLineSources, type GhgEntryTemplate } from "@/lib/isometric/template-observations";
 import { buildBatchEmissionLines } from "@/lib/read-models/batches-emission-lines";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
@@ -163,6 +163,14 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         expect(shared.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
         expect(shared.deliveryTransportCountedOn?.map(owner => owner.creditBatchId)).toEqual([fixture.batchId]);
         await tx.update(creditBatchApplications).set({ removalId: fixture.removalId }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+        for (const [batchId, removalId] of [[fixture.batchId, fixture.removalId], [laterBatch.id, secondRemoval.id]]) {
+          const tab = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
+          expect(tab.deliveryAwaitingFirstSend).toEqual([fixture.deliveryId]);
+          const review = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { removalId }, tx))[batchId];
+          expect(review.automaticRecordCounts?.["delivery-transport"]).toBe(1);
+          expect(review.automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+          expect(review.deliveryAwaitingFirstSend).toEqual([]);
+        }
         for (const holder of [fixture.removalId, secondRemoval.id]) {
           await tx.update(deliveries).set({ transportClaimedByRemovalId: holder }).where(eq(deliveries.id, fixture.deliveryId));
           const claimedAllocation = await getEmissionAllocation(ctx, { removalId: holder }, tx);
@@ -285,10 +293,15 @@ describe("Removal allocation parity with submission (real database)", () => {
           .where(and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.id, fixture.productionRunId)));
         const templateId = crypto.randomUUID();
         const definition = normalizeTemplateDefinition(sandbox as GhgEntryTemplate);
+        const lineSources = resolveLineSources({ definition });
+        await tx.insert(biocharProductSourceAllocations).values({ organizationId: ctx.organizationId,
+          biocharProductId: fixture.productId, productionRunId: fixture.productionRunId,
+          sourceStorageLocationId: fixture.biocharBinId, allocatedWetMassKg: DRAFT_DELIVERY_KG,
+          allocatedDryMassKg: HALF_LOAD_DRY_KG * 2 }).onConflictDoNothing();
         const [observation] = await tx.insert(removalTemplateObservations).values({
           organizationId: ctx.organizationId, provider: "isometric", externalProjectId: "allocation-project",
           externalTemplateId: templateId, semanticFingerprint: "template", fullFingerprint: "template",
-          definition, enrichment: {}, lineSources: {},
+          definition, enrichment: {}, lineSources,
         }).returning();
         await tx.update(creditBatches).set({ removalTemplateId: templateId }).where(eq(creditBatches.id, fixture.batchId));
         const allocation = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
@@ -305,10 +318,14 @@ describe("Removal allocation parity with submission (real database)", () => {
         const withoutVehicle = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
         expect(withoutVehicle.records.find(record => record.id === delivery.id)?.removalParts)
           .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
-        const unavailable = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], {}, tx);
-        // No vehicle is an unowned trip (#1750): the figure is unknown and readiness blocks the Removal, so no waiting group repeats it.
-        expect(unavailable[fixture.batchId]).toMatchObject({ deliveryNoEligibleRemoval: [],
-          deliveryAwaitingFirstSend: [], deliveryNotHeld: [], automaticFigures: { "delivery-transport": null } });
+        const unavailable = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId],
+          { sourcesByBatch: { [fixture.batchId]: lineSources } }, tx);
+        const lines = buildBatchEmissionLines(observation, [], new Map(), unavailable[fixture.batchId]);
+        const transport = lines.find(line => line.contract?.automaticSource === "delivery-transport");
+        expect(transport?.records).toMatchObject({ count: 0, figure: null, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } });
+        expect(transport?.records?.noEligibleRemoval ?? []).toEqual([]);
+        expect(transport?.records?.awaitingFirstSend ?? []).toEqual([]);
+        expect(transport?.records?.notHeld ?? []).toEqual([]);
         await tx.update(deliveries).set({ vehicleId: fixture.vehicleId }).where(eq(deliveries.id, fixture.deliveryId));
         for (const record of allocation.records) expect(record.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);
         await tx.update(removalTemplateObservations).set({

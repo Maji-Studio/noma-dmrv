@@ -17,7 +17,7 @@ type Reader = Pick<typeof db, "select" | "selectDistinct">;
  * not yet allocated, plus any delivery a run links even if since archived.
  */
 export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: string, runIds: string[], timezone: string, reader: Reader,
-  batchByRun: ReadonlyMap<string, string>, archivedOwners: ReadonlyMap<string, string>) {
+  batchByRun: ReadonlyMap<string, string>, transportOwner: (feedstockId: string, liveOwner?: string) => string | undefined) {
   requireOrgScope(ctx);
   const links = runIds.length ? await reader.select({ feedstockId: productionRunFeedstocks.feedstockId }).from(productionRunFeedstocks)
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.productionRunId, runIds))) : [];
@@ -41,11 +41,11 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
       .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.feedstockId, ids))),
   ]);
   for (const use of uses) use.creditBatchId = batchByRun.get(use.runId) ?? use.creditBatchId;
-  for (const [id, owner] of archivedOwners) owners.set(id, owner);
   const usageById = new Map(usage.map(row => [row.id, row]));
   return rows.map(({ stock, binName }): AllocationFeedstockFact => {
     const draws = uses.filter(row => row.feedstockId === stock.id);
-    const first = draws.find(row => row.runId === owners.get(stock.id));
+    const owner = transportOwner(stock.id, owners.get(stock.id));
+    const first = draws.find(row => row.runId === owner);
     const runsByBatch: Record<string, string[]> = {};
     for (const draw of draws) {
       if (!draw.creditBatchId) continue;

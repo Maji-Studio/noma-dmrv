@@ -28,7 +28,7 @@ export async function loadDeliveryBatchMemberships(ctx: OrgContext, deliveryIds:
   return batchesByDelivery;
 }
 
-export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction) {
+export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction, removalId?: string | null) {
   requireOrgScope(ctx);
   const carriers = new Map<string, { removalId: string; creditBatchId: string; code: string; date: string }>();
   const noEligibleRemoval = new Set<string>();
@@ -42,7 +42,7 @@ export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: st
   ]);
   const ownership = await loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], reader);
   for (const { row, timezone, ...claim } of claims) {
-    const { owner, awaitingFirstSend, hasMemberRemoval } = ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim });
+    const { owner, awaitingFirstSend, hasMemberRemoval } = ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim }, removalId);
     if (!owner) {
       if (awaitingFirstSend) awaiting.add(row.id);
       else if (!claim.claimedBy && !claim.hasReservation) {

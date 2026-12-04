@@ -8,7 +8,7 @@ import { effectiveFilePolicy, recordsNeedFile, type FilePolicy } from "@/lib/iso
 import { effectiveContract, validateLineSources, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition } from "@/lib/isometric/template-observations/types";
 import type { EntryCarryDisposition, EntryCarryDestination, EntryRevisionDestination } from "./emission-entry-carry";
-import { entryFileMissing } from "./emission-entry-evidence";
+import { localEntryFileMissing } from "./emission-entry-evidence";
 import { emissionLineBindingDecision } from "./emission-line-binding";
 import type { BlockerCopy } from "./removal-template-blockers";
 import type { RemovalBlocker } from "./removal-blockers";
@@ -168,7 +168,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     let state: EmissionLineState;
     let blocker: (RemovalBlocker & { copy?: BlockerCopy }) | undefined = decision?.blocker;
     if (decision && decision.state !== "empty") { state = decision.state; blocker = decision.blocker; }
-    else if (values.some((entry) => !entry.carriedFromBatchId && entryFileMissing(filePolicy, entry))) {
+    else if (values.some((entry) => localEntryFileMissing(filePolicy, entry))) {
       state = "missingEvidence";
       blocker = { code: "entryMissingEvidence", message: ENTRY_FILE_MISSING_INSTRUCTION, copy: { instruction: ENTRY_FILE_MISSING_INSTRUCTION }, fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };
     } else if (recordsNeedFile(filePolicy, automaticFigure?.magnitude ?? "0") &&

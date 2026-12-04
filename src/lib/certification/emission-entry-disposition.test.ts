@@ -243,6 +243,7 @@ it.each<{ name: string; change: (input: Input) => void; waiting: boolean; carrie
     i.slices.push({ ...i.slices[0], applicationId: "later-application", removalId: null, allocatedDryMassKg: MASS_KG / 4 });
   }, waiting: true },
   { name: "elected own draft", change: i => { i.draftMembers[0].batch = i.selected[0].batch; }, waiting: false },
+  { name: "open revision elects pre-send entry", change: i => { correction(i); i.stored[0].createdAt = new Date("2026-03-31"); }, waiting: false },
   { name: "open revision", change: correction, waiting: false },
   { name: "carried", change: () => {}, waiting: false, carrier: "next" },
   { name: "sent on origin", change: i => { i.stored[0].sentByRemovalId = "owner"; }, waiting: false },

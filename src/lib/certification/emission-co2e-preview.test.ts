@@ -104,3 +104,14 @@ it("keeps stale incoming values in preview coverage even when review belongs to 
     kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual"], incomplete: ["electricity"],
   });
 });
+
+it.each([{ countedOn: { creditBatchId: "receiver", code: "CB-2" } }, { waitingAfterClaim: true }])(
+  "treats an ownership zero as complete without a factor (%j)", disposition => {
+    const total = { magnitude: "0", unit: "kWh" };
+    const origin = { ...electricity, componentId: "origin", total, automaticFigure: null, co2eFactor: null,
+      entries: [{ ...entry, ...disposition, total }] };
+    expect(sumBatchCo2ePreview([electricity, origin])).toMatchObject({ kg: 2.5, missing: [], incomplete: [] });
+    expect(sumBatchCo2ePreview([{ ...origin, entries: [...origin.entries, entry] }]).missing).toEqual(["origin"]);
+    expect(sumBatchCo2ePreview([{ ...origin, records: { count: 1, hasMissingReadings: true } }]).missing).toEqual(["origin"]);
+  },
+);

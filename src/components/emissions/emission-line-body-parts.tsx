@@ -14,7 +14,7 @@ import { Button, Notice } from "@/components/ui";
 import { INLINE_HIT_AREA, PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { removalTemplateSetupHref, removalTemplatesSettingsHref, DECIDE_LINES_LINK_LABEL, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "@/lib/certification/links";
-import { entryFileMissing } from "@/lib/certification/emission-entry-evidence";
+import { localEntryFileMissing } from "@/lib/certification/emission-entry-evidence";
 import { entryFigures } from "@/lib/certification/late-entry-figures";
 import type { FilePolicy } from "@/lib/isometric/template-observations/file-policies";
 import { cn } from "@/lib/utils";
@@ -258,7 +258,7 @@ export function EntryEvidence({ entry, filePolicy, scope, actions, className, re
 }) {
   const { files, countText } = useEntryFiles(entry);
   // A carried-in entry is the origin batch's: the receiver cannot add its file, and "Recorded on" links to the origin.
-  const missing = !entry.carriedFromBatchId && entryFileMissing(filePolicy, entry);
+  const missing = localEntryFileMissing(filePolicy, entry);
   const noFiles = entry.documentCount === 0;
   return (
     <div className={cn("flex flex-col gap-2", className)}>

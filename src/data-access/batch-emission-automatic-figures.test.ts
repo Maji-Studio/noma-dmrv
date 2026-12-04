@@ -463,3 +463,54 @@ it("matches both Removal components on both batches and partitions linked and wa
     }
   }
 });
+
+it("counts only the selected Removal's application slices and distinct applications", async () => {
+  const applications = ["first", "second"].map((id, index) => ({ id, removalId: id, delivery: { id: "delivery" },
+    sourceAllocation: { allocatedDryMassKg: index + 1 } }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: { runs: [],
+    applications: [...applications, { ...applications[0], id: "outside-selection" }] } } } as never);
+  for (const application of applications) {
+    const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], {
+      removalId: application.removalId, applicationIdsByBatch: { a: [application.id] },
+    });
+    for (const source of ["biochar-dry-mass", "safety-margin"] as const) {
+      expect(a.automaticFigures[source]?.magnitude).toBe(String(application.sourceAllocation.allocatedDryMassKg));
+      expect(a.automaticRecordCounts?.[source]).toBe(1);
+    }
+  }
+});
+
+it.each(["truck", "van"])("retains the sender's frozen component and the viewer's carrier link for a %s", async vehicleType => {
+  const source = { scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive" } as const;
+  const sender = { frozen: { ...source, vehicleTypes: ["trike"] } };
+  const viewer = { trike: { ...source, vehicleTypes: ["trike"] }, truck: { ...source, vehicleTypes: ["truck"] } };
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType,
+    countedComponentId: "frozen", transportClaimedByRemovalId: "r", loadMassKg: 1000, distanceKm: 10 }] as never);
+  const { a, b } = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sender, b: viewer } });
+  expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "20" });
+  const lines = deriveBatchEmissionLines({ ...b, lineSources: viewer, problems: [], enrichmentComplete: true, entries: [],
+    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
+      components: Object.keys(viewer).map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] } });
+  const linked = lines.filter(line => line.records?.tripsCountedOn?.length);
+  expect(linked).toHaveLength(1);
+  expect(linked[0]).toMatchObject({ componentId: vehicleType === "truck" ? "truck" : "trike",
+    records: { count: 0, figure: { magnitude: "0" }, tripsCountedOn: [{ recordId: "delivery", creditBatchId: "a" }] } });
+});
+
+it("finds an archived failed intake carrier outside the requested batch", async () => {
+  const carrier = { id: "a", archivedAt: new Date(), productionEmissionsClaimedByRemovalId: "sender" };
+  const run = { runId: "failed", version: 1, facilityId: "site", endDay: "2026-06-15", feedstockTypeId: "type",
+    feedstockIds: ["shared"], creditBatchId: carrier.id, creditBatchCode: "CB-A", kind: "failed", unresolvedReason: null };
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ b: { batch: { id: "b", facilityId: "site", archivedAt: new Date() },
+    lineageFacts: { runs: [{ id: "b-run", feedstocks: [{ id: "shared", ownsTransport: true }] }], applications: [] } } } as never);
+  vi.mocked(getLatestSubmissionsForEntities).mockResolvedValue(new Map([["sender", { payloadSnapshot: {
+    productionSourceManifest: { version: 1, failedContributors: [run], countedTransportFeedstockIds: ["shared"] },
+  } }]]) as never);
+  vi.mocked(listLinkedFeedstockTrips).mockResolvedValue([{ feedstockId: "shared", code: "FS-1", deliveryDate: new Date() }]);
+  const where = vi.fn().mockResolvedValueOnce([carrier]).mockResolvedValueOnce([{ id: run.runId, startTime: new Date() }]);
+  const reader = { select: () => ({ from: () => ({ where }) }) };
+  const { b } = await loadBatchesEmissionAutomaticFacts(ctx, ["b"], { useArchivedSubmission: true }, reader as never);
+  expect(b.automaticFigures["feedstock-transport"]?.magnitude).toBe("0");
+  expect(b.feedstockTripsCountedOn).toMatchObject([{ recordId: "shared", creditBatchId: "a", code: "CB-A" }]);
+});

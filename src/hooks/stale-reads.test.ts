@@ -66,11 +66,12 @@ describe("invalidateEmissionEntryReads", () => {
   it("refreshes the lines, overview, energy page and readiness reads only", async () => {
     const entryReads = [
       creditBatchKeys.emissionLines("facility", "batch"),
+      creditBatchKeys.emissionLines("facility", "receiver"),
       creditBatchKeys.emissionsOverview("facility"),
       energyKeys.breakdown({ facilityId: "facility", from: "2026-01-01", to: "2026-01-31" } as never),
       ...readinessReads,
     ];
-    const otherBatchLines = creditBatchKeys.emissionLines("facility", "other-batch");
+    const otherBatchLines = creditBatchKeys.emissionLines("other-facility", "other-batch");
     seed([...entryReads, otherBatchLines, previews, ...unrelated]);
     await invalidateEmissionEntryReads(client, scope);
     for (const key of entryReads) expect(invalidated(key)).toBe(true);
