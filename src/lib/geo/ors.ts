@@ -56,6 +56,7 @@ async function orsFetch(
   const signal = AbortSignal.timeout(timeoutMs);
   const timeoutMessage =
     "The routing service did not respond in time. Try again, or enter the distance manually.";
+  const networkMessage = "Could not reach the routing service. Try again.";
   let response: Response;
   try {
     response = await fetch(url, { ...init, signal });
@@ -74,9 +75,7 @@ async function orsFetch(
       },
       timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
     );
-    throw new TransientGeoError(
-      timedOut ? timeoutMessage : "Could not reach the routing service. Try again."
-    );
+    throw new TransientGeoError(timedOut ? timeoutMessage : networkMessage);
   }
 
   if (!response.ok) {
@@ -89,7 +88,7 @@ async function orsFetch(
       throw new SafeError("The routing service rejected the configured key.");
     }
     if (status === HTTP_TOO_MANY_REQUESTS) {
-      throw new TransientGeoError("Routing service rate limit reached. Try again shortly.");
+      throw new SafeError("Routing service rate limit reached. Try again shortly.");
     }
     const message = "The routing service returned an error. Try again.";
     if (status >= HTTP_SERVER_ERROR_MIN && status <= HTTP_SERVER_ERROR_MAX) {
@@ -104,12 +103,13 @@ async function orsFetch(
   } catch (error) {
     // The deadline also covers reading the body; a long route's GeoJSON can
     // still be streaming when it fires. Malformed JSON stays non-transient.
-    if (!signal.aborted) throw error;
+    if (error instanceof SyntaxError) throw error;
+    const timedOut = signal.aborted;
     log.error(
-      { action, code: "timeout", duration_ms: Date.now() - startedAt },
-      "ors request failed (timeout)"
+      { action, code: timedOut ? "timeout" : "network", duration_ms: Date.now() - startedAt },
+      timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
     );
-    throw new TransientGeoError(timeoutMessage);
+    throw new TransientGeoError(timedOut ? timeoutMessage : networkMessage);
   }
   log.debug(
     { action, status: response.status, duration_ms: Date.now() - startedAt },

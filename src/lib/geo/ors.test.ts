@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ORS_REQUEST_TIMEOUT_MS, ORS_ROUTE_GEOMETRY_TIMEOUT_MS } from "@/config/geo";
 import { orsProvider } from "./ors";
+import { TransientGeoError } from "./types";
 
 const env = vi.hoisted(() => ({ OPENROUTESERVICE_API_KEY: "fixture-key" as string | undefined }));
 vi.mock("@/config/env", async (importOriginal) => ({
@@ -18,10 +20,9 @@ const GEOMETRY_RESPONSE = {
     properties: { summary: { distance: 1_000 } },
   }],
 };
-const INTERACTIVE_TIMEOUT_MS = 10_000;
-const GEOMETRY_TIMEOUT_MS = 20_000;
 const TIMEOUT_MESSAGE =
   "The routing service did not respond in time. Try again, or enter the distance manually.";
+const NETWORK_ERROR_MESSAGE = "Could not reach the routing service. Try again.";
 const HTTP_ERROR_MESSAGE = "The routing service returned an error. Try again.";
 const KEY_REJECTED_MESSAGE = "The routing service rejected the configured key.";
 const fetchMock = vi.fn<typeof fetch>();
@@ -51,11 +52,12 @@ describe("ORS request timeouts", () => {
     await orsProvider.reverseGeocode(ORIGIN);
     await orsProvider.routeDistanceKm(ORIGIN, DESTINATION);
 
+    expect(ORS_ROUTE_GEOMETRY_TIMEOUT_MS).toBeGreaterThan(ORS_REQUEST_TIMEOUT_MS);
     expect(timeout.mock.calls).toEqual([
-      [GEOMETRY_TIMEOUT_MS],
-      [INTERACTIVE_TIMEOUT_MS],
-      [INTERACTIVE_TIMEOUT_MS],
-      [INTERACTIVE_TIMEOUT_MS],
+      [ORS_ROUTE_GEOMETRY_TIMEOUT_MS],
+      [ORS_REQUEST_TIMEOUT_MS],
+      [ORS_REQUEST_TIMEOUT_MS],
+      [ORS_REQUEST_TIMEOUT_MS],
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(4);
     for (const [, init] of fetchMock.mock.calls) {
@@ -67,7 +69,7 @@ describe("ORS request timeouts", () => {
 describe("ORS route geometry errors", () => {
   it.each([
     [new DOMException("fixture timeout", "TimeoutError"), TIMEOUT_MESSAGE],
-    [new TypeError("fixture network failure"), "Could not reach the routing service. Try again."],
+    [new TypeError("fixture network failure"), NETWORK_ERROR_MESSAGE],
   ])("classifies a transport failure as transient", async (error, message) => {
     fetchMock.mockRejectedValue(error);
 
@@ -95,13 +97,29 @@ describe("ORS route geometry errors", () => {
     await expect(result).rejects.toMatchObject({ name: "TransientGeoError", message: TIMEOUT_MESSAGE });
   });
 
+  it("classifies a body stream failure without an abort as transient", async () => {
+    const signal = new AbortController().signal;
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+    const body = new ReadableStream({
+      pull(stream) {
+        stream.error(new TypeError("fixture body network failure"));
+      },
+    });
+    fetchMock.mockResolvedValue(new Response(body));
+
+    const result = orsProvider.routeGeometry(ORIGIN, DESTINATION);
+    await expect(result).rejects.toBeInstanceOf(TransientGeoError);
+    await expect(result).rejects.toThrow(NETWORK_ERROR_MESSAGE);
+    expect(signal.aborted).toBe(false);
+  });
+
   it.each([
     [400, "SafeError", HTTP_ERROR_MESSAGE],
     [401, "SafeError", KEY_REJECTED_MESSAGE],
     [403, "SafeError", KEY_REJECTED_MESSAGE],
     [404, "SafeError", HTTP_ERROR_MESSAGE],
     [408, "SafeError", HTTP_ERROR_MESSAGE],
-    [429, "TransientGeoError", "Routing service rate limit reached. Try again shortly."],
+    [429, "SafeError", "Routing service rate limit reached. Try again shortly."],
     [500, "TransientGeoError", HTTP_ERROR_MESSAGE],
     [503, "TransientGeoError", HTTP_ERROR_MESSAGE],
     [599, "TransientGeoError", HTTP_ERROR_MESSAGE],

@@ -91,31 +91,36 @@ export async function getRouteGeometries(
       origin: { lat: key.originLat, lng: key.originLng },
       destination: { lat: key.destinationLat, lng: key.destinationLng },
     })),
-    routeGeometry
+    async (origin, destination) => {
+      const geometry = await routeGeometry(origin, destination);
+      try {
+        await db
+          .insert(geoRouteCache)
+          .values({
+            profile: ORS_ROUTING_PROFILE,
+            originLat: origin.lat,
+            originLng: origin.lng,
+            destinationLat: destination.lat,
+            destinationLng: destination.lng,
+            coordinates: geometry.coordinates,
+            distanceKm: geometry.distanceKm,
+          })
+          .onConflictDoNothing();
+      } catch {
+        log.debug("route geometry cache insert failed");
+      }
+      return geometry;
+    }
   );
   let failures = 0;
 
-  for (const [index, [keyStr, key]] of misses.entries()) {
+  for (const [index, [keyStr]] of misses.entries()) {
     const geometry = geometries[index];
     if (geometry === null) {
       failures++;
       continue;
     }
     cached.set(keyStr, geometry);
-    try {
-      await db
-        .insert(geoRouteCache)
-        .values({
-          profile: ORS_ROUTING_PROFILE,
-          ...key,
-          coordinates: geometry.coordinates,
-          distanceKm: geometry.distanceKm,
-        })
-        .onConflictDoNothing();
-    } catch {
-      failures++;
-      log.debug("route geometry cache insert failed");
-    }
   }
 
   log.info(
