@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
@@ -490,12 +490,16 @@ describe("displaced sent trips", () => {
   it("is not 'No emissions recorded yet' when only trips are left out", () => {
     const only = buildCo2eBalance([], stored, [gap(2)]);
     expect(only.countedLines).toBe(0);
-    expect(balanceSentence(only)).toBe("2 delivery trips are not in this preview.");
+    expect(isEmptyBalance(only)).toBe(false);
+    expect(isEmptyBalance(buildCo2eBalance([], stored))).toBe(true);
+    // No preview yet: the warning says it, the sentence does not repeat it.
+    expect(balanceSentence(only)).toBe("");
     expect(balanceSentence(buildCo2eBalance([], stored))).toBe("No emissions recorded yet.");
   });
 
   it("shows a gap line on the batch summary when nothing has a preview", () => {
-    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(1)]))).toBe("Sent delivery trips are not in the preview");
+    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(1)]))).toBe("One sent delivery trip is not in the preview");
+    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(3), gap(2, "van")]))).toBe("5 sent delivery trips are not in the preview");
     expect(netPreviewLine(buildCo2eBalance([], stored))).toBeNull();
     expect(netPreviewLine(buildCo2eBalance([diesel], stored, [gap(1)]))).toBe("at most 3.73 t after emissions (preview)");
   });

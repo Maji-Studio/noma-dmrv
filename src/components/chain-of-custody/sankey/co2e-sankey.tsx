@@ -15,7 +15,7 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -189,7 +189,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     ));
   }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.countedLines === 0 && balance.displacedTripGaps.length === 0) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
+  if (isEmptyBalance(balance)) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
   if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions, <div className="mt-16"><DisplacedTripNotices balance={balance} withFix={canManageTemplates} /></div>);

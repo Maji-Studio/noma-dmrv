@@ -14,16 +14,16 @@ const balance = buildCo2eBalance([], { tonnes: 1, gap: null }, [gap("truck", tru
 it("renders one warning per component with its own fix link", () => {
   render(<DisplacedTripNotices balance={balance} />);
   expect(screen.getAllByRole("status")).toHaveLength(2);
-  expect(screen.getByRole("link", { name: "Open template setup" }).getAttribute("href")).toBe("/setup");
+  expect(screen.getByRole("link", { name: "Map vehicle types" }).getAttribute("href")).toBe("/setup");
   expect(screen.getByRole("link", { name: "Open Removal templates" }).getAttribute("href")).toBe("/settings");
-  expect(screen.getByText("Fix truck.")).toBeTruthy();
+  expect(screen.getByText("3 delivery trips were sent on truck. Fix truck.")).toBeTruthy();
 });
 
 it("states the fact alone for a viewer who cannot change templates", () => {
   render(<DisplacedTripNotices balance={balance} withFix={false} />);
   expect(screen.queryByRole("link")).toBeNull();
-  expect(screen.queryByText("Fix truck.")).toBeNull();
-  expect(screen.getByText("3 delivery trips were sent on truck.")).toBeTruthy();
+  expect(screen.queryByText(/Fix truck\./)).toBeNull();
+  expect(screen.getByText("3 delivery trips were sent on truck. Ask an Admin to update the Removal template.")).toBeTruthy();
 });
 
 it("renders nothing without a gap", () => {

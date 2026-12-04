@@ -18,8 +18,6 @@ const KG_PER_TONNE = 1000;
 const KG_DISPLAY_INCREMENT = 10 ** -CO2E_PREVIEW_KG_FRACTION_DIGITS;
 const TONNE_DISPLAY_INCREMENT_KG = KG_PER_TONNE / 10 ** CO2E_TONNES_MAX_FRACTION_DIGITS;
 const PERCENT = 100;
-/** The batch summary line when sent trips are left out and nothing else has a preview. */
-export const DISPLACED_TRIPS_SUMMARY_LINE = "Sent delivery trips are not in the preview";
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 const UNRESOLVED_SOURCE_REASON = "The component's automatic source needs review.";
 const MISSING_VEHICLE_REASON = "A delivery has no vehicle. Select one on the delivery.";
@@ -223,7 +221,11 @@ export function co2eContributionText(
  * figure. Null when no component has a preview yet (nothing to say).
  */
 export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound" | "emissionsKg" | "hasPreview" | "displacedTripGaps">): string | null {
-  if (!balance.hasPreview) return balance.displacedTripGaps.length ? DISPLACED_TRIPS_SUMMARY_LINE : null;
+  if (!balance.hasPreview) {
+    const trips = displacedTripCount(balance);
+    if (trips === 0) return null;
+    return trips === 1 ? "One sent delivery trip is not in the preview" : `${trips} sent delivery trips are not in the preview`;
+  }
   const figure = netText(balance) ?? emissionsText(balance);
   return figure === null ? null : `${figure.replace(" CO₂e", "")} ${balance.netKg === null ? "emissions" : "after emissions"} (preview)`;
 }
@@ -308,8 +310,6 @@ function noPreviewSentence(balance: Co2eBalance): string {
   }
   if (otherGaps) reasons.push(`${componentsHave(otherGaps, { first: reasons.length === 0 })} no preview`);
   pushManualEntryReasons(reasons, balance);
-  const trips = displacedTripsReason(balance, { first: reasons.length === 0 });
-  if (trips) reasons.push(trips);
   return [
     reasons.length ? `${reasons.join(" and ")}.` : null,
     unresolvedSourceCount === 1 ? UNRESOLVED_SOURCE_REASON : null,
@@ -317,20 +317,25 @@ function noPreviewSentence(balance: Co2eBalance): string {
   ].filter(Boolean).join(" ");
 }
 
-/** One sentence under the net figure: how it is made, in the batch's own numbers. */
-export function balanceSentence(balance: Co2eBalance): string | null {
-  return balanceSummary(balance);
-}
-
 /** The delivery trips sent on a component the template can no longer take them on, as a reason in the sentence. */
 function displacedTripsReason(balance: Pick<Co2eBalance, "displacedTripGaps">, { first }: { first: boolean }): string | null {
-  const trips = balance.displacedTripGaps.reduce((total, gap) => total + gap.tripCount, 0);
+  const trips = displacedTripCount(balance);
   if (trips === 0) return null;
   return trips === 1 ? `${first ? "One" : "1"} delivery trip is not in this preview` : `${trips} delivery trips are not in this preview`;
 }
 
-function balanceSummary(balance: Co2eBalance): string | null {
-  if (balance.countedLines === 0 && balance.displacedTripGaps.length === 0) return "No emissions recorded yet.";
+function displacedTripCount(balance: Pick<Co2eBalance, "displacedTripGaps">): number {
+  return balance.displacedTripGaps.reduce((total, gap) => total + gap.tripCount, 0);
+}
+
+/** Nothing recorded and no sent trip left out: the empty state. A gap alone is not empty, though `countedLines` stays 0. */
+export function isEmptyBalance(balance: Pick<Co2eBalance, "countedLines" | "displacedTripGaps">): boolean {
+  return balance.countedLines === 0 && balance.displacedTripGaps.length === 0;
+}
+
+/** One sentence under the net figure: how it is made, in the batch's own numbers. */
+export function balanceSentence(balance: Co2eBalance): string | null {
+  if (isEmptyBalance(balance)) return "No emissions recorded yet.";
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
   if (emissions === null) return null;

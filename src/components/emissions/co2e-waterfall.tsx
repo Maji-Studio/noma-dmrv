@@ -14,6 +14,7 @@ import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { cn } from "@/lib/utils";
 import { type Co2eBalance } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, co2eColumnAmount, type Co2eColumn } from "./co2e-chart-model";
+import { isEmptyBalance } from "./co2e-balance-model";
 import { MUTED, NetHeadline, NoEmissionsYet, PANEL } from "./co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
@@ -60,8 +61,8 @@ export function Co2eWaterfall({ balance, selection, onSelect, withFix = true }: 
   const [width, measure] = useMeasuredWidth();
   const [hovered, setHovered] = useState<string | null>(null);
   if (balance.countedLines === 0) {
-    // Sent trips left out are still something to say: no chart, the warning and the sentence.
-    return balance.displacedTripGaps.length === 0 ? <NoEmissionsYet /> : (
+    // Sent trips left out are still something to say: no chart, the headline and the warning.
+    return isEmptyBalance(balance) ? <NoEmissionsYet /> : (
       <section aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col px-16 py-16")}>
         <NetHeadline balance={balance} size="medium" withStoredGap={false} withFix={withFix} />
       </section>
