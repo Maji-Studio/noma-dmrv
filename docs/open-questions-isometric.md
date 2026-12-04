@@ -117,8 +117,8 @@ Dated API observations and current readback rules belong in
 ### Transport factor provenance and evidence (`isometric/transport-v1.1-evidence`, opened 2026-05-13, deferred, `needs-registry-check`)
 
 - **Anchor:** `src/db/schema/logistics.ts:transportLegs`.
-- **Gap:** The recorded Transportation v1.1 §6/Appendix 1 interpretation calls for factor citation/vintage, calibration and vehicle evidence. Recorded vintage limits are road ≤3 years, ship/air ≤5, rail/pipeline ≤7; recheck the authoritative source before enforcing them. No factor-source/vintage/onward-destination columns exist. Noma deliberately doubles stored one-way distance for the empty return; retained documents are separate facts.
-- **To resolve:** Confirm applicability before adding fields or gates. Keep current round-trip policy; update [condition-registry.md](./isometric/condition-registry.md), [schema-mapping.md](./isometric/schema-mapping.md) and [P0 checklist](./isometric/p0-compliance-checklist.md) together if requirements change.
+- **Gap:** The recorded Transportation v1.1 §6/Appendix 1 interpretation calls for factor citation/vintage, calibration and vehicle evidence. Recorded vintage limits are road ≤3 years, ship/air ≤5, rail/pipeline ≤7; recheck the authoritative source before enforcing them. Factor source, factor vintage and onward destination are still unmodelled. Noma uses the stored one-way distance with the configured Certify factors (#1767). Retained documents are separate facts.
+- **To resolve:** Confirm applicability before adding fields or gates. Update [condition-registry.md](./isometric/condition-registry.md), [schema-mapping.md](./isometric/schema-mapping.md) and [P0 checklist](./isometric/p0-compliance-checklist.md) together if requirements change.
 
 ### Mixed-mode transport (`isometric/transport-mixed-mode`, opened 2026-05-13, deferred)
 

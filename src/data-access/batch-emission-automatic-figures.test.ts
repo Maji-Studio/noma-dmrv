@@ -64,8 +64,8 @@ it("counts unique records and retains batch delivery shares with a constant numb
   expect(facts.a.automaticFigures["safety-margin"]).toEqual({ magnitude: "6.6", unit: "kg" });
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
-  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "2.002", unit: "km * tonne" });
-  expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "4.004", unit: "km * tonne" });
+  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "1.001", unit: "km * tonne" });
+  expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "2.002", unit: "km * tonne" });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], { includeRunForwards: true }, expect.anything());
   expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything());
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock"], expect.anything());
@@ -85,7 +85,7 @@ it("keeps known feedstock transport when another owned feedstock lacks a leg", a
 
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
 
-  expect(facts.a.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0.4", unit: "km * tonne" });
+  expect(facts.a.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0.2", unit: "km * tonne" });
   expect(facts.a.automaticSourcesWithMissingReadings).toContain("feedstock-transport");
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "missing"], expect.anything());
 });
@@ -229,8 +229,8 @@ it("partitions the unsplit figures for two batches sharing one delivery in one R
     });
   }
   const shares = ["a", "b"].map(id => split[id].deliveryComponentFigures!['["truck"]']!.magnitude);
-  expect(shares).toEqual(["2.002", "4.004"]);
-  expect(sumFigures(shares.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("6.006");
+  expect(shares).toEqual(["1.001", "2.002"]);
+  expect(sumFigures(shares.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("3.003");
 });
 
 it.each(["mass", "distance"])("isolates a truck with missing %s from a complete trike", async missing => {
@@ -248,7 +248,7 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
     a: Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }])),
   } });
   expect(a.automaticFigures["delivery-transport"]).toBeNull();
-  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
+  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.1" }, '["truck"]': { count: 1, magnitude: null } });
 });
 
 it("leaves a remapped manual component empty for R2 when only R1 sent a trip on it", async () => {

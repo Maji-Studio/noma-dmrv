@@ -32,8 +32,8 @@ const SECOND_DRAW_KG = 400;
 const HALF_LOAD_WET_KG = 150;
 const DRAFT_DELIVERY_KG = 300;
 const HALF_LOAD_DRY_KG = 142.5;
-const EXPECTED_FEEDSTOCK_TONNE_KM = 20;
-const EXPECTED_DELIVERY_PART_TONNE_KM = 3;
+const EXPECTED_FEEDSTOCK_TONNE_KM = 10;
+const EXPECTED_DELIVERY_PART_TONNE_KM = 1.5;
 const ROLLBACK = new Error("rollback allocation parity fixture");
 const ctx = makeTestOrgContext();
 
@@ -259,7 +259,7 @@ describe("Removal allocation parity with submission (real database)", () => {
           const submitted = aggregateBiocharTransportMassDistance(legs, legs.length === 0 && deliveryIds.length > 0).massDistanceTonneKm;
           const fraction = record.removalParts.find(part => part.key === removalId)?.fraction ?? 0;
           expect(fraction * record.quantities[0].value!).toBe(submitted);
-          expect(submitted).toBe(removalId === fixture.removalId ? 6 : 0);
+          expect(submitted).toBe(removalId === fixture.removalId ? 3 : 0);
         }
         for (const source of allocation.records) {
           expect(source.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);

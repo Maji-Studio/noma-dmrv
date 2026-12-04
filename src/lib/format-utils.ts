@@ -14,7 +14,6 @@
 import { format } from "date-fns/format";
 import { isValid } from "date-fns/isValid";
 import { parseISO } from "date-fns/parseISO";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { MASS_KG_STORAGE_DECIMALS } from "@/config/numeric-storage";
 import { MASS_KG_FORMAT_OPTIONS } from "@/lib/mass-precision";
 import { MISSING_VALUE, UNREADABLE_DATE, UNREADABLE_TIME } from "@/lib/copy-utils";
@@ -375,12 +374,12 @@ export function formatLegDistanceKm(oneWayKm: number | null | undefined): string
  */
 export function formatLegDistanceCompactKm(oneWayKm: number | null | undefined): string {
   if (oneWayKm == null) return MISSING_VALUE.notRecorded;
-  return `${formatDistanceKm(oneWayKm)} · ${formatDistanceKm(countedRoundTripKm(oneWayKm))} counted`;
+  return `${formatDistanceKm(oneWayKm)} · ${formatDistanceKm(oneWayKm)} counted`;
 }
 
 /** Just the counted part, "480 km round trip counted", for a one-way figure shown elsewhere. */
 export function formatRoundTripKm(oneWayKm: number): string {
-  return `${formatDistanceKm(countedRoundTripKm(oneWayKm))} round trip counted`;
+  return `${formatDistanceKm(oneWayKm)} round trip counted`;
 }
 
 /** Static cue for a one-way distance field: the counted round trip once a value exists. */

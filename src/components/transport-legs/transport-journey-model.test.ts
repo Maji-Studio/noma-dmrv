@@ -14,11 +14,11 @@ function leg(patch: Partial<JourneyLegInput> = {}): JourneyLegInput {
 }
 
 describe("buildJourney", () => {
-  it("counts each leg's round trip next to the one-way distance it records", () => {
+  it("counts each leg's recorded one-way distance", () => {
     const [only] = buildJourney([leg()]).legs;
 
     expect(only.oneWayKm).toBe(15);
-    expect(only.countedKm).toBe(30);
+    expect(only.countedKm).toBe(15);
     expect(only.sourceLabel).toBe("Manual entry");
   });
 
@@ -27,7 +27,7 @@ describe("buildJourney", () => {
 
     expect(journey.loadOnLegs).toBe(true);
     expect(journey.sharedLoadKg).toBeNull();
-    expect(journey.totalCountedKm).toBe(30);
+    expect(journey.totalCountedKm).toBe(15);
   });
 
   it("reads one shared load under the total when several legs move the same cargo", () => {
@@ -38,7 +38,7 @@ describe("buildJourney", () => {
 
     expect(journey.loadOnLegs).toBe(false);
     expect(journey.sharedLoadKg).toBe(2000);
-    expect(journey.totalCountedKm).toBe(230);
+    expect(journey.totalCountedKm).toBe(115);
   });
 
   it("names each leg's load when the loads differ or one is missing", () => {
@@ -104,7 +104,7 @@ describe("buildJourney", () => {
     const journey = buildJourney([leg(), leg({ originName: "Plant", distanceKm: null })]);
 
     expect(journey.missingDistances).toBe(1);
-    expect(journey.totalCountedKm).toBe(30);
+    expect(journey.totalCountedKm).toBe(15);
     expect(journey.legs[1].countedKm).toBeNull();
   });
 

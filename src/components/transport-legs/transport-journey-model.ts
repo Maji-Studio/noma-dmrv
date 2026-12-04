@@ -1,9 +1,8 @@
 /**
  * The journey a list of transport legs describes, as the route rail draws it:
- * which legs start a new stop, what each leg counts once its round trip is
- * added, and where the load reads. Pure, so the rail stays presentational.
+ * which legs start a new stop, their one-way distances, and where the load
+ * reads. Pure, so the rail stays presentational.
  */
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { DISTANCE_SOURCE_LABELS, type DistanceSourceValue } from "@/schemas/distance-source";
 import type { TransportMethodValue } from "@/schemas/transport-legs";
 import type { RoutePoint } from "./route-line";
@@ -31,7 +30,7 @@ export interface JourneyLeg {
   destinationPoint: RoutePoint | null;
   method: string;
   oneWayKm: number | null;
-  /** The one-way distance with its round trip, as emissions count it. */
+  /** The one-way distance used in transport totals. */
   countedKm: number | null;
   sourceLabel: string | null;
   loadKg: number | null;
@@ -113,7 +112,7 @@ export function buildJourney(
       destinationPoint,
       method: input.transportMethodType,
       oneWayKm,
-      countedKm: oneWayKm == null ? null : countedRoundTripKm(oneWayKm),
+      countedKm: oneWayKm,
       sourceLabel: input.distanceSource ? DISTANCE_SOURCE_LABELS[input.distanceSource] : null,
       loadKg: options.hideLoad ? null : finiteOrNull(input.loadMassKg),
       startsNewStop,

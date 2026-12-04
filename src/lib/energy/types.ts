@@ -28,7 +28,7 @@ export interface EnergyRunInput {
 }
 
 export interface EnergyTransportLegInput {
-  /** One way. The round trip is applied where the distance is counted. */
+  /** One-way distance in kilometres. */
   distanceKm: number;
   loadMassKg: number | null;
   /** Only road legs have a factor; any other method leaves the feedstock missing. */

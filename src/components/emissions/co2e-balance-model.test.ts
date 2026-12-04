@@ -51,8 +51,8 @@ describe("buildCo2eBalance", () => {
   });
 
   it("previews delivery transport from the delivered load, so the net stays exact", () => {
-    // A 1,000 kg delivery over 50 km each way: the tab reads 100 tonne-km, the whole delivery.
-    const delivered = { magnitude: "100", unit: "km * tonne" };
+    // The tab reads 50 tonne-km for the full 1,000 kg load travelling 50 km one way.
+    const delivered = { magnitude: "50", unit: "km * tonne" };
     const delivery = makeLine({
       componentId: "delivery-transport", groupKey: "transport", groupName: "Transport",
       contract: { scope: "operating", entryPolicy: "additive", automaticSource: "delivery-transport", origin: "reviewed" },
@@ -62,10 +62,10 @@ describe("buildCo2eBalance", () => {
     });
     const balance = buildCo2eBalance([power, delivery], { tonnes: 1, gap: null });
 
-    expect(balance).toMatchObject({ emissionsKg: 150, notInPreviewCount: 0, netKg: 850, netIsUpperBound: false });
-    expect(netText(balance)).toBe("850 kg CO₂e");
+    expect(balance).toMatchObject({ emissionsKg: 125, notInPreviewCount: 0, netKg: 875, netIsUpperBound: false });
+    expect(netText(balance)).toBe("875 kg CO₂e");
     expect(balance.groups.find((group) => group.key === "transport")?.lines[0]).toMatchObject({
-      componentId: "delivery-transport", kg: 50,
+      componentId: "delivery-transport", kg: 25,
     });
   });
 

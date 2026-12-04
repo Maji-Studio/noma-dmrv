@@ -460,7 +460,7 @@ Confirmed without another question:
 
 80. **Orders have their own delete scope and deliveries have no delete.** 5b-1 ships `orders:delete`, off by default as in decisions 4 and 66, and deletion works only while the order has no deliveries, including archived deliveries. 5b-2 adds no delivery DELETE route or delete scope.
 81. **Future delivery times are refused in the app and the API.** 5b-2 extends decision 56 to `deliveredAt`, closing the app's delivery-create gap. An instant equal to now is allowed.
-82. **A distance override must be greater than zero.** 5b-2 enforces this in the app and the API. Inputs remain one-way km and the server counts the round trip. Omit `distanceKmOverride` to use the customer location's distance; zero no longer silently falls back to it.
+82. **A distance override must be greater than zero.** 5b-2 enforces this in the app and the API. Inputs use one-way km. Omit `distanceKmOverride` to use the customer location's distance. The API rejects zero.
 83. **Archive rules apply at each write.** 5b-1 extends decision 65: order create on an archived facility and PATCH on an archived order or facility are refused; an archived order with no deliveries may still be deleted. 5b-2 refuses delivery create on an archived order or facility and PATCH on an archived delivery or facility. Archive refusals answer 404 `not_found` with a pointer, as feedstocks and lab samples do. Archived orders and deliveries remain readable.
 84. **Delivery evidence stays in app uploads until the field application phase.** 5b-1 keeps order uploads in the app; 5b-2 keeps receipts, bills of lading and delivery photos there too. A delivery with no bill of lading receives a non-blocking warning in 5b-2.
 85. **One delivery is recorded per request and its facility comes from the order.** 5b-2 publishes no delivery `facilityId`. The single-create pattern follows decision 58.
@@ -504,7 +504,7 @@ Confirmed without another question:
 111. **Scopes:** `formulations|suppliers|customers:write` opt-in, `:delete` off by default. Location deletes use the party's delete scope.
 112. **In-use records cannot be deleted:** a supplier, customer, location or formulation used by an intake, order, delivery, product or bin is refused with the users listed. Three cases that fail with a database error today get this message, in the app too.
 113. **Codes are server-generated** and can be changed later.
-114. **Facility distances follow #1080:** one-way kilometres, the server doubles for the round trip, older intakes and deliveries without a distance are filled, submitted lineage is never touched.
+114. **Facility distances follow #1080.** Distances are one-way kilometres. Filling in a distance applies to older intakes and deliveries with missing distances outside submitted lineage.
 115. **Formulations stay editable after products are made;** each product keeps its recipe. Removing an ingredient that products used is refused.
 116. **Nothing goes to Isometric over the API;** storage sites are registered only in the app.
 117. **One supplier or customer per request with 1 to 50 locations; one formulation per request.**

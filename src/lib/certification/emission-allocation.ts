@@ -1,5 +1,4 @@
 import { allocationProductionOwner } from "./emission-allocation-production";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { massGrams } from "@/lib/calculations/gram-allocation";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { NOT_YET, type AllocationRecord, type EmissionAllocation, type Part, type PartBasis } from "@/types/emission-allocation";
@@ -46,7 +45,7 @@ function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocatio
   const { usage } = fact;
   const owner = usage.owningBatch?.creditBatchId ?? null;
   const tonneKm = !fact.legs.length || fact.legs.some(leg => leg.loadKg === null || leg.loadKg <= 0 || leg.oneWayKm <= 0)
-    ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * countedRoundTripKm(leg.oneWayKm), 0);
+    ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * leg.oneWayKm, 0);
   const parts = wholePart(owner, owner && fact.firstRun
     ? { kind: "firstRun", label: fact.firstRun.code, recordId: fact.firstRun.id, kg: null }
     : { kind: "notYet", label: fact.binName, kg: usage.intakeWetKg });
@@ -86,7 +85,7 @@ function deliveryRecord(fact: AllocationDeliveryFact): AllocationRecord {
     id: fact.id, code: fact.code, group: "deliveryTransport", date: fact.date,
     detail: { kind: "deliveryTransport", wetKg: fact.wetKg, oneWayKm: fact.oneWayKm },
     quantities: [{ value: fact.wetKg === null || fact.oneWayKm === null ? null
-      : kgToTonnes(fact.wetKg) * countedRoundTripKm(fact.oneWayKm), unit: "t·km", label: "Transport" }],
+      : kgToTonnes(fact.wetKg) * fact.oneWayKm, unit: "t·km", label: "Transport" }],
     parts, removalParts, basisWord: "biochar on the load",
   };
 }
