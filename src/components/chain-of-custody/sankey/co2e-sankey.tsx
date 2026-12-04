@@ -130,7 +130,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data))
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data), lines.displacedTripGaps)
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 

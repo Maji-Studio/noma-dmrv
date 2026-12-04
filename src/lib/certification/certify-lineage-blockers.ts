@@ -1,6 +1,6 @@
 import { isDeliveryTransportCandidate } from "./removal-template-setup-vehicles";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations/normalize";
-import type { GhgEntryTemplate } from "@/lib/isometric/template-observations/types";
+import type { GhgEntryTemplate, TemplateDefinition } from "@/lib/isometric/template-observations/types";
 import { formatVehicleType } from "@/schemas/vehicles";
 import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "./links";
 import { recordHref } from "@/lib/record-links";
@@ -20,7 +20,11 @@ export function collectFeedstockCodes(runs: readonly BatchLineageRunFact[]): Rec
 type DeliveryMappingLeg = { id: string; vehicleType: string | null; countedComponentId?: string };
 
 export function deliveryRepairComponents(template: GhgEntryTemplate) {
-  return normalizeTemplateDefinition(template).groups.flatMap(group => group.components.map(component => ({
+  return repairComponentsFromDefinition(normalizeTemplateDefinition(template));
+}
+
+export function repairComponentsFromDefinition(definition: TemplateDefinition) {
+  return definition.groups.flatMap(group => group.components.map(component => ({
     id: component.id, name: component.displayName, eligible: isDeliveryTransportCandidate(component, group.key),
   })));
 }
@@ -44,6 +48,19 @@ export function displacedDeliveryComponent(componentId: string, sources: LineSou
   return { component, present, eligible };
 }
 
+export function displacedTripCopy({ code, name, present, eligible }: {
+  code: string; name?: string; present: boolean; eligible: boolean;
+}) {
+  const label = name || "a delivery transport component";
+  const fact = present ? `Delivery ${code}'s trip was sent to Isometric on ${label}.`
+    : `Delivery ${code}'s trip was sent to Isometric on ${label}, which the Removal template no longer has.`;
+  const target = name || "the component";
+  const instruction = eligible ? `Map a vehicle type to ${target} in the Removal template setup.`
+    : present ? `Restore the delivery transport input on ${target} in Isometric.`
+    : `Add ${target} back to the template in Isometric, or ask Isometric support.`;
+  return { fact, instruction };
+}
+
 export function displacedTripBlockers(
   lineages: readonly ChainOfCustodyData[],
   { sources, legs, facilityId, templateId, components, previousNames }: VehicleMapping,
@@ -55,12 +72,7 @@ export function displacedTripBlockers(
     if (!displaced) return [];
     const { component, present, eligible } = displaced;
     const code = codes.get(leg.id) ?? leg.id;
-    const name = component?.name || previousNames?.get(leg.countedComponentId) || leg.countedComponentId;
-    const fact = present ? `Delivery ${code}'s trip was sent to Isometric on ${name}.`
-      : `Delivery ${code}'s trip was sent to Isometric on ${name}, which the Removal template no longer has.`;
-    const instruction = eligible ? `Map a vehicle type to ${name} in the Removal template setup.`
-      : present ? `Restore the delivery transport input on ${name} in Isometric.`
-      : `Add ${name} back to the template in Isometric, or ask Isometric support.`;
+    const { fact, instruction } = displacedTripCopy({ code, name: component?.name || previousNames?.get(leg.countedComponentId), present, eligible });
     const href = eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
     return [{ kind: "deliveryVehicle", vehicleCause: "displacedTrip", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
       record: { id: leg.id, code, href } }];

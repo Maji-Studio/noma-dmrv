@@ -34,7 +34,7 @@ import { loadBatchEmissionContext, type BatchEmissionContextOptions } from "./ba
 import { buildCertifyEntityReadiness } from "./certify-entity-readiness";
 import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
 import {
-  buildTransportCoverage,
+  buildRemovalTransportCoverage,
   EMPTY_TRANSPORT_COVERAGE,
 } from "./certify-transport-coverage";
 import { loadDurabilityBatchData } from "./durability-readiness";
@@ -341,7 +341,9 @@ export async function buildRemovalContext(
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
-  const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const transportCoverage = buildRemovalTransportCoverage({
+    transportLegs, removalEntryContext, removalTemplate: templateFacts.removalTemplate, lineSources: templateFacts.lineSources,
+  }, entityIds);
   const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
   const absentIds = recordedTransportLegs.biochar.flatMap(leg =>

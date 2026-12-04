@@ -9,7 +9,6 @@ interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">
 interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
   entries: readonly Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total">[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "unownedDeliveryCounts" | "calculatedBy"> | null;
-  displacedTripReason?: string;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
 }
@@ -44,7 +43,6 @@ export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entr
 }
 
 export interface Co2eFloorReasons {
-  displacedTripReason?: string;
   unmappedTrips: boolean;
   missingVehicle: boolean;
   missingReading: boolean;
@@ -60,7 +58,6 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
     : [];
   const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
   return {
-    ...(line.displacedTripReason && { displacedTripReason: line.displacedTripReason }),
     unmappedTrips: !!line.records?.unownedDeliveryCounts?.unmappedType,
     missingVehicle: !!line.records?.unownedDeliveryCounts?.missingVehicle,
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
@@ -72,7 +69,6 @@ export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
 
 /** Current lines with source activity or a confirmed zero belong in coverage. */
 export function countsInBatchCo2ePreview(line: BatchPreviewLine): boolean {
-  if (line.displacedTripReason) return true;
   return !line.removedFromTemplate && line.records?.calculatedBy !== "isometric" && (
     line.state === "confirmedZero" || line.total !== null || line.automaticFigure !== null
     || line.records?.hasMissingReadings || !!line.records?.unownedDeliveryCounts?.missingVehicle || !!line.records?.unownedDeliveryCounts?.unmappedType || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0

@@ -9,8 +9,7 @@ vi.mock("@/data-access/removal-deletion-lease", () => ({ getDeletionLeasedRemova
 vi.mock("@/data-access/credit-batch-samples", () => ({ getCreditBatchesWithSamples: vi.fn(async () => []) }));
 vi.mock("@/data-access/credit-batch-missing-production-runs", () => ({ loadCreditBatchesMissingProductionRuns: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/read-models/batches-emission-lines", () => ({ loadBatchesEmissionLines: vi.fn(async () => new Map()) }));
-vi.mock("@/lib/certification/certify-context-core", async () => ({
-  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
+vi.mock("@/lib/certification/certify-context-core", () => ({
   loadFacilityCertifierFacts: vi.fn(async () => ({})),
   buildCreditBatchContexts: vi.fn(async () => ({ contextsByBatch: {
     "batch-1": { facilityId: "facility" }, "batch-2": { facilityId: "facility" },

@@ -19,11 +19,11 @@ import type { EntryObservation } from "@/lib/certification/emission-entry-rules"
 
 vi.mock("@/data-access/emission-entries", () => ({ listEmissionEntriesForBatches: vi.fn() }));
 vi.mock("@/data-access/emission-line-comments", () => ({ listEmissionLineCommentsForBatches: vi.fn() }));
-vi.mock("@/data-access/removal-template-observations", () => ({ getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
+vi.mock("@/data-access/removal-template-observations", () => ({ getLatestObservedComponentNames: vi.fn(), getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
 vi.mock("@/data-access/batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: vi.fn() }));
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
-import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
+import { getLatestObservedComponentNames, getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { buildBatchEmissionLines, loadBatchesEmissionLines } from "./batches-emission-lines";
 
@@ -531,4 +531,17 @@ it("offers Replace in the correction window only for a set Isometric holds a fil
   expect(listDocumentUploadsForDocuments).toHaveBeenCalledWith(ctx, "isometric", ["sent-file", "new-file"]);
   expect(result.lines[0].lineFile).toMatchObject({ locked: false, canReplace: true,
     documents: [{ id: "sent-file", sent: true }, { id: "new-file", sent: false }] });
+});
+
+it("resolves a removed trip component from observation history without adding a task line", async () => {
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, definition: { groups: [] }, lineSources: {} }] as never);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
+    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired" }],
+  } });
+  vi.mocked(getLatestObservedComponentNames).mockResolvedValue(new Map([["retired", "Truck transport"]]));
+  const result = (await loadBatchesEmissionLines(ctx, batches)).get("ready");
+  expect(getLatestObservedComponentNames).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", "template", ["retired"]);
+  expect(result).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ componentId: "retired",
+    reason: "Delivery DL-1's trip was sent to Isometric on Truck transport, which the Removal template no longer has. Add Truck transport back to the template in Isometric, or ask Isometric support.",
+  }] });
 });

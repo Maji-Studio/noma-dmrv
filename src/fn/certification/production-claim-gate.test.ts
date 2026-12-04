@@ -7,8 +7,7 @@ vi.mock("@/data-access/certification", () => ({
 vi.mock("@/data-access/certifier-removals", () => ({
   listProductionClaimDraftContenders: vi.fn(),
 }));
-vi.mock("@/lib/certification/certify-context-core", async () => ({
-  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
+vi.mock("@/lib/certification/certify-context-core", () => ({
   resolveScopeForRemoval: vi.fn(),
 }));
 

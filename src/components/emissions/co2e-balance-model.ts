@@ -62,7 +62,10 @@ export interface Co2eGroupStep extends Co2eFloorReasons {
   notInPreview: Co2eLineStep[];
 }
 
+type DisplacedTripGap = { componentId: string; reason: string };
+
 export interface Co2eBalance {
+  displacedTripGaps: readonly DisplacedTripGap[];
   storedKg: number | null;
   storedGap: string | null;
   groups: Co2eGroupStep[];
@@ -86,7 +89,7 @@ export interface Co2eBalance {
   netIsUpperBound: boolean;
 }
 
-export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
+export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored, displacedTripGaps: readonly DisplacedTripGap[] = []): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
   const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
@@ -110,7 +113,6 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     const step: Co2eLineStep = { componentId: line.componentId, label: line.displayName, line, kg, incomplete, ...reasons };
     group.incomplete ||= incomplete;
     group.missingVehicle ||= reasons.missingVehicle;
-    group.displacedTripReason ||= reasons.displacedTripReason;
     group.unmappedTrips ||= reasons.unmappedTrips;
     group.missingReading ||= reasons.missingReading;
     group.awaitingConfirmation ||= reasons.awaitingConfirmation;
@@ -132,13 +134,14 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
   const hasPreview = sum.previewedLines > 0;
   return {
+    displacedTripGaps,
     storedKg,
     storedGap: storedKg === null ? stored.gap : null,
     groups: [...groups.values()],
     emissionsKg: sum.kg,
     previewedLines: sum.previewedLines,
     hasPreview,
-    countedLines: sum.countedLines,
+    countedLines: sum.countedLines + displacedTripGaps.length,
     notInPreviewCount: sum.missing.length,
     unresolvedSourceCount,
     incompleteCount: sum.incomplete.length,
@@ -147,7 +150,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     needsReentryCount,
     stoppedEntryCount,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
-    netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
+    netIsUpperBound: displacedTripGaps.length > 0 || sum.missing.length > 0 || sum.incomplete.length > 0,
   };
 }
 
@@ -165,7 +168,7 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.stoppedEntry && "a manual entry no longer counts",
   ].filter(Boolean).join(" and ");
   return [reasons && `${reasons[0].toUpperCase()}${reasons.slice(1)}, so this is a partial amount.`,
-    step.displacedTripReason, step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
+    step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
 }
 
 type Co2eBound = "lower" | "upper";
@@ -311,6 +314,11 @@ function noPreviewSentence(balance: Co2eBalance): string {
 
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
 export function balanceSentence(balance: Co2eBalance): string | null {
+  const summary = balanceSummary(balance);
+  return [summary, ...balance.displacedTripGaps.map(gap => gap.reason)].filter(Boolean).join(" ") || null;
+}
+
+function balanceSummary(balance: Co2eBalance): string | null {
   if (balance.countedLines === 0) return "No emissions recorded yet.";
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
@@ -338,7 +346,7 @@ export function notInPreviewReason(line: EmissionLine): string | null {
   if (lineCo2eKg(line) !== null) return null;
   const { awaitingConfirmation, needsReentry, stoppedEntry, missingVehicle, unmappedTrips } = co2eFloorReasons(line);
   return [
-    line.displacedTripReason || gapReason(line),
+    gapReason(line),
     missingVehicle && MISSING_VEHICLE_REASON,
     unmappedTrips && UNMAPPED_TRIP_REASON,
     awaitingConfirmation && "A manual entry awaits confirmation.",

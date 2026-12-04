@@ -135,7 +135,8 @@ function declarativeSequestrationBindingRevision(
   return blueprints;
 }
 
-const PRODUCTION_CLAIM_POLICY = "whole-delivery-transport-claim-v6";
+// Sent delivery trips retain their vehicle type. Only counted trips enter the claim.
+const PRODUCTION_CLAIM_POLICY = "whole-delivery-transport-claim-v7";
 
 export function buildMappingRevisionInput(
   sequestrationBindings: MappingRevisionSequestrationBindings =

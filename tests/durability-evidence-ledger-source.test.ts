@@ -23,8 +23,7 @@ vi.mock("@/db", () => ({
 vi.mock("@/lib/certification/submission-lock", () => ({
   acquireCertificationArtifactLocksSorted: vi.fn(async () => {}),
 }));
-vi.mock("@/lib/certification/certify-context-core", async () => ({
-  deliveryRepairComponents: (await import("@/lib/certification/certify-lineage-blockers")).deliveryRepairComponents,
+vi.mock("@/lib/certification/certify-context-core", () => ({
   loadRemovalSubmissionContext: vi.fn(),
 }));
 vi.mock("@/lib/certification/evidence-ledger/durability-pdf", () => ({

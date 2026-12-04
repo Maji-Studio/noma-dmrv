@@ -24,7 +24,7 @@ export function CreditBatchNetPreview() {
   const lines = useBatchEmissionLines(batch.removalTemplateId === null || onEmissionsTab ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
   // After a failed refresh the stored CO₂e is the older read: a net drawn from it would look current.
   if (onEmissionsTab || batchRefreshFailed || lines.isError || !lines.data) return null;
-  const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch));
+  const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch), lines.displacedTripGaps);
   const text = netPreviewLine(balance);
   if (!text) return null;
   return (

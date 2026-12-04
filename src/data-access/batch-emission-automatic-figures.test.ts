@@ -1,5 +1,5 @@
-import { buildBatchEmissionLines } from "@/lib/read-models/batches-emission-lines";
-import { buildCo2eBalance, notInPreviewReason } from "@/components/emissions/co2e-balance-model";
+import { buildBatchEmissionLines, displacedTripPreviewGaps } from "@/lib/read-models/batches-emission-lines";
+import { balanceSentence, buildCo2eBalance } from "@/components/emissions/co2e-balance-model";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
 import { deriveRemovalEmissionLines } from "@/lib/certification/removal-emission-lines";
 import { sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
@@ -340,10 +340,10 @@ it.each(["removed", "ineligible", "last component"])("keeps a sent delivery visi
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
     id: "delivery", vehicleType: "truck", distanceKm: 10, countedComponentId: "truck", transportClaimedByRemovalId: "R1",
   }] as never);
-  const component = (id: string) => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
+  const component = (id: string) => ({ id, displayName: id === "truck" ? "Truck transport" : id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
     inputs: [{ key: "mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }] });
   const observation = (id: string, retainsTruck: boolean): EntryObservation => ({
-    externalTemplateId: id, enrichment: {}, lineSources: retainsTruck ? { truck, trike } : { trike },
+    externalTemplateId: id, enrichment: { trike: { mass_distance: { unit: "km * tonne" } }, truck: { mass_distance: { unit: "km * tonne" } } }, lineSources: retainsTruck ? { truck, trike } : { trike },
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "", components: [
       ...(scenario === "last component" && !retainsTruck ? [] : [component("trike")]),
       ...(retainsTruck ? [component("truck")] : scenario === "ineligible" ? [{ ...component("truck"), inputs: [] }] : []),
@@ -356,12 +356,46 @@ it.each(["removed", "ineligible", "last component"])("keeps a sent delivery visi
   for (const removalId of ["R1", "R2"]) {
     const templateA = removalId === "R1" ? removed : original;
     const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId, sourcesByBatch: { a: templateA.lineSources, b: removed.lineSources } });
-    const lines = removalId === "R1" ? preview(facts.a, removed) : preview(facts.b, removed);
-    expect(lines.find(line => line.componentId === "trike")?.automaticFigure ?? null).toBeNull();
-    const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null });
+    const batchFacts = removalId === "R1" ? facts.a : facts.b;
+    const lines = preview(batchFacts, removed);
+    if (scenario === "last component") expect(lines).toEqual([]);
+    else expect(lines.find(line => line.componentId === "trike")).toMatchObject({
+      state: "filled", automaticFigure: { magnitude: "0" }, entries: [],
+    });
+    const gaps = displacedTripPreviewGaps(removed, batchFacts.sentDeliveryTrips, new Map([["truck", "Truck transport"]]));
+    expect(gaps).toEqual([{ componentId: "truck", reason: expect.stringContaining("Delivery DL-1's trip was sent to Isometric on Truck transport") }]);
+    const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
     expect(balance.netIsUpperBound).toBe(true);
-    const gaps = balance.groups.flatMap(group => group.notInPreview);
-    expect(gaps.map(step => notInPreviewReason(step.line))).toContainEqual(expect.stringContaining("Delivery DL-1's trip was sent to Isometric on truck"));
-    if (removalId === "R2") expect(preview(facts.a, original).some(line => line.displacedTripReason)).toBe(false);
+    expect(balanceSentence(balance)).toContain(scenario === "ineligible"
+      ? "Restore the delivery transport input on Truck transport in Isometric."
+      : "Add Truck transport back to the template in Isometric, or ask Isometric support.");
+    if (removalId === "R2") expect(displacedTripPreviewGaps(original, facts.a.sentDeliveryTrips)).toEqual([]);
   }
+});
+
+it("bounds the net once for two trips on a removed component and keeps both counted lines complete", () => {
+  const vehicles = ["trike", "van"];
+  const template: EntryObservation = {
+    externalTemplateId: "template",
+    definition: { groups: [{ id: "transport", key: "biochar-transport", displayName: "Transport", description: "",
+      components: vehicles.map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions", inputs: [
+        { key: "mass_distance", type: "monitored", quantityKind: "mass_distance" },
+        { key: "factor", type: "fixed", quantityKind: "mass_distance_carbon_emission_factor", fixedDatapointId: "factor" },
+      ] })) }] },
+    enrichment: Object.fromEntries(vehicles.map(id => [id, {
+      mass_distance: { unit: "km * tonne" }, factor: { unit: "kgCO2e / kilometer / metric_ton", fixedValue: "0.5" },
+    }])),
+    lineSources: Object.fromEntries(vehicles.map(id => [id, { automaticSource: "delivery-transport",
+      scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleTypes: [id] }])),
+  };
+  const lines = buildBatchEmissionLines(template, [], new Map(), { automaticFigures: {},
+    deliveryComponentFigures: { '["trike"]': { count: 1, magnitude: "4" }, '["van"]': { count: 1, magnitude: "6" } },
+  });
+  expect(lines.map(line => [line.state, line.total?.magnitude])).toEqual([["filled", "4"], ["filled", "6"]]);
+  const gaps = displacedTripPreviewGaps(template, ["DL-1", "DL-2"].map(code => ({ code, componentId: "retired-id" })));
+  expect(gaps).toEqual([{ componentId: "retired-id", reason: expect.stringContaining("a delivery transport component") }]);
+  expect(gaps[0].reason).not.toContain("retired-id");
+  const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
+  expect(balance).toMatchObject({ emissionsKg: 5, netKg: 995, netIsUpperBound: true, previewedLines: 2, incompleteCount: 0 });
+  expect(balance.groups[0].lines.map(step => step.incomplete)).toEqual([false, false]);
 });

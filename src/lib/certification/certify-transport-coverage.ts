@@ -82,12 +82,18 @@ export function countedDeliveryTrips(
   return deliveryComponentTrips(sources, legs);
 }
 
-export function countedTransportLedgerLegs(ctx: RemovalSubmissionContext): TransportLegsByCategory {
+type TransportContext = Pick<RemovalSubmissionContext, "transportLegs" | "removalTemplate" | "lineSources" | "removalEntryContext">;
+
+export function countedTransportLedgerLegs(ctx: TransportContext): TransportLegsByCategory {
   const legs = ctx.transportLegs;
   if (!legs.biochar.length) return legs;
   const trips = countedDeliveryTrips(ctx.removalTemplate, ctx.lineSources, legs.biochar, ctx.removalEntryContext?.contributions.sentSingleComponentIds ?? []);
   const counted = new Set(trips.map(trip => trip.deliveryId));
   return { ...legs, biochar: legs.biochar.filter(leg => counted.has(leg.id)) };
+}
+
+export function buildRemovalTransportCoverage(ctx: TransportContext, entityIds: ReturnType<typeof collectTransportEntityIds>) {
+  return buildTransportCoverage(countedTransportLedgerLegs(ctx), entityIds);
 }
 
 export function buildTransportCoverage(

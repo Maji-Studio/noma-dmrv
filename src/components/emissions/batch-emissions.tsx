@@ -115,7 +115,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const restoreEntry = useRestoreEmissionEntry(scope);
   const lines = linesQuery.data ?? [];
   const formLine = form ? (lines.find((line) => line.componentId === form.componentId) ?? null) : null;
-  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored) : null;
+  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored, linesQuery.displacedTripGaps) : null;
   const selectedGroup = balance?.groups.find((group) => group.key === selection?.groupKey);
   const selectedStepExists =
     selectedGroup?.lines.some((step) => step.componentId === selection?.key)
