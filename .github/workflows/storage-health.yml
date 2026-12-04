@@ -1,6 +1,6 @@
 name: Storage health
 
-# Daily real round-trip against the staging S3-compatible bucket to catch
+# Daily real round-trip against the staging and production storage to catch
 # storage breakage (rotated/revoked keys, bucket permission drift, region or
 # endpoint changes, provider downtime) before it surfaces as a user-facing
 # upload failure. Runs scripts/storage-smoke.ts: presigned PUT → HEAD → signed
@@ -11,17 +11,18 @@ name: Storage health
 # No noma DB, no app boot.
 #
 # Storage secrets come from 1Password via the "Load storage secrets" step:
-#   op://Environment Variables/noma-dmrv env staging/{NEXT_PUBLIC_APP_URL,STORAGE_PROVIDER,
+#   op://Environment Variables/noma-dmrv env {staging,production}/{NEXT_PUBLIC_APP_URL,STORAGE_PROVIDER,
 #   STORAGE_BUCKET,STORAGE_REGION,STORAGE_ENDPOINT,STORAGE_PREFIX,STORAGE_ACCESS_KEY_ID,
 #   STORAGE_SECRET_ACCESS_KEY}
-# (STORAGE_ENDPOINT is required — staging is DO Spaces, where the AWS SDK
+# (STORAGE_ENDPOINT is required — both are DO Spaces, where the AWS SDK
 # cannot derive the host from the region. The keys here mirror .env.tpl
 # exactly.)
 # CI authenticates with a single repo secret, OP_SERVICE_ACCOUNT_TOKEN. When it
 # is absent the load + smoke steps are skipped so forks/PRs stay green rather
-# than failing on missing creds. NEXT_PUBLIC_APP_URL is the real staging origin for
-# browser CORS checks. DATABASE_URL and BETTER_AUTH_SECRET below are format-valid
-# placeholders only; storage never opens a DB connection or boots the app.
+# than failing on missing creds. NEXT_PUBLIC_APP_URL is each environment's real
+# origin for browser CORS checks; CORS repair only ever touches staging.
+# DATABASE_URL and BETTER_AUTH_SECRET below are format-valid placeholders only;
+# storage never opens a DB connection or boots the app.
 
 on:
   schedule:
@@ -43,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: staging-storage-health
+  group: storage-health
   cancel-in-progress: false
 
 # 1Password CLI installed by load-secrets-action. Pinned so a new CLI release
@@ -54,6 +55,28 @@ env:
 jobs:
   smoke:
     if: ${{ !inputs.force_failure }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: staging
+            NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env staging/NEXT_PUBLIC_APP_URL
+            STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env staging/STORAGE_PROVIDER
+            STORAGE_BUCKET: op://Environment Variables/noma-dmrv env staging/STORAGE_BUCKET
+            STORAGE_REGION: op://Environment Variables/noma-dmrv env staging/STORAGE_REGION
+            STORAGE_ENDPOINT: op://Environment Variables/noma-dmrv env staging/STORAGE_ENDPOINT
+            STORAGE_PREFIX: op://Environment Variables/noma-dmrv env staging/STORAGE_PREFIX
+            STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env staging/STORAGE_ACCESS_KEY_ID
+            STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env staging/STORAGE_SECRET_ACCESS_KEY
+          - environment: production
+            NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env production/NEXT_PUBLIC_APP_URL
+            STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env production/STORAGE_PROVIDER
+            STORAGE_BUCKET: op://Environment Variables/noma-dmrv env production/STORAGE_BUCKET
+            STORAGE_REGION: op://Environment Variables/noma-dmrv env production/STORAGE_REGION
+            STORAGE_ENDPOINT: op://Environment Variables/noma-dmrv env production/STORAGE_ENDPOINT
+            STORAGE_PREFIX: op://Environment Variables/noma-dmrv env production/STORAGE_PREFIX
+            STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env production/STORAGE_ACCESS_KEY_ID
+            STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env production/STORAGE_SECRET_ACCESS_KEY
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -71,25 +94,6 @@ jobs:
           # .git/config so it can't leak to later steps or artifacts.
           persist-credentials: false
 
-      # Skipped when OP_SERVICE_ACCOUNT_TOKEN is unset; the smoke step below is
-      # gated the same way so the job is a no-op (green) rather than failing.
-      - name: Load storage secrets from 1Password
-        if: ${{ env.LOAD_OP_SECRETS == 'true' }}
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: true
-          version: ${{ env.OP_CLI_VERSION }}
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env staging/NEXT_PUBLIC_APP_URL
-          STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env staging/STORAGE_PROVIDER
-          STORAGE_BUCKET: op://Environment Variables/noma-dmrv env staging/STORAGE_BUCKET
-          STORAGE_REGION: op://Environment Variables/noma-dmrv env staging/STORAGE_REGION
-          STORAGE_ENDPOINT: op://Environment Variables/noma-dmrv env staging/STORAGE_ENDPOINT
-          STORAGE_PREFIX: op://Environment Variables/noma-dmrv env staging/STORAGE_PREFIX
-          STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env staging/STORAGE_ACCESS_KEY_ID
-          STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env staging/STORAGE_SECRET_ACCESS_KEY
-
       - name: Setup pnpm
         if: ${{ env.LOAD_OP_SECRETS == 'true' }}
         # Version comes from packageManager in package.json.
@@ -106,11 +110,31 @@ jobs:
         if: ${{ env.LOAD_OP_SECRETS == 'true' }}
         run: pnpm install --frozen-lockfile
 
+      # Loaded after install so dependency install scripts never see the keys.
+      # Skipped when OP_SERVICE_ACCOUNT_TOKEN is unset; the smoke step below is
+      # gated the same way so the job is a no-op (green) rather than failing.
+      - name: Load storage secrets from 1Password
+        if: ${{ env.LOAD_OP_SECRETS == 'true' }}
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        with:
+          export-env: true
+          version: ${{ env.OP_CLI_VERSION }}
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          NEXT_PUBLIC_APP_URL: ${{ matrix.NEXT_PUBLIC_APP_URL }}
+          STORAGE_PROVIDER: ${{ matrix.STORAGE_PROVIDER }}
+          STORAGE_BUCKET: ${{ matrix.STORAGE_BUCKET }}
+          STORAGE_REGION: ${{ matrix.STORAGE_REGION }}
+          STORAGE_ENDPOINT: ${{ matrix.STORAGE_ENDPOINT }}
+          STORAGE_PREFIX: ${{ matrix.STORAGE_PREFIX }}
+          STORAGE_ACCESS_KEY_ID: ${{ matrix.STORAGE_ACCESS_KEY_ID }}
+          STORAGE_SECRET_ACCESS_KEY: ${{ matrix.STORAGE_SECRET_ACCESS_KEY }}
+
       - name: Repair staging app-origin CORS (explicit dispatch only)
-        if: ${{ env.LOAD_OP_SECRETS == 'true' && github.event_name == 'workflow_dispatch' && inputs.repair_cors }}
+        if: ${{ env.LOAD_OP_SECRETS == 'true' && matrix.environment == 'staging' && github.event_name == 'workflow_dispatch' && inputs.repair_cors }}
         run: pnpm storage:cors --apply
 
-      - name: Storage round-trip smoke (staging bucket)
+      - name: Storage round-trip smoke (${{ matrix.environment }})
         if: ${{ env.LOAD_OP_SECRETS == 'true' }}
         run: pnpm storage:smoke
 
@@ -137,4 +161,4 @@ jobs:
     uses: ./.github/workflows/health-failure-notify.yml
     with:
       workflow-file: storage-health.yml
-      environment: staging
+      environment: staging and production

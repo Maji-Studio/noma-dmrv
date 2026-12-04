@@ -53,9 +53,20 @@ the DB** — so users never see "URL expired".
 
 ## Bucket and prefix convention
 
-One bucket per environment (`noma-dev`/`noma-staging`/`noma-prod`), or a shared
-bucket plus `STORAGE_PREFIX` (e.g. `STORAGE_BUCKET=maji`,
-`STORAGE_PREFIX=noma-dmrv/staging`).
+Deployed environments share the dedicated DigitalOcean Space `noma` (fra1) and
+are separated by `STORAGE_PREFIX`:
+
+| Setting | Contents | Key |
+| ------- | -------- | --- |
+| `STORAGE_PREFIX=production` | production evidence | `noma-production` (read/write/delete) |
+| `STORAGE_PREFIX=staging` | staging evidence | `noma-staging` (read/write/delete) |
+| `FONTS_S3_PREFIX=assets/fonts` | licensed fonts ([design-system.md](./design-system.md#fonts)) | `noma-fonts-read` (read) |
+
+DigitalOcean keys are scoped per bucket, not per prefix, so each key can reach
+the whole Space. File listing on the Space must stay restricted. Database and
+upload backups stay in the separate `maji` Space (`noma-dmrv/`) with their own
+key ([database.md](./database.md#backups-and-restore)), so losing one Space never
+takes both copies. These app keys cannot change bucket CORS; use the control panel.
 
 The prefix is a **provider concern**: `physicalKey()` prepends it to every
 S3-compatible PUT, GET, HEAD, DELETE, and `putObject`, but it is never stored in
@@ -389,7 +400,7 @@ application upload policy described above.
 the configured bucket — presigned PUT → HEAD → signed GET byte-for-byte → DELETE →
 HEAD 404 — covering exactly what the unit-test fakes deliberately don't:
 credentials, region/endpoint, path-style addressing, bucket permissions. It
-refuses to run against `local-fs` (exit 2), runs daily against staging via
+refuses to run against `local-fs` (exit 2), runs daily against staging and production via
 `.github/workflows/storage-health.yml`, and checks the browser PUT preflight for
 the configured app origin plus the actual PUT response CORS header. This catches
 stale origin allowlists as well as credential and storage failures. A full UI

@@ -23,7 +23,7 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 const workflows = [
-  { file: "storage-health.yml", check: "smoke", environment: "staging" },
+  { file: "storage-health.yml", check: "smoke", environment: "staging and production" },
   { file: "isometric-health.yml", check: "ping", environment: "staging / Isometric sandbox" },
   { file: "e2e-live.yml", check: "playwright-live", environment: "ephemeral CI / Isometric sandbox" },
 ];
