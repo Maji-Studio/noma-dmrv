@@ -18,7 +18,6 @@ describe("buildJourney", () => {
     const [only] = buildJourney([leg()]).legs;
 
     expect(only.oneWayKm).toBe(15);
-    expect(only.oneWayKm).toBe(15);
     expect(only.sourceLabel).toBe("Manual entry");
   });
 

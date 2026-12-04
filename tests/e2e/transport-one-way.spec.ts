@@ -105,7 +105,7 @@ test.describe("Transport one way (#852, #1767)", () => {
     const feedstockRoute = page
       .locator('[role="dialog"]')
       .getByRole("list", { name: "Feedstock to processing route" });
-    await expect(feedstockRoute).toContainText("40 km one way", { timeout: 15000 });
+    await expect(feedstockRoute).toContainText(/40 km\s*one way/, { timeout: 15000 });
   });
 
   test("delivery form has no trip type and shows the one-way route", async ({
@@ -149,7 +149,7 @@ test.describe("Transport one way (#852, #1767)", () => {
     const deliveryRoute = page
       .locator('[role="dialog"]')
       .getByRole("list", { name: "Biochar distribution route" });
-    await expect(deliveryRoute).toContainText("25 km one way", { timeout: 15000 });
+    await expect(deliveryRoute).toContainText(/25 km\s*one way/, { timeout: 15000 });
   });
 
   test("organization defaults have no trip type setting", async ({ adminPage: page }) => {

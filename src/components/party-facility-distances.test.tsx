@@ -31,7 +31,7 @@ it("quick-add shows only its active facility and preserves explicit clearing", (
   const onChange = vi.fn();
   renderToStaticMarkup(<PartyFacilityDistances facility={facilities[1]} value={[]} onChange={onChange} idPrefix="distance" locationPoint={null} />);
   expect(captured.rows).toHaveLength(1);
-  expect(captured.rows[0].label).toBe("Distance to Second plant");
+  expect(captured.rows[0].label).toBe("One-way distance to Second plant");
   captured.rows[0].onDistanceChange(null, null);
   expect(onChange).toHaveBeenCalledWith([{ facilityId: "second", distanceKm: null, distanceSource: "manual" }]);
 });

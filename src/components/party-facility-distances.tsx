@@ -33,7 +33,7 @@ export function PartyFacilityDistances({ value = [], savedValue = [], isEditMode
       return <div key={item.id} data-testid={`facility-distance-${item.id}`}><DistanceCalcField
         id={`${idPrefix}-${item.id}`}
         fieldName={valueIndex >= 0 ? `facilityDistances.${valueIndex}.distanceKm` : undefined}
-        label={`Distance ${fromFacility ? "from" : "to"} ${item.name}`}
+        label={`One-way distance ${fromFacility ? "from" : "to"} ${item.name}`}
         helperText="One-way road distance. GPS estimates are editable estimates."
         certifyRequired={isCertifyFormField(fromFacility ? "customerLocation" : "supplierLocation", "facilityDistances")}
         certifyStatus={!isEditMode ? "neutral" : savedValue.some(row => row.facilityId === item.id && row.distanceKm != null) ? "satisfied" : "missing"}

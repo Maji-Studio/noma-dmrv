@@ -29,8 +29,8 @@ export interface JourneyLeg {
   originPoint: RoutePoint | null;
   destinationPoint: RoutePoint | null;
   method: string;
-  oneWayKm: number | null;
   /** The one-way distance used in transport totals. */
+  oneWayKm: number | null;
   sourceLabel: string | null;
   loadKg: number | null;
   /**
