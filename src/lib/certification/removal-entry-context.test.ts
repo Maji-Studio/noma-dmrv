@@ -145,7 +145,7 @@ it("keeps payload and review hashes stable when carried-entry and evidence disco
   };
   const carryEntries: CarryEntries = ["carry-a", "carry-b"].map(id => ({
     ...facts().b1.entries[0], id, creditBatchId: "origin", creditBatchCode: "CB-origin",
-    entryObservation: observation, reservedByRemovalId: null, reservationKnownInactive: true,
+    entryObservation: observation, reservedByRemovalId: null, reservationKnownInactive: true, waitingAfterClaim: false,
     ownerRemovalId: null, revisionOf: null, reportedIn: null, earlierRemovalCode: "RM-origin",
     evidenceDocumentIds: [id + "-doc-b", id + "-doc-a"],
     carry: { receiver: { removalId: "r1", removalCode: "RM-1", creditBatchIds: ["b1", "b2"],
