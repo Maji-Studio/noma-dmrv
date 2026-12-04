@@ -9,6 +9,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildLedgerModel,
 } from "@/lib/certification/evidence-ledger/build-model";
+import type { RemovalSubmissionContext } from "@/lib/certification/certify-context-types";
+import { transportLedgerModels } from "@/lib/certification/evidence-ledger-models";
+import { buildCreateDatapointRequest, type BuildCreateDatapointArgs } from "@/lib/isometric/transformers/datapoint";
+import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
+import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
 import type { TransportLeg } from "@/db/schema";
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 
@@ -263,5 +268,97 @@ describe("buildLedgerModel", () => {
       expect(bio.subtotalTkm).toBe(10.01);
     });
 
+  });
+});
+
+describe("transport component ledgers", () => {
+  const owner = { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "delivery-transport" } as const;
+  const components = ["trike", "truck"].map(id => ({
+    id, display_name: `Delivery by ${id}`, blueprint_key: "mass_distance_based_ci_emissions",
+    inputs: [{ type: "monitored", input_key: "mass_distance" }],
+  }));
+  function context() {
+    return {
+      removalTemplate: { groups: [{ key: "biochar-transport", components }] },
+      mapping: { externalProjectId: "project" }, memberBatches: [{ id: "batch", code: "CB-1" }], batchesWithSamples: [],
+      lineSources: { trike: { ...owner, vehicleTypes: ["trike"] }, truck: { ...owner, vehicleTypes: ["truck"] } },
+      transportLegs: { ...emptyCategories(), biochar: [
+        { ...leg({ id: "sent", vehicleType: "truck", loadMassKg: 126.67 }), countedComponentId: "trike" },
+        leg({ id: "draft", vehicleType: "truck", loadMassKg: 19392 }),
+      ] },
+    } as unknown as RemovalSubmissionContext;
+  }
+
+  function deliveryDatapoint(ctx: RemovalSubmissionContext, componentId: string, entryContribution?: BuildCreateDatapointArgs["entryContribution"]) {
+    return buildCreateDatapointRequest({
+      groupKey: "biochar-transport", componentBlueprintKey: "mass_distance_based_ci_emissions",
+      componentId, lineContract: ctx.lineSources[componentId], entryContribution,
+      rtcInput: { display_name: "Mass and distance", datapoint_id: null, type: "monitored", input_key: "mass_distance", quantity_kind: "mass_distance" },
+      blueprintInput: { description: "Mass and distance", data_shape: "SCALAR", input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km" },
+      agg: {
+        sourceProductionRunIds: [], warnings: [], earliestStartTime: new Date(0), latestEndTime: new Date(0),
+        weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
+        totalBiocharDryMassKg: 0, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0,
+        totalGensetDieselLitres: 0, totalDieselLitres: 0, totalElectricityKwh: 0,
+        feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,
+        deliveryComponentFigures: deliveryComponentFigures(ctx.lineSources, ctx.transportLegs.biochar),
+        biocharTransportMassDistanceTonneKm: 195.1867,
+      },
+      projectId: "project", supplierRefId: componentId,
+    });
+  }
+
+  it("reconciles each delivery ledger to its submitted automatic figure, including a retained trip", () => {
+    const ctx = context();
+    const ledgers = transportLedgerModels(ctx, null, META.generatedAtIso, META.organizationName);
+    expect(ledgers.map(({ model }) => model.totalTkm)).toEqual([1.2667, 193.92]);
+    for (const { component, model } of ledgers) {
+      const { quantity } = deliveryDatapoint(ctx, component.id);
+      expect(model).toMatchObject({ component, totalLegs: 1, totalTkm: quantity.magnitude,
+        submittedMagnitude: String(quantity.magnitude), categories: [{ key: "biochar", name: "Biochar distribution", subtotalTkm: quantity.magnitude }] });
+    }
+  });
+
+  it.each([
+    { ...owner, entryPolicy: "additive", vehicleTypes: ["trike"] },
+    { scope: "operating", origin: "reviewed", entryPolicy: "additive", vehicleMappingEntry: true },
+  ] satisfies LineContract[])("reconciles a Trike trip and its manual mass-distance entry to the sent datapoint (%j)", trike => {
+    const ctx = context();
+    ctx.lineSources.trike = trike;
+    const value = { magnitude: "0.4068", unit: "km * tonne" };
+    const input = { componentId: "trike", inputKey: "mass_distance", value };
+    ctx.removalEntryContext = { observationId: "observation", semanticFingerprint: "fingerprint", lineFileEvidence: [], contributions: {
+      inputs: [input], manifest: [{ componentId: "trike", inputKey: "mass_distance", entries: [
+        { entryId: "manual", creditBatchId: "batch", contentRevision: 1, kind: "value", value, evidenceDocumentIds: ["file"] },
+      ] }],
+      entrySet: [{ entryId: "manual", contentRevision: 1 }], selectedEntryIds: ["manual"], sentSingleComponentIds: [], blockers: [],
+    } };
+    const ledgers = () => transportLedgerModels(ctx, null, META.generatedAtIso, META.organizationName);
+    const models = ledgers();
+    const { quantity } = deliveryDatapoint(ctx, "trike", value);
+
+    expect(quantity.magnitude).toBe(1.6735);
+    expect(models.find(({ component }) => component.id === "trike")?.model).toMatchObject({
+      totalTkm: quantity.magnitude, submittedMagnitude: String(quantity.magnitude),
+      manualEntries: { count: 1, magnitude: "0.4068" }, tripsMagnitude: "1.2667",
+      categories: [{ subtotalTkm: 1.2667, legs: [{ tkmMagnitude: "1.2667" }] }],
+    });
+    // Exact rows add up to the sent figure, so no rounding row is needed.
+    expect(models.find(({ component }) => component.id === "trike")?.model.categories[0].roundingAdjustmentMagnitude).toBeUndefined();
+    expect(models.find(({ component }) => component.id === "truck")?.model.manualEntries).toBeUndefined();
+
+    value.unit = "km";
+    expect(ledgers).toThrow("The manual transport entries could not be converted to tonne·km.");
+    value.unit = "km * tonne";
+    ctx.transportLegs.biochar.shift();
+    expect(ledgers().map(({ component }) => component.id)).toEqual(["truck"]);
+  });
+
+  it("includes every trip for a single unfiltered owner and omits empty components", () => {
+    const ctx = context();
+    ctx.lineSources = { truck: owner };
+    ctx.transportLegs.biochar[0].countedComponentId = "truck";
+    const ledgers = transportLedgerModels(ctx, null, META.generatedAtIso, META.organizationName);
+    expect(ledgers.map(({ model }) => [model.component?.id, model.totalLegs, model.totalTkm])).toEqual([["truck", 2, 195.1867]]);
   });
 });

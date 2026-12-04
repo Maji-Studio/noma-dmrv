@@ -12,7 +12,7 @@
  * over its model (NOT the rendered bytes, which carry a render timestamp).
  *   • identical content already mirrored → reuse the existing Source (no-op);
  *   • content changed (or never mirrored) → render a NEW document + Source, then
- *     RETIRE every prior ledger of the same kind for the removal so only the
+ *     RETIRE prior versions of that artifact so only the
  *     current one resolves into `source_ids`.
  * A retired ledger's registry Source is deliberately left on Isometric: it stays
  * immutable evidence for any already-submitted snapshot that referenced it.
@@ -115,9 +115,10 @@ export class EvidenceLedgerRetirementError extends SafeError {
   }
 }
 
-function docContentHash(doc: DocumentRow): string | null {
+function docMetadataString(doc: DocumentRow, key: "contentHash" | "componentId"): string | null {
   const meta = doc.metadata as Record<string, unknown> | null;
-  return typeof meta?.contentHash === "string" ? meta.contentHash : null;
+  const value = meta?.[key];
+  return typeof value === "string" ? value : null;
 }
 
 /**
@@ -226,139 +227,164 @@ export async function ensureLedgerSource(
     async () => {
       const priors = await listLedgerPriors(orgCtx, spec.kind, spec.removalId);
 
-      if (spec.isEmpty) {
-        // Nothing to evidence — drop any stale ledger so it stops riding into
-        // source_ids, then skip.
-        await retireSupersededLedgers(orgCtx, priors, null, spec.kind, spec.log);
-        return { status: "skipped", reason: spec.emptyReason };
-      }
-
-      // Reuse path: a prior with identical content that's already mirrored.
-      const sameContent = priors.find(
-        (p) => docContentHash(p) === spec.contentHash,
-      );
-      if (sameContent) {
-        const upload = await getLedgerUpload(orgCtx, spec.kind, sameContent.id);
-        if (upload) {
-          await retireSupersededLedgers(
-            orgCtx,
-            priors,
-            sameContent,
-            spec.kind,
-            spec.log,
-          );
-          spec.log.info(
-            { documentId: sameContent.id },
-            "reused evidence ledger",
-          );
-          return {
-            status: "reused",
-            documentId: sameContent.id,
-            externalSourceId: upload.externalDocumentId,
-            contentHash: spec.contentHash,
-          };
-        }
-      }
-
-      // Render + store + insert a fresh ledger document. Past the reuse check the
-      // priors are known-stale (their content hash differs from the current
-      // model), so if any step here throws, retire them before propagating —
-      // otherwise a stale ledger Source would still ride into `source_ids` while
-      // the caller logs "submitting without it". On failure the submit then
-      // carries NO ledger of this kind (honest with the log), and the next submit
-      // regenerates it.
-      try {
-        const pdf = await spec.render();
-        const provider = getStorageProvider();
-        const storageKey = `org/${orgCtx.organizationId}/${spec.storageKeyPrefix}/${spec.facilityId}/${spec.removalId}/${spec.contentHash}.pdf`;
-        await provider.putObject(storageKey, pdf, PDF_MIME);
-
-        const doc = await insertDocument(orgCtx, {
-          entityType: "credit_batch",
-          entityId: spec.attachBatchId,
-          documentType: "pdf",
-          storageProvider: provider.name,
-          storageBucket: provider.bucket,
-          storageKey,
-          fileName: spec.fileName,
-          fileSizeBytes: pdf.byteLength,
-          mimeType: PDF_MIME,
-          checksumSha256: createHash("sha256").update(pdf).digest("hex"),
-          visibility: "private",
-          uploadStatus: "uploaded",
-          capturedAt: new Date(),
-          metadata: spec.buildMetadata(),
-          createdBy: orgCtx.userId,
-        });
-
-        // Mirror to a Source (idempotent on documentId). The document sits on a
-        // member credit batch, so the candidate-document lineage walk already
-        // finds it → its Source rides into source_ids on submit with no extra
-        // plumbing.
-        // Ledgers are generated only inside the submit pipeline, which owns
-        // the Removal lifecycle transition (including a supersede of a
-        // submitted Removal), so the operator-facing lifecycle guard is off.
-        const mirror = await mirrorDocumentToSourceForUser(
-          orgCtx,
-          { removalId: spec.removalId, documentId: doc.id },
-          { enforceRemovalLifecycle: false },
-        );
-
-        // Supersede: retire every prior ledger now that the current one is mirrored.
-        await retireSupersededLedgers(
-          orgCtx,
-          priors,
-          doc,
-          spec.kind,
-          spec.log,
-        );
-        spec.log.info(
-          { documentId: doc.id, retired: priors.length },
-          "generated evidence ledger",
-        );
-
-        return {
-          status: "created",
-          documentId: doc.id,
-          externalSourceId: mirror.externalDocumentId,
-          contentHash: spec.contentHash,
-        };
-      } catch (err) {
-        if (err instanceof EvidenceLedgerRetirementError) throw err;
-        // Drop the stale priors so they can't masquerade as current evidence;
-        // a failed retirement takes precedence because submission must not carry
-        // a stale Source after the ordinary render/storage/mirror failure.
-        try {
-          await retireSupersededLedgers(
-            orgCtx,
-            priors,
-            null,
-            spec.kind,
-            spec.log,
-          );
-        } catch (retireErr) {
-          const retirementCause =
-            retireErr instanceof EvidenceLedgerRetirementError
-              ? retireErr.cause
-              : retireErr;
-          spec.log.warn(
-            {
-              generationErrorName: err instanceof Error ? err.name : typeof err,
-              retirementErrorName:
-                retireErr instanceof Error ? retireErr.name : typeof retireErr,
-            },
-            "evidence ledger generation and stale retirement both failed",
-          );
-          throw new EvidenceLedgerRetirementError(
-            spec.kind,
-            retirementCause,
-            err,
-          );
-        }
-        throw err;
-      }
+      return ensureLedgerWithPriors(orgCtx, spec, priors);
     },
   );
+}
+
+/** Reconcile the complete transport set while holding one Removal lock. */
+export async function ensureComponentLedgerSources(
+  orgCtx: OrgContext,
+  set: Pick<LedgerArtifactSpec, "removalId" | "kind" | "log">,
+  specs: (LedgerArtifactSpec & { componentId: string })[],
+): Promise<EnsureLedgerResult[]> {
+  return withRemovalLedgerSerialization(set.removalId, set.kind, set.log, async () => {
+    const priors = await listLedgerPriors(orgCtx, set.kind, set.removalId);
+    const active = new Set(specs.map(spec => spec.componentId));
+    const results = [];
+    for (const spec of specs) {
+      const matching = priors.filter(doc => docMetadataString(doc, "componentId") === spec.componentId);
+      results.push(await ensureLedgerWithPriors(orgCtx, spec, matching));
+    }
+    const obsolete = priors.filter(doc => !active.has(docMetadataString(doc, "componentId") ?? ""));
+    await retireSupersededLedgers(orgCtx, obsolete, null, set.kind, set.log);
+    return results;
+  });
+}
+
+async function ensureLedgerWithPriors(
+  orgCtx: OrgContext,
+  spec: LedgerArtifactSpec,
+  priors: DocumentRow[],
+): Promise<EnsureLedgerResult> {
+  if (spec.isEmpty) {
+    // Nothing to evidence — drop any stale ledger so it stops riding into
+    // source_ids, then skip.
+    await retireSupersededLedgers(orgCtx, priors, null, spec.kind, spec.log);
+    return { status: "skipped", reason: spec.emptyReason };
+  }
+
+  // Reuse path: a prior with identical content that's already mirrored.
+  const sameContent = priors.find(
+    (p) => docMetadataString(p, "contentHash") === spec.contentHash,
+  );
+  if (sameContent) {
+    const upload = await getLedgerUpload(orgCtx, spec.kind, sameContent.id);
+    if (upload) {
+      await retireSupersededLedgers(
+        orgCtx,
+        priors,
+        sameContent,
+        spec.kind,
+        spec.log,
+      );
+      spec.log.info(
+        { documentId: sameContent.id },
+        "reused evidence ledger",
+      );
+      return {
+        status: "reused",
+        documentId: sameContent.id,
+        externalSourceId: upload.externalDocumentId,
+        contentHash: spec.contentHash,
+      };
+    }
+  }
+
+  // Render + store + insert a fresh ledger document. Past the reuse check the
+  // priors are known-stale (their content hash differs from the current
+  // model), so if any step here throws, retire them before propagating —
+  // otherwise stale evidence would remain discoverable after the failed submit.
+  try {
+    const pdf = await spec.render();
+    const provider = getStorageProvider();
+    const storageKey = `org/${orgCtx.organizationId}/${spec.storageKeyPrefix}/${spec.facilityId}/${spec.removalId}/${spec.contentHash}.pdf`;
+    await provider.putObject(storageKey, pdf, PDF_MIME);
+
+    const doc = await insertDocument(orgCtx, {
+      entityType: "credit_batch",
+      entityId: spec.attachBatchId,
+      documentType: "pdf",
+      storageProvider: provider.name,
+      storageBucket: provider.bucket,
+      storageKey,
+      fileName: spec.fileName,
+      fileSizeBytes: pdf.byteLength,
+      mimeType: PDF_MIME,
+      checksumSha256: createHash("sha256").update(pdf).digest("hex"),
+      visibility: "private",
+      uploadStatus: "uploaded",
+      capturedAt: new Date(),
+      metadata: spec.buildMetadata(),
+      createdBy: orgCtx.userId,
+    });
+
+    // Mirror to a Source (idempotent on documentId). The document sits on a
+    // member credit batch, so the candidate-document lineage walk already
+    // finds it → its Source rides into source_ids on submit with no extra
+    // plumbing.
+    // Ledgers are generated only inside the submit pipeline, which owns
+    // the Removal lifecycle transition (including a supersede of a
+    // submitted Removal), so the operator-facing lifecycle guard is off.
+    const mirror = await mirrorDocumentToSourceForUser(
+      orgCtx,
+      { removalId: spec.removalId, documentId: doc.id },
+      { enforceRemovalLifecycle: false },
+    );
+
+    // Supersede: retire every prior ledger now that the current one is mirrored.
+    await retireSupersededLedgers(
+      orgCtx,
+      priors,
+      doc,
+      spec.kind,
+      spec.log,
+    );
+    spec.log.info(
+      { documentId: doc.id, retired: priors.length },
+      "generated evidence ledger",
+    );
+
+    return {
+      status: "created",
+      documentId: doc.id,
+      externalSourceId: mirror.externalDocumentId,
+      contentHash: spec.contentHash,
+    };
+  } catch (err) {
+    if (err instanceof EvidenceLedgerRetirementError) throw err;
+    // Drop the stale priors so they can't masquerade as current evidence;
+    // a failed retirement takes precedence because submission must not carry
+    // a stale Source after the ordinary render/storage/mirror failure.
+    try {
+      await retireSupersededLedgers(
+        orgCtx,
+        priors,
+        null,
+        spec.kind,
+        spec.log,
+      );
+    } catch (retireErr) {
+      const retirementCause =
+        retireErr instanceof EvidenceLedgerRetirementError
+          ? retireErr.cause
+          : retireErr;
+      spec.log.warn(
+        {
+          generationErrorName: err instanceof Error ? err.name : typeof err,
+          retirementErrorName:
+            retireErr instanceof Error ? retireErr.name : typeof retireErr,
+        },
+        "evidence ledger generation and stale retirement both failed",
+      );
+      throw new EvidenceLedgerRetirementError(
+        spec.kind,
+        retirementCause,
+        err,
+      );
+    }
+    throw err;
+  }
 }
 
 /**

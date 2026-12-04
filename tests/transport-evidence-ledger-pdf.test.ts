@@ -51,6 +51,38 @@ async function pageTexts(pdfBytes: Buffer): Promise<string[]> {
 }
 
 describe("renderEvidenceLedgerPdf", () => {
+  it.each([
+    { manualContribution: undefined, total: "12.658" },
+    { manualContribution: { count: 2, value: { magnitude: "406.8", unit: "kg * km" } }, total: "13.0648" },
+  ])("prints the exact component submission value $total in the claim and subtotal", async ({ manualContribution, total }) => {
+    const model = buildLedgerModel({
+      legsByCategory: {
+        feedstock: [],
+        biochar: [{ ...leg(1), entityType: "biochar", distanceKm: 6.329, loadMassKg: 1000 }],
+        sample: [],
+      },
+      componentLine: { component: { id: "trike", name: "Delivery by trike" }, category: "biochar", manualContribution },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const compactText = (await pageTexts(await renderEvidenceLedgerPdf(model))).join(" ").replace(/\s+/g, "");
+    expect(compactText).toContain(`${total}tonne·km`);
+    // The leg row prints its exact t·km, so no rounding rows appear.
+    expect(compactText).toMatch(/BL-01.*?MAP·ESTIMATE12\.658/);
+    // The row prints the distance operand the exact t·km uses.
+    expect(compactText).toContain("12.658km·rt6.329oneway");
+    expect(compactText).not.toContain("DISPLAYEDROWSUM");
+    expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}t·km`));
+    if (manualContribution) {
+      expect(compactText).toContain("Trips12.658t·km+2manualentries0.4068t·km");
+      expect(compactText).toContain("MANUALENTRIES·20.4068t·km");
+    }
+  });
+
   it("keeps the method and distance-basis apparatus together in a multipage ledger", async () => {
     const model = buildLedgerModel({
       legsByCategory: {

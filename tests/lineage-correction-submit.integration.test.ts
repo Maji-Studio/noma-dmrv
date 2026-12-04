@@ -1,6 +1,7 @@
 import { makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
 // The harness registers its module mocks on import, so it must load before any module that pulls in the mocked ones.
 import type { TransportLeg } from "@/db/schema";
+import { classifyRemovalSourceCandidate } from "@/lib/certification/removal-source-bindings";
 import { generatedEvidenceFacts } from "@/lib/certification/generated-evidence-facts";
 import { compareRemovalCurrentContent } from "@/lib/certification/removal-content-comparison-core";
 import { ensureTransportEvidenceLedgerSourceFromContext } from "@/fn/certification/evidence-ledger";
@@ -135,12 +136,18 @@ it.each(["run", "distance"] as const)("detects a %s-only correction, fences the 
     id, blueprint_key: "grid_electricity_use", display_name: id,
     inputs: [{ type: "monitored", input_key: "electricity_use", datapoint_id: null, display_name: "Electricity", quantity_kind: "energy" }],
   })) } as unknown as typeof template.groups[number]);
+  const transportBlueprint = "mass_distance_based_ci_emissions";
+  if (correctionKind === "distance") template.groups.push({
+    id: "feedstock-transport", key: "biomass-feedstock-transport", name: "Feedstock transport",
+    components: [{ id: "feed", blueprint_key: transportBlueprint, display_name: "Feedstock transport",
+      inputs: [{ type: "monitored", input_key: "mass_distance", datapoint_id: null, display_name: "Mass and distance", quantity_kind: "mass_distance" }] }],
+  } as unknown as typeof template.groups[number]);
   const lineSources = reviewedTemplateSources(template);
   lineSources.line = { scope: "operating", entryPolicy: "none", automaticSource: "run-electricity", origin: "reviewed", filePolicy: "none" };
   const [observation] = await db.insert(removalTemplateObservations).values({ organizationId: org.organizationId, provider: "isometric",
     externalProjectId: "prj_test_1", externalTemplateId: template.id, definition: normalizeTemplateDefinition(template),
     semanticFingerprint: "correction-submit", fullFingerprint: "correction-submit", lineSources,
-    enrichment: { "rtc-product-mass": { product_mass: { unit: "kg" } }, line: { electricity_use: { unit: "kWh" } }, zero: { electricity_use: { unit: "kWh" } } },
+    enrichment: { feed: { mass_distance: { unit: "tonne * km" } }, "rtc-product-mass": { product_mass: { unit: "kg" } }, line: { electricity_use: { unit: "kWh" } }, zero: { electricity_use: { unit: "kWh" } } },
   }).returning();
   observationId = observation.id;
   await db.update(facilities).set({ durabilityOption: "200_year" }).where(and(eq(facilities.organizationId, org.organizationId), eq(facilities.id, f.facilityId)));
@@ -195,10 +202,15 @@ it.each(["run", "distance"] as const)("detects a %s-only correction, fences the 
     result.blueprintsForTemplate.push({ key: "grid_electricity_use", display_name: "Electricity", inputs: [{ input_key: "electricity_use", quantity_kind: "energy", compatible_unit: "kWh", data_shape: "SCALAR" }] } as never);
     const [run] = await db.select().from(productionRuns).where(and(eq(productionRuns.organizationId, org.organizationId), eq(productionRuns.id, f.productionRunId)));
     result.runs[0].electricityKwh = run.electricityKwh;
-    if (correctionKind === "distance") result.transportLegs.feedstock = [{ id: "leg", entityId: "feedstock", entityType: "feedstock",
+    if (correctionKind === "distance") {
+      result.blueprintsForTemplate.push({ key: transportBlueprint, display_name: "Feedstock transport",
+        inputs: [{ input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km", data_shape: "SCALAR" }] } as never);
+      // The route evidence changes while the submitted sum stays constant.
+      result.transportLegs.feedstock = [distanceKm, 20 - distanceKm].map((distanceKm, index) => ({ id: `leg-${index}`, entityId: "feedstock", entityType: "feedstock",
       distanceKm, loadMassKg: 1000, transportMethodType: "road", calculationMethodType: "distance_based",
       originName: "Origin", destinationName: "Facility", distanceSource: "manual", createdAt: new Date("2026-01-01"),
-    } as TransportLeg];
+      } as TransportLeg));
+    }
     result.memberBatchClaims = [{ creditBatchId: f.batchId, code: "CB-CORRECTION", durabilityOption: "200_year", claimedByRemovalId: null,
       productionRunIds: [result.runs[0].id], applicationIds: [], applicationSlices: [] }];
     result.correctionWindowOpen = true;
@@ -212,14 +224,21 @@ it.each(["run", "distance"] as const)("detects a %s-only correction, fences the 
   vi.mocked(ledger.getCertifierProjectByFacility).mockResolvedValue(makeContext().mapping);
   const facilitiesDA = await import("@/data-access/facilities");
   vi.mocked(facilitiesDA.getFacilityById).mockResolvedValue({ timezone: "UTC" } as never);
-  vi.mocked(sources.collectCandidateSourceDocumentsForRemoval).mockImplementation(async () =>
-    [{ ...inventorySource, documentId: generatedDocumentId || inventorySource.documentId }]);
+  vi.mocked(sources.collectCandidateSourceDocumentsForRemoval).mockImplementation(async () => generatedDocumentId
+    ? [inventorySource, { documentId: generatedDocumentId, binding: classifyRemovalSourceCandidate({
+      documentType: "pdf", removalId: f.removalId,
+      metadata: { kind: "transport_evidence_ledger", componentId: "feed", groupKey: "biomass-feedstock-transport", removalId: f.removalId },
+      lineage: { entityId: f.batchId, entityType: "credit_batch", entityLabel: "Credit batch" },
+    }) }]
+    : [inventorySource]);
   if (correctionKind === "distance") {
     // Real model generation and hashing; only artifact storage/Source mirroring is faked.
-    // Its content-addressed document is attached to the harness's inventory input.
-    vi.spyOn(evidenceStorage, "ensureLedgerSource").mockImplementation(async (_ctx, spec) => {
+    // The resulting document binds to the feedstock input alongside the independent inventory Source.
+    vi.spyOn(evidenceStorage, "ensureComponentLedgerSources").mockImplementation(async (_ctx, _set, specs) => {
+      expect(specs.map(spec => spec.componentId)).toEqual(["feed"]);
+      const [spec] = specs;
       generatedDocumentId = `ledger-${spec.contentHash}`;
-      return { status: "created", documentId: generatedDocumentId, externalSourceId: `src-${generatedDocumentId}`, contentHash: spec.contentHash };
+      return [{ status: "created", documentId: generatedDocumentId, externalSourceId: `src-${generatedDocumentId}`, contentHash: spec.contentHash }];
     });
     vi.mocked(evidenceLedgers.ensureEvidenceLedgersFromContext).mockImplementation(async (ctx, removalId, submissionContext) => {
       await ensureTransportEvidenceLedgerSourceFromContext(ctx, removalId, submissionContext);

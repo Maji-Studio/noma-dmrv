@@ -33,7 +33,7 @@ export async function ensureEvidenceLedgersFromContext(
     try {
       const result = await ledger.run(orgCtx, removalId, ctx);
       log.info(
-        { ledger: ledger.name, ledgerStatus: result.status },
+        { ledger: ledger.name, ledgerStatuses: (Array.isArray(result) ? result : [result]).map(item => item.status) },
         "evidence ledger ensured",
       );
     } catch (err) {

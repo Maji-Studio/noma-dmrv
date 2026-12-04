@@ -1,10 +1,14 @@
 import { countedTransportLedgerLegs } from "./certify-transport-coverage";
+import { TRANSPORT_LEDGER_INPUT_KEY, transportLedgerLines, type TransportLedgerLine } from "./transport-ledger-lines";
 import { createHash } from "node:crypto";
 import type { RemovalSubmissionContext } from "./certify-context-types";
-import { buildLedgerModel } from "@/lib/certification/evidence-ledger/build-model";
+import { buildLedgerModel, type BuildLedgerModelArgs } from "@/lib/certification/evidence-ledger/build-model";
 import { buildDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-build-model";
 import { buildThousandYearDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-1000-build-model";
 import { CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR } from "@/lib/isometric/storage-blueprints";
+import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
+import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
+import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 
 /** Pin the render timestamp to a constant so identical models hash identically. */
 export function stableLedgerContentHash<M extends { generatedAtIso: string }>(
@@ -19,11 +23,12 @@ function memberCodes(ctx: RemovalSubmissionContext) {
 }
 
 /** Deterministic render inputs; correction reads compare source facts separately. */
-export function transportLedgerModel(ctx: RemovalSubmissionContext, facilityName: string | null, generatedAtIso: string, organizationName: string) {
+export function transportLedgerModel(ctx: RemovalSubmissionContext, facilityName: string | null, generatedAtIso: string, organizationName: string, line?: TransportLedgerLine & NonNullable<BuildLedgerModelArgs["componentLine"]>) {
   const memberBatchCodes = memberCodes(ctx);
 
   return buildLedgerModel({
-    legsByCategory: countedTransportLedgerLegs(ctx),
+    legsByCategory: line?.legs ?? countedTransportLedgerLegs(ctx),
+    componentLine: line,
     rowOrder: "canonical",
     organizationName,
     memberBatchCodes,
@@ -31,8 +36,30 @@ export function transportLedgerModel(ctx: RemovalSubmissionContext, facilityName
     externalProjectId: ctx.mapping!.externalProjectId,
     generatedAtIso,
   });
-
 }
+
+export function transportLedgerModels(ctx: RemovalSubmissionContext, facilityName: string | null, generatedAtIso: string, organizationName: string) {
+  if (!ctx.removalTemplate) return [];
+  const sources = withTemplateOrder(ctx.removalTemplate, ctx.lineSources);
+  const deliveryFigures = deliveryComponentFigures(sources, ctx.transportLegs.biochar);
+  const entries = ctx.removalEntryContext?.contributions;
+  return transportLedgerLines(ctx).map(line => {
+    const { component, groupKey } = line;
+    const stored = sources[component.id];
+    const automaticMagnitude = deliveryFigureFor(deliveryFigures, component.id, stored)?.magnitude ?? undefined;
+    const isInput = (input: { componentId: string; inputKey: string }) =>
+      input.componentId === component.id && input.inputKey === TRANSPORT_LEDGER_INPUT_KEY;
+    const contribution = effectiveContract(stored).entryPolicy === "additive" && entries?.inputs.find(isInput);
+    const manualContribution = contribution ? {
+      value: contribution.value, count: entries?.manifest.find(isInput)?.entries.length ?? 0,
+    } : undefined;
+    return {
+      component, groupKey,
+      model: transportLedgerModel(ctx, facilityName, generatedAtIso, organizationName, { ...line, automaticMagnitude, manualContribution }),
+    };
+  });
+}
+
 export function durabilityLedgerModel(ctx: RemovalSubmissionContext, facilityName: string | null, generatedAtIso: string, organizationName: string) {
   const memberBatchCodes = memberCodes(ctx);
 
