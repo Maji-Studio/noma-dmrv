@@ -20,14 +20,14 @@ import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticFacts = Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
+export type BatchAutomaticFacts = { sentDeliveryTrips?: { code: string; componentId: string }[] } & Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn">;
 type AutomaticOptions = { applicationIdsByBatch?: Record<string, readonly string[]>; sourcesByBatch?: Record<string, LineSources>; requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** Set-based reads for all batches, including shipments not yet applied. */
 export async function loadBatchesEmissionAutomaticFacts(
   ctx: OrgContext, creditBatchIds: string[], options: AutomaticOptions = {}, executor: DbTransaction | typeof db = db,
-): Promise<Record<string, AutomaticFacts>> {
+): Promise<Record<string, BatchAutomaticFacts>> {
   requireOrgScope(ctx);
   const ids = unique(creditBatchIds);
   if (!ids.length) return {};
@@ -110,6 +110,8 @@ export async function loadBatchesEmissionAutomaticFacts(
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
       ...automatic,
+      sentDeliveryTrips: batchLegs.flatMap(leg => leg.countedComponentId
+        ? [{ code: deliveryById.get(leg.id)!.code, componentId: leg.countedComponentId }] : []),
       unownedDeliveryCounts,
       deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),

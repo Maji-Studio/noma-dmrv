@@ -1,6 +1,7 @@
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { countUnownedDeliveryTrips } from "./delivery-vehicle-types";
-import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
+import { countedDeliveryTrips } from "./certify-transport-coverage";
+import { deliveryComponentFigures } from "./delivery-component-figures";
 import { claimingFailedEmissionRuns } from "./production-source-manifest";
 import { generatedEvidenceFacts, type GeneratedEvidenceFacts } from "./generated-evidence-facts";
 import { deliveryRepairComponents, displacedTripBlockers } from "./certify-lineage-blockers";
@@ -847,12 +848,12 @@ export async function buildRemovalSubmissionBuild(args: {
     : [];
 
   const carriedEntriesForHash = normalizeCarriedEntriesForHash(ctx.removalEntryContext?.contributions.carriedEntries) ?? [];
-  const countedTrips = deliveryComponentTrips(currentSources, ctx.transportLegs.biochar);
+  const countedTrips = countedDeliveryTrips(removalTemplate, currentSources, ctx.transportLegs.biochar, omittedTemplateComponentIds);
   const semanticPayload = {
     ...(countsDeliveryTransport && countedTrips.length ? { deliveryComponentTrips: countedTrips } : {}),
     removalId,
     mappingRevision: MAPPING_REVISION,
-    ...(countsDeliveryTransport ? { transportDeliveryIds: ctx.transportLegs.biochar.map(leg => leg.id).sort() } : {}),
+    ...(countsDeliveryTransport ? { transportDeliveryIds: countedTrips.map(trip => trip.deliveryId) } : {}),
     ...(ctx.removalEntryContext ? { templateSemanticFingerprint: ctx.removalEntryContext.semanticFingerprint,
       ...(carriedEntriesForHash.length > 0 ? { carriedEntries: carriedEntriesForHash } : {}),
       entryContributions: normalizeEntryContributionsForHash(ctx.removalEntryContext.contributions.manifest) } : {}),

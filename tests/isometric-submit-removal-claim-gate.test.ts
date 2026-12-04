@@ -14,6 +14,8 @@ import {
   newLedgerRow,
   storedRows,
 } from "./fixtures/submit-removal-orchestrator";
+// Load the fixture before importing the reservation mock it registers.
+import { reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
 import { describe, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "./helpers/test-org";
 import * as ledger from "@/data-access/certification";
@@ -24,6 +26,7 @@ import * as removalsDA from "@/data-access/certifier-removals";
 import { assertRegisteredProductionBatchesMatch } from "@/fn/certification/production-batch-precheck";
 import { submitRemoval } from "@/fn/certification/submit-removal";
 import * as isometric from "@/lib/isometric";
+import { deriveRemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
 import { SafeError } from "@/lib/errors";
 import { buildMassAccounting } from "@/lib/certification/mass-accounting";
 import { INTERRUPTED_REMOVAL_CHANGED_MESSAGE } from "@/lib/certification/interrupted-removal-copy";
@@ -413,6 +416,49 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
     expect(ledger.markSubmissionSubmitted).not.toHaveBeenCalled();
   });
 
+  it("retires the stale draft when an entry becomes eligible before the reservation freezes its inputs", async () => {
+    const ctx = makeContext();
+    const template = ctx.removalTemplate!;
+    const group = template.groups[0];
+    const component = group.components[0];
+    const input = { ...component.inputs[0], input_key: "electricity_use", quantity_kind: "energy" as const };
+    const componentId = "electricity";
+    const blueprintKey = "grid_electricity_use";
+    template.groups.push({ ...group, key: "pyrolysis", components: [{ ...component, id: componentId, blueprint_key: blueprintKey, inputs: [input] }] });
+    const blueprint = ctx.blueprintsForTemplate[0];
+    ctx.blueprintsForTemplate.push({ ...blueprint, key: blueprintKey, inputs: [{
+      ...blueprint.inputs[0], input_key: input.input_key, quantity_kind: input.quantity_kind, compatible_unit: "kWh",
+    }] });
+    ctx.lineSources = reviewedTemplateSources(template, {
+      [componentId]: { scope: "operating", origin: "reviewed", automaticSource: "run-electricity", entryPolicy: "additive" },
+    });
+    const occurredOn = "2026-03-01";
+    function withEntries(ids: string[]) {
+      const contributions = deriveRemovalEntryContributions({
+        removalId: REMOVAL_ID, memberBatchIds: [CREDIT_BATCH_ID], lineSources: ctx.lineSources,
+        window: { start: occurredOn, end: occurredOn }, contenders: [],
+        monitoredInputs: [{ componentId, inputKey: input.input_key, unit: "kWh" }],
+        entries: ids.map(id => ({ id, componentId, creditBatchId: CREDIT_BATCH_ID, contentRevision: 1,
+          occurredOn, kind: "value", lineRule: "additive", counts: true, heldForRemovalId: REMOVAL_ID,
+          deletedAt: null, sentByRemovalId: null, sendReservedBySubmissionId: null, confirmedForRemovalId: null,
+          values: [{ inputKey: input.input_key, magnitude: "2", unit: "kWh" }], evidenceDocumentIds: ["doc-test-1"] })),
+      });
+      expect(contributions.selectedEntryIds).toEqual(ids);
+      return { ...ctx, removalEntryContext: { contributions, lineFileEvidence: [], observationId: "observation", semanticFingerprint: "fingerprint" } };
+    }
+    const original = withEntries([]);
+    vi.mocked(certifyContext.loadRemovalSubmissionContext).mockResolvedValueOnce(original)
+      .mockImplementation(async () => vi.mocked(reserveProductionEmissionsClaims).mock.calls.length
+        ? original : withEntries(["new-entry"]));
+
+    await expect(submitRemoval({ orgCtx: makeTestOrgContext(USER_ID), removalId: REMOVAL_ID })).rejects.toThrow(SOURCE_DRIFT_MESSAGE);
+    expect(reserveProductionEmissionsClaims).not.toHaveBeenCalled();
+    expect(storedRows[0]).toMatchObject({ status: "superseded", lockedAt: null });
+    expect(isometricClientFake.post).not.toHaveBeenCalled();
+    expect(isometric.createDatapoint).not.toHaveBeenCalled();
+    expect(isometric.createGhgEntry).not.toHaveBeenCalled();
+  });
+
   it("retires the draft before any POST when same-ID source data changes after context load", async () => {
     vi.mocked(certifyContext.loadRemovalSubmissionContext)
       // Payload and snapshot are built from the original context.
@@ -542,10 +588,14 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
     ));
     vi.mocked(certifyContext.loadRemovalSubmissionContext)
       .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(original)
       .mockImplementation(async () => {
-        // The second context read occurs after snapshot insertion, before POST.
         expect(storedRows).toHaveLength(1);
         expect(storedRows[0].status).toBe("draft");
+        expect(reserveProductionEmissionsClaims).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ submissionId: storedRows[0].id }),
+        );
         return fresh;
       });
     const createDatapointFake = vi.fn(fakeExternalIds("dp"));
@@ -560,7 +610,7 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
     await expect(attempt).rejects.toThrow(SafeError);
     await expect(attempt).rejects.toThrow(SOURCE_DRIFT_MESSAGE);
 
-    expect(certifyContext.loadRemovalSubmissionContext).toHaveBeenCalledTimes(2);
+    expect(certifyContext.loadRemovalSubmissionContext).toHaveBeenCalledTimes(3);
     expect(storedRows).toHaveLength(1);
     expect(storedRows[0]).toMatchObject({ status: "superseded", lockedAt: null });
     expect(storedRows[0].payloadSnapshot).toMatchObject({

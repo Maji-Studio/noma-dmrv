@@ -5,7 +5,7 @@ import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from
 import { z } from "zod";
 import { requireOrgScope, type Executor } from "./utils";
 
-const sentTrips = z.array(z.object({ deliveryId: z.string(), componentId: z.string(), loadMassKg: z.number(), distanceKm: z.number() }));
+const sentTrips = z.array(z.object({ deliveryId: z.string(), componentId: z.string(), vehicleType: z.string().nullable().optional(), loadMassKg: z.number(), distanceKm: z.number() }));
 
 /** A fleet or mapping edit cannot move a trip already sent to Isometric. */
 export async function loadSentDeliveryComponents(ctx: OrgContext, removalIds: string[], reader: Executor) {

@@ -24,7 +24,7 @@ export function deliveryComponentTrips(sources: LineSources, legs: DeliveryLeg[]
     const contract = effectiveContract(stored);
     if (contract.automaticSource !== "delivery-transport" && !contract.vehicleMappingEntry) return [];
     return tripsForComponent(componentId, contract, legs).map(leg => ({
-      deliveryId: leg.id, componentId, loadMassKg: leg.loadMassKg, distanceKm: leg.distanceKm,
+      deliveryId: leg.id, componentId, vehicleType: leg.vehicleType, loadMassKg: leg.loadMassKg, distanceKm: leg.distanceKm,
     }));
   }).sort((left, right) => left.deliveryId.localeCompare(right.deliveryId));
 }

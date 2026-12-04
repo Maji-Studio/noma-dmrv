@@ -15,9 +15,9 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
-import { NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
+import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
 import { lineActivityText, recordsSourceText, stepManualEntriesText } from "@/components/emissions/emission-line-display";
@@ -130,12 +130,12 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data))
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data), lines.displacedTripGaps)
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
   const link = (action: { href: string; label: string }) => <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link>;
-  const empty = (title: string, description: string, action: ReactNode) => (
+  const empty = (title: string, description: string, action: ReactNode, below?: ReactNode) => (
     <div className="container-max flex h-full items-center justify-center py-24">
       <div className="w-full max-w-[640px]">
         <EmptyState
@@ -144,6 +144,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
           description={description}
           action={action ?? undefined}
         />
+        {below}
       </div>
     </div>
   );
@@ -188,10 +189,10 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     ));
   }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (balance.countedLines === 0) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
+  if (isEmptyBalance(balance)) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
-  if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions);
+  if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions, <div className="mt-16"><DisplacedTripNotices balance={balance} withFix={canManageTemplates} /></div>);
 
   const model = buildChartModel(balance, { perGroup: true, breakAxis: true });
   // Rows on a phone, and whenever the columns would sit too close for their value labels.
@@ -207,13 +208,13 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       <div ref={measure} className="container-max flex flex-col gap-24 pb-96 pt-24">
         {rows ? (
           <>
-            <NetHeadline balance={balance} />
+            <NetHeadline balance={balance} withFix={canManageTemplates} />
             <Co2eWaterfallRows model={model} groupLabels={new Map()} activeKey={selected.key} onSelect={focus.toggle} renderDetail={detail} ariaLabel="CO₂e balance by template group" />
           </>
         ) : (
           <>
             <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,9fr)] items-end gap-48">
-              <div className="pb-72"><NetHeadline balance={balance} /></div>
+              <div className="pb-72"><NetHeadline balance={balance} withFix={canManageTemplates} /></div>
               <div ref={measureChart} className="min-w-0">
                 <Co2eWaterfallChart
                   model={model}

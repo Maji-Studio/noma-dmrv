@@ -559,12 +559,14 @@ async function submitRemovalCore(
           ctx.memberBatchClaims,
           claimed.row.id,
         );
-        await assertClaimedRemovalPayloadFresh({
+        const freshnessCheck = {
           orgCtx,
           removalId,
           row: claimed.row,
           preserveForReconciliation: attempt.externalMutation !== "none",
-        });
+        };
+        // Check live entries before the reservation freezes the draft’s entry set.
+        await assertClaimedRemovalPayloadFresh(freshnessCheck);
         await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
@@ -579,6 +581,7 @@ async function submitRemovalCore(
             .map(file => [file.lineage.entityId, { anchorId: file.lineage.entityId, version: file.lineFile!.anchorVersion }])).values()],
           entryClaim: { memberBatchIds: ctx.memberBatches.map((batch) => batch.id), frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet },
         });
+        await assertClaimedRemovalPayloadFresh(freshnessCheck);
         if (claimed.reason === "rejected-hash-changed") {
           log.warn(
             { submissionId: claimed.row.id },
