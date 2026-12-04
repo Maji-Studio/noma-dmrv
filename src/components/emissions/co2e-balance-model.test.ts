@@ -10,8 +10,9 @@ const diesel = makeLine({ componentId: "diesel", state: "filled", groupKey: "pyr
 const power = makeLine({ componentId: "power", state: "filled", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: kwh, total: { magnitude: "200", unit: "kWh" } } as never);
 const direct = makeLine({ componentId: "ch4", state: "filled", groupKey: "direct", groupName: "Direct emissions", co2eFactor: null, total: null, entries: [makeEntry()] } as never);
 const empty = makeLine({ componentId: "flights", groupKey: "travel", groupName: "Staff travel", co2eFactor: kwh, total: null } as never);
+// Records without any reading leave the line in state "empty", as production does.
 const missingReading = makeLine({
-  ...power, total: null, records: { source: "productionRuns", count: 1, figure: null },
+  ...power, state: "empty", total: null, records: { source: "productionRuns", count: 1, figure: null },
 });
 const incompatibleReading = makeLine({
   ...diesel, total: { magnitude: "5", unit: "kg" }, automaticFigure: { magnitude: "5", unit: "kg" },

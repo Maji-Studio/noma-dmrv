@@ -108,7 +108,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
   );
 }
 
-function RecordsHeader({ column, balance }: { column: Co2eColumn; balance: Co2eBalance }) {
+function RecordsHeader({ column }: { column: Co2eColumn }) {
   return (
     <header className="flex flex-wrap items-center gap-x-16 gap-y-4 border-b border-[var(--clr-dark-purple-10)] bg-[var(--sea)] px-16 py-8">
       <span className="body-medium flex items-center gap-8 font-medium" style={{ color: column.kind === "end" ? LIT_INK : undefined }}>
@@ -230,7 +230,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
               </div>
             </div>
             <section className="border-[1.5px] border-[var(--clr-dark-purple-40)] bg-[var(--paper)]" aria-label={`Behind ${selected.label}`} aria-live="polite">
-              <RecordsHeader column={selected} balance={balance} />
+              <RecordsHeader column={selected} />
               <div className="pt-8"><ColumnRecords column={selected} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} onSelect={focus.pin} /></div>
             </section>
           </>

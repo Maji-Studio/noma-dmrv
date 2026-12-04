@@ -116,8 +116,11 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   let blankCount = 0;
   const unownedTrips = { missingVehicle: 0, unmappedType: 0 };
   for (const line of lines) {
-    if (isBlankRequiredLine(line)) blankCount++;
-    if (!countsInBatchCo2ePreview(line)) continue;
+    // A line with records (even without readings) is a preview gap, not a blank component.
+    if (!countsInBatchCo2ePreview(line)) {
+      if (isBlankRequiredLine(line)) blankCount++;
+      continue;
+    }
     // The same trips are counted on every delivery component, so take the largest count, not the sum.
     unownedTrips.missingVehicle = Math.max(unownedTrips.missingVehicle, line.records?.unownedDeliveryCounts?.missingVehicle ?? 0);
     unownedTrips.unmappedType = Math.max(unownedTrips.unmappedType, line.records?.unownedDeliveryCounts?.unmappedType ?? 0);
