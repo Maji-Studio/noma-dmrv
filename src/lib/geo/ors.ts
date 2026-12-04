@@ -46,6 +46,23 @@ function requireKey(): string {
   return key;
 }
 
+const TIMEOUT_MESSAGE =
+  "The routing service did not respond in time. Try again, or enter the distance manually.";
+const NETWORK_MESSAGE = "Could not reach the routing service. Try again.";
+
+/**
+ * Logs a timeout or connection failure and returns the transient error to
+ * throw. Shared by the request and body-read phases so both report the same
+ * failure the same way.
+ */
+function transportFailure(action: string, timedOut: boolean, startedAt: number): TransientGeoError {
+  log.error(
+    { action, code: timedOut ? "timeout" : "network", duration_ms: Date.now() - startedAt },
+    timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
+  );
+  return new TransientGeoError(timedOut ? TIMEOUT_MESSAGE : NETWORK_MESSAGE);
+}
+
 async function orsFetch(
   action: string,
   url: string,
@@ -54,9 +71,6 @@ async function orsFetch(
 ): Promise<unknown> {
   const startedAt = Date.now();
   const signal = AbortSignal.timeout(timeoutMs);
-  const timeoutMessage =
-    "The routing service did not respond in time. Try again, or enter the distance manually.";
-  const networkMessage = "Could not reach the routing service. Try again.";
   let response: Response;
   try {
     response = await fetch(url, { ...init, signal });
@@ -67,15 +81,7 @@ async function orsFetch(
     // network were at fault, which sends them debugging the wrong thing.
     // Both are transient: a later attempt can succeed.
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
-    log.error(
-      {
-        action,
-        code: timedOut ? "timeout" : "network",
-        duration_ms: Date.now() - startedAt,
-      },
-      timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
-    );
-    throw new TransientGeoError(timedOut ? timeoutMessage : networkMessage);
+    throw transportFailure(action, timedOut, startedAt);
   }
 
   if (!response.ok) {
@@ -103,13 +109,15 @@ async function orsFetch(
   } catch (error) {
     // The deadline also covers reading the body; a long route's GeoJSON can
     // still be streaming when it fires. Malformed JSON stays non-transient.
-    if (error instanceof SyntaxError) throw error;
-    const timedOut = signal.aborted;
-    log.error(
-      { action, code: timedOut ? "timeout" : "network", duration_ms: Date.now() - startedAt },
-      timedOut ? "ors request failed (timeout)" : "ors request failed (network)"
-    );
-    throw new TransientGeoError(timedOut ? timeoutMessage : networkMessage);
+    if (error instanceof SyntaxError) {
+      // Status and a fixed code only: the parser message can echo the payload.
+      log.error(
+        { action, status: response.status, code: "invalid_json", duration_ms: Date.now() - startedAt },
+        "ors request failed (invalid json)"
+      );
+      throw error;
+    }
+    throw transportFailure(action, signal.aborted, startedAt);
   }
   log.debug(
     { action, status: response.status, duration_ms: Date.now() - startedAt },
