@@ -158,6 +158,7 @@ it.each([
       const current = await getEmissionEntry(ctx, added.id);
       expect(args.entryClaim?.observedMemberEntries).toContainEqual({
         entryId: current.id, contentRevision: current.contentRevision, version: current.version,
+        heldForRemovalId: current.heldForRemovalId, reservationLive: null,
       });
       await createEmissionEntry(ctx, { creditBatchId: f.batchId, componentId: "line", occurredOn: "2026-06-10",
         values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "3", unit: "kWh" }] });

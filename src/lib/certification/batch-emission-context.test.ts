@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../../tests/helpers/test-org";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations";
 import { loadBatchEmissionContext } from "./batch-emission-context";
+import { collectObservedMemberEntries } from "./removal-entry-snapshot";
 import { resolveRemovalTemplate } from "./resolve-removal-template";
 import { toBatchHealthFacts } from "@/lib/certification/batch-health-facts";
 import { deriveBatchHealth } from "@/lib/certification/batch-health";
@@ -122,6 +123,31 @@ it("loads three batches once per bulk loader and matches the per-batch entry fac
   expect(getTemplateObservationById).not.toHaveBeenCalled();
   expect(result.one.previousObservations.has("other-current")).toBe(false);
   expect(result.three.previousObservations.get("missing")).toBeNull();
+});
+
+it("records competing reservation liveness on the observed member entries", async () => {
+  const currentAttempt = "current-attempt";
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([
+    storedEntry("one", { id: "held", heldForRemovalId: "previous-removal", sendReservedBySubmissionId: null }),
+    storedEntry("one", { id: "owned", sendReservedBySubmissionId: currentAttempt }),
+    storedEntry("one", { id: "live", sendReservedBySubmissionId: "live-attempt" }),
+    storedEntry("one", { id: "expired", sendReservedBySubmissionId: "expired-attempt" }),
+  ]);
+  vi.mocked(loadEmissionEntryReservations).mockResolvedValue([
+    { submissionId: currentAttempt, removalId: "removal", status: "draft", lockedAt: new Date(), metadata: null },
+    { submissionId: "live-attempt", removalId: "other-removal", status: "draft", lockedAt: new Date(), metadata: null },
+    { submissionId: "expired-attempt", removalId: "other-removal", status: "draft", lockedAt: new Date(0), metadata: null },
+  ]);
+  const { batchFacts } = await loadBatchEmissionContext(makeTestOrgContext(), "facility",
+    [{ id: "one", removalTemplateId: "template" }], facilityFacts,
+    { claimedAttempt: { removalId: "removal", submissionId: currentAttempt } });
+
+  expect(collectObservedMemberEntries(batchFacts)).toMatchObject([
+    { entryId: "held", heldForRemovalId: "previous-removal", reservationLive: null },
+    { entryId: "owned", reservationLive: null },
+    { entryId: "live", reservationLive: true },
+    { entryId: "expired", reservationLive: false },
+  ]);
 });
 
 it("only loads batches with a readable observation, including batches without entries", async () => {

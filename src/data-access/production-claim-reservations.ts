@@ -5,12 +5,14 @@ import type { ProductionSourceManifest } from "@/lib/certification/production-so
 import { assertComponentFileClaimFresh } from "./component-file-claim";
 import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
+import { loadEmissionEntryReservations } from "./emission-entry-contenders";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
 import { ownsFrozenEntryReservation } from "@/lib/certification/frozen-removal-entries";
-import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
+import { isLiveEntryReservation } from "@/lib/certification/removal-emission-contributions";
+import { competingEntryReservationLive, memberEntryFingerprintsMatch, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
@@ -221,19 +223,28 @@ export async function reserveProductionEmissionsClaims(
     if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
       // Every current member must be among the batches locked above.
       if (memberIds.some(id => !entryClaim.memberBatchIds.includes(id))) throw entryChanged();
-      const live = await tx.select({ id: emissionEntries.id, contentRevision: emissionEntries.contentRevision, version: emissionEntries.version })
+      const liveRows = await tx.select({
+        id: emissionEntries.id,
+        contentRevision: emissionEntries.contentRevision,
+        version: emissionEntries.version,
+        replacesEntryId: emissionEntries.replacesEntryId,
+        sendReservedBySubmissionId: emissionEntries.sendReservedBySubmissionId,
+      })
         .from(emissionEntries).where(and(
           eq(emissionEntries.organizationId, ctx.organizationId),
           inArray(emissionEntries.creditBatchId, memberIds),
           isNull(emissionEntries.deletedAt),
         ));
-      const observed = new Map(entryClaim.observedMemberEntries.map(entry => [entry.entryId, entry]));
-      if (live.length !== observed.size || live.some(entry => {
-        const prior = observed.get(entry.id);
-        return prior?.contentRevision !== entry.contentRevision || prior.version !== entry.version;
-      })) {
-        throw entryChanged();
-      }
+      const liveHolds = await loadEmissionEntryHolds(ctx, liveRows, tx);
+      const competingIds = new Set(liveRows.flatMap(({ sendReservedBySubmissionId }) =>
+        sendReservedBySubmissionId && sendReservedBySubmissionId !== current.id ? [sendReservedBySubmissionId] : []));
+      const reservations = await loadEmissionEntryReservations(ctx, [...competingIds], tx);
+      const liveReservationIds = new Set(reservations.filter(row => isLiveEntryReservation(row, nowMs)).map(row => row.submissionId));
+      const liveFingerprints = liveRows.map(({ id, contentRevision, version, sendReservedBySubmissionId }) => ({
+        entryId: id, contentRevision, version, heldForRemovalId: liveHolds.get(id) ?? null,
+        reservationLive: competingEntryReservationLive(sendReservedBySubmissionId, current.id, liveReservationIds),
+      }));
+      if (!memberEntryFingerprintsMatch(entryClaim.observedMemberEntries, liveFingerprints)) throw entryChanged();
     }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
     const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));

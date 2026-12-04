@@ -42,7 +42,7 @@ export function assertRemovalPreflightBlockers(
   throw new SafeError(blockers[0].message);
 }
 
-/** Returns the observed member entry revisions for callers to pass to the reservation. */
+/** Returns the observed member entry fingerprints for callers to pass to the reservation. */
 export async function assertClaimedRemovalPayloadFresh(args: {
   orgCtx: OrgContext;
   removalId: string;

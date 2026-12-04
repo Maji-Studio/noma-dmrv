@@ -17,6 +17,7 @@ import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { requireOrgFacility } from "@/data-access/utils";
 import { registryMissingComponentFileRemovalIds } from "@/data-access/component-file-corrections";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
+import { competingEntryReservationLive } from "./removal-entry-snapshot";
 import { SafeError } from "@/lib/errors";
 import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
 import type { RemovalTemplateObservation } from "@/db/schema/removal-template-observations";
@@ -27,8 +28,15 @@ export interface EntryTemplateContext {
   templatesById: Partial<Record<string, { observation: RemovalTemplateObservation | null; template?: IsometricGhgEntryTemplate }>>;
 }
 
+type BatchEntryFacts = Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>>;
 export type BatchEmissionContext = Record<string,
-  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
+  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Omit<BatchEntryFacts, "entries"> & {
+    entries: (BatchEntryFacts["entries"][number] & { reservationLive: boolean | null })[];
+    corrections?: EntryCorrectionState[];
+    productionReservationSubmissionId?: string | null;
+    contenders?: EntryContender[];
+    entriesWithoutRemoval?: string[];
+  }>;
 
 export interface LoadedBatchEmissionContext {
   batchFacts: BatchEmissionContext;
@@ -99,7 +107,8 @@ export async function loadBatchEmissionContext(
     batches: [...new Map([...owned.batches, ...discovered.batches].map(batch => [batch.id, batch])).values()],
   } : discovered;
   const reservations = await loadEmissionEntryReservations(ctx, [...new Set(storedEntries.flatMap((entry) => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []))]);
-  const liveReservationIds = new Set(reservations.filter((row) => isLiveEntryReservation(row, Date.now())).map((row) => row.submissionId));
+  const nowMs = Date.now();
+  const liveReservationIds = new Set(reservations.filter((row) => isLiveEntryReservation(row, nowMs)).map((row) => row.submissionId));
   const observationsById = new Map(readableBatches.map(({ observation }) => [observation.id, observation]));
   const previousIds = [...new Set(storedEntries.map((entry) => entry.observationId))]
     .filter((id) => !observationsById.has(id));
@@ -116,7 +125,8 @@ export async function loadBatchEmissionContext(
     const previousObservations = new Map(stored.map((entry) =>
       [entry.observationId, observationsById.get(entry.observationId) ?? null] as const,
     ));
-    const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, previousObservations), carryContext.entries);
+    const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, previousObservations), carryContext.entries)
+      .map(entry => ({ ...entry, reservationLive: competingEntryReservationLive(entry.sendReservedBySubmissionId, claimedAttempt?.submissionId, liveReservationIds) }));
     result[id] = { lineFiles: groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === id)),
       recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, unownedDeliveryCounts: automatic[id].unownedDeliveryCounts, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
       entriesWithoutRemoval: entriesWithoutRemoval(entries, contenders, liveReservationIds, availableApplications) };

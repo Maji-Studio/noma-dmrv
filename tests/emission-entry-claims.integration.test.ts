@@ -7,7 +7,8 @@ import { emissionCorrectionWindow } from "@/data-access/emission-entry-correctio
 import type { PoolClient } from "pg";
 import { pgSchema, integer, text } from "drizzle-orm/pg-core";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
-import { removalEntryOwner } from "@/lib/certification/removal-emission-contributions";
+import { isLiveEntryReservation, removalEntryOwner } from "@/lib/certification/removal-emission-contributions";
+import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
 import { withGhgVerifierSubmissionLock } from "@/data-access/ghg-verifier-submission-lock";
 import { buildProductionBatchReference } from "@/lib/isometric/production-batches";
 import { requestDocumentUploadInTransaction, confirmDocumentUploadInTransaction, uploadFactsFor } from "@/data-access/document-writes";
@@ -95,8 +96,11 @@ async function draft(frozenEntrySet: { entryId: string; contentRevision: number 
   }).returning();
   return row;
 }
-function observedEntry({ id, contentRevision, version }: Pick<typeof emissionEntries.$inferSelect, "id" | "contentRevision" | "version">): ObservedEntryRevision {
-  return { entryId: id, contentRevision, version };
+function observedEntry(
+  { id, contentRevision, version, heldForRemovalId }: Awaited<ReturnType<typeof getEmissionEntry>>,
+  reservationLive: boolean | null = null,
+): ObservedEntryRevision {
+  return { entryId: id, contentRevision, version, heldForRemovalId, reservationLive };
 }
 function reserve(row: Awaited<ReturnType<typeof draft>>, production = true, observedMemberEntries?: ObservedEntryRevision[]) {
   return reserveProductionEmissionsClaims(ctx, { removalId: row.localEntityId, submissionId: row.id,
@@ -128,17 +132,25 @@ it.each(["added", "edited", "deleted"] as const)("rejects when a member entry is
     if (change === "deleted") await deleteEmissionEntry(ctx, extra.id, extra.version);
     else await updateEmissionEntry(ctx, { id: extra.id, expectedVersion: extra.version, occurredOn: "2026-06-20" });
   }
+  await expectChangedBeforeReserving(row, observedMemberEntries);
+});
+
+async function expectChangedBeforeReserving(row: Awaited<ReturnType<typeof draft>>, observedMemberEntries: ObservedEntryRevision[], now?: Date) {
   const reservation = reserveProductionEmissionsClaims(ctx, {
-    removalId: fixture.removalId, submissionId: row.id, creditBatchIds: [fixture.batchId],
-    countedDeliveryIds: [fixture.deliveryId],
-    entryClaim: { memberBatchIds: [fixture.batchId], frozenEntrySet, observedMemberEntries },
+    removalId: row.localEntityId, submissionId: row.id, creditBatchIds: [fixture.batchId],
+    countedDeliveryIds: [fixture.deliveryId], now,
+    entryClaim: { memberBatchIds: [fixture.batchId], frozenEntrySet: readRemovalEntrySnapshot(row).frozenEntrySet, observedMemberEntries },
   });
   await expect(reservation).rejects.toBeInstanceOf(DomainError);
   await expect(reservation).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
-  expect(await db.select().from(emissionEntries).where(eq(emissionEntries.sendReservedBySubmissionId, row.id))).toEqual([]);
-  expect(await db.select().from(deliveries).where(eq(deliveries.transportReservedBySubmissionId, row.id))).toEqual([]);
+  expect(await db.select().from(emissionEntries).where(and(
+    eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.sendReservedBySubmissionId, row.id),
+  ))).toEqual([]);
+  expect(await db.select().from(deliveries).where(and(
+    eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.transportReservedBySubmissionId, row.id),
+  ))).toEqual([]);
   expect(await readBatchReservation()).toBeNull();
-});
+}
 
 async function readBatchReservation() {
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, fixture.batchId));
@@ -159,7 +171,7 @@ it("rejects when another Removal releases an in-window member entry after the fr
   const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
   const reserved = await getEmissionEntry(ctx, extra.id);
   expect(reserved.sendReservedBySubmissionId).toBe(other.id);
-  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved)];
+  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved, true)];
 
   await rejectSubmissionAndReleaseProductionClaims(ctx, {
     submissionId: other.id, expectedLockedAt: other.lockedAt!, errorMessage: "fixture failure",
@@ -174,6 +186,27 @@ it("rejects when another Removal releases an in-window member entry after the fr
   expect((await getEmissionEntry(ctx, reviewed.id)).sendReservedBySubmissionId).toBeNull();
   expect((await getEmissionEntry(ctx, extra.id)).sendReservedBySubmissionId).toBeNull();
   expect(await readBatchReservation()).toBeNull();
+});
+
+it("rejects when a competing member entry reservation expires after the freshness read", async () => {
+  second = await createLineageFixture("none");
+  await db.update(creditBatchApplications).set({ creditBatchId: fixture.batchId }).where(and(
+    eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, second.removalId),
+  ));
+  const reviewed = await value();
+  const extra = await value();
+  const other = await draft([{ entryId: extra.id, contentRevision: extra.contentRevision }], second.removalId);
+  await reserve(other, false);
+  const row = await draft([{ entryId: reviewed.id, contentRevision: reviewed.contentRevision }]);
+  const reserved = await getEmissionEntry(ctx, extra.id);
+  expect(reserved.sendReservedBySubmissionId).toBe(other.id);
+  const observedAt = other.lockedAt!.getTime();
+  const observedLive = isLiveEntryReservation(other, observedAt);
+  expect(observedLive).toBe(true);
+  const observedMemberEntries = [observedEntry(reviewed), observedEntry(reserved, observedLive)];
+
+  await expectChangedBeforeReserving(row, observedMemberEntries, new Date(observedAt + LOCK_TTL_MS));
+  expect(await getEmissionEntry(ctx, extra.id)).toEqual(reserved);
 });
 
 it("rejects a member entry added after the freshness read on a delivery-only retry", async () => {
@@ -238,7 +271,7 @@ it.each(["stale", "reviewed"])("checks new entries before taking a %s predecesso
   await db.update(certificationSubmissions).set(kind === "stale" ? { lockedAt: new Date(0) } : {
     metadata: { externalMutation: "none", lastAttemptOutcome: "interrupted", evidenceRefreshCandidates: [] },
   }).where(eq(certificationSubmissions.id, previous.id));
-  const observedMemberEntries = [observedEntry(await getEmissionEntry(ctx, reviewed.id))];
+  const observedMemberEntries = [observedEntry(await getEmissionEntry(ctx, reviewed.id), kind === "reviewed")];
   const next = await draft(frozen, fixture.removalId, 2);
   if (kind === "reviewed") await db.update(certificationSubmissions).set({
     metadata: { supersedePreviousId: previous.id },
@@ -688,15 +721,20 @@ it("refuses a corrected entry date outside its owner's window without changing i
   expect(await getEmissionEntry(ctx, entry.id)).toMatchObject({ occurredOn: entry.occurredOn, version: entry.version });
 });
 
-it("keeps a replaced sent entry claimed by its original Removal even after the window closes", async () => {
-  const { entry } = await sentCorrectionEntry();
+async function replaceSentEntry(entry: Awaited<ReturnType<typeof getEmissionEntry>>) {
   correctionRemote.status = "FAILED_VERIFICATION";
-  await db.insert(removalTemplateObservations).values({ ...observation, id: undefined,
+  const [current] = await db.insert(removalTemplateObservations).values({ ...observation, id: undefined,
     semanticFingerprint: "replacement", fullFingerprint: "replacement", lastObservedAt: new Date("2099-01-01"),
     enrichment: { ...observation.enrichment, line: { electricity_use: { unit: "Wh" } } },
-  });
+  }).returning();
   const replacement = await replaceEmissionEntry(ctx, { id: entry.id, expectedVersion: entry.version,
     occurredOn: entry.occurredOn, values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2000", unit: "Wh" }] });
+  return { current, replacement };
+}
+
+it("keeps a replaced sent entry claimed by its original Removal even after the window closes", async () => {
+  const { entry } = await sentCorrectionEntry();
+  const { replacement } = await replaceSentEntry(entry);
   expect(replacement).toMatchObject({ sentByRemovalId: null, replacesEntryId: entry.id, heldForRemovalId: fixture.removalId });
   expect(replacement.version).toBe(1);
   const activity = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, ctx.organizationId),
@@ -714,13 +752,7 @@ it("keeps a replaced sent entry claimed by its original Removal even after the w
 
 it("reserves and stamps a held replacement only when its corrected Removal is submitted", async () => {
   const { entry, original } = await sentCorrectionEntry();
-  correctionRemote.status = "FAILED_VERIFICATION";
-  const [current] = await db.insert(removalTemplateObservations).values({ ...observation, id: undefined,
-    semanticFingerprint: "held-submit", fullFingerprint: "held-submit", lastObservedAt: new Date("2099-01-01"),
-    enrichment: { ...observation.enrichment, line: { electricity_use: { unit: "Wh" } } },
-  }).returning();
-  const replacement = await replaceEmissionEntry(ctx, { id: entry.id, expectedVersion: entry.version,
-    occurredOn: entry.occurredOn, values: [{ inputKey: "electricity_use", quantityKind: "energy", magnitude: "2000", unit: "Wh" }] });
+  const { current, replacement } = await replaceSentEntry(entry);
   const { entries } = await loadBatchEmissionEntryFacts(ctx, fixture.batchId, current);
   const contributions = deriveRemovalEntryContributions({ removalId: fixture.removalId,
     memberBatchIds: [fixture.batchId], window: { start: "2026-06-01", end: "2026-06-16" },
@@ -739,6 +771,38 @@ it("reserves and stamps a held replacement only when its corrected Removal is su
   const [prior] = await db.select().from(certificationSubmissions).where(and(
     eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.id, original.id)));
   expect(prior.status).toBe("superseded");
+});
+
+it("rejects when deleting another Removal releases a hold through a tombstoned original", async () => {
+  const { entry, original } = await sentCorrectionEntry();
+  const { current, replacement } = await replaceSentEntry(entry);
+  // Put the holding Removal in a deletable state while keeping its entry ownership.
+  await db.update(certificationSubmissions).set({ status: "rejected", lockedAt: null }).where(and(
+    eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.id, original.id),
+  ));
+  await db.update(certifierRemovals).set({ ghgStatementId: null }).where(and(
+    eq(certifierRemovals.organizationId, ctx.organizationId), eq(certifierRemovals.id, fixture.removalId),
+  ));
+  second = await createLineageFixture("none");
+  await db.update(creditBatchApplications).set({ creditBatchId: fixture.batchId }).where(and(
+    eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.removalId, second.removalId),
+  ));
+  const row = await draft([], second.removalId);
+  const { entries } = await loadBatchEmissionEntryFacts(ctx, fixture.batchId, current);
+  const observedMemberEntries = entries.map(entry => observedEntry(entry));
+  expect(observedMemberEntries).toEqual([observedEntry(replacement)]);
+  expect(observedMemberEntries[0].heldForRemovalId).toBe(fixture.removalId);
+
+  const claim = await claimRemovalDeletion(ctx, fixture.facilityId, fixture.removalId);
+  await finalizeRemovalDeletion(ctx, claim, { deletedGhgEntryIds: claim.externalRemovalIds, deletedBiocharApplicationIds: [],
+    absentGhgEntryIds: [], absentBiocharApplicationIds: [], unresolvedBiocharApplicationReferences: [],
+    productionBatches: (claim.productionBatches ?? []).map(batch => ({
+      creditBatchId: batch.creditBatchId, externalId: batch.externalProductionBatchId, outcome: "retained",
+    })),
+  });
+
+  await expectChangedBeforeReserving(row, observedMemberEntries);
+  expect(await getEmissionEntry(ctx, replacement.id)).toEqual({ ...replacement, heldForRemovalId: null });
 });
 
 it("carries a second replacement's hold to the same sent original and refuses another draft's claim", async () => {

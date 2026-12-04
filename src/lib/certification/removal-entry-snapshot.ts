@@ -2,7 +2,22 @@ import type { BatchEmissionContext } from "./batch-emission-context";
 import { z } from "zod";
 import { SafeError } from "@/lib/errors";
 
-export type ObservedEntryRevision = { entryId: string; contentRevision: number; version: number };
+export type ObservedEntryRevision = {
+  entryId: string;
+  contentRevision: number;
+  version: number;
+  heldForRemovalId: string | null;
+  /** Null for unreserved entries or this submission's own reservations. */
+  reservationLive: boolean | null;
+};
+
+export function competingEntryReservationLive(
+  reservationId: string | null,
+  submissionId: string | undefined,
+  liveReservationIds: ReadonlySet<string>,
+): boolean | null {
+  return reservationId && reservationId !== submissionId ? liveReservationIds.has(reservationId) : null;
+}
 
 /** Older drafts predate entries; malformed new snapshots must never select a fresh set. */
 export function readRemovalEntrySnapshot(row: { payloadSnapshot: unknown }): {
@@ -25,6 +40,22 @@ export function isInFrozenEntrySet(entry: { entryId: string; contentRevision: nu
 /** All live member entries from the batch read, before Removal eligibility or frozen-set filtering. */
 export function collectObservedMemberEntries(batchFacts: BatchEmissionContext): ObservedEntryRevision[] {
   return Object.values(batchFacts).flatMap(batch =>
-    batch.entries.map(({ id, contentRevision, version }) => ({ entryId: id, contentRevision, version })),
+    batch.entries.map(({ id, contentRevision, version, heldForRemovalId, reservationLive }) => ({
+      entryId: id, contentRevision, version, heldForRemovalId, reservationLive,
+    })),
   );
+}
+
+export function memberEntryFingerprintsMatch(
+  observed: readonly ObservedEntryRevision[],
+  live: readonly ObservedEntryRevision[],
+): boolean {
+  if (observed.length !== live.length) return false;
+  const remaining = new Map(observed.map(entry => [entry.entryId, entry]));
+  return remaining.size === observed.length && live.every(entry => {
+    const prior = remaining.get(entry.entryId);
+    remaining.delete(entry.entryId);
+    return prior !== undefined && prior.contentRevision === entry.contentRevision && prior.version === entry.version &&
+      prior.heldForRemovalId === entry.heldForRemovalId && prior.reservationLive === entry.reservationLive;
+  });
 }
