@@ -47,7 +47,7 @@ export async function loadCreditBatchTodos(
   }));
   const [batchesWithSamples, emissionDisplayByBatch, missingProductionRunsByBatch, removalsByBatch] = await Promise.all([
     getCreditBatchesWithSamples(ctx, ids),
-    loadBatchesEmissionLines(ctx, batches, { comments: false }),
+    loadBatchesEmissionLines(ctx, batches.map((batch) => ({ ...batch, facilityId })), { comments: false }),
     loadCreditBatchesMissingProductionRuns(ctx, ids),
     loadCreditBatchRemovalDisplays(ctx, ids),
   ]);

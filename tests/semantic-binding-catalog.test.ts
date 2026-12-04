@@ -28,7 +28,7 @@ import {
 } from "@/lib/isometric/transformers/datapoint";
 
 const ENTRY_CONTRIBUTION_MAPPING_REVISION =
-  "e621b9be49dc9c0eef0299797171fd07b2176e25d14f223e44f502d2dba1d29c";
+  "93b7772dfe7c451391b8bb43968fd2ea4be2ae1f02bc7511007f2e0a9b886837";
 
 const PRE_CATALOG_INPUT_MAPPING = {
   "co2-stored": {

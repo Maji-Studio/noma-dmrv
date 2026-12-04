@@ -75,6 +75,7 @@ export type EmissionLineEntryFact = EntryOrigin & {
   total: EmissionFigure | null; counts: boolean; reason?: string | null; unitMismatch?: boolean;
 }
 export interface BatchEmissionAutomaticFacts {
+  sentDeliveryTrips?: { code: string; componentId: string }[];
   unownedDeliveryCounts?: UnownedDeliveryCounts;
   deliveryComponentFigures?: DeliveryComponentFigures;
   deliveryComponentById?: Record<string, string>;

@@ -165,6 +165,10 @@ export async function loadBatchesEmissionAutomaticFacts(
       deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
       deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
       deliveryComponentById,
+      sentDeliveryTrips: carried.flatMap(delivery => {
+        const componentId = legById.get(delivery.id)?.countedComponentId;
+        return componentId ? [{ code: delivery.code, componentId }] : [];
+      }),
       unownedDeliveryCounts,
       deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),

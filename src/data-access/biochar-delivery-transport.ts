@@ -69,7 +69,7 @@ export async function loadBiocharDeliveryTransportLegs(
       distanceSource: derived.distanceSource,
       transportMethodType: derived.transportMethodType,
       calculationMethodType: derived.calculationMethodType,
-      vehicleType: derived.vehicleType,
+      vehicleType: sent && sent.vehicleType !== undefined ? sent.vehicleType : derived.vehicleType,
       modelYear: derived.modelYear,
       loadMassKg: derived.loadMassKg,
       // Keep incomplete routes visible to readiness and aggregation; never drop a delivery.

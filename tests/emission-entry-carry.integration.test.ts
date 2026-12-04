@@ -120,7 +120,7 @@ it("counts a late value only on the receiving batch and matches the compiled Rem
     .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
   const member = and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, receiving.batchId));
   const lineFor = async (id: string) => {
-    const batch = (await loadBatchesEmissionLines(ctx, [{ id, removalTemplateId: pin }])).get(id);
+    const batch = (await loadBatchesEmissionLines(ctx, [{ id, facilityId: origin.facilityId, removalTemplateId: pin }])).get(id);
     if (batch?.status !== "ready") throw new Error("Expected pinned batch lines");
     return batch.lines.find(line => line.componentId === "line")!;
   };
@@ -163,7 +163,7 @@ it("shows zero for a fully applied batch's unheld value recorded before its prod
   await db.update(emissionEntries).set({ occurredOn: "2026-06-17", createdAt: new Date("2026-07-01") }).where(eq(emissionEntries.id, entry.id));
   await db.update(certificationSubmissions).set({ submittedAt: new Date("2026-07-02") })
     .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
-  const batch = (await loadBatchesEmissionLines(ctx, [{ id: origin.batchId, removalTemplateId: observation.externalTemplateId }])).get(origin.batchId);
+  const batch = (await loadBatchesEmissionLines(ctx, [{ id: origin.batchId, facilityId: origin.facilityId, removalTemplateId: observation.externalTemplateId }])).get(origin.batchId);
   if (batch?.status !== "ready") throw new Error("Expected pinned origin lines");
   const line = batch.lines.find(line => line.componentId === "line");
   expect(line?.entries[0]).toMatchObject({ carry: { receiver: null, waitingReason: "noDraft" },
@@ -180,7 +180,7 @@ it.each([false, true])("excludes a retained value after receiver template drift 
     lastObservedAt: new Date(observation.lastObservedAt.getTime() + 1), enrichment: { line: { electricity_use: { unit: "MWh" } } } }).returning();
   try {
     await db.update(creditBatches).set({ removalTemplateId: receiverPin }).where(eq(creditBatches.id, receiving.batchId));
-    const receiver = (await loadBatchesEmissionLines(ctx, [{ id: receiving.batchId, removalTemplateId: receiverPin }])).get(receiving.batchId);
+    const receiver = (await loadBatchesEmissionLines(ctx, [{ id: receiving.batchId, facilityId: origin.facilityId, removalTemplateId: receiverPin }])).get(receiving.batchId);
     if (receiver?.status !== "ready") throw new Error("Expected pinned receiver lines");
     const line = receiver.lines.find(line => line.componentId === "line");
     expect(line?.entries[0]).toMatchObject({ counts: false, recordedTotal: { magnitude: "120", unit: "kWh" } });

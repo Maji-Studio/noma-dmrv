@@ -24,7 +24,7 @@ export function deliveryComponentTrips(sources: LineSources, legs: DeliveryLeg[]
     const contract = effectiveContract(stored);
     if (contract.automaticSource !== "delivery-transport" && !contract.vehicleMappingEntry) return [];
     return tripsForComponent(componentId, contract, legs).map(leg => ({
-      deliveryId: leg.id, componentId, loadMassKg: leg.loadMassKg, distanceKm: leg.distanceKm,
+      deliveryId: leg.id, componentId, vehicleType: leg.vehicleType, loadMassKg: leg.loadMassKg, distanceKm: leg.distanceKm,
     }));
   }).sort((left, right) => left.deliveryId.localeCompare(right.deliveryId));
 }
@@ -52,10 +52,10 @@ export function deliveryComponentFigures(sources: LineSources, legs: DeliveryLeg
   }]));
 }
 
-export function componentTransportMagnitude(legs: DeliveryLeg[]) {
+export function componentTransportMagnitude(legs: DeliveryLeg[], exact?: Record<string, string | null>) {
   if (!legs.length) return "0";
   if (!transportMassDistanceAvailable(legs, true)) return null;
-  return batchTransportFigure(legs, "delivery-transport")?.magnitude ?? null;
+  return batchTransportFigure(legs, "delivery-transport", exact)?.magnitude ?? null;
 }
 
 export function deliveryFigureFor<T>(figures: Record<string, T> | undefined, componentId: string, stored?: LineContract) {

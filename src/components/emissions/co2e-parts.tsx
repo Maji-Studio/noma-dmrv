@@ -6,13 +6,19 @@
  * line that says CO₂e stored is missing, and the hover and pin state of a chart.
  */
 import { useState } from "react";
+import Link from "next/link";
 import { ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { EmptyState } from "@/components/ui";
+import { buttonVariants } from "@/components/ui/button";
+import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
+import { MAP_VEHICLE_TYPES_LABEL } from "@/lib/certification/batch-health-links";
+import { OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "@/lib/certification/links";
+import { Notice } from "@/components/ui/notice";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
 import { MISSING_VALUE } from "@/lib/copy-utils";
 import { cn } from "@/lib/utils";
 import { LIT_INK } from "@/components/ui/chart-tokens";
-import { balanceSentence, co2eText, type Co2eBalance } from "./co2e-balance-model";
+import { balanceSentence, co2eText, isEmptyBalance, type Co2eBalance } from "./co2e-balance-model";
 import { CO2E_PREVIEW_HINT } from "./emission-line-display";
 
 const EMPTY_ICON_SIZE = 32;
@@ -40,9 +46,40 @@ export function StoredMissingLine({ balance, className, withGap = true }: { bala
   );
 }
 
+const DISPLACED_TRIPS_TITLE = "Sent trips not in preview";
+/** The handoff for a viewer who cannot change Removal templates, in the wording other notices use. */
+const ADMIN_HANDOFF = "Ask an Admin to update the Removal template.";
+
+/**
+ * One warning per component whose sent trips the preview leaves out: the fact,
+ * then the instruction once, with a link to the fix. Without `withFix` (a
+ * viewer who cannot change templates) it states the fact and who to ask.
+ */
+export function DisplacedTripNotices({ balance, withFix = true }: { balance: Pick<Co2eBalance, "displacedTripGaps">; withFix?: boolean }) {
+  if (balance.displacedTripGaps.length === 0) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-8" data-testid="displaced-trip-notices">
+      {balance.displacedTripGaps.map((gap) => (
+        <Notice
+          key={gap.componentId}
+          tone="warning"
+          title={DISPLACED_TRIPS_TITLE}
+          action={withFix ? (
+            <Link href={gap.href} className={cn(buttonVariants({ variant: "weak", size: "small" }), PHONE_TOUCH_TARGET)}>
+              {gap.eligible ? MAP_VEHICLE_TYPES_LABEL : OPEN_REMOVAL_TEMPLATES_LINK_LABEL}
+            </Link>
+          ) : undefined}
+        >
+          {gap.fact} {withFix ? gap.instruction : ADMIN_HANDOFF}
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
 /** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. */
-export function NetHeadline({ balance, size = "large", withStoredGap = true }: { balance: Co2eBalance; size?: "large" | "medium"; withStoredGap?: boolean }) {
-  if (balance.countedLines === 0) return null;
+export function NetHeadline({ balance, size = "large", withStoredGap = true, withFix = true }: { balance: Co2eBalance; size?: "large" | "medium"; withStoredGap?: boolean; withFix?: boolean }) {
+  if (isEmptyBalance(balance)) return null;
   if (!balance.hasPreview) {
     // Activity is recorded but nothing converts: no figure, and why.
     return (
@@ -51,9 +88,10 @@ export function NetHeadline({ balance, size = "large", withStoredGap = true }: {
           {NO_PREVIEW_HEADLINE}
         </div>
         <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
-          <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
+          {balanceSentence(balance) && <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>}
           <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
         </div>
+        <div className="mt-12"><DisplacedTripNotices balance={balance} withFix={withFix} /></div>
       </div>
     );
   }
@@ -79,6 +117,7 @@ export function NetHeadline({ balance, size = "large", withStoredGap = true }: {
         <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
         <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
       </div>
+      <div className="mt-12"><DisplacedTripNotices balance={balance} withFix={withFix} /></div>
     </div>
   );
 }

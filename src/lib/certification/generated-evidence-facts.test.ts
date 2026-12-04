@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { Sample, TransportLeg } from "@/db/schema";
 import type { RemovalSubmissionContext } from "./certify-context-types";
-import { generatedEvidenceFacts } from "./generated-evidence-facts";
+import { buildTransportCoverage } from "./certify-transport-coverage";
+import { compareGeneratedEvidenceFacts, generatedEvidenceFacts } from "./generated-evidence-facts";
 import { durabilityLedgerModel, stableLedgerContentHash, transportLedgerModel } from "./evidence-ledger-models";
 
 function context(tier: "200_year" | "1000_year"): RemovalSubmissionContext {
@@ -17,9 +18,12 @@ function context(tier: "200_year" | "1000_year"): RemovalSubmissionContext {
   }) as Sample;
   return {
     mapping: { externalProjectId: "project" }, memberBatches: [{ id: "z", code: "CB-Z" }, { id: "a", code: "CB-A" }],
+    removalTemplate: { groups: [{ key: "biochar-transport", components: [{ id: "distribution", blueprint_key: "mass_distance_based_ci_emissions",
+      inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
+    lineSources: { distribution: { scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive" } },
     transportLegs: {
       feedstock: [leg("z", 12.345, null, "road", "2026-01-02"), leg("a", 7.25, 1234, "rail", "2026-01-01")],
-      biochar: [leg("z", 8.75, 250, "road"), leg("a", 2.5, 100, "road")],
+      biochar: [leg("z", 8.75, 250, "road"), leg("a", 2.5, 100, "road")].map(row => ({ ...row, countedComponentId: "distribution" })),
       sample: [leg("z", 3.5, -1, ""), leg("a", 4.25, 2, "air")],
     },
     batchesWithSamples: [
@@ -46,7 +50,7 @@ it.each([
   ["1000_year", "571b6a6a8e44759fb9153158121b55db1400daf365fe95fd917f9800080aeeeb", "c110345ca85c513ac1592d1fef99a901eac0dec4e437d1195aee91e7dc96ee34"],
 ] as const)("preserves frozen fingerprints and ledger content for %s", (tier, durability, modelHash) => {
   const ctx = context(tier);
-  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v2", transport: "cd977aea589d4819e58f092fdf33c74cdba4b62357c430d193666292a8209e41", durability });
+  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v3", transport: "cd977aea589d4819e58f092fdf33c74cdba4b62357c430d193666292a8209e41", durability });
   expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("762a1802d960971a0d73699e495c5024a0be813f913f5c83c4d3bb4780524c9b");
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon").model)).toBe(modelHash);
 });
@@ -58,4 +62,27 @@ it.each(["200_year", "1000_year"] as const)("invalidates rendered ledger hashes 
     .not.toBe(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "later", "Another Operator")));
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "first", "Example Carbon").model))
     .not.toBe(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "later", "Another Operator").model));
+});
+
+it("renders and fingerprints only counted delivery trips, including their vehicle type", () => {
+  const ctx = context("200_year");
+  ctx.lineSources.distribution = { scope: "operating", origin: "reviewed", entryPolicy: "additive", vehicleMappingEntry: true };
+  const sent = { ...ctx.transportLegs.biochar[0], vehicleType: "trike" };
+  const manual = { ...ctx.transportLegs.biochar[1], countedComponentId: undefined, vehicleType: "truck" };
+  ctx.transportLegs.biochar = [manual, sent];
+  const rows = () => transportLedgerModel(ctx, "Facility", "today", "Operator").categories.find(row => row.key === "biochar")!.legs;
+  const hash = () => generatedEvidenceFacts(ctx).transport;
+  const baseline = hash();
+  expect(baseline).toBe("3a4259e13a0a1e660820839c8fe9336a4b21968004f0f6e1d3f3b60a1b1ba6ca");
+  expect(compareGeneratedEvidenceFacts(generatedEvidenceFacts(ctx), { format: "ledger-inputs-v2", transport: "old", durability: null }))
+    .toEqual({ status: "unknown", changed: [] });
+  const coverage = buildTransportCoverage(ctx.transportLegs, { feedstockIds: [], biocharProductIds: [], sampleIds: [] });
+  expect(coverage.biochar).toMatchObject({ count: 2, legIds: [manual.id, sent.id],
+    vehicleAdvisories: [expect.stringContaining("more than one vehicle type")], aggregationWarning: null });
+  expect(rows().map(row => row.vehicle)).toEqual(["trike"]);
+  manual.vehicleType = "van";
+  expect(hash()).toBe(baseline);
+  sent.vehicleType = "tractor";
+  expect(rows().map(row => row.vehicle)).toEqual(["tractor"]);
+  expect(hash()).not.toBe(baseline);
 });
