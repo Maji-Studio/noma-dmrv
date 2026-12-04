@@ -92,10 +92,6 @@ export function countedTransportLedgerLegs(ctx: TransportContext): TransportLegs
   return { ...legs, biochar: legs.biochar.filter(leg => counted.has(leg.id)) };
 }
 
-export function buildRemovalTransportCoverage(ctx: TransportContext, entityIds: ReturnType<typeof collectTransportEntityIds>) {
-  return buildTransportCoverage(countedTransportLedgerLegs(ctx), entityIds);
-}
-
 export function buildTransportCoverage(
   legs: TransportLegsByCategory,
   entityIds: ReturnType<typeof collectTransportEntityIds>,

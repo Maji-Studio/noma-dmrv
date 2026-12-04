@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Sample, TransportLeg } from "@/db/schema";
 import type { RemovalSubmissionContext } from "./certify-context-types";
-import { buildRemovalTransportCoverage } from "./certify-transport-coverage";
+import { buildTransportCoverage } from "./certify-transport-coverage";
 import { compareGeneratedEvidenceFacts, generatedEvidenceFacts } from "./generated-evidence-facts";
 import { durabilityLedgerModel, stableLedgerContentHash, transportLedgerModel } from "./evidence-ledger-models";
 
@@ -76,8 +76,9 @@ it("renders and fingerprints only counted delivery trips, including their vehicl
   expect(baseline).toBe("3a4259e13a0a1e660820839c8fe9336a4b21968004f0f6e1d3f3b60a1b1ba6ca");
   expect(compareGeneratedEvidenceFacts(generatedEvidenceFacts(ctx), { format: "ledger-inputs-v2", transport: "old", durability: null }))
     .toEqual({ status: "unknown", changed: [] });
-  const coverage = buildRemovalTransportCoverage(ctx, { feedstockIds: [], biocharProductIds: [], sampleIds: [] });
-  expect(coverage.biochar).toMatchObject({ count: rows().length, legIds: [sent.id], vehicleAdvisories: [], aggregationWarning: null });
+  const coverage = buildTransportCoverage(ctx.transportLegs, { feedstockIds: [], biocharProductIds: [], sampleIds: [] });
+  expect(coverage.biochar).toMatchObject({ count: 2, legIds: [manual.id, sent.id],
+    vehicleAdvisories: [expect.stringContaining("more than one vehicle type")], aggregationWarning: null });
   expect(rows().map(row => row.vehicle)).toEqual(["trike"]);
   manual.vehicleType = "van";
   expect(hash()).toBe(baseline);
