@@ -36,6 +36,11 @@ const GAP = 8;
 const nf2 = (n: number): string =>
   n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfi = (n: number): string => n.toLocaleString("en-US");
+// The same decimal the exact t·km uses, with thousands grouping on the integer part.
+const nfExact = (n: number): string => {
+  const [whole, fraction] = (canonicalDecimal(n) ?? String(n)).split(".");
+  return `${BigInt(whole).toLocaleString("en-US")}${fraction ? `.${fraction}` : ""}`;
+};
 
 // Chrome (page, masthead, claim frame, section head, table frame, apparatus,
 // footer) comes from the shared theme; the entries below are transport-specific.
@@ -135,7 +140,7 @@ function claimCell(cat: LedgerCategory, model: LedgerModel): ReactElement {
     ),
     t(styles.claimVal, model.submittedMagnitude ?? nf2(cat.subtotalTkm)),
     t(styles.claimUnit, `tonne·km · ${formatCount(cat.legs.length, "leg")}`),
-    manual ? t(styles.claimUnit, `Trips ${canonicalDecimal(cat.subtotalTkm)} t·km + ${formatCount(manual.count, "manual entry", "manual entries")} ${canonicalDecimal(manual.tkm)} t·km`) : null,
+    manual ? t(styles.claimUnit, `Trips ${model.tripsMagnitude} t·km + ${formatCount(manual.count, "manual entry", "manual entries")} ${manual.magnitude} t·km`) : null,
     t(styles.claimCheck, "•  matches the prepared value"),
   );
 }
@@ -184,6 +189,8 @@ function routeCell(leg: LedgerCategory["legs"][number]): ReactElement {
 }
 
 function legRow(leg: LedgerCategory["legs"][number], isLast: boolean): ReactElement {
+  // Exact rows print their operands in full so the row can be recomputed.
+  const num = (n: number) => leg.tkmMagnitude ? nfExact(n) : nfi(n);
   return v([styles.tr, isLast && styles.trLast], { wrap: false },
     t([styles.legRef, { width: COL.leg }], leg.ref),
     routeCell(leg),
@@ -191,12 +198,12 @@ function legRow(leg: LedgerCategory["legs"][number], isLast: boolean): ReactElem
     // distance under it so the doubling is visible on the row.
     v({ width: COL.distance, paddingLeft: 4 }, {},
       h(Text, { style: styles.qty },
-        nfi(leg.distanceKm),
+        num(leg.distanceKm),
         h(Text, { style: styles.qtyUnit }, " km · rt")),
-      t(styles.oneWay, `${nfi(leg.oneWayDistanceKm)} one way`),
+      t(styles.oneWay, `${num(leg.oneWayDistanceKm)} one way`),
     ),
     h(Text, { style: [styles.qty, { width: COL.mass, paddingLeft: GAP }] },
-      leg.massMissing ? MISSING_VALUE.notRecorded : nfi(leg.loadMassKg),
+      leg.massMissing ? MISSING_VALUE.notRecorded : num(leg.loadMassKg),
       leg.massMissing ? "" : h(Text, { style: styles.qtyUnit }, " kg")),
     v({ width: COL.mode, paddingLeft: GAP }, {},
       t(styles.modeText, leg.mode),
@@ -249,7 +256,7 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
       : [
           footRow(
             `Displayed row sum: ${cat.key} · ${formatCount(cat.legs.length, "leg")}`,
-            cat.roundingAdjustmentMagnitude ? canonicalDecimal(cat.displayedRowSumTkm)! : nf2(cat.displayedRowSumTkm),
+            cat.displayedRowSumMagnitude ?? nf2(cat.displayedRowSumTkm),
             "t·km",
             operandRow,
           ),
@@ -262,7 +269,7 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
         ];
   const manual = model.component ? model.manualEntries : undefined;
   if (manual) operandRows.push(footRow(
-    `Manual entries · ${manual.count}`, canonicalDecimal(manual.tkm)!, "t·km",
+    `Manual entries · ${manual.count}`, manual.magnitude, "t·km",
     operandRows.length ? { ...operandRow, ...stackedRow } : operandRow,
   ));
   const subtotal = footRow(
@@ -285,8 +292,7 @@ const METHOD_NOTE_COMBINED =
 
 const METHOD_NOTE_COMPONENT =
   "Certify multiplies the value by the component's transport factor. " +
-  "Vehicle type and model year are Transportation module records. The per-leg bills of lading " +
-  "remain attached as Sources on the Removal.";
+  "Vehicle type and model year are Transportation module records.";
 
 function apparatus(model: LedgerModel): ReactElement {
   const componentMethod = "Each leg's contribution is round-trip distance × mass. " +

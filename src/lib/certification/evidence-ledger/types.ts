@@ -78,6 +78,8 @@ export interface LedgerCategory {
   subtotalTkm: number;
   /** Sum of rendered 2dp leg values; present only when reconciliation is needed. */
   displayedRowSumTkm?: number;
+  /** Exact decimal row sum on a component ledger. */
+  displayedRowSumMagnitude?: string;
   /**
    * Adjustment added to the sum of 2dp display rows to reach the canonical
    * raw-sum subtotal. Present only when non-zero so the PDF can reconcile
@@ -89,7 +91,8 @@ export interface LedgerCategory {
 }
 
 export interface LedgerModel {
-  component: { id: string; name: string } | null;
+  /** Set on a component ledger; absent on the combined ledger. */
+  component?: { id: string; name: string };
   organizationName: string;
   memberBatchCodes: string | null;
   facilityName: string | null;
@@ -100,7 +103,9 @@ export interface LedgerModel {
   categories: LedgerCategory[];
   /** Exact decimal sent for the component input, in t·km. */
   submittedMagnitude?: string;
-  manualEntries?: { count: number; tkm: number };
+  /** Exact decimal trip sum on a component ledger, before manual entries. */
+  tripsMagnitude?: string;
+  manualEntries?: { count: number; magnitude: string };
   totalTkm: number;
   totalLegs: number;
 }

@@ -145,7 +145,7 @@ function ctx(overrides?: {
       totalBiocharOutputKg: 1000,
       appliedDryKg: 1000,
     },
-    removalTemplate: { groups: [{ key: "biomass-feedstock-transport", components: [{ id: "feed", display_name: "Feedstock", inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
+    removalTemplate: { groups: [{ key: "biomass-feedstock-transport", components: [{ id: "feed", display_name: "Feedstock", blueprint_key: "mass_distance_based_ci_emissions", inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
     lineSources: { feed: { origin: "reviewed", scope: "operating", automaticSource: "feedstock-transport", entryPolicy: "none" } },
     transportLegs: overrides?.legs ?? {
       feedstock: [leg(34, 4500)],
@@ -174,31 +174,6 @@ beforeEach(() => {
 });
 
 describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
-  it("preserves the combined transport ledger frozen by a legacy draft", async () => {
-    const context = ctx();
-    context.latestSubmission = {
-      status: "draft",
-      payloadSnapshot: { semantic: { candidateSources: [{
-        documentId: "doc-legacy",
-        binding: {
-          nomaRole: "transport_evidence_ledger",
-          nomaRoleLabel: "Transport evidence ledger",
-          lineage: { entityType: "credit_batch", entityId: BATCH, entityLabel: "Credit batch CB-26-001" },
-          intendedTarget: { kind: "ordinary", groupKey: "biomass-feedstock-transport", componentBlueprintKey: "mass_distance_based_ci_emissions", inputKey: "mass_distance" },
-          mappingRevision: "source-bindings-v1",
-        },
-      }] } },
-    } as NonNullable<RemovalSubmissionContext["latestSubmission"]>;
-
-    const result = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, context);
-
-    expect(result).toEqual([{ status: "skipped", reason: "legacy-draft" }]);
-    expect(ledgerDbMocks.transaction).not.toHaveBeenCalled();
-    expect(listDocumentsByKindForRemoval).not.toHaveBeenCalled();
-    expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();
-    expect(mirrorDocumentToSourceForUser).not.toHaveBeenCalled();
-  });
-
   it("creates a fresh ledger document, stores it, and mirrors it", async () => {
     const result = await ensureTransportEvidenceLedgerSourceFromContext(
       makeTestOrgContext(USER),

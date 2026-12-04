@@ -72,7 +72,9 @@ describe("renderEvidenceLedgerPdf", () => {
     const compactText = (await pageTexts(await renderEvidenceLedgerPdf(model))).join(" ").replace(/\s+/g, "");
     expect(compactText).toContain(`${total}tonne·km`);
     // The leg row prints its exact t·km, so no rounding rows appear.
-    expect(compactText).toContain("12.658");
+    expect(compactText).toMatch(/BL-01.*?MAP·ESTIMATE12\.658/);
+    // The row prints the distance operand the exact t·km uses.
+    expect(compactText).toContain("12.658km·rt6.329oneway");
     expect(compactText).not.toContain("DISPLAYEDROWSUM");
     expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}t·km`));
     if (manualContribution) {

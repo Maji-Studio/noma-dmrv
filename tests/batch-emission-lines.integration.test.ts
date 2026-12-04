@@ -108,7 +108,7 @@ async function pin(templateId: string) {
 }
 async function bothLoaders(templateId: string) {
   const single = await loadBatchEmissionLines(ctx, lineage.facilityId, lineage.batchId);
-  const set = await loadBatchesEmissionLines(ctx, [{ id: lineage.batchId, removalTemplateId: templateId }]);
+  const set = await loadBatchesEmissionLines(ctx, [{ id: lineage.batchId, facilityId: lineage.facilityId, removalTemplateId: templateId }]);
   return [single, set.get(lineage.batchId)!];
 }
 

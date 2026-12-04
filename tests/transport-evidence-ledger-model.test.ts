@@ -14,7 +14,6 @@ import { transportLedgerModels } from "@/lib/certification/evidence-ledger-model
 import { buildCreateDatapointRequest, type BuildCreateDatapointArgs } from "@/lib/isometric/transformers/datapoint";
 import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
-import { generatedEvidenceFacts, compareGeneratedEvidenceFacts } from "@/lib/certification/generated-evidence-facts";
 import type { TransportLeg } from "@/db/schema";
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 
@@ -275,7 +274,8 @@ describe("buildLedgerModel", () => {
 describe("transport component ledgers", () => {
   const owner = { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "delivery-transport" } as const;
   const components = ["trike", "truck"].map(id => ({
-    id, display_name: `Delivery by ${id}`, inputs: [{ type: "monitored", input_key: "mass_distance" }],
+    id, display_name: `Delivery by ${id}`, blueprint_key: "mass_distance_based_ci_emissions",
+    inputs: [{ type: "monitored", input_key: "mass_distance" }],
   }));
   function context() {
     return {
@@ -317,9 +317,6 @@ describe("transport component ledgers", () => {
       expect(model).toMatchObject({ component, totalLegs: 1, totalTkm: quantity.magnitude,
         submittedMagnitude: String(quantity.magnitude), categories: [{ key: "biochar", name: "Biochar distribution", subtotalTkm: quantity.magnitude }] });
     }
-    const before = generatedEvidenceFacts(ctx);
-    ctx.transportLegs.biochar[0].countedComponentId = "truck";
-    expect(compareGeneratedEvidenceFacts(generatedEvidenceFacts(ctx), before).changed).toEqual([{ kind: "transport_evidence_ledger" }]);
   });
 
   it.each([
@@ -343,7 +340,7 @@ describe("transport component ledgers", () => {
     expect(quantity.magnitude).toBe(1.6735);
     expect(models.find(({ component }) => component.id === "trike")?.model).toMatchObject({
       totalTkm: quantity.magnitude, submittedMagnitude: String(quantity.magnitude),
-      manualEntries: { count: 1, tkm: 0.4068 },
+      manualEntries: { count: 1, magnitude: "0.4068" }, tripsMagnitude: "1.2667",
       categories: [{ subtotalTkm: 1.2667, legs: [{ tkmMagnitude: "1.2667" }] }],
     });
     // Exact rows add up to the sent figure, so no rounding row is needed.

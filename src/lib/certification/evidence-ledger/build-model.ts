@@ -73,6 +73,11 @@ function manualEntryTonneKm(value: EmissionFigure): string {
   return multiplyEntryDecimals(magnitude, String(conversion));
 }
 
+function negateDecimal(magnitude: string): string {
+  if (magnitude === "0") return magnitude;
+  return magnitude.startsWith("-") ? magnitude.slice(1) : `-${magnitude}`;
+}
+
 function sumTonneKm(magnitudes: string[]): string {
   return sumFigures(magnitudes.map(magnitude => ({ magnitude, unit: TONNE_KM_UNIT })))!.magnitude;
 }
@@ -182,7 +187,7 @@ export function buildLedgerModel(args: BuildLedgerModelArgs): LedgerModel {
   );
   const totalLegs = categories.reduce((sum, c) => sum + c.legs.length, 0);
   const model: LedgerModel = {
-    component: args.componentLine?.component ?? null,
+    ...(args.componentLine ? { component: args.componentLine.component } : {}),
     organizationName: args.organizationName,
     memberBatchCodes: args.memberBatchCodes,
     facilityName: args.facilityName,
@@ -198,29 +203,28 @@ export function buildLedgerModel(args: BuildLedgerModelArgs): LedgerModel {
   const category = categories[0];
   // Filtered deliveries use the submission's decimal figure before entries are
   // added. Other trip values come from the same aggregate as the datapoint.
-  const tripsMagnitude = automaticMagnitude ?? String(category.subtotalTkm);
+  const tripsMagnitude = automaticMagnitude ?? canonicalDecimal(category.subtotalTkm);
   const manualMagnitude = manualContribution ? manualEntryTonneKm(manualContribution.value) : "0";
-  const submittedTotal = Number(sumTonneKm([tripsMagnitude, manualMagnitude]));
-  const submittedMagnitude = canonicalDecimal(submittedTotal);
-  const displayedManualTkm = Number(manualMagnitude);
-  const displayedManualOperand = canonicalDecimal(-displayedManualTkm);
-  if (submittedMagnitude === undefined || displayedManualOperand === undefined) {
-    throw new SafeError("The transport value is too large to display.");
-  }
-  // Exact row values, so the rows add up to the submitted figure without a
-  // rounding row; the adjustment stays as a fallback for float drift.
+  if (tripsMagnitude === undefined) throw new SafeError("The transport value is too large to display.");
+  // The datapoint carries a JavaScript number, so print that serialization.
+  const submittedMagnitude = canonicalDecimal(Number(sumTonneKm([tripsMagnitude, manualMagnitude])));
+  if (submittedMagnitude === undefined) throw new SafeError("The transport value is too large to display.");
+  // Exact decimal rows, so the printed rows add up to the printed figure; a
+  // rounding row appears only if the submitted figure differs from them.
   for (const leg of category.legs) leg.tkmMagnitude = exactLegTonneKm(leg);
   const rowSum = sumTonneKm(category.legs.map(leg => leg.tkmMagnitude!));
-  const adjustment = sumTonneKm([submittedMagnitude, canonicalDecimal(-Number(rowSum))!, displayedManualOperand]);
+  const adjustment = sumTonneKm([submittedMagnitude, negateDecimal(rowSum), negateDecimal(manualMagnitude)]);
   if (adjustment !== "0") {
     category.displayedRowSumTkm = Number(rowSum);
+    category.displayedRowSumMagnitude = rowSum;
     category.roundingAdjustmentTkm = Number(adjustment);
     category.roundingAdjustmentMagnitude = adjustment;
   }
   return {
     ...model,
     submittedMagnitude,
-    totalTkm: submittedTotal,
-    ...(manualContribution ? { manualEntries: { count: manualContribution.count, tkm: displayedManualTkm } } : {}),
+    tripsMagnitude,
+    totalTkm: Number(submittedMagnitude),
+    ...(manualContribution ? { manualEntries: { count: manualContribution.count, magnitude: manualMagnitude } } : {}),
   };
 }

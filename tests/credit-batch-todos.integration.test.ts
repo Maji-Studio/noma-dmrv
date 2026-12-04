@@ -168,7 +168,7 @@ async function parity(
       .toEqual(sampleCodes("outlier"));
     expect([...new Set(durability.data.eligibility.unpairedHToCSampleCodes)].sort()).toEqual(sampleCodes("unpaired"));
     const single = await loadBatchEmissionLines(scope.ctx, scope.facilityId, row.id);
-    const bulk = (await loadBatchesEmissionLines(scope.ctx, rows)).get(row.id)!;
+    const bulk = (await loadBatchesEmissionLines(scope.ctx, rows.map((batch) => ({ ...batch, facilityId: scope.facilityId })))).get(row.id)!;
     expect(single.status).toBe(bulk.status);
     if (single.status === "ready" && bulk.status === "ready") {
       expect(single.lines.map(line => ({ ...line, comment: null }))).toEqual(bulk.lines);

@@ -36,7 +36,7 @@ const observation: EntryObservation & { id: string } = {
     scope: id === "setup" ? "forbidden" : "operating", origin: "reviewed", entryPolicy: id === "setup" ? "none" : "additive",
   }])),
 };
-const batch = { id: "new", code: "CB-2", startDate: "2026-10-01", endDate: null, removalTemplateId: "template" };
+const batch = { id: "new", facilityId: "facility", code: "CB-2", startDate: "2026-10-01", endDate: null, removalTemplateId: "template" };
 function entry(componentId: string, overrides = {}) {
   return { id: componentId, creditBatchId: "new", componentId, observationId: "current", kind: "value",
     confirmedForRemovalId: null, documentCount: 1, occurredOn: "2026-10-15", createdAt: new Date("2026-11-01T02:00:00Z"),

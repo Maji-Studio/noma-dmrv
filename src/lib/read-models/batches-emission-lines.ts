@@ -1,3 +1,5 @@
+import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "@/lib/certification/links";
+import { displacedDeliveryComponent, displacedTripCopy, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import { listEmissionEntryDraftContenders } from "@/data-access/emission-entry-contenders";
 import { batchComponentFileLocked } from "@/lib/certification/component-file-lock";
 import { loadComponentFileReservations } from "@/data-access/component-file-reservations";
@@ -11,8 +13,8 @@ import { mergeEntryCarryFacts } from "@/lib/certification/merge-entry-carry-fact
 import { loadBatchEmissionEntryCarry } from "@/data-access/emission-entry-carry";
 import type { OrgContext } from "@/lib/auth/server";
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
-import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
-import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
+import { getLatestObservedComponentNames, getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
+import { loadBatchesEmissionAutomaticFacts, type BatchAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { deriveCo2eFactor } from "@/lib/isometric/template-observations/factor-emission";
@@ -25,7 +27,7 @@ import type { EntryObservation } from "@/lib/certification/emission-entry-rules"
 import type { BatchEmissionLineFacts } from "@/lib/certification/emission-lines";
 
 export type BatchEmissionLinesResult =
-  | { status: "ready"; lines: ReturnType<typeof buildBatchEmissionLines>; storedEntries: StoredEntries }
+  | { status: "ready"; lines: ReturnType<typeof buildBatchEmissionLines>; displacedTripGaps?: ReturnType<typeof displacedTripPreviewGaps>; storedEntries: StoredEntries }
   | { status: "blocked"; blocker: "unpinnedTemplate" | "templateNotFullyRead"; storedEntries: StoredEntries };
 
 type StoredEntries = Awaited<ReturnType<typeof listEmissionEntriesForBatches>>;
@@ -33,7 +35,7 @@ type StoredEntries = Awaited<ReturnType<typeof listEmissionEntriesForBatches>>;
 /** Shared display read for an already authorized set of batches. */
 export async function loadBatchesEmissionLines(
   ctx: OrgContext,
-  batches: readonly { id: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
+  batches: readonly { id: string; facilityId: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
   { comments = false }: { comments?: boolean } = {},
 ): Promise<Map<string, BatchEmissionLinesResult>> {
   if (!batches.length) return new Map();
@@ -77,6 +79,21 @@ export async function loadBatchesEmissionLines(
     list.push(comment);
     commentsByBatch.set(comment.creditBatchId, list);
   }
+  const absentByTemplate = new Map<string, Set<string>>();
+  for (const batch of batches) {
+    const template = batch.removalTemplateId && byTemplate.get(batch.removalTemplateId);
+    const trips = automatic[batch.id]?.sentDeliveryTrips;
+    if (!template || !trips?.length) continue;
+    const present = new Set(template.definition.groups.flatMap(group => group.components.map(component => component.id)));
+    for (const { componentId } of trips) {
+      if (present.has(componentId)) continue;
+      const absent = absentByTemplate.get(template.externalTemplateId) ?? new Set<string>();
+      absent.add(componentId);
+      absentByTemplate.set(template.externalTemplateId, absent);
+    }
+  }
+  const historicalNames = new Map(await Promise.all([...absentByTemplate].map(async ([templateId, ids]) =>
+    [templateId, await getLatestObservedComponentNames(ctx, ISOMETRIC_PROVIDER, templateId, [...ids])] as const)));
   return new Map(batches.map((batch): readonly [string, BatchEmissionLinesResult] => {
     const observation = batch.removalTemplateId ? byTemplate.get(batch.removalTemplateId) : undefined;
     const stored = entriesByBatch.get(batch.id) ?? [];
@@ -88,8 +105,42 @@ export async function loadBatchesEmissionLines(
     const recordsFileReplaceable = !!batch.productionEmissionsClaimedByRemovalId && !recordsFileLocked;
     const lines = buildBatchEmissionLines(observation, entries, byId, { ...automatic[batch.id], recordsFileLocked, recordsFileReplaceable },
       commentsByBatch.get(batch.id), groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === batch.id)), sentDocumentIds);
-    return [batch.id, { status: "ready", lines, storedEntries: stored }];
+    const displacedTripGaps = displacedTripPreviewGaps(observation, automatic[batch.id]?.sentDeliveryTrips, batch.facilityId, historicalNames.get(observation.externalTemplateId));
+    return [batch.id, { status: "ready", lines, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
   }));
+}
+
+/** A delivery component that sent trips cannot take them any more: one gap per component, with where to fix it. */
+export interface DisplacedTripGap {
+  componentId: string;
+  /** How many sent trips sit on the component. */
+  tripCount: number;
+  fact: string;
+  instruction: string;
+  /** The Check step of the Removal template setup when a vehicle can be mapped, Removal templates settings otherwise. */
+  href: string;
+  eligible: boolean;
+}
+
+export function displacedTripPreviewGaps(
+  observation: EntryObservation, trips: BatchAutomaticFacts["sentDeliveryTrips"], facilityId: string, previousNames?: ReadonlyMap<string, string>,
+): DisplacedTripGap[] {
+  if (!trips?.length) return [];
+  const byComponent = new Map<string, { codes: Set<string>; gap: NonNullable<ReturnType<typeof displacedDeliveryComponent>> }>();
+  const components = repairComponentsFromDefinition(observation.definition);
+  for (const { componentId, code } of trips) {
+    const gap = displacedDeliveryComponent(componentId, observation.lineSources, components);
+    if (!gap) continue;
+    const group = byComponent.get(componentId) ?? { codes: new Set<string>(), gap };
+    group.codes.add(code);
+    byComponent.set(componentId, group);
+  }
+  return [...byComponent].map(([componentId, { codes, gap }]) => {
+    const { fact, instruction } = displacedTripCopy({ codes: [...codes], ...gap, name: gap.component?.name || previousNames?.get(componentId) });
+    const templateId = observation.externalTemplateId;
+    const href = gap.eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
+    return { componentId, tripCount: codes.size, fact, instruction, href, eligible: gap.eligible };
+  });
 }
 
 /** The same display derivation is used by the detail page and facility overview. */
@@ -97,7 +148,7 @@ export function buildBatchEmissionLines(
   observation: EntryObservation,
   entries: readonly (ReturnType<typeof deriveEmissionEntryFacts>[number] & LateEntryFacts)[],
   previousObservations: ReadonlyMap<string, EntryObservation | null>,
-  automaticFacts: Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "automaticSourcesWithMissingReadings" | "automaticRecordCounts" | "feedstockTransportCountedOn" | "recordsFileLocked" | "recordsFileReplaceable">,
+  automaticFacts: BatchAutomaticFacts & Pick<BatchEmissionLineFacts, "recordsFileLocked" | "recordsFileReplaceable">,
   comments: Awaited<ReturnType<typeof listEmissionLineCommentsForBatches>> = [],
   lineFiles: NonNullable<BatchEmissionLineFacts["lineFiles"]> = [],
   sentDocumentIds: ReadonlySet<string> = new Set(),

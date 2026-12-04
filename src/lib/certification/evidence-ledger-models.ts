@@ -1,3 +1,4 @@
+import { countedTransportLedgerLegs } from "./certify-transport-coverage";
 import { TRANSPORT_LEDGER_INPUT_KEY, transportLedgerLines, type TransportLedgerLine } from "./transport-ledger-lines";
 import { createHash } from "node:crypto";
 import type { RemovalSubmissionContext } from "./certify-context-types";
@@ -26,7 +27,7 @@ export function transportLedgerModel(ctx: RemovalSubmissionContext, facilityName
   const memberBatchCodes = memberCodes(ctx);
 
   return buildLedgerModel({
-    legsByCategory: line?.legs ?? ctx.transportLegs,
+    legsByCategory: line?.legs ?? countedTransportLedgerLegs(ctx),
     componentLine: line,
     rowOrder: "canonical",
     organizationName,
