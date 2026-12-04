@@ -1,4 +1,4 @@
-import { formatFacilityDate } from "@/lib/date-utils";
+import { formatUtcDate } from "@/lib/date-utils";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -46,7 +46,7 @@ export async function loadBatchesEmissionAutomaticFacts(
   const feedstockIds = unique(batches.flatMap(({ emissionRuns }) =>
     ownedTransportFeedstockIds(emissionRuns),
   ));
-  const { carriers, awaiting, notHeld } = await loadBatchDeliveryCarriers(ctx, unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id))), executor);
+  const { carriers, awaiting, notHeld, noEligibleRemoval } = await loadBatchDeliveryCarriers(ctx, unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id))), executor);
   const removalByDelivery = new Map([...carriers].filter(([, carrier]) => ids.includes(carrier.creditBatchId))
     .map(([deliveryId, carrier]) => [deliveryId, carrier.removalId]));
   const [runs, feedstock, biochar] = await Promise.all([
@@ -57,6 +57,7 @@ export async function loadBatchesEmissionAutomaticFacts(
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
   const linkedLegs = ownerBatches.size ? await listFeedstockTripIds(ctx, [...ownerBatches.keys()], executor) : [];
+  const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
   const exact = await getEmissionAutomaticMasses(ctx, runIds, feedstock.map((leg) => leg.id), executor);
   return Object.fromEntries(batches.map(({ id, lineage, deliveries, emissionRuns }) => {
     const memberRuns = new Set(lineage.runs.map((run) => run.id));
@@ -79,15 +80,18 @@ export async function loadBatchesEmissionAutomaticFacts(
     };
     const otherFeedstocks = linkedFeedstockIdsOwnedElsewhere(emissionRuns).flatMap(feedstockId =>
       (ownerBatches.get(feedstockId) ?? []).filter(owner => owner.creditBatchId !== id).map(owner => ({ feedstockId, ...owner })));
-    const feedstockTripsCountedOn = otherFeedstocks.flatMap(owner => linkedLegs.filter(leg => leg.feedstockId === owner.feedstockId)
-      .map(leg => ({ ...owner, key: leg.id, recordKind: "feedstock" as const, recordId: owner.feedstockId, label: leg.code, date: formatFacilityDate(leg.deliveryDate, leg.timezone), figure: zeroFigure("feedstock-transport") })));
+    const feedstockTripsCountedOn = otherFeedstocks.flatMap(owner => {
+      const trip = tripByFeedstock.get(owner.feedstockId);
+      return trip ? [{ ...owner, key: `${owner.feedstockId}:${owner.creditBatchId}`, recordKind: "feedstock" as const,
+        recordId: owner.feedstockId, label: trip.code, date: formatUtcDate(trip.deliveryDate), figure: zeroFigure("feedstock-transport") }] : [];
+    });
     const countedOn = [...new Map(otherFeedstocks.map(({ creditBatchId, code }) => [creditBatchId, { creditBatchId, code }])).values()]
       .sort((a, b) => a.code.localeCompare(b.code));
     const held = (lineage.applications ?? []).filter(application => application.removalId != null);
     const automatic = batchAutomaticFigures(batchRuns, legs, exact, runs.filter(run => contributors[id]?.failedContributors.some(contributor => contributor.runId === run.id)),
       held.map(application => application.sourceAllocation?.allocatedDryMassKg ?? null));
     if (!carried.length) automatic.automaticFigures["delivery-transport"] = deliveries.length ? zeroFigure("delivery-transport") : null;
-    if (!held.length && lineage.applications?.length) {
+    if (!held.length && (lineage.applications?.length || Number(automatic.producedDryMass?.magnitude) > 0)) {
       automatic.automaticFigures["safety-margin"] = zeroFigure("safety-margin");
       automatic.automaticFigures["biochar-dry-mass"] = zeroFigure("biochar-dry-mass");
     }
@@ -101,6 +105,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
       ...automatic, applicationNotHeld: unique((lineage.applications ?? []).filter(app => app.removalId == null).map(app => app.id)),
+      deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
       deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
       automaticRecordCounts: {

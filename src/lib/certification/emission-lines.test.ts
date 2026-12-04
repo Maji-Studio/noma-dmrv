@@ -339,11 +339,12 @@ it("keeps each counted-on delivery at zero even when the local reading is missin
   f.automaticRecordCounts = { "delivery-transport": 1 };
   f.deliveryNotHeld = ["free"];
   f.deliveryAwaitingFirstSend = ["contested"];
+  f.deliveryNoEligibleRemoval = ["ineligible"];
   f.deliveryTransportCountedOn = ["first", "second"].map(key => ({ key, deliveryId: key, recordId: key, recordKind: "delivery", label: "DL-" + key, date: "2026-06-15",
     creditBatchId: "carrier", code: "CB-1", figure: { magnitude: "0", unit: "km * tonne" } }));
   const [{ records }] = deriveBatchEmissionLines(f);
   expect(records?.figure).toBeNull();
-  expect(records).toMatchObject({ count: 1, notHeld: ["free"], awaitingFirstSend: ["contested"] });
+  expect(records).toMatchObject({ count: 1, notHeld: ["free"], awaitingFirstSend: ["contested"], noEligibleRemoval: ["ineligible"] });
   expect(records?.tripsCountedOn).toEqual(f.deliveryTransportCountedOn);
   expect(records?.countedOn?.map(batch => batch.creditBatchId)).toEqual(["carrier"]);
 });

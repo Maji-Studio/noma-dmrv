@@ -28,7 +28,7 @@ const ctx = makeTestOrgContext();
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(listFeedstockTripIds).mockResolvedValue([]);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }]]), notHeld: new Set(), awaiting: new Set() });
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }]]), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
   vi.mocked(getTransportFeedstockCountedRemovals).mockResolvedValue(new Map());
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map((id) => [id, {
@@ -122,16 +122,16 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
     runs: [{ id: "b", feedstocks: [{ id: "f1", ownsTransport: false }, { id: "f2", ownsTransport: false }] }],
     applications: [], runForwards: {},
   } } } as never);
-  vi.mocked(listFeedstockTripIds).mockResolvedValue(["one", "two"].map(id => ({ id, feedstockId: "f1", code: "FS-1", deliveryDate: new Date("2026-06-14T23:00Z"), timezone: "Europe/Zurich" })));
+  vi.mocked(listFeedstockTripIds).mockResolvedValue(["one", "two"].map(id => ({ id, feedstockId: "f1", code: "FS-1", deliveryDate: new Date("2026-06-15T00:00Z"), timezone: "America/Los_Angeles" })));
   vi.mocked(getFeedstockTransportOwnerBatches).mockResolvedValue(new Map([
     ["f1", [{ creditBatchId: "x", code: "CB-26-002" }]],
     ["f2", [{ creditBatchId: "y", code: "CB-26-001" }]],
   ]));
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["b"]);
   expect(getFeedstockTransportOwnerBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["f1", "f2"], expect.anything());
-  expect(facts.b.feedstockTripsCountedOn).toEqual(["one", "two"].map(key => ({
-    key, feedstockId: "f1", recordKind: "feedstock", recordId: "f1", label: "FS-1", date: "2026-06-15", creditBatchId: "x", code: "CB-26-002", figure: { magnitude: "0", unit: "km * tonne" },
-  })));
+  expect(facts.b.feedstockTripsCountedOn).toEqual([{
+    key: "f1:x", feedstockId: "f1", recordKind: "feedstock", recordId: "f1", label: "FS-1", date: "2026-06-15", creditBatchId: "x", code: "CB-26-002", figure: { magnitude: "0", unit: "km * tonne" },
+  }]);
   expect(facts.b.feedstockTransportCountedOn).toEqual([
     { creditBatchId: "y", code: "CB-26-001" }, { creditBatchId: "x", code: "CB-26-002" },
   ]);
@@ -215,7 +215,7 @@ it.each([undefined, "reviewing-removal", null])("resolves failed transport relat
 
 it("requests both carrying Removals in one leg read and projects each whole trip to its batch", async () => {
   const carriers = new Map(["a", "b"].map(id => [id, { removalId: `removal-${id}`, creditBatchId: id, code: id, date: "2026-06-15" }]));
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers, notHeld: new Set(), awaiting: new Set() });
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers, noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map(id => [id, {
     batch: { id, productionEmissionsClaimedByRemovalId: null },
     lineageFacts: { runs: [], applications: [], runForwards: { run: [{ deliveries: [{ id, deliveredWetMassKg: 1000 }] }] } },
@@ -231,7 +231,7 @@ it("requests both carrying Removals in one leg read and projects each whole trip
 });
 
 it("retains local, unheld, contested and other-batch records together", async () => {
-  const deliveries = ["own", "other", "free", "contested"].map(id => ({ id, code: "DL-" + id, deliveredWetMassKg: 1000 }));
+  const deliveries = ["own", "other", "free", "contested", "ineligible"].map(id => ({ id, code: "DL-" + id, deliveredWetMassKg: 1000 }));
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
     batch: { id: "a", productionEmissionsClaimedByRemovalId: null },
     lineageFacts: { runs: [], applications: [{ id: "held", removalId: "r", sourceAllocation: { allocatedDryMassKg: 4 } },
@@ -240,11 +240,24 @@ it("retains local, unheld, contested and other-batch records together", async ()
   const carrier = { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" };
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
     carriers: new Map([["own", carrier], ["other", { ...carrier, creditBatchId: "b", code: "CB-B" }]]),
-    notHeld: new Set(["free"]), awaiting: new Set(["contested"]),
+    noEligibleRemoval: new Set(["ineligible"]), notHeld: new Set(["free"]), awaiting: new Set(["contested"]),
   });
   const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
-  expect(a).toMatchObject({ deliveryNotHeld: ["free"], deliveryAwaitingFirstSend: ["contested"], applicationNotHeld: ["loose"],
+  expect(a).toMatchObject({ deliveryNoEligibleRemoval: ["ineligible"], deliveryNotHeld: ["free"], deliveryAwaitingFirstSend: ["contested"], applicationNotHeld: ["loose"],
     automaticRecordCounts: { "delivery-transport": 1, "safety-margin": 1, "biochar-dry-mass": 1 },
     deliveryTransportCountedOn: [{ key: "other", creditBatchId: "b", code: "CB-B", recordId: "other",
       recordKind: "delivery", label: "DL-other", date: "2026-06-15" }] });
+});
+
+it("reports zero held on positive production before any application, and unknown for an empty batch", async () => {
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "empty"].map(id => [id, {
+    batch: { id }, lineageFacts: { runs: id === "a" ? [{ id, feedstocks: [] }] : [], applications: [] },
+  }])) as never);
+  vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: { a: { id: "a", biocharDryMassKg: "5", feedstockMassDryKg: null } }, legs: {} });
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "empty"]);
+  for (const source of ["biochar-dry-mass", "safety-margin"] as const) {
+    expect(facts.a.automaticFigures[source]).toEqual({ magnitude: "0", unit: "kg" });
+    expect(facts.a.automaticRecordCounts?.[source]).toBe(0);
+    expect(facts.empty.automaticFigures[source]).toBeNull();
+  }
 });

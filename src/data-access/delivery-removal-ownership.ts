@@ -1,3 +1,4 @@
+import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
 import { canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -16,7 +17,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   requireOrgScope(ctx);
   const facilityIds = typeof facilities === "string" ? [facilities] : facilities;
   const [removalRows, batches] = await Promise.all([
-    executor.select({ id: certifierRemovals.id, code: certifierRemovals.code, facilityId: certifierRemovals.facilityId }).from(certifierRemovals)
+    executor.select({ id: certifierRemovals.id, code: certifierRemovals.code, metadata: certifierRemovals.metadata, facilityId: certifierRemovals.facilityId }).from(certifierRemovals)
       .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), inArray(certifierRemovals.facilityId, facilityIds)))
       .orderBy(asc(certifierRemovals.code), asc(certifierRemovals.id)),
     executor.select({ id: creditBatches.id, code: creditBatches.code, startDate: creditBatches.startDate, removalTemplateId: creditBatches.removalTemplateId })
@@ -34,10 +35,12 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     loadAppliedDeliveryMemberships(ctx, batches.map(batch => batch.id), executor),
     getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, [...new Set(batches.flatMap(batch => batch.removalTemplateId ?? []))], executor),
   ]);
+  const now = Date.now();
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
-        canSendProduction: !latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId),
+        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) &&
+          (!latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId)),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
   const transportTemplates = new Set(templates.filter(({ definition, lineSources }) =>
@@ -62,7 +65,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string }) {
     const members = (membersByDelivery.get(delivery.id) ?? []).filter(id => facilityByRemoval.get(id) === delivery.facilityId);
     const { ownerId, awaitingFirstSend } = deliveryDisposition(delivery, members, eligibleDraftIds);
-    return { owner: ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined, awaitingFirstSend };
+    return { hasMemberRemoval: members.length > 0, owner: ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined, awaitingFirstSend };
   }
   return { removals, ownerFor, batchById, deliveryMemberships };
 }

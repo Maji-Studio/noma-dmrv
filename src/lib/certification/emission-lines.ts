@@ -33,6 +33,8 @@ export interface EmissionLineRecords {
   tripsCountedOn?: readonly CountedOnTrip[];
   /** Records no Removal holds yet, so the row does not count them. */
   notHeld?: readonly string[];
+  /** Deliveries with member Removals, none eligible to send their unclaimed trip. */
+  noEligibleRemoval?: readonly string[];
   /** Not-held deliveries that several draft Removals use: the first one sent carries the trip. */
   awaitingFirstSend?: readonly string[];
   /** Other credit batches carrying records this batch links; with a count of 0, linked in place of the count. */
@@ -78,6 +80,7 @@ export interface BatchEmissionAutomaticFacts {
   /** The other batches counting linked feedstock trips. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
   applicationNotHeld?: readonly string[];
+  deliveryNoEligibleRemoval?: readonly string[];
   deliveryNotHeld?: readonly string[];
   deliveryAwaitingFirstSend?: readonly string[];
   deliveryTransportCountedOn?: readonly (CountedOnTrip & { deliveryId: string })[];
@@ -137,7 +140,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       source: RECORD_SOURCES[contract.automaticSource],
       count: facts.automaticRecordCounts?.[contract.automaticSource] ?? 0,
       figure: automaticFigure,
-      ...(contract?.automaticSource === "safety-margin" ? {
+      ...(contract.automaticSource === "safety-margin" || contract.automaticSource === "biochar-dry-mass" ? {
         producedDryMass: facts.producedDryMass ?? null,
       } : {}),
       ...(facts.automaticSourcesWithMissingReadings?.includes(contract.automaticSource) &&
@@ -147,6 +150,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
         tripsCountedOn: facts.deliveryTransportCountedOn,
         countedOn: facts.deliveryTransportCountedOn?.filter((trip, i, trips) => trips.findIndex(other => other.creditBatchId === trip.creditBatchId) === i),
         notHeld: facts.deliveryNotHeld,
+        ...(facts.deliveryNoEligibleRemoval?.length ? { noEligibleRemoval: facts.deliveryNoEligibleRemoval } : {}),
         ...(facts.deliveryAwaitingFirstSend?.length ? { awaitingFirstSend: facts.deliveryAwaitingFirstSend } : {}),
       } : {}),
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),

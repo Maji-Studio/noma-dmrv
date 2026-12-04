@@ -223,3 +223,19 @@ it("keeps earlier Removal display and batches, and omits entries without observa
   input.previous = [];
   expect(deriveEmissionEntryDisposition(input).entries).toEqual([]);
 });
+
+it("keeps a backdated value waiting after a newer send closed its correction window on a partially applied batch", () => {
+  const input = fixture();
+  correction(input);
+  input.candidates = [];
+  input.slices[0].allocatedDryMassKg = MASS_KG / 2;
+  input.selected[0].batch.productionEmissionsClaimedByRemovalId = "owner";
+  const latest = "2026-04-02T12:00:00Z";
+  input.lineage[0] = { ...input.lineage[0], submissions: [...input.lineage[0].submissions,
+    { status: "submitted", externalId: "new-remote", submittedAt: latest }] };
+  Object.assign(attempt(input, "submitted"), { localEntityId: "owner", submittedAt: new Date(latest) });
+  input.stored[0].createdAt = new Date(NOW);
+  expect(deriveEmissionEntryDisposition(input).entries[0]).toMatchObject({
+    revisionOf: null, waitingAfterClaim: true, carry: { receiver: null },
+  });
+});

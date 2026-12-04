@@ -54,7 +54,7 @@ type UndoState = { id: number; line: EmissionLine; entry: EmissionEntry; version
 type EntryTarget = { line: EmissionLine; entry: EmissionEntry };
 
 export function batchKpis(lines: EmissionLine[], timeZone: string, today: string): BatchKpis {
-  const entries = lines.flatMap(valueEntries);
+  const entries = lines.flatMap(valueEntries).filter(entry => !entry.carriedFromBatchId);
   const month = today.slice(0, MONTH_PREFIX_LENGTH);
   return {
     open: lines.filter(isOpen).length,

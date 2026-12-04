@@ -90,8 +90,11 @@ export async function loadBatchesEmissionLines(
       const disposition = carryByEntry.get(entry.id);
       const carrier = disposition?.carryingBatch;
       const countedOn = carrier && carrier.creditBatchId !== batch.id ? carrier : undefined;
+      const first = entry.values[0];
+      // A pair of readings in unlike units has no scalar contribution unit: the display shows a bare 0.
+      const contributionUnit = entry.total?.unit ?? (first && entry.values.every(value => value.unit === first.unit) ? first.unit : undefined);
       const contribution = { ...entry, countedOn, waitingAfterClaim: disposition?.waitingAfterClaim,
-        total: (countedOn || disposition?.waitingAfterClaim) && entry.total ? { ...entry.total, magnitude: "0" } : entry.total };
+        total: (countedOn || disposition?.waitingAfterClaim) && contributionUnit ? { unit: contributionUnit, magnitude: "0" } : entry.total };
       return disposition && carrier?.creditBatchId === batch.id && entry.creditBatchId !== batch.id
         ? { ...contribution, carriedFromBatchId: entry.creditBatchId, carriedFromBatchCode: disposition.creditBatchCode }
         : contribution;

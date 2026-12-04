@@ -243,8 +243,7 @@ function clause(text: string): string {
 
 /** The records are known to be zero held while the credit batch produced some: a fact, not a gap. */
 function isKnownZeroHeld(records: LineRecords): boolean {
-  const produced = records.producedDryMass;
-  return !!records.figure && Number(records.figure.magnitude) === 0 && records.count > 0 && !!produced && Number(produced.magnitude) > 0;
+  return !!records.figure && Number(records.figure.magnitude) === 0 && Number(records.producedDryMass?.magnitude) > 0;
 }
 
 /** A figure the row states: above zero, or the known zero held. */
@@ -386,7 +385,7 @@ export function lineTotalText(line: EmissionLine): string | null {
   if (line.total) return withCo2ePreview(line, line.total);
   if (isCalculatedByRegistry(line.records)) return CALCULATED_BY_ISOMETRIC;
   const values = valueEntries(line);
-  if (values.length === 1 && values[0].values.length > 1) return entryFigureText(values[0]);
+  if (values.length === 1 && values[0].values.length > 1) return values[0].waitingAfterClaim || values[0].countedOn ? "0" : entryFigureText(values[0]);
   if (line.state === "confirmedZero") return `0 ${displayUnit(line.unit)}`.trim();
   const recorded = line.hasUnresolvedAutomaticSource || hasRecordsFigure(line.records) || line.entries.some((entry) => entry.kind === "value");
   return recorded ? null : MISSING_VALUE.notRecorded;

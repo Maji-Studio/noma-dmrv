@@ -420,6 +420,7 @@ describe("recordsMassNote", () => {
   it("states a known zero held against positive production as 0 kg, not Not recorded", () => {
     const records = { source: "applications" as const, count: 2, figure: kg("0"), producedDryMass: kg("5000") };
     expect(recordsFigureText(records)).toBe("0 kg");
+    expect(recordsFigureText({ ...records, count: 0 })).toBe("0 kg");
     expect(isRecordsGap(records)).toBe(false);
     expect(recordsMassNote(margin, records)?.inline).toBe("of 5,000 kg produced");
     expect(recordsFigureText({ ...records, producedDryMass: null })).not.toBe("0 kg");

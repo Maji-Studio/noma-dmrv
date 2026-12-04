@@ -90,3 +90,12 @@ it("previews the batch delivery load at the transport factor", () => {
   expect(lineCo2eKg(line)).toBe(96);
   expect(sumBatchCo2ePreview([line])).toEqual({ kg: 96, previewedLines: 1, countedLines: 1, missing: [], incomplete: [] });
 });
+
+it("keeps stale incoming values in preview coverage even when review belongs to the origin", () => {
+  const stale = { ...entry, counts: false, carriedFromBatchId: "origin" };
+  const known = { ...electricity, total: automaticFigure, state: "filled" as const, entries: [stale] };
+  const unknown = { ...known, componentId: "manual", automaticFigure: null, total: null, state: "empty" as const };
+  expect(sumBatchCo2ePreview([known, unknown])).toEqual({
+    kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual"], incomplete: ["electricity"],
+  });
+});

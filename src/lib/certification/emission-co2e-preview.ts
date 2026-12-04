@@ -7,7 +7,7 @@ interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">
 }
 
 interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
-  entries: readonly Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total">[];
+  entries: readonly (Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total"> & { carriedFromBatchId?: string })[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
@@ -38,8 +38,12 @@ export function lineCo2eKg(line: BatchPreviewLine): number | null {
   return Number.isFinite(kg) ? kg : null;
 }
 
-export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts">[] }): boolean {
-  return line.state === "needsReview" && line.entries.some((entry) => entry.kind === "value" && !entry.counts);
+function outstandingValue(state: BatchPreviewLine["state"], entry: Pick<EmissionLineEntryFact, "kind" | "counts" | "carriedFromBatchId">) {
+  return entry.kind === "value" && !entry.counts && (state === "needsReview" || !!entry.carriedFromBatchId);
+}
+
+export function hasValuesToReview(line: Pick<BatchPreviewLine, "state"> & { entries: readonly Pick<EmissionLineEntryFact, "kind" | "counts" | "carriedFromBatchId">[] }): boolean {
+  return line.entries.some(entry => outstandingValue(line.state, entry));
 }
 
 export interface Co2eFloorReasons {
@@ -51,9 +55,7 @@ export interface Co2eFloorReasons {
 
 /** Reasons a line's known amount is only a floor. */
 export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
-  const outstanding = line.state === "needsReview"
-    ? line.entries.filter((entry) => entry.kind === "value" && !entry.counts)
-    : [];
+  const outstanding = line.entries.filter(entry => outstandingValue(line.state, entry));
   const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
   return {
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),

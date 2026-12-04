@@ -177,9 +177,9 @@ export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2
   const total = (figure: EmissionFigure) => (line ? withCo2ePreview(line, figure) : formatFigure(figure));
   // Another credit batch counts it, or no Removal holds it yet: this batch counts 0.
   if (entry.countedOn || entry.waitingAfterClaim) {
-    const zero = entry.total ?? (first ? { magnitude: "0", unit: first.unit } : null);
+    const zero = entry.total ?? (first && entry.values.every(value => value.unit === first.unit) ? { magnitude: "0", unit: first.unit } : null);
     const recorded = entry.waitingAfterClaim ? entry.values.map(({ magnitude, unit }) => formatFigure({ magnitude, unit })).join(", ") : null;
-    return { figures: [zero ? total(zero) : formatFigure(null)], detail: recorded ? `${recorded} recorded` : null };
+    return { figures: [zero ? total(zero) : "0"], detail: recorded ? `${recorded} recorded` : null };
   }
   if (entry.total && entry.values.length === 1) {
     const md = first?.massDistanceDetail;

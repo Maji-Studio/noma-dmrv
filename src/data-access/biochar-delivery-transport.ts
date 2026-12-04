@@ -9,7 +9,7 @@ import { transportEvidenceDocumentCount } from "./transport-evidence-projections
 import { requireOrgScope, type Executor } from "./utils";
 
 /**
- * Project batch load shares or whole Removal-owned loads onto delivery distances. These rows are
+ * Project the supplied delivery masses or the whole loads owed by a Removal onto delivery distances. These rows are
  * read-model legs, identified by delivery, not persisted product transport legs.
  */
 export async function loadBiocharDeliveryTransportLegs(

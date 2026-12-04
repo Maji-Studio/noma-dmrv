@@ -31,24 +31,27 @@ export async function loadDeliveryBatchMemberships(ctx: OrgContext, deliveryIds:
 export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction) {
   requireOrgScope(ctx);
   const carriers = new Map<string, { removalId: string; creditBatchId: string; code: string; date: string }>();
+  const noEligibleRemoval = new Set<string>();
   const notHeld = new Set<string>();
   // Several draft Removals use the delivery and none has sent or reserved it yet.
   const awaiting = new Set<string>();
-  if (!deliveryIds.length) return { carriers, notHeld, awaiting };
+  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval };
   const [claims, batchesByDelivery] = await Promise.all([
     loadDeliveryClaims(ctx, deliveryIds, reader),
     loadDeliveryBatchMemberships(ctx, deliveryIds, reader),
   ]);
   const ownership = await loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], reader);
   for (const { row, timezone, ...claim } of claims) {
-    const { owner, awaitingFirstSend } = ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim });
+    const { owner, awaitingFirstSend, hasMemberRemoval } = ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim });
     if (!owner) {
       if (awaitingFirstSend) awaiting.add(row.id);
-      else if (!claim.claimedBy && !claim.hasReservation) notHeld.add(row.id);
+      else if (!claim.claimedBy && !claim.hasReservation) {
+        (hasMemberRemoval ? noEligibleRemoval : notHeld).add(row.id);
+      }
       continue;
     }
     const carrier = deliveryCarryingBatch(owner, batchesByDelivery.get(row.id) ?? new Set(), ownership.batchById);
     if (carrier) carriers.set(row.id, { removalId: owner.id, creditBatchId: carrier.id, code: carrier.code, date: formatFacilityDate(row.deliveryDate, timezone) });
   }
-  return { carriers, notHeld, awaiting };
+  return { carriers, notHeld, awaiting, noEligibleRemoval };
 }

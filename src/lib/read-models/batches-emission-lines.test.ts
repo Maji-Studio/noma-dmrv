@@ -577,3 +577,20 @@ it("offers Replace in the correction window only for a set Isometric holds a fil
   expect(result.lines[0].lineFile).toMatchObject({ locked: false, canReplace: true,
     documents: [{ id: "sent-file", sent: true }, { id: "new-file", sent: false }] });
 });
+
+it("keeps both waiting meter readings as detail and uses zero for their contribution", async () => {
+  const template = structuredClone(observation);
+  const keys = ["initial_readout", "final_readout"];
+  template.definition.groups[0].components[0].inputs = keys.map(key => ({ key, type: "monitored", quantityKind: "energy" }));
+  template.enrichment.electricity = Object.fromEntries(keys.map(key => [key, { unit: "kWh" }]));
+  template.lineSources.electricity.entryPolicy = "single";
+  const values = keys.map((inputKey, index) => ({ inputKey, unit: "kWh", magnitude: String(index + 1) }));
+  const entry = { id: "meter", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value", values, documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim: true }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const zero = { magnitude: "0", unit: "kWh" };
+  expect(result.lines[0]).toMatchObject({ total: zero, entries: [{ total: zero, recordedTotal: null, values }] });
+});
