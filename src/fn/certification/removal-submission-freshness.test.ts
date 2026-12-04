@@ -35,7 +35,9 @@ const ORG_CTX = {
   orgRole: "admin",
   isPlatformAdmin: false,
 } as OrgContext;
-const ROW = { id: "sub-1", payloadHash: "hash-claimed" } as CertificationSubmissionRow;
+const ROW = {
+  id: "sub-1", lockedAt: new Date("2026-10-15T10:00:00Z"), payloadHash: "hash-claimed",
+} as CertificationSubmissionRow;
 const PREPARED = { externalProjectId: "prj-1" } as PreparedRemovalSubmission;
 
 function assertFresh(liveEntrySelection?: boolean) {
@@ -95,6 +97,9 @@ describe("assertClaimedRemovalPayloadFresh", () => {
     } } as never);
     await expect(assertFresh(liveEntrySelection)).rejects.toThrow(/Removal source data changed/);
     expect(retiredAsChanged()).toBe(true);
+    expect(retireClaimedRemovalDraftForDrift).toHaveBeenCalledWith(expect.objectContaining({
+      submissionId: ROW.id, expectedLockedAt: ROW.lockedAt,
+    }));
   });
 
   it("reports a newly eligible entry even when preparation would block on template line review", async () => {

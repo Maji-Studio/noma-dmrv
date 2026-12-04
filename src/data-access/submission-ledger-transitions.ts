@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { certificationSubmissions } from "@/db/schema/certification";
 import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
 import type { OrgContext } from "@/lib/auth/server";
-import { SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
+import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { SafeError } from "@/lib/errors";
 import { DELIVERY_TRANSPORT_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { pluralize } from "@/lib/copy-utils";
@@ -170,16 +170,13 @@ async function stampProductionEmissionsClaimWithExecutor(
   }
 }
 
-// Retires a claimed draft this deploy refuses to resume (currently: its
-// snapshot predates the live INPUT_MAPPING revision — see
-// production-claim-gate.ts). `superseded` is terminal and NON-blocking, so
-// the next submit attempt mints a fresh version from live data; `rejected`
-// would route straight back to resume on an unchanged hash and loop forever.
-// Status-guarded to drafts — never retires a row that progressed.
+// Only the owning attempt can retire a drifted draft before any possible registry write.
+// `superseded` lets the next attempt build a fresh version from live data.
+// `rejected` would resume the draft on an unchanged hash and loop forever.
 export async function retireStaleSubmissionDraft(
   ctx: OrgContext,
   id: string,
-  args: { reason: string },
+  args: { expectedLockedAt: Date; reason: string },
 ): Promise<void> {
   requireOrgScope(ctx);
   await withCertificationStatusActivity(ctx, [id], async (tx) => {
@@ -197,6 +194,12 @@ export async function retireStaleSubmissionDraft(
           eq(certificationSubmissions.id, id),
           eq(certificationSubmissions.status, "draft"),
           eq(certificationSubmissions.organizationId, ctx.organizationId),
+          eq(certificationSubmissions.lockedAt, args.expectedLockedAt),
+          isNull(certificationSubmissions.externalId),
+          sql`coalesce(
+            ${certificationSubmissions.metadata} ->> ${SUBMISSION_METADATA_KEYS.externalMutation}::text,
+            ${SUBMISSION_EXTERNAL_MUTATIONS.none}::text
+          ) not in (${SUBMISSION_EXTERNAL_MUTATIONS.possible}::text, ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed}::text)`,
         ),
       ).returning({ removalId: certificationSubmissions.localEntityId });
     if (retired) await releaseSubmissionReservations(ctx, tx, id, retired.removalId);

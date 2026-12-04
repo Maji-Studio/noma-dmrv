@@ -57,6 +57,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
     retireClaimedRemovalDraftForDrift({
       orgCtx,
       submissionId: row.id,
+      expectedLockedAt: row.lockedAt,
       reason,
       preserveForReconciliation: args.preserveForReconciliation,
       changed,

@@ -30,11 +30,13 @@ const ORG_CTX = {
   orgRole: "admin",
   isPlatformAdmin: false,
 } as OrgContext;
+const LOCKED_AT = new Date("2026-10-15T10:00:00Z");
 
-function retire(preserveForReconciliation: boolean, changed = true) {
+function retire(preserveForReconciliation: boolean, changed = true, expectedLockedAt: Date | null = LOCKED_AT) {
   return retireClaimedRemovalDraftForDrift({
     orgCtx: ORG_CTX,
     submissionId: "sub-1",
+    expectedLockedAt,
     reason: "semantic payload drift",
     preserveForReconciliation,
     changed,
@@ -62,8 +64,14 @@ describe("retireClaimedRemovalDraftForDrift", () => {
   it("retires a mutation-free draft so the next submit rebuilds from current data", async () => {
     await retire(false);
     expect(retireStaleSubmissionDraft).toHaveBeenCalledWith(ORG_CTX, "sub-1", {
+      expectedLockedAt: LOCKED_AT,
       reason: "semantic payload drift",
     });
+  });
+
+  it("keeps the draft when the caller has no lease", async () => {
+    await retire(false, true, null);
+    expect(retireStaleSubmissionDraft).not.toHaveBeenCalled();
   });
 
   it("keeps the support route when an already submitted Removal's settings changed", async () => {

@@ -809,9 +809,10 @@ beforeEach(() => {
     },
   );
   vi.mocked(ledger.retireStaleSubmissionDraft).mockImplementation(
-    async (_userId, id) => {
-      const row = storedRows.find((r) => r.id === id);
-      if (row && row.status === "draft") {
+    async (ctx, id, { expectedLockedAt }) => {
+      const row = storedRows.find((r) => r.id === id && r.organizationId === ctx.organizationId);
+      if (row?.status === "draft" && row.lockedAt?.getTime() === expectedLockedAt.getTime() && row.externalId === null &&
+        !BLOCKING_EXTERNAL_MUTATIONS.has(getMetadataValue(row.metadata, SUBMISSION_METADATA_KEYS.externalMutation))) {
         row.status = "superseded";
         row.supersededAt = new Date();
         row.lockedAt = null;

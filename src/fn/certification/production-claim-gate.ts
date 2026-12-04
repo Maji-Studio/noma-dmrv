@@ -47,6 +47,7 @@ export interface MemberBatchLineage {
 export async function retireClaimedRemovalDraftForDrift(args: {
   orgCtx: OrgContext;
   submissionId: string;
+  expectedLockedAt: Date | null;
   reason: string;
   preserveForReconciliation: boolean;
   /** The recheck proved a change (hash, mapping revision, durability gate), not merely failed to run. */
@@ -57,7 +58,9 @@ export async function retireClaimedRemovalDraftForDrift(args: {
     if (args.changed) throw new InterruptedRemovalChangedError();
     throw new SafeError(INTERRUPTED_REMOVAL_RECHECK_FAILED_MESSAGE);
   }
+  if (!args.expectedLockedAt) return;
   await retireStaleSubmissionDraft(args.orgCtx, args.submissionId, {
+    expectedLockedAt: args.expectedLockedAt,
     reason: args.reason,
   });
 }
@@ -166,6 +169,7 @@ export async function assertResumedSnapshotRevisionCurrent(
   await retireClaimedRemovalDraftForDrift({
     orgCtx,
     submissionId: row.id,
+    expectedLockedAt: row.lockedAt,
     reason: `mapping revision drift: snapshot ${String(revision)} != current ${MAPPING_REVISION}`,
     preserveForReconciliation,
     changed: true,

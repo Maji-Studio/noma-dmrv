@@ -506,6 +506,7 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
       makeTestOrgContext(USER_ID),
       storedRows[0].id,
       expect.objectContaining({
+        expectedLockedAt: expect.any(Date),
         reason: expect.stringContaining("semantic payload drift"),
       }),
     );
@@ -676,7 +677,7 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
     expect(ledger.retireStaleSubmissionDraft).toHaveBeenCalledWith(
       makeTestOrgContext(USER_ID),
       storedRows[0].id,
-      expect.objectContaining({ reason: expect.stringContaining("semantic payload drift") }),
+      expect.objectContaining({ expectedLockedAt: expect.any(Date), reason: expect.stringContaining("semantic payload drift") }),
     );
     expect(createDatapointFake).not.toHaveBeenCalled();
     expect(createGhgEntryFake).not.toHaveBeenCalled();
@@ -721,6 +722,7 @@ describe("submitRemoval — stale-revision resume gate (ADR 0020)", () => {
       makeTestOrgContext(USER_ID),
       staleRow.id,
       expect.objectContaining({
+        expectedLockedAt: expect.any(Date),
         reason: expect.stringContaining("rev-obsolete"),
       }),
     );
