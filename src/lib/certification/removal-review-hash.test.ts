@@ -150,6 +150,10 @@ describe("reviewPayloadHash", () => {
           binding: { nomaRole: "transport_evidence_ledger" },
         },
         {
+          documentId: "doc-truck-ledger",
+          binding: { nomaRole: "transport_evidence_ledger", transportComponentId: "truck" },
+        },
+        {
           documentId: "doc-durability-ledger",
           binding: { nomaRole: "durability_evidence_ledger" },
         },
@@ -160,6 +164,10 @@ describe("reviewPayloadHash", () => {
           documentId: "doc-transport-ledger",
           sourceId: "src-transport-ledger",
           nomaRole: "transport_evidence_ledger",
+        },
+        {
+          documentId: "doc-truck-ledger", sourceId: "src-truck-ledger",
+          nomaRole: "transport_evidence_ledger", intendedTarget: { componentId: "truck" },
         },
         {
           documentId: "doc-durability-ledger",

@@ -2,14 +2,12 @@
  * Pure builder: removal transport legs → Evidence Ledger view model.
  *
  * No I/O, no clock reads (generatedAtIso is injected). Per-leg t·km is rounded
- * for display only; category subtotals use the canonical raw-sum transport
- * aggregator, rounded only at the subtotal.
- *
- * Reconciliation contract: each category's `subtotalTkm` equals the scalar
- * submitted to the registry. Feedstock/sample (PRODUCTION bucket) submit the
- * raw leg-sum. Each counted biochar delivery contributes its entire wet load once.
+ * for display only. Component ledgers reconcile those rows and any counted
+ * manual entries to the registry input. Combined ledgers round category subtotals.
  */
 import { SafeError } from "@/lib/errors";
+import { multiplyEntryDecimals, SOURCE_UNITS, sumFigures, type EmissionFigure } from "@/lib/certification/emission-figures";
+import { canonicalDecimal, canonicalProductScale, canonicalUnit } from "@/lib/isometric/template-observations/units";
 import { selectTransportLedgerRows, type TransportLedgerRow, type LedgerRowOrder } from "./input-selection";
 import type { TransportLeg } from "@/db/schema";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
@@ -29,6 +27,12 @@ import type {
 
 export interface BuildLedgerModelArgs {
   legsByCategory: TransportLegsByCategory;
+  componentLine?: {
+    component: NonNullable<LedgerModel["component"]>;
+    category: LedgerCategoryKey;
+    automaticMagnitude?: string;
+    manualContribution?: { count: number; value: EmissionFigure };
+  };
   rowOrder?: LedgerRowOrder;
   organizationName: string;
   memberBatchCodes: string | null;
@@ -58,6 +62,30 @@ const CATEGORY_META: Record<
 };
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+const TONNE_KM_UNIT = SOURCE_UNITS["delivery-transport"];
+
+function manualEntryTonneKm(value: EmissionFigure): string {
+  const unit = canonicalUnit("mass_distance", value.unit);
+  const scale = unit && canonicalProductScale(unit);
+  const magnitude = canonicalDecimal(value.magnitude);
+  if (!scale || magnitude === undefined) throw new SafeError("The manual transport entries could not be converted to tonne·km.");
+  const conversion = scale / canonicalProductScale(TONNE_KM_UNIT)!;
+  return multiplyEntryDecimals(magnitude, String(conversion));
+}
+
+function sumTonneKm(magnitudes: string[]): string {
+  return sumFigures(magnitudes.map(magnitude => ({ magnitude, unit: TONNE_KM_UNIT })))!.magnitude;
+}
+
+const KG_PER_TONNE_FACTOR = "0.001";
+
+function exactLegTonneKm(leg: LedgerLeg): string {
+  if (leg.massMissing) return "0";
+  const km = canonicalDecimal(leg.distanceKm);
+  const kg = canonicalDecimal(leg.loadMassKg);
+  if (km === undefined || kg === undefined) throw new SafeError("A transport leg value could not be read.");
+  return multiplyEntryDecimals(multiplyEntryDecimals(km, kg), KG_PER_TONNE_FACTOR);
+}
 
 function geoOf(lat: number | null, lng: number | null): string | null {
   if (lat == null || lng == null) return null;
@@ -108,18 +136,21 @@ function buildLeg({ leg, input }: TransportLedgerRow, ref: string): LedgerLeg {
 function buildCategory(
   key: LedgerCategoryKey,
   rows: TransportLedgerRow[],
+  legs: TransportLeg[],
   transportOwnedElsewhere = false,
+  componentMode = false,
 ): LedgerCategory {
   const meta = CATEGORY_META[key];
-  const legs = rows.map(row => row.leg);
   const builtLegs = rows.map((row, i) =>
     buildLeg(row, `${meta.refPrefix}-${String(i + 1).padStart(2, "0")}`),
   );
   const canonical = key === "biochar"
     ? aggregateBiocharTransportMassDistance(legs, transportOwnedElsewhere)
     : aggregateTransportMassDistance(legs, meta.name, transportOwnedElsewhere);
-  if (key === "biochar" && canonical.warning) throw new SafeError(canonical.warning);
+  if ((key === "biochar" || componentMode) && canonical.warning) throw new SafeError(canonical.warning);
   const rawTkm = canonical.massDistanceTonneKm ?? 0;
+  const base = { key, name: meta.name, tag: meta.tag, legs: builtLegs };
+  if (componentMode) return { ...base, subtotalTkm: rawTkm };
   const canonicalRawSubtotalTkm = round2(rawTkm);
   const displayedRowSumTkm = round2(
     builtLegs.reduce((sum, leg) => sum + leg.tkm, 0),
@@ -127,29 +158,31 @@ function buildCategory(
   const roundingAdjustmentTkm = round2(
     canonicalRawSubtotalTkm - displayedRowSumTkm,
   );
-  const base = {
-    key,
-    name: meta.name,
-    tag: meta.tag,
-    legs: builtLegs,
+  return {
+    ...base,
     ...(roundingAdjustmentTkm !== 0
       ? { displayedRowSumTkm, roundingAdjustmentTkm }
       : {}),
+    subtotalTkm: canonicalRawSubtotalTkm,
   };
-
-  return { ...base, subtotalTkm: canonicalRawSubtotalTkm };
 }
 
 export function buildLedgerModel(args: BuildLedgerModelArgs): LedgerModel {
   const rows = selectTransportLedgerRows(args.legsByCategory, args.rowOrder);
-  const categories = rows.map(category =>
-    buildCategory(category.key, category.rows, category.transportOwnedElsewhere),
-  );
+  const categories = rows
+    .filter(category => !args.componentLine || category.key === args.componentLine.category)
+    .map(category => buildCategory(
+      category.key, category.rows,
+      // Keep submission order for the scalar, even when display rows are sorted.
+      args.componentLine ? args.legsByCategory[category.key] : category.rows.map(row => row.leg),
+      category.transportOwnedElsewhere, !!args.componentLine,
+    ));
   const totalTkm = round2(
     categories.reduce((sum, c) => sum + c.subtotalTkm, 0),
   );
   const totalLegs = categories.reduce((sum, c) => sum + c.legs.length, 0);
-  return {
+  const model: LedgerModel = {
+    component: args.componentLine?.component ?? null,
     organizationName: args.organizationName,
     memberBatchCodes: args.memberBatchCodes,
     facilityName: args.facilityName,
@@ -158,5 +191,36 @@ export function buildLedgerModel(args: BuildLedgerModelArgs): LedgerModel {
     categories,
     totalTkm,
     totalLegs,
+  };
+  if (!args.componentLine) return model;
+
+  const { manualContribution, automaticMagnitude } = args.componentLine;
+  const category = categories[0];
+  // Filtered deliveries use the submission's decimal figure before entries are
+  // added. Other trip values come from the same aggregate as the datapoint.
+  const tripsMagnitude = automaticMagnitude ?? String(category.subtotalTkm);
+  const manualMagnitude = manualContribution ? manualEntryTonneKm(manualContribution.value) : "0";
+  const submittedTotal = Number(sumTonneKm([tripsMagnitude, manualMagnitude]));
+  const submittedMagnitude = canonicalDecimal(submittedTotal);
+  const displayedManualTkm = Number(manualMagnitude);
+  const displayedManualOperand = canonicalDecimal(-displayedManualTkm);
+  if (submittedMagnitude === undefined || displayedManualOperand === undefined) {
+    throw new SafeError("The transport value is too large to display.");
+  }
+  // Exact row values, so the rows add up to the submitted figure without a
+  // rounding row; the adjustment stays as a fallback for float drift.
+  for (const leg of category.legs) leg.tkmMagnitude = exactLegTonneKm(leg);
+  const rowSum = sumTonneKm(category.legs.map(leg => leg.tkmMagnitude!));
+  const adjustment = sumTonneKm([submittedMagnitude, canonicalDecimal(-Number(rowSum))!, displayedManualOperand]);
+  if (adjustment !== "0") {
+    category.displayedRowSumTkm = Number(rowSum);
+    category.roundingAdjustmentTkm = Number(adjustment);
+    category.roundingAdjustmentMagnitude = adjustment;
+  }
+  return {
+    ...model,
+    submittedMagnitude,
+    totalTkm: submittedTotal,
+    ...(manualContribution ? { manualEntries: { count: manualContribution.count, tkm: displayedManualTkm } } : {}),
   };
 }

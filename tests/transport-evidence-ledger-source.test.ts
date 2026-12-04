@@ -145,6 +145,8 @@ function ctx(overrides?: {
       totalBiocharOutputKg: 1000,
       appliedDryKg: 1000,
     },
+    removalTemplate: { groups: [{ key: "biomass-feedstock-transport", components: [{ id: "feed", display_name: "Feedstock", inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
+    lineSources: { feed: { origin: "reviewed", scope: "operating", automaticSource: "feedstock-transport", entryPolicy: "none" } },
     transportLegs: overrides?.legs ?? {
       feedstock: [leg(34, 4500)],
       biochar: [],
@@ -172,6 +174,31 @@ beforeEach(() => {
 });
 
 describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
+  it("preserves the combined transport ledger frozen by a legacy draft", async () => {
+    const context = ctx();
+    context.latestSubmission = {
+      status: "draft",
+      payloadSnapshot: { semantic: { candidateSources: [{
+        documentId: "doc-legacy",
+        binding: {
+          nomaRole: "transport_evidence_ledger",
+          nomaRoleLabel: "Transport evidence ledger",
+          lineage: { entityType: "credit_batch", entityId: BATCH, entityLabel: "Credit batch CB-26-001" },
+          intendedTarget: { kind: "ordinary", groupKey: "biomass-feedstock-transport", componentBlueprintKey: "mass_distance_based_ci_emissions", inputKey: "mass_distance" },
+          mappingRevision: "source-bindings-v1",
+        },
+      }] } },
+    } as NonNullable<RemovalSubmissionContext["latestSubmission"]>;
+
+    const result = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, context);
+
+    expect(result).toEqual([{ status: "skipped", reason: "legacy-draft" }]);
+    expect(ledgerDbMocks.transaction).not.toHaveBeenCalled();
+    expect(listDocumentsByKindForRemoval).not.toHaveBeenCalled();
+    expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();
+    expect(mirrorDocumentToSourceForUser).not.toHaveBeenCalled();
+  });
+
   it("creates a fresh ledger document, stores it, and mirrors it", async () => {
     const result = await ensureTransportEvidenceLedgerSourceFromContext(
       makeTestOrgContext(USER),
@@ -205,6 +232,8 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     const meta = insertedRow.metadata as Record<string, unknown>;
     expect(meta.kind).toBe("transport_evidence_ledger");
     expect(meta.removalId).toBe(REMOVAL);
+    expect(meta.componentId).toBe("feed");
+    expect(meta.groupKey).toBe("biomass-feedstock-transport");
     expect(typeof meta.contentHash).toBe("string");
 
     expect(mirrorDocumentToSourceForUser).toHaveBeenCalledWith(
@@ -213,7 +242,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       { enforceRemovalLifecycle: false },
     );
 
-    expect(result).toMatchObject({
+    expect(result[0]).toMatchObject({
       status: "created",
       documentId: "doc-new",
       externalSourceId: "src_new",
@@ -234,7 +263,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
 
   it("reuses an identical-content ledger that is already mirrored (no-op)", async () => {
     // Phase 1: a fresh create captures the real content hash for these legs.
-    const created = await ensureTransportEvidenceLedgerSourceFromContext(
+    const [created] = await ensureTransportEvidenceLedgerSourceFromContext(
       makeTestOrgContext(USER),
       REMOVAL,
       ctx(),
@@ -248,7 +277,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       {
         id: "doc-prior",
         storageKey: "transport-evidence/old.pdf",
-        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, contentHash: hash },
+        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed", contentHash: hash },
       } as never,
     ]);
     vi.mocked(getDocumentUploadByDocument).mockResolvedValue({
@@ -261,7 +290,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       ctx(),
     );
 
-    expect(result).toMatchObject({
+    expect(result[0]).toMatchObject({
       status: "reused",
       documentId: "doc-prior",
       externalSourceId: "src_prior",
@@ -289,7 +318,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       ctx(),
     );
 
-    expect(result).toMatchObject({ status: "created", documentId: "doc-new" });
+    expect(result[0]).toMatchObject({ status: "created", documentId: "doc-new" });
     expect(renderEvidenceLedgerPdf).toHaveBeenCalledOnce();
     expect(insertDocument).toHaveBeenCalledOnce();
     // Retire order: mapping first (FK is RESTRICT), then row, then bytes.
@@ -300,6 +329,34 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     );
     expect(deleteDocumentRow).toHaveBeenCalledWith(makeTestOrgContext(USER), "doc-old", "form");
     expect(deleteObject).toHaveBeenCalledWith("transport-evidence/old-hash.pdf");
+  });
+
+  it("replaces one component, reuses its sibling, and retires removed and legacy ledgers", async () => {
+    const context = ctx();
+    const group = context.removalTemplate!.groups[0];
+    const [feedstock] = group.components;
+    group.key = "biochar-transport";
+    group.components = ["trike", "truck"].map(id => ({ ...feedstock, id, display_name: id }));
+    context.lineSources = Object.fromEntries(group.components.map(({ id }) => [id, {
+      scope: "operating", origin: "reviewed", entryPolicy: "none", automaticSource: "delivery-transport", vehicleTypes: [id],
+    }]));
+    context.transportLegs.biochar = group.components.map(({ id }) => ({ ...leg(10, 300), id, vehicleType: id }));
+    const ensure = () => ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, context);
+    await ensure();
+    const priors = vi.mocked(insertDocument).mock.calls.map(([, row]) => ({
+      ...row, id: (row.metadata as { componentId: string }).componentId,
+    }));
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      ...priors, { id: "legacy", metadata: {} }, { id: "removed", metadata: { componentId: "former-owner" } },
+    ] as never);
+    vi.mocked(getDocumentUploadByDocument).mockResolvedValue({ externalDocumentId: "src_truck" } as never);
+    context.transportLegs.biochar[0].distanceKm++;
+    vi.clearAllMocks();
+
+    expect(await ensure()).toMatchObject([{ status: "created" }, { status: "reused", documentId: "truck" }]);
+    expect(vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id).sort()).toEqual(["legacy", "removed", "trike"]);
+    expect(renderEvidenceLedgerPdf).toHaveBeenCalledOnce();
+    expect(ledgerDbMocks.transaction).toHaveBeenCalledOnce();
   });
 
   it("skips and retires priors when all legs are gone", async () => {
@@ -317,7 +374,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       ctx({ legs: { feedstock: [], biochar: [], sample: [] } }),
     );
 
-    expect(result).toEqual({ status: "skipped", reason: "no-legs" });
+    expect(result).toEqual([]);
     expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();
     expect(insertDocument).not.toHaveBeenCalled();
     expect(mirrorDocumentToSourceForUser).not.toHaveBeenCalled();
@@ -334,7 +391,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       {
         id: "doc-old",
         storageKey: "transport-evidence/old.pdf",
-        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL },
+        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed" },
       } as never,
     ]);
     vi.mocked(deleteDocumentUploadByDocument).mockRejectedValue(
@@ -358,7 +415,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       {
         id: "doc-old",
         storageKey: "transport-evidence/old.pdf",
-        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL },
+        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed" },
       } as never,
     ]);
     vi.mocked(renderEvidenceLedgerPdf).mockRejectedValue(generationFailure);
@@ -406,7 +463,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
   });
 
   it("fails closed when an existing ledger upload cannot be inspected", async () => {
-    const created = await ensureTransportEvidenceLedgerSourceFromContext(
+    const [created] = await ensureTransportEvidenceLedgerSourceFromContext(
       makeTestOrgContext(USER),
       REMOVAL,
       ctx(),
@@ -416,7 +473,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
       {
         id: "doc-prior",
-        metadata: { contentHash: hash },
+        metadata: { componentId: "feed", contentHash: hash },
       } as never,
     ]);
     vi.mocked(getDocumentUploadByDocument).mockRejectedValue(
@@ -439,7 +496,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       ctx({ mapping: null }),
     );
 
-    expect(result).toEqual({ status: "skipped", reason: "no-mapping" });
+    expect(result).toEqual([{ status: "skipped", reason: "no-mapping" }]);
     expect(ledgerDbMocks.transaction).not.toHaveBeenCalled();
     expect(listDocumentsByKindForRemoval).not.toHaveBeenCalled();
     expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();

@@ -87,7 +87,7 @@ org/{organizationId}/ghgStatementReport/{reportId}/pdf/{ulid}.pdf
 
 Transport and durability ledgers key by their semantic model hash so identical
 content reuses the current artifact/Source; changed content creates a new object
-before older local ledgers are retired. A GHG Statement report always allocates
+before older local ledgers are retired. Transport documents store the Removal ID, Isometric component ID and group key. Each component with counted trips has one current PDF and Source. Regeneration retires superseded versions, components without trips and any earlier combined ledger. A GHG Statement report always allocates
 a new report version and object. Its key is
 `ghgStatementReportKeyPrefix(organizationId, reportId)` plus a lowercase ULID
 and `.pdf`. Approval and submission reject any stored key outside that prefix. These are logical keys: the

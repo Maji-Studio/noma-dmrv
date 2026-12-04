@@ -13,7 +13,7 @@ export function deliveryFilterKey(types: readonly string[]) {
 
 type DeliveryLeg = TransportLegsByCategory["biochar"][number];
 
-function tripsForComponent(id: string, contract: LineContract, legs: DeliveryLeg[]) {
+export function tripsForComponent(id: string, contract: LineContract, legs: DeliveryLeg[]) {
   return legs.filter(leg => leg.countedComponentId === undefined
     ? contract.automaticSource === "delivery-transport" && hasDeliveryVehicleOwner([contract.vehicleTypes], leg.vehicleType)
     : leg.countedComponentId === id);

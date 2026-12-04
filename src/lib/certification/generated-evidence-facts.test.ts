@@ -46,8 +46,8 @@ it.each([
   ["1000_year", "571b6a6a8e44759fb9153158121b55db1400daf365fe95fd917f9800080aeeeb", "c110345ca85c513ac1592d1fef99a901eac0dec4e437d1195aee91e7dc96ee34"],
 ] as const)("preserves frozen fingerprints and ledger content for %s", (tier, durability, modelHash) => {
   const ctx = context(tier);
-  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v2", transport: "cd977aea589d4819e58f092fdf33c74cdba4b62357c430d193666292a8209e41", durability });
-  expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("762a1802d960971a0d73699e495c5024a0be813f913f5c83c4d3bb4780524c9b");
+  expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v2", componentTransport: null, transport: "cd977aea589d4819e58f092fdf33c74cdba4b62357c430d193666292a8209e41", durability });
+  expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("283070996fd5396a8db5cae5f56d7e1c4dd30d5949dce3f4f08eec37cb4f04d0");
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon").model)).toBe(modelHash);
 });
 

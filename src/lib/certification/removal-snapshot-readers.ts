@@ -172,6 +172,7 @@ const explicitSourceTargetSchema = z.object({
 const classifiedRemovalSourceSchema: z.ZodType<ClassifiedRemovalSource> =
   z.object({
     nomaRole: nomaEvidenceRoleSchema,
+    transportComponentId: z.string().min(1).optional(),
     lineFile: z.object({ creditBatchId: z.string().min(1), anchorVersion: z.number().int().positive() }).optional(),
     nomaRoleLabel: z.string().min(1),
     lineage: removalSourceLineageSchema,

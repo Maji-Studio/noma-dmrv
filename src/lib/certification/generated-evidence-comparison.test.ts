@@ -29,6 +29,8 @@ function context(): RemovalSubmissionContext {
     distanceSource: "map_estimate", transportMethodType: "road", vehicleType: "Truck", calculationMethodType: "distance_based",
   }) as TransportLeg;
   return { mapping: { externalProjectId: "project" }, memberBatches: [{ id: "batch", code: "CB-1" }],
+    removalTemplate: { groups: [{ key: "biomass-feedstock-transport", components: [{ id: "feed", display_name: "Feedstock", inputs: [{ type: "monitored", input_key: "mass_distance" }] }] }] },
+    lineSources: { feed: { origin: "reviewed", scope: "operating", automaticSource: "feedstock-transport", entryPolicy: "none" } },
     transportLegs: { feedstock: [leg("a", 5), leg("b", 15)], biochar: [], sample: [] }, batchesWithSamples: [],
   } as unknown as RemovalSubmissionContext;
 }

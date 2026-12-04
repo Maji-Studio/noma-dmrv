@@ -1,19 +1,18 @@
 /**
  * Transport evidence-ledger generation, storage, and Source mirroring.
  *
- * Thin wrapper over the shared ledger core (`evidence-ledger-core.ts`): builds
- * the pure transport `LedgerModel` from the removal's live transport legs, hashes
- * it, and hands a `LedgerArtifactSpec` to `ensureLedgerSource`, which owns the
- * reuse/render/store/mirror/retire choreography common to both evidence ledgers.
+ * One ledger per transport component line (feedstock, each delivery vehicle
+ * line, sample) that counts trips for the Removal. Each model is hashed and
+ * handed to `ensureComponentLedgerSources`, which reuses, renders, stores,
+ * mirrors and retires per (Removal, component) and retires ledgers of
+ * components that no longer count trips, including legacy combined ledgers.
  *
- * Server-internal core (no "use server" — it takes an explicit `orgCtx` and is
- * called from the submit pipeline, which already resolved the caller). On every
- * Submit/Resubmit, the core regenerates the ledger
- * from the removal's live transport legs, stores it, attaches it as a private
- * document on a member credit batch, and mirrors it to an Isometric Source so it
- * rides into the removal's `source_ids`.
+ * Server-internal core (no "use server": it takes an explicit `orgCtx` and is
+ * called from the submit pipeline, which already resolved the caller). Each
+ * Source binds only to its own component's mass-distance input.
  */
-import { transportLedgerModel, stableLedgerContentHash } from "@/lib/certification/evidence-ledger-models";
+import { transportLedgerModels, stableLedgerContentHash } from "@/lib/certification/evidence-ledger-models";
+import { readRemovalCandidateSources } from "@/lib/certification/removal-snapshot-readers";
 import { getActiveOrganization } from "@/data-access/organizations";
 import { SafeError } from "@/lib/errors";
 import { getFacilityById } from "@/data-access/facilities";
@@ -28,32 +27,33 @@ import {
   type RemovalSubmissionContext,
 } from "@/lib/certification/certify-context-core";
 import {
-  ensureLedgerSource,
+  ensureComponentLedgerSources,
   type EnsureLedgerResult,
 } from "./evidence-ledger-core";
 
 export type { EnsureLedgerResult } from "./evidence-ledger-core";
 
-/**
- * As above, but against an already-loaded submission context. Idempotent on
- * ledger content; supersedes any prior transport ledger for the removal. Throws
- * on render/storage/mirror failure — the caller decides whether a ledger hiccup
- * should block submission.
- */
+/** Generate the current component ledgers and retire obsolete Removal evidence. */
 export async function ensureTransportEvidenceLedgerSourceFromContext(
   orgCtx: OrgContext,
   removalId: string,
   ctx: RemovalSubmissionContext,
-): Promise<EnsureLedgerResult> {
+): Promise<EnsureLedgerResult[]> {
   const log = logger.child({ op: "removal:evidence-ledger", removalId });
 
   if (!ctx.mapping) {
     // No Isometric project linked → nothing to mirror into.
-    return { status: "skipped", reason: "no-mapping" };
+    return [{ status: "skipped", reason: "no-mapping" }];
   }
   if (ctx.memberBatches.length === 0) {
     // No credit batch to attach the document to.
-    return { status: "skipped", reason: "no-batches" };
+    return [{ status: "skipped", reason: "no-batches" }];
+  }
+  if (ctx.latestSubmission?.status === "draft" && readRemovalCandidateSources(ctx.latestSubmission).some(
+    ({ binding }) => binding?.nomaRole === TRANSPORT_EVIDENCE_LEDGER_KIND && !binding.transportComponentId,
+  )) {
+    // Resuming must retain the Source IDs frozen by the original attempt.
+    return [{ status: "skipped", reason: "legacy-draft" }];
   }
 
   const [facility, organization] = await Promise.all([
@@ -61,27 +61,25 @@ export async function ensureTransportEvidenceLedgerSourceFromContext(
     getActiveOrganization(orgCtx),
   ]);
   if (!organization) throw new SafeError("Organization not found.");
-  const model = transportLedgerModel(ctx, facility?.name ?? null, new Date().toISOString(), organization.name);
-
-  const metadata: TransportEvidenceLedgerDocMetadata = {
-    kind: TRANSPORT_EVIDENCE_LEDGER_KIND,
-    removalId,
-    contentHash: stableLedgerContentHash(model),
-  };
-
-  return ensureLedgerSource(orgCtx, {
-    kind: TRANSPORT_EVIDENCE_LEDGER_KIND,
-    removalId,
-    facilityId: ctx.facilityId,
-    attachBatchId: ctx.memberBatches[0].id,
-    contentHash: metadata.contentHash,
-    // Legs removed entirely → no transport to evidence; retire any stale ledger.
-    isEmpty: model.totalLegs === 0,
-    emptyReason: "no-legs",
-    storageKeyPrefix: "transport-evidence",
-    fileName: `transport-evidence-ledger-${model.memberBatchCodes ?? removalId}.pdf`,
-    buildMetadata: () => metadata as unknown as Record<string, unknown>,
-    render: () => renderEvidenceLedgerPdf(model),
-    log,
-  });
+  const ledgers = transportLedgerModels(ctx, facility?.name ?? null, new Date().toISOString(), organization.name);
+  const set = { kind: TRANSPORT_EVIDENCE_LEDGER_KIND, removalId, log } as const;
+  return ensureComponentLedgerSources(orgCtx, set, ledgers.map(({ component, groupKey, model }) => {
+    const metadata: TransportEvidenceLedgerDocMetadata = {
+      kind: set.kind, removalId, componentId: component.id, groupKey, contentHash: stableLedgerContentHash({ ...model, groupKey }),
+    };
+    const slug = component.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || component.id;
+    return {
+      ...set,
+      componentId: component.id,
+      facilityId: ctx.facilityId,
+      attachBatchId: ctx.memberBatches[0].id,
+      contentHash: metadata.contentHash,
+      isEmpty: false,
+      emptyReason: "no-legs",
+      storageKeyPrefix: "transport-evidence",
+      fileName: `transport-evidence-ledger-${model.memberBatchCodes ?? removalId}-${slug}.pdf`,
+      buildMetadata: () => ({ ...metadata }),
+      render: () => renderEvidenceLedgerPdf(model),
+    };
+  }));
 }

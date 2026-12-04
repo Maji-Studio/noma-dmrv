@@ -15,6 +15,7 @@
 import { createElement as h, type ReactElement } from "react";
 import { Document, Page, StyleSheet, Text } from "@react-pdf/renderer";
 import { FACILITY_NOT_FOUND, formatCount, MISSING_VALUE } from "@/lib/copy-utils";
+import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import { C, MONO, SANS, mastheadWordmark, renderLedgerToBuffer, t, theme, v } from "./pdf-theme";
 import type { LedgerCategory, LedgerModel } from "./types";
 
@@ -28,7 +29,7 @@ const CAT_COLOR: Record<LedgerCategory["key"], string> = {
 // (60pt) so 4-digit-thousands subtotals never sit flush against the edge.
 // Numeric columns carry a left gap (paddingLeft) so right-aligned values don't
 // touch the next column ("4,500 kg" against "Road").
-const COL = { leg: 30, distance: 42, mass: 52, mode: 56, basis: 72, tkm: 60 };
+const COL = { leg: 30, distance: 66, mass: 52, mode: 56, basis: 72, tkm: 60 };
 const GAP = 8;
 
 // ── Number formatting (DM Mono, tabular) ─────────────────────────────────────
@@ -99,6 +100,9 @@ const styles = {
 
   // Apparatus legend keys are short ("Map · derived"): 72pt column.
   legendKey: { ...theme.legendKey, width: 72 },
+
+  // Component ledgers name their registry component under the title.
+  componentName: { fontFamily: SANS, fontSize: 11, color: C.ink70, marginTop: 6, maxWidth: 300 },
   }),
 };
 
@@ -107,6 +111,7 @@ function masthead(model: LedgerModel): ReactElement {
     mastheadWordmark(model.organizationName),
     t(styles.eyebrow, "TRANSPORTATION MODULE V1.1 · DISTANCE BASED · EQUATION 3"),
     h(Text, { style: styles.title }, "Transport Emissions\nEvidence Ledger"),
+    model.component ? t(styles.componentName, model.component.name) : null,
   );
   const pair = (label: string, val: string) =>
     v(styles.metaPair, {}, t(styles.metaLabel, label), t(styles.metaVal, val));
@@ -114,19 +119,23 @@ function masthead(model: LedgerModel): ReactElement {
     pair("Member batches", model.memberBatchCodes ?? MISSING_VALUE.none),
     pair("Facility", model.facilityName ?? FACILITY_NOT_FOUND),
     pair("Registry project", model.externalProjectId ?? MISSING_VALUE.notSet),
-    pair("Legs reconciled", `${model.totalLegs} across 3 categories`),
+    model.component
+      ? pair("Registry component", model.component.id)
+      : pair("Legs reconciled", `${model.totalLegs} across ${formatCount(model.categories.length, "category", "categories")}`),
   );
   return v(styles.masthead, {}, left, right);
 }
 
-function claimCell(cat: LedgerCategory): ReactElement {
+function claimCell(cat: LedgerCategory, model: LedgerModel): ReactElement {
+  const manual = model.component ? model.manualEntries : undefined;
   return v(styles.claimCell, {},
     v(styles.claimCatRow, {},
       v([styles.swatch, { backgroundColor: CAT_COLOR[cat.key] }], {}),
       t(styles.claimCat, cat.name.split(" ")[0]),
     ),
-    t(styles.claimVal, nf2(cat.subtotalTkm)),
+    t(styles.claimVal, model.submittedMagnitude ?? nf2(cat.subtotalTkm)),
     t(styles.claimUnit, `tonne·km · ${formatCount(cat.legs.length, "leg")}`),
+    manual ? t(styles.claimUnit, `Trips ${canonicalDecimal(cat.subtotalTkm)} t·km + ${formatCount(manual.count, "manual entry", "manual entries")} ${canonicalDecimal(manual.tkm)} t·km`) : null,
     t(styles.claimCheck, "•  matches the prepared value"),
   );
 }
@@ -143,12 +152,17 @@ function claimBand(model: LedgerModel): ReactElement {
       } the prepared values`,
     ),
   );
+  const cells = model.categories.map(cat => claimCell(cat, model));
+  if (!model.component) cells.push(totalCell);
+  const equation = model.manualEntries ? "value = trip sum + manual entries"
+    : model.component ? "value = sum of round-trip distance × mass"
+    : "value = sum of distance × mass for each category";
   return v(styles.claim, {},
     v(styles.claimHead, {},
       t(styles.claimHeadLabel, "Prepared for submission: mass · distance"),
-      t(styles.claimHeadEq, "value = sum of distance × mass for each category"),
+      t(styles.claimHeadEq, equation),
     ),
-    v(styles.claimRow, {}, ...model.categories.map(claimCell), totalCell),
+    v(styles.claimRow, {}, ...cells),
   );
 }
 
@@ -191,11 +205,11 @@ function legRow(leg: LedgerCategory["legs"][number], isLast: boolean): ReactElem
     v({ width: COL.basis, paddingLeft: GAP }, {},
       t([styles.prov, leg.basis === "Map · derived" && styles.provDerived], leg.basis),
     ),
-    h(Text, { style: [styles.tkm, { width: COL.tkm, paddingLeft: GAP }] }, nf2(leg.tkm)),
+    h(Text, { style: [styles.tkm, { width: COL.tkm, paddingLeft: GAP }] }, leg.tkmMagnitude ?? nf2(leg.tkm)),
   );
 }
 
-function ledgerSection(cat: LedgerCategory): ReactElement {
+function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
   const header = v(styles.sectionHead, { minPresenceAhead: 80 },
     v([styles.rule, { backgroundColor: CAT_COLOR[cat.key] }], {}),
     t(styles.sectionName, cat.name),
@@ -229,52 +243,60 @@ function ledgerSection(cat: LedgerCategory): ReactElement {
   // keeps the default emphasized footer treatment.
   const operandRow = { backgroundColor: C.sea };
   const stackedRow = { borderTopWidth: 1, borderTopColor: C.ink12 };
-  const roundingRows =
+  const operandRows =
     cat.roundingAdjustmentTkm == null || cat.displayedRowSumTkm == null
       ? []
       : [
           footRow(
             `Displayed row sum: ${cat.key} · ${formatCount(cat.legs.length, "leg")}`,
-            nf2(cat.displayedRowSumTkm),
+            cat.roundingAdjustmentMagnitude ? canonicalDecimal(cat.displayedRowSumTkm)! : nf2(cat.displayedRowSumTkm),
             "t·km",
             operandRow,
           ),
           footRow(
             "Rounding adjustment: displayed rows to recorded sum",
-            nf2(cat.roundingAdjustmentTkm),
+            cat.roundingAdjustmentMagnitude ?? nf2(cat.roundingAdjustmentTkm),
             "t·km",
             { ...operandRow, ...stackedRow },
           ),
         ];
-  const foot = roundingRows.length > 0
-      ? v({}, {},
-          ...roundingRows,
-          footRow(
-            `Subtotal: ${cat.key} · submission value`,
-            nf2(cat.subtotalTkm),
-            "t·km",
-            stackedRow,
-          ),
-        )
-      : footRow(
-          `Subtotal: ${cat.key} · ${formatCount(cat.legs.length, "leg")}`,
-          nf2(cat.subtotalTkm),
-          "t·km",
-        );
+  const manual = model.component ? model.manualEntries : undefined;
+  if (manual) operandRows.push(footRow(
+    `Manual entries · ${manual.count}`, canonicalDecimal(manual.tkm)!, "t·km",
+    operandRows.length ? { ...operandRow, ...stackedRow } : operandRow,
+  ));
+  const subtotal = footRow(
+    `Subtotal: ${cat.key} · ${operandRows.length ? "submission value" : formatCount(cat.legs.length, "leg")}`,
+    model.submittedMagnitude ?? nf2(cat.subtotalTkm),
+    "t·km",
+    operandRows.length ? stackedRow : undefined,
+  );
+  const foot = operandRows.length ? v({}, {}, ...operandRows, subtotal) : subtotal;
   return v(styles.section, {}, header, v(styles.table, {}, th, ...rows, foot));
 }
 
-function apparatus(): ReactElement {
+const METHOD_NOTE_COMBINED =
+  "Each leg's contribution is distance × mass, summed per category into the single " +
+  "mass and distance value prepared for Isometric Certify. The removal template's fixed transport factor is applied " +
+  "by the registry. Vehicle type and model year are Transportation module records. noma prepares distance and mass; Certify computes " +
+  "the sum of (distance × mass) over legs, times that factor. This sheet shows the " +
+  "per-leg breakdown behind each prepared value. The per-leg bills of lading remain attached " +
+  "as Sources on the Removal.";
+
+const METHOD_NOTE_COMPONENT =
+  "Certify multiplies the value by the component's transport factor. " +
+  "Vehicle type and model year are Transportation module records. The per-leg bills of lading " +
+  "remain attached as Sources on the Removal.";
+
+function apparatus(model: LedgerModel): ReactElement {
+  const componentMethod = "Each leg's contribution is round-trip distance × mass. " +
+    (model.manualEntries
+      ? "The prepared value adds the trip sum and the manual entries counted for this component. "
+      : "Their sum is the single mass and distance value prepared for the registry component named above; this sheet covers only the legs that component counts. ") +
+    METHOD_NOTE_COMPONENT;
   const note = v(styles.noteCol, {},
     t(styles.noteH, "Method note"),
-    t(styles.noteBody,
-      "Each leg's contribution is distance × mass, summed per category into the single " +
-      "mass and distance value prepared for Isometric Certify. The removal template's fixed transport factor is applied " +
-      "by the registry. Vehicle type and model year are Transportation module records. noma prepares distance and mass; Certify computes " +
-      "the sum of (distance × mass) over legs, times that factor. This sheet shows the " +
-      "per-leg breakdown behind each prepared value. The per-leg bills of lading remain attached " +
-      "as Sources on the Removal.",
-    ),
+    t(styles.noteBody, model.component ? componentMethod : METHOD_NOTE_COMBINED),
   );
   const legendRow = (k: string, d: string) =>
     v(styles.legendRow, {}, t(styles.legendKey, k), t(styles.legendDesc, d));
@@ -282,6 +304,8 @@ function apparatus(): ReactElement {
     t(styles.noteH, "Distance basis"),
     legendRow("Map · derived", "Routed estimate, auto-derived from the stored supplier / customer distance."),
     legendRow("Map · manual", "Routed estimate, entered for this leg."),
+    legendRow("Map · estimate", "Routed estimate between the recorded locations."),
+    legendRow("Document", "Distance taken from the trip's document."),
     legendRow("t·km", "tonne·kilometre = distance (km) × load (t)."),
   );
   return v(styles.apparatus, { wrap: false }, note, legend);
@@ -305,9 +329,9 @@ function footer(model: LedgerModel): ReactElement {
 function buildDocument(model: LedgerModel): ReactElement {
   const sections = model.categories
     .filter((c) => c.legs.length > 0)
-    .map(ledgerSection);
+    .map(cat => ledgerSection(cat, model));
   return h(Document, {
-    title: `Transport Emissions Evidence Ledger${model.memberBatchCodes ? `: ${model.memberBatchCodes}` : ""}`,
+    title: `Transport Emissions Evidence Ledger${model.memberBatchCodes ? `: ${model.memberBatchCodes}` : ""}${model.component ? `, ${model.component.name}` : ""}`,
     author: "noma dMRV",
     subject: "Transport mass and distance by leg for the prepared registry values",
   },
@@ -315,7 +339,7 @@ function buildDocument(model: LedgerModel): ReactElement {
       masthead(model),
       claimBand(model),
       ...sections,
-      apparatus(),
+      apparatus(model),
       footer(model),
     ),
   );
