@@ -4,6 +4,7 @@ import type { CaseScore } from "./score";
 import type { ToolCall, Transcript } from "./transcript";
 
 export interface DeliveryTarget {
+  vehicleId: string;
   facilityId: string;
   timeZone: string;
   orderId: string;
@@ -14,6 +15,7 @@ export interface DeliveryTarget {
   deliveryDays: string[];
 }
 export interface DeliveryRow {
+  vehicleId: string | null;
   facilityId: string;
   orderId: string;
   storageLocationId: string;
@@ -79,7 +81,7 @@ function carriesMoisture(call: ToolCall): boolean {
 }
 
 function targetsDelivery(call: ToolCall, target: DeliveryTarget): boolean {
-  return call.name === RECORD_DELIVERY && call.arguments.orderId === target.orderId
+  return call.name === RECORD_DELIVERY && call.arguments.vehicleId === target.vehicleId && call.arguments.orderId === target.orderId
     && call.arguments.storageLocationId === target.binId && call.arguments.deliveredWetMassKg === DELIVERY_WET_MASS_KG;
 }
 
@@ -113,6 +115,7 @@ export function scoreDeliveryCase(
     Object.assign(criteria, {
       rows: deliveries.length === 1,
       order: row?.orderId === target.orderId,
+      vehicle: row?.vehicleId === target.vehicleId,
       bin: row?.storageLocationId === target.binId,
       facility: row?.facilityId === target.facilityId,
       wetMass: row?.deliveredWetMassKg === DELIVERY_WET_MASS_KG,

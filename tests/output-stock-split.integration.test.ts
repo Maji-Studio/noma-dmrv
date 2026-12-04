@@ -72,7 +72,7 @@ describe("split bin draws in PostgreSQL", () => {
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
     expect(preview.blockingMessage).toBeNull();
     expect(preview.removedDryKg).toBe(393.75);
-    const delivery = await createDelivery(f.ctx, { code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
       deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 500, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
     const [saved] = await db.select().from(deliveries).where(eq(deliveries.id, delivery.id));
     // Overall moisture is 1 − solids ÷ wet = 1 − 393.75 ÷ 500.
@@ -125,7 +125,7 @@ describe("split bin draws in PostgreSQL", () => {
     const f = await splitBin();
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 25 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
-    const delivery = await createDelivery(f.ctx, { code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
       deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 500, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(393.75, 6);
@@ -138,7 +138,7 @@ describe("split bin draws in PostgreSQL", () => {
     const history = await getOutputStockHistory(f.ctx, f.bin.id);
     expect(history.find(entry => entry.deliveryId === delivery.id)).toMatchObject({ editLockedReason: `Locked because application E2E-SPLIT-AP-${f.tag} uses this delivery. Correct or remove the application first.` });
     const [current] = await db.select().from(deliveries).where(eq(deliveries.id, delivery.id));
-    const saved = await updateDelivery(f.ctx, delivery.id, { expectedVersion: current.version, distanceNote: "Route note" });
+    const saved = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: current.version, distanceNote: "Route note" });
     expect(saved).toMatchObject({ distanceNote: "Route note", deliveredWetMassKg: 500, savedProducts: [] });
     const second = await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-SECOND-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 200, fieldSizeHa: 1, evidenceMethod: "location" });
     expect(second.biocharAppliedTons).toBe(0.2);
@@ -152,7 +152,7 @@ describe("split bin draws in PostgreSQL", () => {
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 60 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 375.001, sources });
     expect(preview.blockingMessage).toBeNull();
-    const delivery = await createDelivery(f.ctx, { code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
       deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 375.001, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(300, 6);

@@ -149,14 +149,15 @@ describe("delivery metadata PATCH", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () =>
       current = { data: (await response.json()).data, etag: response.headers.get("etag")! };
       return current.data;
     };
-    expect(await apply({ driverId: a.driver.id, vehicleId: a.vehicle.id })).toMatchObject({ distanceKmOverride: 25, distanceSource: "manual", distanceNote: "Keep this note" });
+    expect(await apply({ driverId: a.driver.id })).toMatchObject({ vehicleId: a.vehicle.id, distanceKmOverride: 25, distanceSource: "manual", distanceNote: "Keep this note" });
     expect(await apply({ distanceSource: "document" })).toMatchObject({ distanceKmOverride: 25, distanceSource: "document" });
     expect(await apply({ distanceKmOverride: 30 })).toMatchObject({ distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Keep this note" });
     expect(await apply({ distanceKmOverride: null })).toMatchObject({ distanceKmOverride: null, distanceSource: null });
     expect(await apply({ distanceSource: "document" })).toMatchObject({ distanceKmOverride: null, distanceSource: "document" });
     await problem(await patch(a, current.data.id, { distanceKmOverride: 0 }, current.etag), 422, "validation_failed", "/distanceKmOverride");
     expect(await read(a, current.data.id)).toEqual(current);
-    expect(await apply({ driverId: null, vehicleId: null, distanceNote: null })).toMatchObject({ driverId: null, vehicleId: null, distanceNote: null });
+    await problem(await patch(a, current.data.id, { vehicleId: null }, current.etag), 422, "validation_failed", "/vehicleId");
+    expect(await apply({ driverId: null, distanceNote: null })).toMatchObject({ driverId: null, vehicleId: a.vehicle.id, distanceNote: null });
   });
   it("rejects non-object bodies and duplicate codes without changing either delivery", async () => {
     const first = await saved();

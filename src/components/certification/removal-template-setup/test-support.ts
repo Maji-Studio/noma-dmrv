@@ -1,5 +1,7 @@
+import { VEHICLE_DECISION_ID, VEHICLE_UNSET_OPTION_ID, vehicleRowId } from "@/lib/certification/removal-template-setup-vehicles";
 import type { SetupAssignment, SetupComponent, SetupDecision, SetupDefault, SetupOption, RemovalTemplateSetupPlan } from "@/lib/certification/removal-template-setup-plan";
 import type { SetupData, SetupTemplate } from "./setup-steps";
+import { SEMANTIC_BINDING_CATALOG } from "@/lib/isometric/semantic-binding-catalog";
 
 type Source = NonNullable<SetupAssignment["automaticSource"]>;
 
@@ -30,16 +32,46 @@ export const dieselSource: SetupDecision = {
   options: [
     option("run-genset-diesel", "run-genset-diesel", { fuel: operating("run-genset-diesel") }),
     option("run-startup-diesel", "run-startup-diesel", { fuel: operating("run-startup-diesel") }),
-    option("entry", "Neither, entry", { fuel: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { fuel: operating(undefined, "additive") }),
   ],
 };
 
-/** noma already gave startup diesel to this component, so the fuel decision cannot also take it. */
+const deliveryAssignment = (vehicleTypes: string[]): SetupAssignment => ({ ...operating("delivery-transport"), vehicleTypes });
+const MASS_DISTANCE_BLUEPRINT = "mass_distance_based_ci_emissions";
+// The input comes from the binding catalog, so this fixture never mirrors a binding tuple (tests/binding-tuple-literal-guard.test.ts).
+const [massDistanceInput, massDistanceBinding] = Object.entries(SEMANTIC_BINDING_CATALOG[MASS_DISTANCE_BLUEPRINT])[0];
+/** A delivery component as Isometric ships it: the Mass-distance blueprint, in the biochar transport group. */
+const deliveryComponent = (id: string, displayName: string): SetupComponent => ({
+  component: { id, displayName, blueprintKey: MASS_DISTANCE_BLUEPRINT, inputs: [{ key: massDistanceInput, type: "monitored", quantityKind: massDistanceBinding.datapoint?.expectedQuantityKind }] } as SetupComponent["component"],
+  groupKey: "biochar-transport", contract: undefined,
+});
+/** The old `transport` blueprint: separate mass and distance inputs. */
+export const oldTransport = (line: SetupComponent): SetupComponent => ({
+  ...line,
+  component: { ...line.component, blueprintKey: "transport", inputs: [{ key: "mass", type: "monitored", quantityKind: "mass" }, { key: "distance", type: "monitored", quantityKind: "distance" }] } as SetupComponent["component"],
+});
+export const TRIKE_LEGS = deliveryComponent("trike-legs", "Biochar transport by trike");
+export const TRUCK_LEGS = deliveryComponent("truck-legs", "Biochar transport by truck");
+
+/** Two delivery components compete for the fleet's vehicle types; Trike is mapped, Truck and Van are not. */
+export const vehicleDecision: SetupDecision = {
+  id: VEHICLE_DECISION_ID, kind: "vehicles", components: [TRIKE_LEGS, TRUCK_LEGS],
+  vehicleRows: [
+    { id: vehicleRowId("trike"), vehicleType: "trike", currentComponentId: "trike-legs", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
+    { id: vehicleRowId("truck"), vehicleType: "truck", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
+    { id: vehicleRowId("van"), vehicleType: "van", unsetOptionId: VEHICLE_UNSET_OPTION_ID },
+  ],
+  options: [
+    option("trike-legs", "Biochar transport by trike", { "trike-legs": deliveryAssignment(["trike"]) }),
+    option("truck-legs", "Biochar transport by truck", { "truck-legs": deliveryAssignment(["truck"]) }),
+  ],
+};
+
 /** A component added after setup: noma's proposal first, nothing preselected. */
 export const addedComponent: SetupDecision = {
   id: "added", kind: "added", components: [component("added", "Staff transport")],
   options: [
-    option("entry", "Entry", { added: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { added: operating(undefined, "additive") }),
     option("run-electricity", "run-electricity", { added: operating("run-electricity") }),
   ],
 };
@@ -49,7 +81,7 @@ export const startupDefault: SetupDefault = {
   proposal: option("run-startup-diesel", "run-startup-diesel", { startup: operating("run-startup-diesel") }),
   options: [
     option("run-startup-diesel", "run-startup-diesel", { startup: operating("run-startup-diesel") }),
-    option("entry", "Entry", { startup: operating(undefined, "additive") }),
+    option("entry", "Manual entry", { startup: operating(undefined, "additive") }),
   ],
 };
 

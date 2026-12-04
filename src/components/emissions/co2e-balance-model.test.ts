@@ -444,3 +444,23 @@ describe("buildChartModel", () => {
     expect(co2eContributionText(50, { storedKg: 1000 }, { partial: true, short: true })).toBe("at least 50 kg");
   });
 });
+
+const missingVehicleReason = "A delivery has no vehicle. Select one on the delivery.";
+const unmappedTypeReason = "A delivery's vehicle type has no component. Map it in the Removal template setup.";
+it.each([
+  { missingVehicle: 1, unmappedType: 0, reason: missingVehicleReason },
+  { missingVehicle: 0, unmappedType: 1, reason: unmappedTypeReason },
+  { missingVehicle: 1, unmappedType: 1, reason: `${missingVehicleReason} ${unmappedTypeReason}` },
+])("explains $reason once in missing and partial preview captions", ({ missingVehicle, unmappedType, reason }) => {
+  const unownedDeliveryCounts = { missingVehicle, unmappedType };
+  for (const figure of [null, power.total!]) {
+    const line = makeLine({ ...power, total: figure, automaticFigure: figure,
+      records: { source: "deliveries", count: figure ? 1 : 0, figure, unownedDeliveryCounts } });
+    const balance = buildCo2eBalance([line], { tonnes: null, gap: null });
+    const group = balance.groups[0];
+    const step = figure ? group.lines[0] : group.notInPreview[0];
+    expect([stepNote(step), notInPreviewReason(line)].filter(Boolean).join(" ")).toBe(reason);
+    expect(balanceSentence(balance)).not.toContain(missingVehicleReason);
+    expect(balanceSentence(balance)).not.toContain(unmappedTypeReason);
+  }
+});

@@ -401,14 +401,15 @@ describe("vehicle type change", () => {
     });
   });
 
-  it("allows a type change when a delivery in a submitted credit batch uses the vehicle", async () => {
+  it("refuses a type change when a submitted Removal claimed the trip of a delivery using the vehicle", async () => {
     await withFleetFixture(async (fixture) => {
       const vehicle = await insertVehicle();
-      await db.update(deliveries).set({ vehicleId: vehicle.id }).where(eq(deliveries.id, fixture.deliveryId));
+      await db.update(deliveries).set({ vehicleId: vehicle.id, transportClaimedByRemovalId: fixture.removalId }).where(eq(deliveries.id, fixture.deliveryId));
 
       await expect(
         updateVehicle(ctx, vehicle.id, vehicleEdit(vehicle, { vehicleType: "van" }), vehicle.version),
-      ).resolves.toMatchObject({ vehicleType: "van" });
+      ).rejects.toMatchObject({ code: "certification_locked" });
+      expect((await getVehicle(ctx, vehicle.id))?.vehicleType).toBe("truck");
     });
   });
 

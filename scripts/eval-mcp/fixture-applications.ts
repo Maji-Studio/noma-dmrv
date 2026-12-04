@@ -26,7 +26,7 @@ export async function seedApplicationFixture(caseId: ApplicationCaseId, now = ne
     const deliveredAt = combineDateAndTime(addDaysIso(formatFacilityDate(now, timeZone), -DELIVERY_DAYS_AGO),
       DELIVERY_LOCAL_TIME, timeZone).toISOString();
     const { delivery } = await runOperationInProcess(recordDeliveryForUi, fixture.ctx, {
-      code: overCapacity ? "DL-Y" : "DL-X", orderId: fixture.target.orderId, storageLocationId: fixture.target.binId,
+      code: overCapacity ? "DL-Y" : "DL-X", orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, vehicleId: fixture.target.vehicleId,
       deliveredAt, deliveredWetMassKg: remainingWetMassKg, moisturePercent: DELIVERY_MOISTURE_PERCENT,
     }, { activitySource: "script" });
     const [site] = await db.select().from(customerLocations).where(eq(customerLocations.id, fixture.locationId));

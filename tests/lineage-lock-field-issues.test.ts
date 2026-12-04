@@ -71,7 +71,7 @@ it("names changed delivery fields while normalized unchanged values never get is
   await withLineageFixture(async fixture => {
     const ctx = makeTestOrgContext();
     const [saved] = await db.select().from(deliveries).where(and(eq(deliveries.organizationId, TEST_ORG_ID), eq(deliveries.id, fixture.deliveryId)));
-    const patch = { expectedVersion: saved.version, deliveryDate: saved.deliveryDate.toISOString(),
+    const patch = { vehicleId: fixture.vehicleId, expectedVersion: saved.version, deliveryDate: saved.deliveryDate.toISOString(),
       deliveredWetMassKg: saved.deliveredWetMassKg!, distanceKmOverride: saved.distanceKmOverride,
       distanceSource: saved.distanceSource, distanceNote: saved.distanceNote ?? "" };
     const unchanged = await db.transaction(tx => updateDeliveryInTransaction(ctx, tx, saved.id, patch)).catch(error => error);

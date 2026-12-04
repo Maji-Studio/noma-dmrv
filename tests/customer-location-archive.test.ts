@@ -162,7 +162,7 @@ describe("existing order continuation at an archived destination", { timeout: TI
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(archiveCustomerLocation, f.ctx, input(f.location.id));
     const delivery = (await runOperation(recordDelivery, f.ctx, {
-      orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
+      vehicleId: f.vehicle.id, orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
     })).data.delivery;
     const application = (await runOperation(recordApplication, f.ctx, {
       deliveryId: delivery.id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,

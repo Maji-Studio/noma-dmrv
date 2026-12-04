@@ -27,7 +27,7 @@ vi.mock("@/lib/certification/linked-ghg-statement-status", () => ({ loadLinkedGh
 vi.mock("@/lib/certification/evidence-mirror-summary", () => ({ loadEvidenceMirrorSummaryForScope: vi.fn(async () => []) }));
 vi.mock("@/lib/certification/durability-readiness", () => ({ loadDurabilityBatchData: vi.fn(async () => ({ batchesWithSamples: [], blockers: [], warnings: [], blockersByBatchId: {} })) }));
 vi.mock("@/lib/certification/certify-entity-readiness", () => ({ buildCertifyEntityReadiness: vi.fn(async () => ({ gaps: [], warnings: [], issues: [] })) }));
-vi.mock("@/lib/certification/certify-lineage-blockers", () => ({ buildSubmissionLineageBlockers: vi.fn(() => []) }));
+vi.mock("@/lib/certification/certify-lineage-blockers", () => ({ buildSubmissionLineageBlockers: vi.fn(() => []), deliveryRepairComponents: vi.fn(() => []) }));
 vi.mock("@/lib/certification/future-dated-measurements", () => ({ collectFutureDatedMeasurements: vi.fn(() => []) }));
 vi.mock("@/lib/certification/production-readiness-from-lineage", () => ({ productionReadinessGapForScope: vi.fn(() => null) }));
 vi.mock("@/lib/certification/mass-accounting", () => ({ buildMassAccounting: vi.fn(() => ({ attributionByRunId: new Map(), runSummary: {} })), EMPTY_RUN_SUMMARY: {} }));
@@ -79,7 +79,7 @@ it.each([
   template.groups.find((group) => group.key === groupKey)!.components = [];
   const result = await buildRemovalContext(ctx, scope, facts(template));
   expect(result.submissionWarnings).toContainEqual(expect.stringContaining(`${label} is recorded`));
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"], removalId: scope.removalId });
+  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"] });
   if (groupKey === "biochar-transport") {
     expect(result.transportLegs.biochar).toEqual([]);
     expect(result.transportCoverage.biochar.count).toBe(0);

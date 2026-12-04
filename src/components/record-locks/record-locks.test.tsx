@@ -480,6 +480,12 @@ describe("RecordLockFormFrame refusal slot", () => {
 });
 
 describe("RecordLockNotice on a Sent feedstock with open transport", () => {
+  it("says only the vehicle can be added to a sent delivery that has none", () => {
+    render(<RecordLockNotice lock={{ ...view("sent", [REMOVAL]), canAssignDeliveryVehicle: true }} />);
+    expect(screen.getByText(/Only the vehicle can be added/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing can be changed/)).toBeNull();
+  });
+
   it("names the editable sections and the Removal", () => {
     render(<RecordLockNotice lock={{ ...view("sent", [REMOVAL]), transport: { level: "open", heldBy: [] } }} />);
     expect(screen.getByRole("status").textContent)

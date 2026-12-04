@@ -171,10 +171,10 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
     const outputs = new Map<Transport, Awaited<ReturnType<typeof create>>>();
     for (const transport of TRANSPORTS) outputs.set(transport, await create(transport, { distanceKmOverride: 25, distanceSource: "manual", distanceNote: "Keep note" }));
     const patches = [
-      (f: ApiDeliveryWriteFixture) => ({ code: "E2E-PARITY-EDIT", driverId: f.driver.id, vehicleId: f.vehicle.id }),
+      (f: ApiDeliveryWriteFixture) => ({ code: "E2E-PARITY-EDIT", driverId: f.driver.id }),
       () => ({ distanceSource: "document" }), () => ({ distanceKmOverride: 30 }),
       () => ({ distanceKmOverride: null }), () => ({ distanceSource: "document" }),
-      () => ({ driverId: null, vehicleId: null, distanceNote: null }),
+      () => ({ driverId: null, distanceNote: null }),
     ];
     for (const patch of patches) {
       for (const transport of TRANSPORTS) {
@@ -182,6 +182,7 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
         expect(output.warnings).toEqual([]);
         expect(output.data.deliveredAt).toBe(DELIVERY_AT);
         expect(output.data.deliveredWetMassKg).toBe(DELIVERY_WET_KG);
+        expect(output.data.vehicleId).toBe(fixtures.get(transport)!.vehicle.id);
         outputs.set(transport, output);
       }
       await compare(outputs);

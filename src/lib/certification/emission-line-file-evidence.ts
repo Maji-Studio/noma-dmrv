@@ -1,3 +1,4 @@
+import { componentAutomaticFigure } from "./emission-lines";
 import { COMPONENT_FILE_LABEL } from "./emission-entry-messages";
 import { effectiveFilePolicy, recordsNeedFile, LINE_FILE_INPUT_KEYS } from "@/lib/isometric/template-observations/file-policies";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
@@ -25,7 +26,7 @@ export function deriveLineFileEvidence(batches: BatchEmissionContext, observatio
       const contract = effectiveContract(stored);
       const source = contract.automaticSource;
       if (!source || batch.omittedAutomaticSources?.includes(source) ||
-        !recordsNeedFile(effectiveFilePolicy(contract), batch.automaticFigures[source]?.magnitude ?? "0")) return [];
+        !recordsNeedFile(effectiveFilePolicy(contract), componentAutomaticFigure(batch, component.id, contract).automaticFigure?.magnitude ?? "0")) return [];
       const inputKey = LINE_FILE_INPUT_KEYS[source as keyof typeof LINE_FILE_INPUT_KEYS];
       if (!inputKey || !component.inputs.some(input => input.key === inputKey && input.type === "monitored")) return [];
       const file = batch.lineFiles?.find(row => !row.anchor.retiredAt && row.anchor.componentId === component.id);

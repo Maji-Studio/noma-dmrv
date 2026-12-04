@@ -31,7 +31,7 @@ async function deliverFromProductBin() {
     formulationId: f.pure.id, orderDate: new Date(ORDER_DATE), quantityKg: ORDER_QUANTITY_KG, packaging: "loose" }));
   const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.pureBin.id, occurredAt: STOCK_TIME,
     kind: "delivery", wetMassKg: DELIVERY_WET_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT });
-  return createDelivery(f.ctx, { code: `E2E-API-D-${f.tag}`, facilityId: f.facility.id, orderId: order.id, storageLocationId: f.pureBin.id,
+  return createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-API-D-${f.tag}`, facilityId: f.facility.id, orderId: order.id, storageLocationId: f.pureBin.id,
     deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: DELIVERY_WET_KG, moistureContentPercent: BIOCHAR_MOISTURE_PERCENT,
     idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
 }

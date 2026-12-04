@@ -37,6 +37,7 @@ export interface RecordLockReturnView {
 
 /** What a screen needs from the predicate: the level, who holds it, who uses it. */
 export interface RecordLockView {
+  canAssignDeliveryVehicle?: boolean;
   /** Feedstock only: owner-run transport lock, without dependency locks. */
   transport?: { level: RecordLock["level"]; heldBy: RecordLockLink[] };
   level: RecordLock["level"];
@@ -76,7 +77,8 @@ export type RecordLockViews = Record<string, RecordLockView>;
 export function isRecordFieldLocked(view: RecordLockView | null | undefined, field: string): boolean {
   if (!view || view.level === "open") return false;
   if (isTransportOnlyEditable(view)) return !FEEDSTOCK_TRANSPORT_FIELDS.includes(field);
-  return view.level === "sent" || !view.freeFields.includes(field);
+  if (view.level === "sent") return !(view.canAssignDeliveryVehicle && field === "vehicleId");
+  return !view.freeFields.includes(field);
 }
 
 /** The feedstock fields that belong to its transport (the server's transport scope). */
@@ -95,7 +97,7 @@ export type RecordLockStatus = "pending" | "error" | "ready";
 
 /** Edit is offered once the lock answered and something is still free. */
 export function isRecordEditable(view: RecordLockView | null | undefined): boolean {
-  return !!view && (view.level !== "sent" || isTransportOnlyEditable(view));
+  return !!view && (view.level !== "sent" || view.canAssignDeliveryVehicle === true || isTransportOnlyEditable(view));
 }
 
 /** Delete is offered once the lock answered Open: nothing uses it and it was never sent. */
@@ -123,7 +125,7 @@ export interface RecordLockSaveBlock {
  * turns the whole form read-only. The draft always stays.
  */
 export function recordLockSaveBlock(view: RecordLockView | undefined, status: RecordLockStatus): RecordLockSaveBlock | null {
-  if (view?.level === "sent" && !isTransportOnlyEditable(view)) return { reason: RECORD_LOCK_SENT_SAVE_MESSAGE, tone: "error", readOnly: true };
+  if (view?.level === "sent" && !isRecordEditable(view)) return { reason: RECORD_LOCK_SENT_SAVE_MESSAGE, tone: "error", readOnly: true };
   if (view) return null;
   if (status === "error") return { reason: RECORD_LOCK_ERROR_MESSAGE, tone: "error", readOnly: false };
   return status === "pending" ? { reason: RECORD_LOCK_PENDING_MESSAGE, tone: "info", readOnly: false } : null;

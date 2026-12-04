@@ -9,11 +9,11 @@ import {
 const ORDER_ID = "00000000-0000-4000-8000-000000000001";
 
 it("keeps app and API delivery code and distance note limits aligned", () => {
-  const input = { deliveryId: ORDER_ID, expectedVersion: 1 };
+  const input = { vehicleId: ORDER_ID, deliveryId: ORDER_ID, expectedVersion: 1 };
   for (const schema of [updateDeliverySchema, updateDeliveryApiInput]) {
-    expect(schema.safeParse({ ...(schema === updateDeliverySchema ? input : { expectedVersion: 1 }), code: "A".repeat(DELIVERY_CODE_MAX_LENGTH), distanceNote: "a".repeat(DELIVERY_DISTANCE_NOTE_MAX_LENGTH) }).success).toBe(true);
+    expect(schema.safeParse({ ...(schema === updateDeliverySchema ? input : { vehicleId: ORDER_ID, expectedVersion: 1 }), code: "A".repeat(DELIVERY_CODE_MAX_LENGTH), distanceNote: "a".repeat(DELIVERY_DISTANCE_NOTE_MAX_LENGTH) }).success).toBe(true);
     for (const changes of [{ code: "A".repeat(DELIVERY_CODE_MAX_LENGTH + 1) }, { code: "lowercase" }, { distanceNote: "a".repeat(DELIVERY_DISTANCE_NOTE_MAX_LENGTH + 1) }]) {
-      expect(schema.safeParse({ ...(schema === updateDeliverySchema ? input : { expectedVersion: 1 }), ...changes }).success).toBe(false);
+      expect(schema.safeParse({ ...(schema === updateDeliverySchema ? input : { vehicleId: ORDER_ID, expectedVersion: 1 }), ...changes }).success).toBe(false);
     }
   }
 });
@@ -35,7 +35,7 @@ describe("resolveDeliveryDistanceSource", () => {
 
 describe("delivery range validation copy", () => {
   const baseDelivery = {
-    orderId: ORDER_ID,
+    vehicleId: ORDER_ID, orderId: ORDER_ID,
     storageLocationId: ORDER_ID,
     idempotencyKey: "delivery-request",
     basisFingerprint: "delivery-preview",
@@ -151,11 +151,17 @@ describe("delivery range validation copy", () => {
 });
 
 it("preserves omitted update distances and accepts only positive overrides or explicit clears", () => {
-  const input = { deliveryId: ORDER_ID, expectedVersion: 1 };
+  const input = { vehicleId: ORDER_ID, deliveryId: ORDER_ID, expectedVersion: 1 };
   expect(updateDeliverySchema.parse(input).distanceKmOverride).toBeUndefined();
   expect(updateDeliverySchema.parse({ ...input, distanceKmOverride: null }).distanceKmOverride).toBeNull();
   expect(updateDeliverySchema.parse({ ...input, distanceKmOverride: 25 }).distanceKmOverride).toBe(25);
   for (const distanceKmOverride of [0, -1]) {
     expect(updateDeliverySchema.safeParse({ ...input, distanceKmOverride }).success).toBe(false);
   }
+});
+
+it("accepts an omitted vehicle on an in-app edit and refuses clearing it", () => {
+  const patch = { deliveryId: ORDER_ID, expectedVersion: 1 };
+  expect(updateDeliverySchema.parse(patch)).toEqual(patch);
+  expect(updateDeliverySchema.safeParse({ ...patch, vehicleId: null }).success).toBe(false);
 });

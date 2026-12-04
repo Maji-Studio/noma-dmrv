@@ -374,7 +374,7 @@ it.each(["update", "delete"] as const)("delivery %s waits for application creati
     }));
     await expect.poll(() => pid, { timeout: BARRIER_TIMEOUT_MS }).not.toBe(0);
     mutating = outcome<unknown>(operation === "update"
-      ? updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, distanceNote: "E2E edited route" })
+      ? updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, distanceNote: "E2E edited route" })
       : deleteDelivery(f.ctx, delivery.id, delivery.version));
     await expect.poll(() => blockedQuery(pid), { timeout: BARRIER_TIMEOUT_MS }).toContain("pg_advisory_xact_lock");
     resume.release();

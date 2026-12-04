@@ -58,6 +58,7 @@ async function seedFormCompleteApplication(
   await waitForSideSheet(page);
   await selectFirstEntity(page, "Order");
   await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="deliveredWetMassKg"]', "10000");
   await fillStockMoisture(page, "delivery", "10");
   await page.locator('[role="dialog"]').locator('button:has-text("Create delivery")').click();

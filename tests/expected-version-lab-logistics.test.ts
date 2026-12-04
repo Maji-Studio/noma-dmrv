@@ -1,3 +1,4 @@
+import { vehicles } from "@/db/schema/logistics";
 import { createTestApplication, updateTestApplication, deleteTestApplication } from "./helpers/application-writers";
 import { feedstockFixtureValues } from "./helpers/feedstock-fixture";
 import { TEST_SITE_POSITION } from "./helpers/test-org";
@@ -74,7 +75,7 @@ const SAMPLE_TIER_EVIDENCE = {
 };
 const GPS = { lat: -3.3, lng: 37.3 } as const;
 
-interface Fixture { tag: string; ctx: OrgContext; ids: Record<EntityKey, string>; facilityId: string }
+interface Fixture { vehicleId: string; tag: string; ctx: OrgContext; ids: Record<EntityKey, string>; facilityId: string }
 type EntityKey = "sample" | "order" | "delivery" | "transportLeg" | "application" | "creditBatch";
 const tables = { sample: "samples", order: "orders", delivery: "deliveries", transportLeg: "transportLegs", application: "applications", creditBatch: "creditBatches" } as const;
 interface UpdaterCase {
@@ -85,7 +86,7 @@ interface UpdaterCase {
 const UPDATERS: UpdaterCase[] = [
   { entity: "sample", save: (f, expectedVersion, label) => updateSample(f.ctx, f.ids.sample, { expectedVersion, labName: label }), remove: (f, v) => deleteSample(f.ctx, f.ids.sample, v) },
   { entity: "order", save: (f, expectedVersion, label) => runOperationInProcess(updateOrder, f.ctx, { orderId: f.ids.order, expectedVersion, code: label }), remove: (f, v) => runOperationInProcess(deleteOrder, f.ctx, { orderId: f.ids.order, expectedVersion: v }) },
-  { entity: "delivery", save: (f, expectedVersion, label) => updateDelivery(f.ctx, f.ids.delivery, { expectedVersion, code: label }), remove: (f, v) => deleteDelivery(f.ctx, f.ids.delivery, v) },
+  { entity: "delivery", save: (f, expectedVersion, label) => updateDelivery(f.ctx, f.ids.delivery, { vehicleId: f.vehicleId, expectedVersion, code: label }), remove: (f, v) => deleteDelivery(f.ctx, f.ids.delivery, v) },
   { entity: "transportLeg", save: (f, expectedVersion, label) => updateTransportLeg(f.ctx, f.ids.transportLeg, { expectedVersion, originName: label }), remove: (f, v) => deleteTransportLeg(f.ctx, f.ids.transportLeg, v) },
   { entity: "application", save: (f, expectedVersion, label) => updateTestApplication(f.ctx, f.ids.application, { expectedVersion, fieldIdentifier: label }), remove: (f, v) => deleteTestApplication(f.ctx, f.ids.application, v) },
   { entity: "creditBatch", save: (f, expectedVersion, label) => updateCreditBatch(f.ctx, f.ids.creditBatch, { expectedVersion, siteManagementNotes: label }), remove: (f, v) => deleteCreditBatch(f.ctx, f.ids.creditBatch, v) },
@@ -280,11 +281,12 @@ async function seedFixture(): Promise<Fixture> {
       )
       .returning({ id: orders.id });
 
+    const [vehicle] = await tx.insert(vehicles).values({ organizationId, code: `E2E-VH-${tag}`, name: "Logistics truck", vehicleType: "truck" }).returning();
     const [delivery] = await insertOutputDeliveryFixture(
       tx,
       {
         organizationId,
-        code: `E2E-EXVB-DL-${tag}`,
+        vehicleId: vehicle.id, code: `E2E-EXVB-DL-${tag}`,
         facilityId: facility.id,
         orderId: order.id,
         status: "delivered",
@@ -305,7 +307,7 @@ async function seedFixture(): Promise<Fixture> {
       supplierId: supplier.id,
       supplierLocationId: supplierLocation.id,
       productionRunId: productionRun.id,
-      deliveryId: delivery.id,
+      vehicleId: vehicle.id, deliveryId: delivery.id,
       orderId: order.id,
       feedstockTypeId: feedstockType.id,
     };
@@ -341,7 +343,7 @@ async function seedFixture(): Promise<Fixture> {
     transportLeg: leg.id, application: application.id, creditBatch: batch.id,
   };
 
-  return { tag, ctx, ids, facilityId: seeded.facilityId };
+  return { vehicleId: seeded.vehicleId, tag, ctx, ids, facilityId: seeded.facilityId };
 }
 
 async function cleanup(fixture: Fixture): Promise<void> {
@@ -375,6 +377,7 @@ async function cleanup(fixture: Fixture): Promise<void> {
       "production_run_feedstocks",
       "feedstocks",
       "production_runs",
+      "vehicles",
       "reactors",
       "storage_locations",
       "formulations",
@@ -468,11 +471,11 @@ it("derived transport upserts bump the existing row", async () => {
 
 it("delivery resync increments its derived product transport legs", async () => {
   const f = await fixture();
-  const first = await updateDelivery(f.ctx, f.ids.delivery, { expectedVersion: await version(f, "delivery"), distanceKmOverride: 10, distanceSource: "manual" });
+  const first = await updateDelivery(f.ctx, f.ids.delivery, { vehicleId: f.vehicleId, expectedVersion: await version(f, "delivery"), distanceKmOverride: 10, distanceSource: "manual" });
   const before = await db.select().from(transportLegs).where(eq(transportLegs.organizationId, f.ctx.organizationId));
   const derived = before.filter(row => row.entityType === "biochar" && row.isDerived);
   expect(derived.length).toBeGreaterThan(0);
-  await updateDelivery(f.ctx, first.id, { expectedVersion: first.version, distanceKmOverride: 20, distanceSource: "manual" });
+  await updateDelivery(f.ctx, first.id, { vehicleId: f.vehicleId, expectedVersion: first.version, distanceKmOverride: 20, distanceSource: "manual" });
   for (const leg of derived) {
     const [after] = await db.select().from(transportLegs).where(eq(transportLegs.id, leg.id));
     expect(after.version).toBe(leg.version + VERSION_INCREMENT);

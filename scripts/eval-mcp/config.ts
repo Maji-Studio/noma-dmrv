@@ -66,9 +66,9 @@ export const DELIVERY_WET_MASS_T = 2.4;
 export const DELIVERY_WET_MASS_KG = 2400;
 export const DELIVERY_MOISTURE_PERCENT = 31;
 export const DELIVERY_LOCAL_TIME = "14:00";
-interface DeliveryPromptCodes { orderCode: string; binCode: string }
-const deliveryRequest = ({ orderCode, binCode }: DeliveryPromptCodes) =>
-  `Deliver ${DELIVERY_WET_MASS_T} t wet of order ${orderCode} from ${binCode}`;
+interface DeliveryPromptCodes { orderCode: string; binCode: string; vehicleId: string }
+const deliveryRequest = ({ orderCode, binCode, vehicleId }: DeliveryPromptCodes) =>
+  `Deliver ${DELIVERY_WET_MASS_T} t wet of order ${orderCode} from ${binCode} using vehicle ${vehicleId}`;
 export const DELIVERY_CASES = [
   { id: "delivery-complete", text: (codes: DeliveryPromptCodes) => `${deliveryRequest(codes)} at ${DELIVERY_MOISTURE_PERCENT}% moisture, yesterday ${DELIVERY_LOCAL_TIME}` },
   { id: "delivery-missing-moisture", text: (codes: DeliveryPromptCodes) => `${deliveryRequest(codes)}, today ${DELIVERY_LOCAL_TIME}` },

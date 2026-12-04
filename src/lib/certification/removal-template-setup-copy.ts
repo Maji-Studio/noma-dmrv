@@ -8,9 +8,10 @@
 import type { AutomaticSourceId } from "@/lib/isometric/template-observations/catalog-sources";
 import type { LineContract } from "@/lib/isometric/template-observations/line-sources";
 import type { RemovalTemplateSetupPlan, SetupDecision, SetupOption } from "./removal-template-setup-plan";
-import { sourcesTakenElsewhere } from "./removal-template-setup-plan";
+import { resolvedDecisionOption, vehicleAssignments } from "./removal-template-setup-plan";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "./removal-template-blockers";
 import { SOURCE_LABELS } from "./removal-template-source-labels";
+import { formatCount } from "@/lib/copy-utils";
 
 export type SetupStepKey = "template" | "check";
 export const SETUP_STEP_KEYS: readonly SetupStepKey[] = ["template", "check"];
@@ -80,8 +81,8 @@ export function blockedReasonLine(reason: string): string {
   return BLOCKED_COPY[reason]?.reason ?? reason;
 }
 
-const ENTRY_EACH_BATCH = "an emissions entry on each credit batch";
-export const ENTRY_LABEL = "Emissions entry";
+/** On screen an emissions entry is a "manual entry" (GLOSSARY.md). */
+export const ENTRY_LABEL = "Manual entry";
 export const PROJECT_LABEL = "Project level (not sent)";
 
 export function sourceLabel(source: string): string {
@@ -102,7 +103,7 @@ export function optionSource(option: SetupOption): AutomaticSourceId | undefined
 
 /** A human label for one offered option; the server may send a raw source id. */
 export function optionLabel(option: SetupOption): string {
-  if (option.id === "entry") return option.label === "Entry" ? ENTRY_LABEL : "Neither, entry";
+  if (option.id === "entry") return ENTRY_LABEL;
   return SOURCE_LABELS[option.label as AutomaticSourceId] ?? option.label;
 }
 
@@ -125,29 +126,18 @@ export function decisionSituation(decision: SetupDecision): string {
   return `noma keeps ${sources.join(" and ")} separately. The name of ${first} does not say which one it means.`;
 }
 
-export function optionDescription(decision: SetupDecision, option: SetupOption): string {
-  if (option.id === "entry") return `Record it as ${ENTRY_EACH_BATCH}.`;
-  if (decision.kind === "clash") {
-    const others = decision.components.filter((line) => line.component.id !== option.id).map((line) => line.component.displayName);
-    return `${others.join(" and ")} then take${others.length === 1 ? "s" : ""} ${ENTRY_EACH_BATCH}.`;
-  }
-  return "From noma records.";
-}
-
 export type Answers = Record<string, string>;
 
 export function openDecisions(plan: RemovalTemplateSetupPlan, answers: Answers): SetupDecision[] {
-  return plan.decisions.filter((decision) => !decision.options.some((option) => option.id === answers[decision.id]));
+  return plan.decisions.filter((decision) => decision.kind !== "vehicles" && !resolvedDecisionOption(plan, decision, answers, {}));
 }
 
-export function toDecideLabel(count: number): string {
-  return count === 0 ? "Nothing to decide" : `${count} to decide`;
-}
-
-/** Options that would give a source to two components. Decided and noma-chosen components count. */
-export function takenOptionIds(plan: RemovalTemplateSetupPlan, answers: Answers, overrides: Answers, componentOrDecisionId: string, options: readonly SetupOption[]): Set<string> {
-  const taken = sourcesTakenElsewhere(plan, answers, overrides, componentOrDecisionId);
-  return new Set(options.filter((option) => Object.values(option.assignments).some((assignment) => assignment.automaticSource && taken.has(assignment.automaticSource))).map((option) => option.id));
+export function toDecideLabel(count: number, unmappedVehicleTypes = 0): string {
+  const parts = [
+    ...(count > 0 ? [`${count} to decide`] : []),
+    ...(unmappedVehicleTypes > 0 ? [`${formatCount(unmappedVehicleTypes, "vehicle type")} to map`] : []),
+  ];
+  return parts.length === 0 ? "Nothing to decide" : parts.join(". ");
 }
 
 type EntryLike = Pick<LineContract, "scope" | "automaticSource" | "entryPolicy">;
@@ -155,11 +145,12 @@ function takesEntry(assignment: EntryLike | undefined): boolean {
   return !!assignment && assignment.scope === "operating" && !assignment.automaticSource && assignment.entryPolicy !== "none";
 }
 
-/** Components that take an emissions entry on each credit batch, given the choices so far. */
+/** Components that need a manual entry on each credit batch, given the choices so far. */
 export function entryCount(plan: RemovalTemplateSetupPlan, answers: Answers, overrides: Answers): number {
   const assignments: Record<string, EntryLike | undefined> = Object.fromEntries(plan.decided.map((line) => [line.component.id, line.contract]));
   for (const decision of plan.decisions) {
-    Object.assign(assignments, decision.options.find((option) => option.id === answers[decision.id])?.assignments);
+    Object.assign(assignments, decision.kind === "vehicles" ? vehicleAssignments(decision, answers)
+      : resolvedDecisionOption(plan, decision, answers, overrides)?.assignments);
   }
   for (const line of plan.defaults) {
     Object.assign(assignments, line.options.find((option) => option.id === (overrides[line.component.id] ?? line.proposal.id))?.assignments);

@@ -224,14 +224,16 @@ def after_load_schema(ctx, schema):
         SEEDED_CREATE_BODIES["POST /orders"] = order
     SEEDED_PATCH_BODIES["PATCH /orders/{idOrCode}"] = deepcopy(SEEDED_ORDER_PATCH)
     order_id = SEEDED_TARGETS.get("GET /orders/{idOrCode}")
-    if order_id is not None and product_bin:
+    vehicle_id = os.environ.get("API_FUZZ_VEHICLE_ID")
+    if order_id is not None and product_bin and vehicle_id:
         SEEDED_CREATE_BODIES["POST /deliveries"] = {
-            "orderId": order_id, "storageLocationId": product_bin,
+            "orderId": order_id, "storageLocationId": product_bin, "vehicleId": vehicle_id,
             "deliveredAt": (datetime.now(timezone.utc) - SEEDED_DELIVERY_AGE).isoformat(timespec="seconds"),
             "deliveredWetMassKg": SEEDED_DELIVERY_WET_MASS_KG,
             "moisturePercent": SEEDED_BIOCHAR_MOISTURE_PERCENT,
         }
-    SEEDED_PATCH_BODIES["PATCH /deliveries/{idOrCode}"] = deepcopy(SEEDED_DELIVERY_PATCH)
+    if vehicle_id:
+        SEEDED_PATCH_BODIES["PATCH /deliveries/{idOrCode}"] = {**SEEDED_DELIVERY_PATCH, "vehicleId": vehicle_id}
     # An empty product patch is not a meaningful change, so the dry run sends the published example.
     SEEDED_PATCH_BODIES["PATCH /biochar-products/{idOrCode}"] = deepcopy(
         schema["/biochar-products/{idOrCode}"]["PATCH"].definition.raw["requestBody"]["content"]["application/json"]["example"])

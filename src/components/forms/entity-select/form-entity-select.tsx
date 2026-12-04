@@ -7,6 +7,7 @@
 import { useId } from "react";
 import { useController, type Control, type FieldPath, type FieldValues } from "react-hook-form";
 import { FormField } from "../form-field";
+import type { CertFieldStatus } from "@/components/ui/certification-field-tag";
 import { useClearOnDependencyChange } from "@/hooks/use-clear-on-dependency-change";
 import { EntitySelect } from "./entity-select";
 import { useSelectDefault } from "./use-select-default";
@@ -57,6 +58,9 @@ interface FormEntitySelectProps<
   excludeIds?: readonly string[];
   /** Whether the field is required */
   required?: boolean;
+  /** Shows the CERT chip on the label; `certifyStatus` is the saved record's state (see docs/forms.md, CERT chip status). */
+  certifyRequired?: boolean;
+  certifyStatus?: CertFieldStatus;
   /**
    * Auto-select when there is exactly one option (defaults to true when
    * required). On an untouched form the pick is the field's default, not an edit.
@@ -109,6 +113,8 @@ export function FormEntitySelect<
   filterBy,
   excludeIds,
   required,
+  certifyRequired,
+  certifyStatus,
   autoSelectSingle,
   alwaysShowSearch = false,
   hideSearch = false,
@@ -133,6 +139,8 @@ export function FormEntitySelect<
       error={fieldState.error?.message}
       helperText={helperText}
       required={required}
+      certifyRequired={certifyRequired}
+      certifyStatus={certifyStatus}
     >
       <EntitySelect
         id={id}

@@ -1,4 +1,7 @@
 import { REENTER_EMISSION_ENTRY } from "./emission-entry-messages";
+// Lives with the figures so client-safe graphs (readiness) do not pull this module in.
+import { multiplyEntryDecimals } from "./emission-figures";
+export { multiplyEntryDecimals };
 import { z } from "zod";
 import { formatFacilityDate } from "@/lib/date-utils";
 import { SafeError } from "@/lib/errors";
@@ -32,15 +35,6 @@ export const ENTRY_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/;
 export function requireEntryMagnitude(value: string): string {
   if (!ENTRY_DECIMAL_PATTERN.test(value)) throw new SafeError("Enter a non-negative decimal value.");
   return canonicalDecimal(value)!;
-}
-/** Integer multiplication preserves every entered decimal digit. */
-export function multiplyEntryDecimals(a: string, b: string): string {
-  const left = canonicalDecimal(a)!;
-  const right = canonicalDecimal(b)!;
-  const scale = (left.split(".")[1]?.length ?? 0) + (right.split(".")[1]?.length ?? 0);
-  const product = BigInt(left.replace(".", "")) * BigInt(right.replace(".", ""));
-  const digits = product.toString().padStart(scale + 1, "0");
-  return canonicalDecimal(scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits)!;
 }
 export function entryLine(observation: EntryObservation, componentId: string) {
   const component = observation.definition.groups

@@ -124,6 +124,13 @@ function LockLine({ lock, subject = "record", inUseLocksNothing = false }: {
       </Notice>
     );
   }
+  if (lock.level === "sent" && lock.canAssignDeliveryVehicle) {
+    return (
+      <Notice tone="info" boxed data-record-lock-notice="sent">
+        Only the vehicle can be added. This delivery&apos;s trip is not part of <HolderList holders={lock.heldBy} />.
+      </Notice>
+    );
+  }
   const interrupted = lock.level === "sent" ? lock.interruptedHolders ?? [] : [];
   if (interrupted.length && interrupted.length >= lock.heldBy.length) {
     return (

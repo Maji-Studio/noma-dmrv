@@ -135,7 +135,7 @@ const deliveryFormBaseSchema = z.object({
   idempotencyKey: z.string().min(1),
   basisFingerprint: z.string().min(1),
   driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: emptyToNull.or(z.string().uuid()).nullable().optional(),
+  vehicleId: uuidSchema("Select a vehicle."),
   status: z.enum(deliveryStatuses).default("delivered"),
   deliveredWetMassKg: optionalWetMassKg,
   // A split-bin load carries a reading per sub-bin instead of one moisture.
@@ -180,7 +180,7 @@ export const createDeliverySchema = z.object({
   idempotencyKey: z.string().min(1),
   basisFingerprint: z.string().min(1),
   driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: emptyToNull.or(z.string().uuid()).nullable().optional(),
+  vehicleId: uuidSchema("Select a vehicle."),
   status: z.enum(deliveryStatuses).default("delivered"),
   deliveredWetMassKg: optionalWetMassKg,
   // A split-bin load carries a reading per sub-bin; its overall moisture is derived.
@@ -219,7 +219,7 @@ export const updateDeliverySchema = z.object({
   deliveryDate: deliveryInstantSchema.optional(),
   storageLocationId: z.uuid().optional(),
   driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: emptyToNull.or(z.string().uuid()).nullable().optional(),
+  vehicleId: uuidSchema("Select a vehicle.").optional(),
   status: z.enum(deliveryStatuses).optional(),
   deliveredWetMassKg: optionalWetMassKg,
   moistureContentPercent: requiredProductMoisturePercent.optional(),

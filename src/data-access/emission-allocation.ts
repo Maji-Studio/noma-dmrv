@@ -1,3 +1,4 @@
+import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
@@ -83,29 +84,29 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
         canSendProduction: !latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
-  const transportTemplates = new Set(templates.filter(({ definition, lineSources }) =>
-    definition.groups.some(group => group.components.some(component => component.inputs.some(input =>
-      inputCountsDeliveryTransport(input.type, group.key, component.blueprintKey, input.key, ownValue(lineSources, component.id))))))
-    .map(template => template.externalTemplateId));
-  const eligibleDraftIds = new Set(removals.filter(removal => {
-    if (!removal.canSendProduction) return false;
+  const transportTemplates = new Map(templates.map(({ externalTemplateId, definition, lineSources }) => [externalTemplateId,
+    definition.groups.flatMap(group => group.components.filter(component => component.inputs.some(input =>
+      inputCountsDeliveryTransport(input.type, group.key, component.blueprintKey, input.key, ownValue(lineSources, component.id))))
+      .map(component => ownValue(lineSources, component.id)?.vehicleTypes))]));
+  const eligibleDrafts = new Map(removals.flatMap(removal => {
+    if (!removal.canSendProduction) return [];
     const template = resolveBatchPin(removal.creditBatchIds.map(id => rollups[id].batch));
-    return "pin" in template && transportTemplates.has(template.pin);
-  }).map(removal => removal.id));
+    return "pin" in template ? [[removal.id, transportTemplates.get(template.pin) ?? []] as const] : [];
+  }));
   const removalById = new Map(removals.map(removal => [removal.id, removal]));
-  const membersByDelivery = new Map<string, string[]>();
-  // Membership rows are distinct (delivery, Removal) pairs.
+  const membersByDelivery = new Map<string, Set<string>>();
+  // Multiple batches can contribute the same delivery to one Removal.
   for (const { deliveryId, removalId } of deliveryMemberships) {
     if (!deliveryId || !removalId) continue;
     const members = membersByDelivery.get(deliveryId);
-    if (members) members.push(removalId);
-    else membersByDelivery.set(deliveryId, [removalId]);
+    if (members) members.add(removalId);
+    else membersByDelivery.set(deliveryId, new Set([removalId]));
   }
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
-      const members = membersByDelivery.get(delivery.id) ?? [];
-      const eligible = members.filter(id => eligibleDraftIds.has(id));
+      const members = [...(membersByDelivery.get(delivery.id) ?? [])];
+      const eligible = members.filter(id => hasDeliveryVehicleOwner(eligibleDrafts.get(id) ?? [], delivery.vehicleType));
       const ownerId = delivery.claimedBy ?? (delivery.hasReservation ? delivery.reservedBy : eligible.length === 1 ? eligible[0] : null);
       const owner = ownerId ? removalById.get(ownerId) : undefined;
       return { ...delivery, awaitingFirstSend: !ownerId && members.length > 0, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,

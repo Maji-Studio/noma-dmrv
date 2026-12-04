@@ -115,7 +115,7 @@ async function previewThenSaveDelivery(f: Fixture) {
   const binOnly = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw: null });
   const preview = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw });
   const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", ...draw });
-  const delivery = await createDelivery(f.ctx, {
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
     code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, orderId: order.id, facilityId: f.facility.id,
     deliveryDate: new Date(DELIVERED_AT), storageLocationId: f.bin.id,
     deliveredWetMassKg: DELIVERY_WET_KG, moistureContentPercent: DELIVERY_MOISTURE,

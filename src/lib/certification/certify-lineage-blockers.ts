@@ -1,3 +1,11 @@
+import { isDeliveryTransportCandidate } from "./removal-template-setup-vehicles";
+import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations/normalize";
+import type { GhgEntryTemplate } from "@/lib/isometric/template-observations/types";
+import { formatVehicleType } from "@/schemas/vehicles";
+import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "./links";
+import { recordHref } from "@/lib/record-links";
+import { unownedDeliveryTrips } from "./delivery-vehicle-types";
+import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { BatchLineageRunFact } from "@/data-access/credit-batch-lineage-types";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { applicationDestinationBlockerMessage, deliveryDistanceBlockerMessage, deliveryProofBlockerMessage, feedstockTransportMessage, type SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -9,12 +17,56 @@ export function collectFeedstockCodes(runs: readonly BatchLineageRunFact[]): Rec
   ));
 }
 
+type DeliveryMappingLeg = { id: string; vehicleType: string | null; countedComponentId?: string };
+
+export function deliveryRepairComponents(template: GhgEntryTemplate) {
+  return normalizeTemplateDefinition(template).groups.flatMap(group => group.components.map(component => ({
+    id: component.id, name: component.displayName, eligible: isDeliveryTransportCandidate(component, group.key),
+  })));
+}
+
+interface VehicleMapping {
+  sources: LineSources;
+  legs: readonly DeliveryMappingLeg[];
+  facilityId: string;
+  templateId?: string;
+  components?: ReturnType<typeof deliveryRepairComponents>;
+  previousNames?: ReadonlyMap<string, string>;
+}
+
+export function displacedTripBlockers(
+  lineages: readonly ChainOfCustodyData[],
+  { sources, legs, facilityId, templateId, components, previousNames }: VehicleMapping,
+): SubmissionLineageBlocker[] {
+  const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
+  return legs.flatMap(leg => {
+    if (!leg.countedComponentId) return [];
+    const stored = sources[leg.countedComponentId];
+    const owner = stored && effectiveContract(stored);
+    const component = components?.find(item => item.id === leg.countedComponentId);
+    const present = components ? !!component : !!stored;
+    const eligible = component?.eligible ?? present;
+    if (eligible && (owner?.automaticSource === "delivery-transport" || owner?.vehicleMappingEntry)) return [];
+    const code = codes.get(leg.id) ?? leg.id;
+    const name = component?.name || previousNames?.get(leg.countedComponentId) || leg.countedComponentId;
+    const fact = present ? `Delivery ${code}'s trip was sent to Isometric on ${name}.`
+      : `Delivery ${code}'s trip was sent to Isometric on ${name}, which the Removal template no longer has.`;
+    const instruction = eligible ? `Map a vehicle type to ${name} in the Removal template setup.`
+      : present ? `Restore the delivery transport input on ${name} in Isometric.`
+      : `Add ${name} back to the template in Isometric, or ask Isometric support.`;
+    const href = eligible ? removalTemplateSetupHref(facilityId, { step: "check", templateId }) : removalTemplatesSettingsHref(facilityId);
+    return [{ kind: "deliveryVehicle", vehicleCause: "displacedTrip", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: "certificationTemplates",
+      record: { id: leg.id, code, href } }];
+  });
+}
+
 export function buildSubmissionLineageBlockers(
   lineages: readonly ChainOfCustodyData[],
   missingFeedstockIds: readonly string[],
   feedstockCodes: Readonly<Record<string, string>>,
   requiredTransportCategories: readonly TransportCategory[],
   countedDeliveryIds?: ReadonlySet<string>,
+  vehicleMapping?: VehicleMapping,
 ): SubmissionLineageBlocker[] {
   const blockers: SubmissionLineageBlocker[] = [];
   for (const id of requiredTransportCategories.includes("feedstock") ? missingFeedstockIds : []) {
@@ -29,6 +81,18 @@ export function buildSubmissionLineageBlockers(
       fixTarget: "feedstocks",
       record: { id, code: code ?? "Feedstock" },
     });
+  }
+  if (vehicleMapping) blockers.push(...displacedTripBlockers(lineages, vehicleMapping));
+  const codes = new Map(lineages.map(({ delivery }) => [delivery.id, delivery.code]));
+  if (vehicleMapping) {
+    const contracts = Object.values(vehicleMapping.sources).map(effectiveContract);
+    for (const leg of unownedDeliveryTrips(contracts, vehicleMapping.legs)) {
+      const type = leg.vehicleType?.trim();
+      const code = codes.get(leg.id) ?? leg.id;
+      const fact = type ? `Delivery ${code} has no component for its vehicle type (${formatVehicleType(type)}).` : `Delivery ${code} has no vehicle.`;
+      const instruction = type ? "Map this vehicle type in the Removal template setup." : "Select a vehicle on the delivery.";
+      blockers.push({ kind: "deliveryVehicle", vehicleCause: type ? "unmappedType" : "missingVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: type ? "certificationTemplates" : "deliveries", record: { id: leg.id, code, href: type ? removalTemplateSetupHref(vehicleMapping.facilityId, { step: "check", templateId: vehicleMapping.templateId }) : recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
+    }
   }
   for (const { application, delivery, order } of lineages) {
     const proof = deliveryProofBlockerMessage({

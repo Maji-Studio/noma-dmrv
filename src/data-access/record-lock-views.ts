@@ -1,3 +1,4 @@
+import { canAssignSentDeliveryVehicle } from "@/lib/certification/delivery-vehicle-assignment";
 /**
  * Advisory lock reads for screens (#1119): one batched call per list or sheet.
  *
@@ -8,7 +9,7 @@
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  applications, biocharProducts, binMovements, certifierGhgStatements, certifierRemovals, creditBatches, deliveries, feedstocks, orders,
+  applications, biocharProducts, binMovements, certifierGhgStatements, certifierRemovals, certificationSubmissions, creditBatches, deliveries, feedstocks, orders,
   outputStockAllocations, productionRuns, samples, storageLocations,
 } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
@@ -56,8 +57,17 @@ export async function getRecordLockViews(ctx: OrgContext, entityType: CertifiedL
     ? sent[index]
     : { ...recordLocks[target.entityType]({ dependents: dependents[index], removals: [] }), returnedBy: sent[index].returnedBy });
   const links = await resolveRecordLockLinks(ctx, [...locks.flatMap(lock => [...lock.heldBy, ...returnHolders(lock)]), ...dependents.flat(), ...transport.flatMap(lock => lock.heldBy)]);
+  const sentDeliveryIds = entityType === "delivery" ? owned.filter((_, index) => sent[index].level === "sent") : [];
+  const candidates = sentDeliveryIds.length ? await db.select({
+    id: deliveries.id, vehicleId: deliveries.vehicleId, transportClaimedByRemovalId: deliveries.transportClaimedByRemovalId,
+    transportReservedBySubmissionId: deliveries.transportReservedBySubmissionId, reservation: certificationSubmissions,
+  }).from(deliveries).leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
+    eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, sentDeliveryIds))) : [];
+  const assignable = new Set(candidates.filter(row => canAssignSentDeliveryVehicle(row, row.reservation)).map(row => row.id));
   return Object.fromEntries(owned.map((id, index) => {
     const view = toView(locks[index], dependents[index], links);
+    if (assignable.has(id)) view.canAssignDeliveryVehicle = true;
     if (transport[index]) {
       const transportView = toView(transport[index], [], links);
       view.transport = { level: transportView.level, heldBy: transportView.heldBy };

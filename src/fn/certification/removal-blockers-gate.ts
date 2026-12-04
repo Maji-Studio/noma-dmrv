@@ -1,3 +1,4 @@
+import { batchHealthFixLinkFor } from "@/lib/certification/batch-health-links";
 import { getProductionBatchRegistryInputs } from "@/data-access/certifier-production-batches";
 import { getCreditBatchUndeletableRemovalCodes } from "@/data-access/credit-batch-removal-holders";
 import { getCreditBatchProductionSpanIssue } from "@/lib/credit-batch-production-span";
@@ -91,10 +92,16 @@ export async function evaluateRemovalBlockers(args: {
   } catch (error) {
     if (!(error instanceof SafeError)) throw error;
     // Other build errors must never inherit an unrelated lineage repair target.
-    const targets = new Set(error instanceof SubmissionLineageError
-      ? error.blockers.map((blocker) => blocker.fixTarget)
-      : []);
-    blockers.push({ code: "buildRefused", message: error.message, fixTarget: targets.size === 1 ? [...targets][0] : null });
+    const lineage = error instanceof SubmissionLineageError ? error.blockers : [];
+    const first = lineage[0];
+    const fixTarget = first?.fixTarget ?? null;
+    const useFirstRecord = first && (fixTarget === "certificationTemplates" ||
+      lineage.some(blocker => blocker.fixTarget !== fixTarget) ||
+      lineage.every(blocker => blocker.record.id === first.record.id));
+    const link = useFirstRecord && first.record.href
+      ? batchHealthFixLinkFor({ key: "transport", fixTarget, affectedRecords: [{ ...first.record, missing: [first.detail] }] }, args.ctx.facilityId)
+      : undefined;
+    blockers.push({ code: "buildRefused", message: error.message, fixTarget, ...(link && { fixHref: first.record.href, fixLabel: link.label }) });
   }
   return blockers;
 }
