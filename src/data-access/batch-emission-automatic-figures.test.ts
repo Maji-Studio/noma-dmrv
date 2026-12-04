@@ -276,9 +276,13 @@ it("replays just the archived batch's sent failed runs and counted intake transp
     productionSourceManifest: { version: 1, failedContributors: [run, { ...run, creditBatchId: "b", runId: "other" }],
       countedTransportFeedstockIds: ["sent-trip"] },
   } }]]) as never);
-  vi.mocked(getFeedstockTransportOwners).mockResolvedValue(new Map([["sent-trip", "failed"]]));
+  const reader = { select: () => ({ from: () => ({ where: async () => [
+    { id: "outside-manifest", startTime: new Date("2026-06-01") },
+    { id: "failed", startTime: new Date("2026-06-02") },
+    { id: "other", startTime: new Date("2026-06-03") },
+  ] }) }) };
   vi.mocked(getProductionRunsForCertification).mockResolvedValue([{ id: "a", electricityKwh: 12 }, { id: "failed", electricityKwh: 5 }] as never);
-  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { useArchivedSubmission: true });
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { useArchivedSubmission: true }, reader as never);
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "17", unit: "kWh" });
   expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "failed"], expect.anything());
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["sent-trip"], expect.anything());

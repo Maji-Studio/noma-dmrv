@@ -1,6 +1,6 @@
 import { lateEntryRows } from "@/lib/certification/late-entry-list";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
-import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { co2eFloorReasons, hasValuesToReview, co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { balanceSentence, buildCo2eBalance, netPreviewLine, notInPreviewReason } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail } from "@/components/emissions/co2e-chart-model";
@@ -593,4 +593,21 @@ it("keeps both waiting meter readings as detail and uses zero for their contribu
   assert(result.status === "ready");
   const zero = { magnitude: "0", unit: "kWh" };
   expect(result.lines[0]).toMatchObject({ total: zero, entries: [{ total: zero, recordedTotal: null, values }] });
+});
+
+it("keeps the local MWh total and the stopped incoming kWh review facts", () => {
+  const current = structuredClone(observation);
+  current.id = "current";
+  current.enrichment.electricity.electricity_use = { unit: "MWh" };
+  const previous = new Map([[observation.id, observation], [current.id, current]]);
+  const stored = [current, observation].map(obs => ({
+    id: obs.id, observationId: obs.id, componentId: "electricity", kind: "value", documentCount: 1,
+    values: [{ inputKey: "electricity_use", magnitude: "2", unit: obs === current ? "MWh" : "kWh" }],
+  }));
+  const [local, incoming] = deriveEmissionEntryFacts(stored as never, current, previous);
+  const [line] = buildBatchEmissionLines(current, [local, { ...incoming, carriedFromBatchId: "origin", carriedFromBatchCode: "CB-origin" }], previous, { automaticFigures: {} });
+  expect(line.total).toEqual({ magnitude: "2", unit: "MWh" });
+  expect(line.entries[1]).toMatchObject({ counts: false, unitMismatch: true, recordedTotal: { unit: "kWh", magnitude: "2" } });
+  expect(hasValuesToReview(line)).toBe(true);
+  expect(co2eFloorReasons(line).needsReentry).toBe(true);
 });

@@ -50,6 +50,16 @@ describe("buildEmissionAllocation", () => {
       used: [{ creditBatchId: BATCH_A, kg: 4_000, runs: ["PR-1"] }, { creditBatchId: BATCH_B, kg: 2_000, runs: ["PR-2"] }], stillKg: 4_000 });
   });
 
+  it("assigns the frozen first run even when archived draws have no live owner", () => {
+    const input = facts();
+    const feedstock = stock();
+    feedstock.firstRun = { id: "sent", code: "PR-sent", date: DATE, creditBatchId: BATCH_B };
+    input.feedstocks = [feedstock];
+    const [record] = buildEmissionAllocation(input).records;
+    expect(record.parts).toMatchObject([{ key: BATCH_B, fraction: 1, basis: [{ recordId: "sent" }] }]);
+    expect(record.feedstock?.owner).toBe(BATCH_B);
+  });
+
   it("leaves an untouched delivery fully not yet allocated", () => {
     const input = facts();
     input.feedstocks = [stock()];

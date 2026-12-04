@@ -14,6 +14,8 @@ import {
   newLedgerRow,
   storedRows,
 } from "./fixtures/submit-removal-orchestrator";
+import { buildRemovalSubmissionBuild } from "@/lib/certification/removal-submission-build";
+import { requirePreparedRemovalSubmission } from "@/lib/certification/removal-submission-prepare";
 import { describe, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "./helpers/test-org";
 import * as ledger from "@/data-access/certification";
@@ -462,6 +464,42 @@ describe("submitRemoval — production-emissions claim gate (§8.6.2, issue #349
       }),
     );
     expect(ledger.markSubmissionSubmitted).not.toHaveBeenCalled();
+  });
+
+  it("retires the draft before POST when only the held safety-margin mass changes above run output", async () => {
+    const ctx = makePayloadDriftContext();
+    const group = ctx.removalTemplate.groups[0];
+    const component = group.components[0];
+    const blueprint = ctx.blueprintsForTemplate[0];
+    const margin = { ...component, id: "rtc-margin", display_name: "Safety margin",
+      ghg_entry_template_component_group_id: "grp-margin", blueprint_key: "mass_based_ci_emissions",
+      inputs: [{ ...component.inputs[0], input_key: "mass" }] };
+    ctx.removalTemplate.groups.push({ ...group, id: "grp-margin", key: "miscellaneous", components: [margin] });
+    ctx.blueprintsForTemplate.push({ ...blueprint, key: margin.blueprint_key, inputs: [{ ...blueprint.inputs[0], input_key: "mass" }] });
+    ctx.lineSources = reviewedTemplateSources(ctx.removalTemplate, {
+      [margin.id]: { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" },
+    });
+    const heldMasses = [ORIGINAL_BIOCHAR_MASS_KG + 1, ORIGINAL_BIOCHAR_MASS_KG + 2];
+    const contexts = heldMasses.map(heldKg => {
+      const lineages = ctx.lineages.map(row => ({ ...row, application: { ...row.application, allocatedDryMassKg: heldKg } }));
+      return { ...ctx, lineages, ...buildMassAccounting(lineages, ctx.runs) };
+    });
+    const orgCtx = makeTestOrgContext(USER_ID);
+    for (const [index, context] of contexts.entries()) {
+      const build = await buildRemovalSubmissionBuild({ orgCtx, removalId: REMOVAL_ID, ctx: context,
+        prepared: requirePreparedRemovalSubmission(context) });
+      expect(build.semanticPayload.inputs).toEqual(expect.arrayContaining([
+        expect.objectContaining({ inputKey: "product_mass", value: ORIGINAL_BIOCHAR_MASS_KG }),
+        expect.objectContaining({ rtcId: margin.id, inputKey: "mass", value: heldMasses[index] }),
+      ]));
+    }
+    vi.mocked(certifyContext.loadRemovalSubmissionContext).mockResolvedValueOnce(contexts[0]).mockResolvedValue(contexts[1]);
+    await expect(submitRemoval({ orgCtx, removalId: REMOVAL_ID })).rejects.toThrow(SOURCE_DRIFT_MESSAGE);
+    expect(storedRows).toHaveLength(1);
+    expect(storedRows[0].status).toBe("superseded");
+    expect(isometric.createDatapoint).not.toHaveBeenCalled();
+    expect(isometric.createGhgEntry).not.toHaveBeenCalled();
+    expect(isometricClientFake.post).not.toHaveBeenCalled();
   });
 
   it.each([

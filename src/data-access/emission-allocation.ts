@@ -1,3 +1,4 @@
+import { loadArchivedBatchFailedContributors } from "./archived-batch-failed-contributors";
 import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
 import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
@@ -40,14 +41,19 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   const batchIds = batches.map(batch => batch.id);
   const rollups = await loadCreditBatchRollups(ctx, batchIds, { includeRunForwards: true }, executor);
   const batchByRun = new Map(Object.values(rollups).flatMap(rollup => rollup.lineageFacts.runs.map(run => [run.id, rollup.batch.id] as const)));
-  const memberIds = [...batchByRun.keys()];
   const [runRows, ownership] = await Promise.all([
     executor.select({ run: productionRuns, reactorCode: reactors.code }).from(productionRuns)
       .leftJoin(reactors, and(eq(reactors.organizationId, ctx.organizationId), eq(reactors.id, productionRuns.reactorId)))
       .where(and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.facilityId, facilityId))),
     loadDeliveryRemovalOwnership(ctx, facilityId, executor),
   ]);
-  const contributors = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
+  const archived = Object.values(rollups).map(({ batch }) => batch).filter(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId);
+  const archivedIds = new Set(archived.map(batch => batch.id));
+  const [live, frozen] = await Promise.all([
+    loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor),
+    loadArchivedBatchFailedContributors(ctx, archived, executor),
+  ]);
+  const contributors = [...live.filter(run => !run.creditBatchId || !archivedIds.has(run.creditBatchId)), ...frozen.runs];
   for (const contributor of contributors) {
     if (contributor.creditBatchId) batchByRun.set(contributor.runId, contributor.creditBatchId);
   }
@@ -57,7 +63,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   const { removals, deliveryMemberships } = ownership;
   const [production, feedstocks, deliveries, manual] = await Promise.all([
     loadAllocationProductionClaims(ctx, Object.values(rollups).map(rollup => rollup.batch), executor),
-    loadAllocationFeedstocks(ctx, facilityId, [...new Set([...memberIds, ...runs.map(({ run }) => run.id)])], facility.timezone, executor),
+    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, frozen.owners),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
     loadAllocationManualEntries(ctx, Object.values(rollups).map(({ batch }) => batch), facilityId, executor),

@@ -185,7 +185,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       ...(automaticFigure ? [automaticFigure] : []), ...values.flatMap((entry) => entry.total ? [entry.total] : []),
     ];
     const localEntries = entries.filter(entry => !entry.carriedFromBatchId);
-    const unitMismatch = entries.some(entry => entry.unitMismatch) || figures.some(figure => figure.unit !== figures[0]?.unit);
+    const unitMismatch = entries.some(entry => entry.unitMismatch && (entry.counts || !entry.carriedFromBatchId)) || figures.some(figure => figure.unit !== figures[0]?.unit);
     const localFigures = [...(automaticFigure ? [automaticFigure] : []), ...localEntries.flatMap(entry =>
       entry.counts && entry.kind === "value" && entry.total ? [entry.total] : [])];
     if (localEntries.some(entry => entry.unitMismatch) || localFigures.some(figure => figure.unit !== localFigures[0]?.unit)) {

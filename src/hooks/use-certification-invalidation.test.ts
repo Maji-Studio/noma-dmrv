@@ -75,7 +75,7 @@ describe("useSubmitRemoval", () => {
   it("preserves streamed failure details in the mutation rejection", async () => {
     reactQueryMocks.useQueryClient.mockReturnValue({ invalidateQueries: vi.fn() });
     reactQueryMocks.useMutation.mockClear();
-    useSubmitRemoval();
+    useSubmitRemoval("facility");
     const [{ mutationFn }] = reactQueryMocks.useMutation.mock.calls[0] as [{
       mutationFn: (vars: { input: { removalId: string; compilationHash: string }; onProgress: () => void }) => Promise<unknown>;
     }];
@@ -99,7 +99,7 @@ describe("useSubmitRemoval", () => {
     reactQueryMocks.useQueryClient.mockReturnValue({ invalidateQueries });
     reactQueryMocks.useMutation.mockClear();
 
-    useSubmitRemoval();
+    useSubmitRemoval("facility");
 
     const [{ onSuccess, onError, onSettled }] = reactQueryMocks.useMutation.mock.calls[0] as [{
       onSuccess: () => unknown;
@@ -111,6 +111,8 @@ describe("useSubmitRemoval", () => {
       await settle();
       await onSettled();
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: dashboardOverviewKeys.all });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionLinesForFacility("facility") });
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionsOverview("facility") });
       // Health summaries and to-dos are certification keys.
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: certificationKeys.all });
     }
@@ -125,9 +127,11 @@ describe("useCreateRemovalWithBatches", () => {
 
     useCreateRemovalWithBatches();
 
-    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{ onSuccess: () => unknown }];
-    await onSuccess();
+    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{ onSuccess: (data: unknown, input: { facilityId: string }) => unknown }];
+    await onSuccess({}, { facilityId: "facility" });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: dashboardOverviewKeys.all });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionLinesForFacility("facility") });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionsOverview("facility") });
   });
 });
 
@@ -139,9 +143,11 @@ describe("useDeleteRemoval", () => {
 
     useDeleteRemoval();
 
-    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{ onSuccess: () => unknown }];
-    await onSuccess();
+    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{ onSuccess: (data: unknown, input: { facilityId: string }) => unknown }];
+    await onSuccess({}, { facilityId: "facility" });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: dashboardOverviewKeys.all });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionLinesForFacility("facility") });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: creditBatchKeys.emissionsOverview("facility") });
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: certificationKeys.all });
   });
 });

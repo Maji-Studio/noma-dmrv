@@ -31,21 +31,19 @@ export async function loadBatchesEmissionAutomaticFacts(
   if (!ids.length) return {};
   const rollups = await loadCreditBatchRollups(ctx, ids, { includeRunForwards: true }, executor);
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true });
-  const failedContributors = Object.values(contributors).flatMap(batch => batch.failedContributors);
+  const archived = options.useArchivedSubmission ? Object.values(rollups).map(({ batch }) => batch)
+    .filter(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId) : [];
+  const archivedIds = new Set(archived.map(batch => batch.id));
+  const failedContributors = Object.entries(contributors).flatMap(([id, batch]) => archivedIds.has(id) ? [] : batch.failedContributors);
   const owners = await loadCountedFailedTransportOwners(ctx, failedContributors, executor,
     options.removalId !== undefined ? options.removalId : await loadBatchProductionRelativeRemovals(ctx, Object.values(rollups).map(({ batch }) => batch), executor));
-  if (options.useArchivedSubmission) {
-    const archived = Object.values(rollups).map(({ batch }) => batch).filter(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId);
-    if (archived.length) {
-      const frozen = await loadArchivedBatchFailedContributors(ctx, archived, executor);
-      for (const run of frozen.runs) {
-        const batch = (contributors[run.creditBatchId] ??= { materialMembers: [], failedContributors: [] });
-        // A batch archived without its facility can still list the run live: count it once.
-        if (batch.failedContributors.some(live => live.runId === run.runId)) continue;
-        batch.failedContributors.push(run);
-        for (const id of run.countedFeedstocks) if (frozen.owners.get(id) === run.runId) owners.set(id, run.runId);
-      }
+  if (archived.length) {
+    const frozen = await loadArchivedBatchFailedContributors(ctx, archived, executor);
+    for (const id of archivedIds) {
+      const batch = (contributors[id] ??= { materialMembers: [], failedContributors: [] });
+      batch.failedContributors = frozen.runs.filter(run => run.creditBatchId === id);
     }
+    for (const [id, owner] of frozen.owners) owners.set(id, owner);
   }
   const batches = ids.map((id) => {
     const lineage = rollups[id]?.lineageFacts;

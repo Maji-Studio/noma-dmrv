@@ -1,3 +1,4 @@
+import { isLiveEntryReservation } from "@/lib/certification/removal-emission-contributions";
 import { deriveEmissionEntryDisposition, type CarryEntry } from "@/lib/certification/emission-entry-disposition";
 import type { CarryContender } from "@/lib/certification/emission-entry-carry";
 import type { EntryContender } from "@/lib/certification/removal-emission-contributions";
@@ -31,17 +32,27 @@ export async function loadFacilityEmissionEntryCarry(
   if (!selected.length) return empty;
   const originIds = [...new Set(candidates.map(row => row.batch.id))];
   const allOriginIds = [...new Set(selected.map(row => row.batch.id))];
-  // Only explicit batch display/revision reads broaden correction discovery.
-  const correctionOriginIds = scope.ownedBatchIds?.length ? allOriginIds : originIds;
-  const [stored, draftMembers, rollups, slices, previous, originMembers] = await Promise.all([
+  const [stored, rollups, slices, previous] = await Promise.all([
     hydrateEmissionEntries(ctx, selected.map(row => row.entry), executor),
-    candidates.length || scope.includeClaimedBatchDrafts && unsent.some(row => row.batch.productionEmissionsClaimedByRemovalId) ? listCarryRemovalMembers(ctx, facilityId, executor) : [],
     loadCreditBatchRollups(ctx, originIds, undefined, executor),
     executor.select().from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.creditBatchId, allOriginIds))),
     getTemplateObservationsByIds(ctx, selected.map(row => row.entry.observationId), executor),
-    correctionOriginIds.length ? listCarryRemovalMembers(ctx, facilityId, executor, correctionOriginIds) : [],
   ]);
   const reservations = await loadEmissionEntryReservations(ctx, stored.flatMap(entry => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []), executor);
+  const nowMs = Date.now();
+  const releasedReservations = new Set(reservations.filter(row => row.status !== "draft" && !isLiveEntryReservation(row, nowMs))
+    .map(row => row.submissionId));
+  const candidateOrigins = new Set(originIds);
+  const correctionOriginIds = [...new Set(stored.filter(entry => (scope.ownedBatchIds?.length || candidateOrigins.has(entry.creditBatchId)) &&
+    entry.kind === "value" && !entry.deletedAt && !entry.sentByRemovalId && !entry.heldForRemovalId &&
+    (!entry.sendReservedBySubmissionId || releasedReservations.has(entry.sendReservedBySubmissionId)))
+    .map(entry => entry.creditBatchId))];
+  const claimedOrigins = new Set(selected.filter(row => row.batch.productionEmissionsClaimedByRemovalId).map(row => row.batch.id));
+  const needsDrafts = candidates.length > 0 || scope.includeClaimedBatchDrafts && correctionOriginIds.some(id => claimedOrigins.has(id));
+  const [draftMembers, originMembers] = await Promise.all([
+    needsDrafts ? listCarryRemovalMembers(ctx, facilityId, executor) : [],
+    correctionOriginIds.length ? listCarryRemovalMembers(ctx, facilityId, executor, correctionOriginIds) : [],
+  ]);
   const removalIds = [...new Set([...draftMembers.map(row => row.removal.id),
     ...selected.flatMap(row => row.batch.productionEmissionsClaimedByRemovalId ?? []), ...slices.flatMap(row => row.removalId ? [row.removalId] : []),
     ...stored.flatMap(entry => [entry.sentByRemovalId, entry.heldForRemovalId].filter((id): id is string => !!id)), ...reservations.map(row => row.removalId)])];
@@ -55,7 +66,6 @@ export async function loadFacilityEmissionEntryCarry(
       eq(certificationSubmissions.submissionType, REMOVAL_SUBMISSION_TYPE), inArray(certificationSubmissions.localEntityId, removalIds))) : [],
     getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, [...new Set(draftMembers.flatMap(row => row.batch.removalTemplateId ? [row.batch.removalTemplateId] : []))], executor),
   ]);
-  const nowMs = Date.now();
   const lineage = await readRecordLockLineage(ctx, executor, [...new Map(originMembers.map(row =>
     [row.removal.id, { removalId: row.removal.id, ghgStatementId: row.removal.ghgStatementId }])).values()]);
   const correctionLineages = await loadPersistedEmissionCorrectionLineages(ctx, executor, correctionOriginIds);

@@ -224,33 +224,50 @@ it("keeps earlier Removal display and batches, and omits entries without observa
   expect(deriveEmissionEntryDisposition(input).entries).toEqual([]);
 });
 
-it("keeps a backdated value waiting after a newer send closed its correction window on a partially applied batch", () => {
+it.each<{ name: string; change: (input: Input) => void; waiting: boolean; carrier?: string; noDraft?: boolean }>([
+  { name: "partially applied, backdated after closed revision", change: i => {
+    correction(i);
+    i.candidates = [];
+    i.slices[0].allocatedDryMassKg = MASS_KG / 2;
+    const latest = "2026-04-02T12:00:00Z";
+    i.lineage[0] = { ...i.lineage[0], submissions: [...i.lineage[0].submissions,
+      { status: "submitted", externalId: "new-remote", submittedAt: latest }] };
+    Object.assign(attempt(i, "submitted"), { localEntityId: "owner", submittedAt: new Date(latest) });
+    i.stored[0].createdAt = new Date(NOW);
+  }, waiting: true },
+  { name: "fully applied, explicit no-draft wait", change: beforeSendOutsideWindow, waiting: true, noDraft: true },
+  { name: "partially applied, entered before send, later application unassigned", change: i => {
+    beforeSendOutsideWindow(i);
+    i.candidates = [];
+    i.slices[0].allocatedDryMassKg = MASS_KG / 2;
+    i.slices.push({ ...i.slices[0], applicationId: "later-application", removalId: null, allocatedDryMassKg: MASS_KG / 4 });
+  }, waiting: true },
+  { name: "elected own draft", change: i => { i.draftMembers[0].batch = i.selected[0].batch; }, waiting: false },
+  { name: "open revision", change: correction, waiting: false },
+  { name: "carried", change: () => {}, waiting: false, carrier: "next" },
+  { name: "sent on origin", change: i => { i.stored[0].sentByRemovalId = "owner"; }, waiting: false },
+  { name: "held for origin", change: i => { i.stored[0].heldForRemovalId = "owner"; }, waiting: false },
+  { name: "reserved for receiver", change: i => reserve(i), waiting: false, carrier: "next" },
+])("after a production claim: $name", ({ change, waiting, carrier, noDraft }) => {
   const input = fixture();
-  correction(input);
-  input.candidates = [];
-  input.slices[0].allocatedDryMassKg = MASS_KG / 2;
   input.selected[0].batch.productionEmissionsClaimedByRemovalId = "owner";
-  const latest = "2026-04-02T12:00:00Z";
-  input.lineage[0] = { ...input.lineage[0], submissions: [...input.lineage[0].submissions,
-    { status: "submitted", externalId: "new-remote", submittedAt: latest }] };
-  Object.assign(attempt(input, "submitted"), { localEntityId: "owner", submittedAt: new Date(latest) });
-  input.stored[0].createdAt = new Date(NOW);
-  expect(deriveEmissionEntryDisposition(input).entries[0]).toMatchObject({
-    revisionOf: null, waitingAfterClaim: true, carry: { receiver: null },
-  });
+  input.stored[0].values[0].magnitude = "120";
+  change(input);
+  const [entry] = deriveEmissionEntryDisposition(input).entries;
+  expect(entry.waitingAfterClaim).toBe(waiting);
+  expect(entry.carryingBatch?.creditBatchId).toBe(carrier);
+  expect(entry.recordedTotal).toEqual({ magnitude: "120", unit: "kWh" });
+  if (waiting) {
+    expect(entry.revisionOf).toBeNull();
+    expect(entry.carry).toMatchObject({ receiver: null, waitingReason: noDraft ? "noDraft" : null });
+  }
+  if (noDraft) expect(entry.ownerRemovalId).toBeNull();
 });
 
-it("keeps a March 29 entry waiting when the final application was March 28 and the claim was sent April 3", () => {
-  const input = fixture();
+function beforeSendOutsideWindow(input: Input) {
   correction(input);
-  input.selected[0].batch.productionEmissionsClaimedByRemovalId = "owner";
   input.originMembers[0].applicationDate = new Date("2026-03-28");
   input.draftMembers = [];
   input.stored[0].occurredOn = "2026-03-29";
-  input.stored[0].values[0].magnitude = "120";
   input.attempts[0].submittedAt = new Date(NOW);
-  expect(deriveEmissionEntryDisposition(input).entries[0]).toMatchObject({
-    waitingAfterClaim: true, carry: { receiver: null, waitingReason: "noDraft" },
-    recordedTotal: { magnitude: "120", unit: "kWh" }, ownerRemovalId: null,
-  });
-});
+}

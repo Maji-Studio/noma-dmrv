@@ -455,7 +455,7 @@ export function isTotalMissing(line: EmissionLine): boolean {
 /** Why Add manual entry is not offered, or null when it is. */
 export function addEntryRefusal(line: EmissionLine): string | null {
   if (line.state === "needsSetup" || line.entryPolicy === "none" || line.contract?.scope !== "operating") return "This component takes no manual entries";
-  if (line.entryPolicy === "single" && line.entries.some((entry) => entry.kind === "value")) return "One manual entry per credit batch";
+  if (line.entryPolicy === "single" && line.entries.some((entry) => entry.kind === "value" && !entry.carriedFromBatchId)) return "One manual entry per credit batch";
   if (!line.inputShape.length || line.inputShape.some((input) => !input.unit)) return "The template units are not read yet";
   return null;
 }

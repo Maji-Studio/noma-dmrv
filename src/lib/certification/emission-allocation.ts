@@ -44,7 +44,7 @@ function loadShareParts(fact: AllocationDeliveryFact, loads: { key: string; kg: 
 
 function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocationFacts): AllocationRecord {
   const { usage } = fact;
-  const owner = usage.owningBatch?.creditBatchId ?? null;
+  const owner = fact.firstRun?.creditBatchId ?? usage.owningBatch?.creditBatchId ?? null;
   const tonneKm = !fact.legs.length || fact.legs.some(leg => leg.loadKg === null || leg.loadKg <= 0 || leg.oneWayKm <= 0)
     ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * countedRoundTripKm(leg.oneWayKm), 0);
   const parts = wholePart(owner, owner && fact.firstRun

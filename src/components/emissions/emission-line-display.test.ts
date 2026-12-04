@@ -208,6 +208,11 @@ describe("add manual entry", () => {
   it("takes one entry per credit batch on single lines", () => {
     const single = makeLine({ entryPolicy: "single" });
     expect(addEntryRefusal(single)).toBeNull();
+    const paired = makeLine({ entryPolicy: "single", inputShape: [
+      { key: "mass", type: "monitored", quantityKind: "mass", unit: "kg" },
+      { key: "distance", type: "monitored", quantityKind: "distance", unit: "km" },
+    ], entries: [makeEntry({ counts: false, carriedFromBatchId: "origin" })] });
+    expect(addEntryRefusal(paired)).toBeNull();
     expect(addEntryRefusal({ ...single, entries: [makeEntry()] })).toBe("One manual entry per credit batch");
     expect(addEntryRefusal(makeLine({ entryPolicy: "none" }))).toBe("This component takes no manual entries");
   });
