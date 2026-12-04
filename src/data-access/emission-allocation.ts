@@ -60,7 +60,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     loadAllocationFeedstocks(ctx, facilityId, [...new Set([...memberIds, ...runs.map(({ run }) => run.id)])], facility.timezone, executor),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
-    loadAllocationManualEntries(ctx, batchIds, facilityId, executor),
+    loadAllocationManualEntries(ctx, Object.values(rollups).map(({ batch }) => batch), facilityId, executor),
   ]);
   const batchesByDelivery = await loadDeliveryBatchMemberships(ctx, deliveries.map(delivery => delivery.id), executor);
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,

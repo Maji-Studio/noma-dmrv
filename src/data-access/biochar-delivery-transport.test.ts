@@ -39,8 +39,8 @@ describe("whole delivery transport", () => {
   });
 });
 
-it("combines supplied masses on one delivery when reading selected loads", async () => {
-  const slices = [100, 250].map(loadMassKg => ({ deliveryId: DELIVERY_ID, loadMassKg }));
-  const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), slices, reader("owner"));
-  expect(legs).toMatchObject([{ id: DELIVERY_ID, loadMassKg: 350, distanceKm: ONE_WAY_KM }]);
+it("reads a claimed delivery’s recorded whole load once for Allocation", async () => {
+  const scope = { deliveryIds: [DELIVERY_ID, DELIVERY_ID] };
+  const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), scope, reader("owner"));
+  expect(legs).toMatchObject([{ id: DELIVERY_ID, loadMassKg: FULL_LOAD_KG, distanceKm: ONE_WAY_KM }]);
 });

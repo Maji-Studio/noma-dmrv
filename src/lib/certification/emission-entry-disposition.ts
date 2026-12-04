@@ -112,7 +112,7 @@ export function deriveEmissionEntryDisposition({
       .map(row => row.batch).sort(compareCarryingBatches)[0] : undefined;
     const carryingBatch = first ? { creditBatchId: first.id, code: first.code } : undefined;
     // A conservative correction contender prevents carry, but only an open revision takes the value.
-    const waitingAfterClaim = entry.kind === "value" && (!ownerId || !!correctionOwner) && !carry.receiver && !holdingId && resolved.reservationKnownInactive && !revisionOf &&
+    const waitingAfterClaim = carry.waitingReason !== null || entry.kind === "value" && (!ownerId || !!correctionOwner) && !carry.receiver && !holdingId && resolved.reservationKnownInactive && !revisionOf &&
       attempts.some(attempt => attempt.localEntityId === batch.productionEmissionsClaimedByRemovalId &&
         attempt.submittedAt && attempt.submittedAt <= entry.createdAt);
     return [{ waitingAfterClaim, carryingBatch, ...resolved, ownerRemovalId: ownerId, revisionOf, carry, reportedIn: entry.sentByRemovalId ? destination : null,

@@ -239,3 +239,18 @@ it("keeps a backdated value waiting after a newer send closed its correction win
     revisionOf: null, waitingAfterClaim: true, carry: { receiver: null },
   });
 });
+
+it("keeps a March 29 entry waiting when the final application was March 28 and the claim was sent April 3", () => {
+  const input = fixture();
+  correction(input);
+  input.selected[0].batch.productionEmissionsClaimedByRemovalId = "owner";
+  input.originMembers[0].applicationDate = new Date("2026-03-28");
+  input.draftMembers = [];
+  input.stored[0].occurredOn = "2026-03-29";
+  input.stored[0].values[0].magnitude = "120";
+  input.attempts[0].submittedAt = new Date(NOW);
+  expect(deriveEmissionEntryDisposition(input).entries[0]).toMatchObject({
+    waitingAfterClaim: true, carry: { receiver: null, waitingReason: "noDraft" },
+    recordedTotal: { magnitude: "120", unit: "kWh" }, ownerRemovalId: null,
+  });
+});

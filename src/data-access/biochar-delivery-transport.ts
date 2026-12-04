@@ -9,24 +9,18 @@ import { transportEvidenceDocumentCount } from "./transport-evidence-projections
 import { requireOrgScope, type Executor } from "./utils";
 
 /**
- * Project the supplied delivery masses or the whole loads owed by a Removal onto delivery distances. These rows are
+ * Project recorded whole loads onto delivery distances, optionally filtering by Removal claim. These rows are
  * read-model legs, identified by delivery, not persisted product transport legs.
  */
 export async function loadBiocharDeliveryTransportLegs(
   ctx: OrgContext,
-  scope: readonly { deliveryId: string; loadMassKg: number }[] | { deliveryIds: readonly string[]; removalId: string | null } | { removalByDelivery: ReadonlyMap<string, string | null> },
+  scope: { deliveryIds: readonly string[]; removalId?: string | null } | { removalByDelivery: ReadonlyMap<string, string | null> },
   executor: Executor = db,
 ): Promise<TransportLegWithEvidence[]> {
   requireOrgScope(ctx);
-  const massByDelivery = new Map<string, number>();
   const removalByDelivery = "removalByDelivery" in scope ? scope.removalByDelivery
-    : "deliveryIds" in scope ? new Map(scope.deliveryIds.map(id => [id, scope.removalId])) : null;
-  if (!("deliveryIds" in scope) && !("removalByDelivery" in scope)) {
-    for (const slice of scope) {
-      massByDelivery.set(slice.deliveryId, (massByDelivery.get(slice.deliveryId) ?? 0) + slice.loadMassKg);
-    }
-  }
-  const ids = [...new Set(removalByDelivery?.keys() ?? massByDelivery.keys())].sort();
+    : scope.removalId !== undefined ? new Map(scope.deliveryIds.map(id => [id, scope.removalId])) : null;
+  const ids = [...new Set("deliveryIds" in scope ? scope.deliveryIds : scope.removalByDelivery.keys())].sort();
   if (!ids.length) return [];
   const rows = await executor.select({ delivery: deliveries, facility: {
       name: facilities.name,
@@ -56,7 +50,7 @@ export async function loadBiocharDeliveryTransportLegs(
         gpsLatitude: route.locationGpsLatitude,
         gpsLongitude: route.locationGpsLongitude,
       }, vehicle: null,
-      loadMassKg: removalByDelivery ? delivery.deliveredWetMassKg : massByDelivery.get(delivery.id),
+      loadMassKg: delivery.deliveredWetMassKg,
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });

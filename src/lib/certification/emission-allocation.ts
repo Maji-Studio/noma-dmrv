@@ -98,6 +98,7 @@ function manualParts(entry: AllocationManualFact): Part[] {
   const owner = entry.countingBatchId === undefined ? entry.creditBatchId : entry.countingBatchId;
   const basis: PartBasis = { kind: "recordedOnBatch", label: entry.componentId, recordId: entry.id, kg: null };
   const parts = wholePart(owner, owner ? basis : { ...basis, kind: "notYet" });
+  if (entry.stoppedOnBatchId) parts.push({ key: entry.stoppedOnBatchId, fraction: 0, basis: [basis] });
   if (owner !== entry.creditBatchId) parts.push({ key: entry.creditBatchId, fraction: 0, basis: [basis] });
   return parts;
 }

@@ -1,3 +1,5 @@
+import { getLatestSubmissionsForEntities } from "./certification";
+vi.mock("./certification", () => ({ getLatestSubmissionsForEntities: vi.fn() }));
 import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
 vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
@@ -9,7 +11,7 @@ vi.mock("@/data-access/credit-batches", () => ({ getCreditBatchById: vi.fn() }))
 vi.mock("@/data-access/credit-batch-accounting", () => ({ loadCreditBatchRollups: vi.fn() }));
 vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
-vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listFeedstockTripIds: vi.fn() }));
+vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listLinkedFeedstockTrips: vi.fn() }));
 vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
 vi.mock("@/data-access/feedstock-transport-ownership", () => ({ getFeedstockTransportOwnerBatches: vi.fn(), getFeedstockTransportOwners: vi.fn() }));
 vi.mock("@/data-access/emission-automatic-masses", () => ({ getEmissionAutomaticMasses: vi.fn() }));
@@ -18,7 +20,7 @@ import { loadBatchEmissionContributors } from "./credit-batch-emission-contribut
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
 import { getSamplesByCreditBatchIds } from "@/data-access/credit-batch-samples";
-import { getTransportLegsForEntities, listFeedstockTripIds } from "@/data-access/transport-legs";
+import { getTransportLegsForEntities, listLinkedFeedstockTrips } from "@/data-access/transport-legs";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
 import { getFeedstockTransportOwnerBatches, getFeedstockTransportOwners } from "@/data-access/feedstock-transport-ownership";
@@ -27,7 +29,7 @@ import { loadBatchesEmissionAutomaticFacts } from "./batch-emission-automatic-fi
 const ctx = makeTestOrgContext();
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(listFeedstockTripIds).mockResolvedValue([]);
+  vi.mocked(listLinkedFeedstockTrips).mockResolvedValue([]);
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }]]), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
   vi.mocked(getTransportFeedstockCountedRemovals).mockResolvedValue(new Map());
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
@@ -122,7 +124,8 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
     runs: [{ id: "b", feedstocks: [{ id: "f1", ownsTransport: false }, { id: "f2", ownsTransport: false }] }],
     applications: [], runForwards: {},
   } } } as never);
-  vi.mocked(listFeedstockTripIds).mockResolvedValue(["one", "two"].map(id => ({ id, feedstockId: "f1", code: "FS-1", deliveryDate: new Date("2026-06-15T00:00Z"), timezone: "America/Los_Angeles" })));
+  const trip = { feedstockId: "f1", code: "FS-1", deliveryDate: new Date("2026-06-15T00:00Z") };
+  vi.mocked(listLinkedFeedstockTrips).mockResolvedValue([trip, trip]);
   vi.mocked(getFeedstockTransportOwnerBatches).mockResolvedValue(new Map([
     ["f1", [{ creditBatchId: "x", code: "CB-26-002" }]],
     ["f2", [{ creditBatchId: "y", code: "CB-26-001" }]],
@@ -260,4 +263,25 @@ it("reports zero held on positive production before any application, and unknown
     expect(facts.a.automaticRecordCounts?.[source]).toBe(0);
     expect(facts.empty.automaticFigures[source]).toBeNull();
   }
+});
+
+it("replays just the archived batch's sent failed runs and counted intake transport", async () => {
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: {
+    batch: { id: "a", archivedAt: new Date(), productionEmissionsClaimedByRemovalId: "sender" },
+    lineageFacts: { runs: [{ id: "a", feedstocks: [] }], applications: [], runForwards: {} },
+  } } as never);
+  const run = { runId: "failed", version: 1, facilityId: "site", endDay: "2026-06-15", feedstockTypeId: "type",
+    feedstockIds: ["sent-trip", "omitted-trip"], creditBatchId: "a", creditBatchCode: "CB-A", kind: "failed", unresolvedReason: null };
+  vi.mocked(getLatestSubmissionsForEntities).mockResolvedValue(new Map([["sender", { payloadSnapshot: {
+    productionSourceManifest: { version: 1, failedContributors: [run, { ...run, creditBatchId: "b", runId: "other" }],
+      countedTransportFeedstockIds: ["sent-trip"] },
+  } }]]) as never);
+  vi.mocked(getFeedstockTransportOwners).mockResolvedValue(new Map([["sent-trip", "failed"]]));
+  vi.mocked(getProductionRunsForCertification).mockResolvedValue([{ id: "a", electricityKwh: 12 }, { id: "failed", electricityKwh: 5 }] as never);
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { useArchivedSubmission: true });
+  expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "17", unit: "kWh" });
+  expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "failed"], expect.anything());
+  expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["sent-trip"], expect.anything());
+  expect(getLatestSubmissionsForEntities).toHaveBeenCalledWith(ctx, expect.objectContaining({ localEntityIds: ["sender"] }),
+    undefined, expect.anything(), { submitted: "ledger" });
 });

@@ -52,6 +52,7 @@ export interface AllocationManualFact {
   quantities: Quantity[];
   omittedInputKeys: string[];
   removalId?: string | null;
+  stoppedOnBatchId?: string;
   countingBatchId?: string | null;
   pending?: boolean;
 }

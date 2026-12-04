@@ -71,7 +71,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"]);
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -90,7 +90,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, []);
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -433,7 +433,7 @@ it.each([true, false])("preserves the recorded reading and previews a waiting en
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
   vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
   vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim,
-    carry: { receiver: null, waitingReason: "noDraft" } }] as never);
+    carry: { receiver: null, waitingReason: waitingAfterClaim ? "noDraft" : null } }] as never);
   const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
   assert(result.status === "ready");
   const [line] = result.lines;

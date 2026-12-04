@@ -15,7 +15,7 @@ vi.mock("@/data-access/credit-batches", () => ({ getCreditBatchById: vi.fn() }))
 vi.mock("@/data-access/credit-batch-accounting", () => ({ loadCreditBatchRollups: vi.fn() }));
 vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
-vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listFeedstockTripIds: vi.fn(async () => []) }));
+vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listLinkedFeedstockTrips: vi.fn(async () => []) }));
 vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
 vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({

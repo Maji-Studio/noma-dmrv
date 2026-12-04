@@ -204,13 +204,12 @@ export async function getTransportLegsForEntities(
 }
 
 /** Linked feedstock trips shown at zero on batches outside the transport owner. */
-export async function listFeedstockTripIds(ctx: OrgContext, feedstockIds: string[], executor: Executor = db) {
+export async function listLinkedFeedstockTrips(ctx: OrgContext, feedstockIds: string[], executor: Executor = db) {
   requireOrgScope(ctx);
   if (!feedstockIds.length) return [];
-  return executor.select({ id: transportLegs.id, feedstockId: transportLegs.entityId, code: feedstocks.code,
-    deliveryDate: feedstocks.deliveryDate, timezone: facilities.timezone }).from(transportLegs)
+  return executor.select({ feedstockId: transportLegs.entityId, code: feedstocks.code,
+    deliveryDate: feedstocks.deliveryDate }).from(transportLegs)
     .innerJoin(feedstocks, and(eq(feedstocks.id, transportLegs.entityId), eq(feedstocks.organizationId, ctx.organizationId)))
-    .innerJoin(facilities, and(eq(facilities.id, feedstocks.facilityId), eq(facilities.organizationId, ctx.organizationId)))
     .where(and(eq(transportLegs.organizationId, ctx.organizationId), eq(transportLegs.entityType, "feedstock"),
       inArray(transportLegs.entityId, feedstockIds))).orderBy(asc(transportLegs.id));
 }

@@ -157,6 +157,45 @@ it("counts a late value only on the receiving batch and matches the compiled Rem
   ]);
 });
 
+it("shows zero for a fully applied batch's unheld value recorded before its production claim", async () => {
+  await db.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: origin.removalId }).where(eq(creditBatches.id, origin.batchId));
+  // Both Removals end on the June 16 application. The June 17 entry is inside the June batch.
+  await db.update(emissionEntries).set({ occurredOn: "2026-06-17", createdAt: new Date("2026-07-01") }).where(eq(emissionEntries.id, entry.id));
+  await db.update(certificationSubmissions).set({ submittedAt: new Date("2026-07-02") })
+    .where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.localEntityId, origin.removalId)));
+  const batch = (await loadBatchesEmissionLines(ctx, [{ id: origin.batchId, removalTemplateId: observation.externalTemplateId }])).get(origin.batchId);
+  if (batch?.status !== "ready") throw new Error("Expected pinned origin lines");
+  const line = batch.lines.find(line => line.componentId === "line");
+  expect(line?.entries[0]).toMatchObject({ carry: { receiver: null, waitingReason: "noDraft" },
+    recordedTotal: { magnitude: "120", unit: "kWh" } });
+  expect(line?.total).toEqual({ magnitude: "0", unit: "kWh" });
+});
+
+it.each([false, true])("excludes a retained value after receiver template drift (different template pin: %s)", async repinned => {
+  const row = await attempt();
+  await reserve(row);
+  const receiverPin = repinned ? `receiver-${crypto.randomUUID()}` : observation.externalTemplateId;
+  const [changed] = await db.insert(removalTemplateObservations).values({ ...observation,
+    id: crypto.randomUUID(), externalTemplateId: receiverPin, semanticFingerprint: "changed",
+    lastObservedAt: new Date(observation.lastObservedAt.getTime() + 1), enrichment: { line: { electricity_use: { unit: "MWh" } } } }).returning();
+  try {
+    await db.update(creditBatches).set({ removalTemplateId: receiverPin }).where(eq(creditBatches.id, receiving.batchId));
+    const receiver = (await loadBatchesEmissionLines(ctx, [{ id: receiving.batchId, removalTemplateId: receiverPin }])).get(receiving.batchId);
+    if (receiver?.status !== "ready") throw new Error("Expected pinned receiver lines");
+    const line = receiver.lines.find(line => line.componentId === "line");
+    expect(line?.entries[0]).toMatchObject({ counts: false, recordedTotal: { magnitude: "120", unit: "kWh" } });
+    expect(line?.total).toBeNull();
+    const allocation = await getEmissionAllocation(ctx, { creditBatchId: receiving.batchId });
+    const record = allocation.records.find(record => record.id === entry.id);
+    expect(record?.quantities).toMatchObject([{ unit: "kWh", value: 120 }]);
+    expect(record?.parts).toMatchObject([{ key: "notYet", fraction: 1 }, { key: receiving.batchId, fraction: 0 }, { key: origin.batchId, fraction: 0 }]);
+    expect(record?.removalParts).toMatchObject([{ key: receiving.removalId }]);
+  } finally {
+    await db.update(creditBatches).set({ removalTemplateId: observation.externalTemplateId }).where(eq(creditBatches.id, receiving.batchId));
+    await db.delete(removalTemplateObservations).where(eq(removalTemplateObservations.id, changed.id));
+  }
+});
+
 it("releases a carried claim after a definitive failed attempt", async () => {
   const row = await attempt();
   await reserve(row);

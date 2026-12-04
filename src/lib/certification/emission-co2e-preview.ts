@@ -1,13 +1,13 @@
 import { factorEmissionKg, type Co2eFactor } from "@/lib/isometric/template-observations/factor-emission";
 import type { deriveEmissionEntryFacts } from "./emission-entry-facts";
-import type { BatchEmissionLine, EmissionFigure, EmissionLineEntryFact, EmissionLineRecords } from "./emission-lines";
+import type { BatchEmissionLine, CountedOnBatch, EmissionFigure, EmissionLineEntryFact, EmissionLineRecords } from "./emission-lines";
 
 interface LineWithCo2eFactor extends Partial<Pick<BatchEmissionLine, "contract">> {
   co2eFactor: Co2eFactor | null;
 }
 
 interface BatchPreviewLine extends LineWithCo2eFactor, Pick<BatchEmissionLine, "componentId" | "total" | "automaticFigure" | "state" | "entryPolicy"> {
-  entries: readonly (Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total"> & { carriedFromBatchId?: string })[];
+  entries: readonly (Pick<ReturnType<typeof deriveEmissionEntryFacts>[number], "kind" | "counts" | "canConfirm" | "total"> & { carriedFromBatchId?: string; countedOn?: CountedOnBatch })[];
   records: Pick<EmissionLineRecords, "count" | "hasMissingReadings" | "calculatedBy"> | null;
   removedFromTemplate?: boolean;
   hasUnresolvedAutomaticSource?: boolean;
@@ -55,7 +55,7 @@ export interface Co2eFloorReasons {
 
 /** Reasons a line's known amount is only a floor. */
 export function co2eFloorReasons(line: BatchPreviewLine): Co2eFloorReasons {
-  const outstanding = line.entries.filter(entry => outstandingValue(line.state, entry));
+  const outstanding = line.entries.filter(entry => !entry.countedOn && outstandingValue(line.state, entry));
   const hasNonConfirmableEntry = outstanding.some((entry) => !entry.canConfirm);
   return {
     missingReading: !!(line.records?.hasMissingReadings || (!line.automaticFigure && line.records?.count)),
@@ -70,7 +70,7 @@ export function countsInBatchCo2ePreview(line: BatchPreviewLine): boolean {
   return !line.removedFromTemplate && line.records?.calculatedBy !== "isometric" && (
     line.state === "confirmedZero" || line.total !== null || line.automaticFigure !== null
     || line.records?.hasMissingReadings || line.entries.some((entry) => entry.counts) || (line.records?.count ?? 0) > 0
-    || line.hasUnresolvedAutomaticSource || hasValuesToReview(line)
+    || line.hasUnresolvedAutomaticSource || hasValuesToReview({ state: line.state, entries: line.entries.filter(entry => !entry.countedOn) })
   );
 }
 

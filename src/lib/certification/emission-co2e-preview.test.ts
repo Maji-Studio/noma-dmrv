@@ -95,6 +95,11 @@ it("keeps stale incoming values in preview coverage even when review belongs to 
   const stale = { ...entry, counts: false, carriedFromBatchId: "origin" };
   const known = { ...electricity, total: automaticFigure, state: "filled" as const, entries: [stale] };
   const unknown = { ...known, componentId: "manual", automaticFigure: null, total: null, state: "empty" as const };
+  const origin = { ...known, state: "needsReview" as const,
+    entries: [{ ...entry, counts: false, countedOn: { creditBatchId: "receiver", code: "CB-2" } }] };
+  expect(hasValuesToReview(origin)).toBe(true);
+  expect(sumBatchCo2ePreview([origin])).toMatchObject({ kg: 1.5, incomplete: [], missing: [] });
+  expect(sumBatchCo2ePreview([{ ...origin, automaticFigure: null, total: null }]).countedLines).toBe(0);
   expect(sumBatchCo2ePreview([known, unknown])).toEqual({
     kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual"], incomplete: ["electricity"],
   });

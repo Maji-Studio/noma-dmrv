@@ -1,3 +1,4 @@
+import { loadArchivedBatchFailedContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
@@ -11,14 +12,14 @@ import { missingFeedstockTransportIds } from "@/lib/certification/submission-rea
 import type { OrgContext } from "@/lib/auth/server";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
-import { listFeedstockTripIds, getTransportLegsForEntities } from "@/data-access/transport-legs";
+import { listLinkedFeedstockTrips, getTransportLegsForEntities } from "@/data-access/transport-legs";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
-type AutomaticOptions = { requireDeliveryMass?: boolean; removalId?: string | null };
+type AutomaticOptions = { useArchivedSubmission?: boolean; requireDeliveryMass?: boolean; removalId?: string | null };
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** Set-based reads for all batches, including shipments not yet applied. */
@@ -33,6 +34,19 @@ export async function loadBatchesEmissionAutomaticFacts(
   const failedContributors = Object.values(contributors).flatMap(batch => batch.failedContributors);
   const owners = await loadCountedFailedTransportOwners(ctx, failedContributors, executor,
     options.removalId !== undefined ? options.removalId : await loadBatchProductionRelativeRemovals(ctx, Object.values(rollups).map(({ batch }) => batch), executor));
+  if (options.useArchivedSubmission) {
+    const archived = Object.values(rollups).map(({ batch }) => batch).filter(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId);
+    if (archived.length) {
+      const frozen = await loadArchivedBatchFailedContributors(ctx, archived, executor);
+      for (const run of frozen.runs) {
+        const batch = (contributors[run.creditBatchId] ??= { materialMembers: [], failedContributors: [] });
+        // A batch archived without its facility can still list the run live: count it once.
+        if (batch.failedContributors.some(live => live.runId === run.runId)) continue;
+        batch.failedContributors.push(run);
+        for (const id of run.countedFeedstocks) if (frozen.owners.get(id) === run.runId) owners.set(id, run.runId);
+      }
+    }
+  }
   const batches = ids.map((id) => {
     const lineage = rollups[id]?.lineageFacts;
     if (!lineage) throw new SafeError("Credit batch accounting could not be loaded");
@@ -56,7 +70,7 @@ export async function loadBatchesEmissionAutomaticFacts(
   ]);
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
-  const linkedLegs = ownerBatches.size ? await listFeedstockTripIds(ctx, [...ownerBatches.keys()], executor) : [];
+  const linkedLegs = ownerBatches.size ? await listLinkedFeedstockTrips(ctx, [...ownerBatches.keys()], executor) : [];
   const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
   const exact = await getEmissionAutomaticMasses(ctx, runIds, feedstock.map((leg) => leg.id), executor);
   return Object.fromEntries(batches.map(({ id, lineage, deliveries, emissionRuns }) => {
@@ -82,6 +96,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       (ownerBatches.get(feedstockId) ?? []).filter(owner => owner.creditBatchId !== id).map(owner => ({ feedstockId, ...owner })));
     const feedstockTripsCountedOn = otherFeedstocks.flatMap(owner => {
       const trip = tripByFeedstock.get(owner.feedstockId);
+      // Intake deliveryDate is a UTC calendar day, matching formatCalendarDate on the intake page.
       return trip ? [{ ...owner, key: `${owner.feedstockId}:${owner.creditBatchId}`, recordKind: "feedstock" as const,
         recordId: owner.feedstockId, label: trip.code, date: formatUtcDate(trip.deliveryDate), figure: zeroFigure("feedstock-transport") }] : [];
     });
