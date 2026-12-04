@@ -76,6 +76,12 @@ describe("renderEvidenceLedgerPdf", () => {
     // The row prints the distance operand the exact t·km uses.
     expect(compactText).toContain("12.658km·rt6.329oneway");
     expect(compactText).not.toContain("DISPLAYEDROWSUM");
+    // One value per sheet: no "matches" check line, and the legend explains
+    // only the distance basis the legs use.
+    expect(compactText).not.toContain("matchesthepreparedvalue");
+    expect(compactText).toContain("Routedestimatebetweenrecordedlocations.");
+    for (const unused of ["MAP·DERIVED", "MAP·MANUAL", "DOCUMENT"]) expect(compactText).not.toContain(unused);
+    expect(compactText).toContain("tonne·kilometre=distance(km)×load(t).");
     expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}t·km`));
     if (manualContribution) {
       expect(compactText).toContain("Trips12.658t·km+2manualentries0.4068t·km");
