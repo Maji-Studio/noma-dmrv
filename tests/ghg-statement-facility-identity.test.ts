@@ -64,6 +64,10 @@ import { reconcileGhgStatementsForFacility } from "@/fn/certification/ghg-statem
 import { reconcileGhgStatementsFromRegistry } from "@/fn/certification/ghg-statement-sync";
 import * as authServer from "@/lib/auth/server";
 import type { OrgContext } from "@/lib/auth/server";
+import {
+  SUBMISSION_EXTERNAL_MUTATIONS,
+  SUBMISSION_METADATA_KEYS,
+} from "@/lib/certification/submission-metadata";
 import { GHG_STATEMENT_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import {
   installFakeRegistry,
@@ -543,6 +547,28 @@ describe("switching projects after syncing a draft GHG Statement", () => {
         .where(eq(activityEvents.entityId, mirror.id))).toContainEqual({ action: "deleted" });
       expect(registry.ghgStatements).toContainEqual(remote);
       expect(registry.requests.every((request) => request.method === "GET")).toBe(true);
+    } finally {
+      await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
+    }
+  });
+
+  it("detaches the imported draft when the ledger records no external mutation", async () => {
+    const { mapping, mirror, ledgerId, rebind } = await syncDraft();
+    try {
+      await db.update(certificationSubmissions).set({
+        metadata: sql`${certificationSubmissions.metadata} || jsonb_build_object(
+          ${SUBMISSION_METADATA_KEYS.externalMutation}::text,
+          ${SUBMISSION_EXTERNAL_MUTATIONS.none}::text
+        )`,
+      }).where(eq(certificationSubmissions.id, ledgerId));
+
+      await rebind();
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
+        externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
+      });
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
+      expect(await db.select({ id: certificationSubmissions.id }).from(certificationSubmissions)
+        .where(eq(certificationSubmissions.id, ledgerId))).toEqual([]);
     } finally {
       await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
     }

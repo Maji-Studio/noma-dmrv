@@ -11,6 +11,10 @@ import {
 } from "@/db/schema/certification";
 import { documents } from "@/db/schema/documentation";
 import type { OrgContext } from "@/lib/auth/server";
+import {
+  SUBMISSION_EXTERNAL_MUTATIONS,
+  SUBMISSION_METADATA_KEYS,
+} from "@/lib/certification/submission-metadata";
 import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
@@ -20,6 +24,8 @@ import {
 } from "@/lib/isometric/utils/constants";
 import { recordActivity } from "./activity-events";
 import { requireOrgScope } from "./utils";
+
+const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
 
 /** Called under the facility durability lock, inside the mapping transaction.
  * The ordinary mapping guard runs afterwards. Any remaining blocker rolls back
@@ -53,9 +59,10 @@ export async function detachSyncedGhgDrafts(
       sql`${ledger.payloadSnapshot} #>> '{semantic,source}' = ${REGISTRY_DISCOVERY_SOURCE}`,
       sql`${ledger.payloadSnapshot} #>> '{semantic,projectId}' = ${externalProjectId}`,
       sql`${ledger.payloadSnapshot} #>> '{semantic,externalId}' = ${ledger.externalId}`,
-      sql`${ledger.metadata}->>'remoteStatus' = 'DRAFT'`,
-      sql`${ledger.metadata}->>'submittedToVerifierAt' is null`,
-      sql`${ledger.metadata}->>'externalMutation' is null`,
+      sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.remoteStatus} = ${GHG_STATEMENT_DRAFT_STATUS}`,
+      sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.submittedToVerifierAt} is null`,
+      sql`(${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} is null
+        or ${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} = ${SUBMISSION_EXTERNAL_MUTATIONS.none})`,
       notExists(tx.select({ id: history.id }).from(history).where(and(
         eq(history.organizationId, org), eq(history.provider, ledger.provider),
         eq(history.localEntityType, ledger.localEntityType), eq(history.localEntityId, ledger.localEntityId),
