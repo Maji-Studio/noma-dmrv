@@ -166,9 +166,10 @@ start → latest application).
    (`heldSliceDryMassKg`, #1749). Its treatment is a [follow-up](../open-questions.md#mass-based-biochar-transport-binding-1735).
    Application slices identify the deliveries a Removal uses. The first Removal
    to send transport for a delivery counts its whole delivered wet mass times
-   its recorded one-way distance times two. A later Removal counts zero.
+   its recorded one-way distance. A later Removal counts zero.
    Resubmission by the owner counts the same whole load. Missing mass or
    distance blocks a counted delivery. A delivery with no application is never sent.
+   *Amended 2026-12-04 ([#1767](https://github.com/Maji-Studio/noma-dmrv/issues/1767), agreed with Isometric): this decision previously multiplied the recorded distance by two for the round trip. It now counts the one-way distance once.*
    [Biochar Protocol 1.1](https://registry.isometric.com/protocol/biochar/1.1) requires that operational emissions “must be attributed
    to the Reporting Period in which they occur. Allocation may be permitted in
    certain instances, on a case by case basis, in agreement with Isometric.”

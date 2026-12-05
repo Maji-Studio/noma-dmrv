@@ -47,7 +47,7 @@ export interface FeedstockUse {
   bin: string;
   binId: string;
   wetKg: number;
-  /** Whole delivery leg(s), including the empty return journey. */
+  /** Whole delivery loads counted over their one-way distances. */
   tonneKm: number | null;
   used: BatchUse[];
   out: MassOut[];

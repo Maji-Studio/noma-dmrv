@@ -140,7 +140,7 @@ test.describe("Distance override (#420)", () => {
       await expectReadProvenance(page, view, `Override. Location default is ${LOCATION_KM} km.`);
       await expect(view.getByText(OVERRIDE_NOTE)).toBeVisible();
       const route = () => view.getByRole("list", { name: "Feedstock to processing route" });
-      await expect(route()).toContainText(`${FEEDSTOCK_OVERRIDE_KM} km one way`, { timeout: 15000 });
+      await expect(route()).toContainText(new RegExp(`${FEEDSTOCK_OVERRIDE_KM} km\\s*one way`), { timeout: 15000 });
       await expect(view.getByTestId("transport-distance-drift")).toHaveCount(0);
 
       // Edit: Reset to default returns the field to the derived value.
@@ -158,7 +158,7 @@ test.describe("Distance override (#420)", () => {
       expect(cleared).toMatchObject({ distanceKmOverride: null, distanceSource: null, distanceNote: null });
       view = await openFeedstock(page, seededData, created.id);
       await expectReadProvenance(page, view, `From ${seededData.supplier.name}. Source: Manual entry.`);
-      await expect(route()).toContainText(`${LOCATION_KM} km one way`, { timeout: 15000 });
+      await expect(route()).toContainText(new RegExp(`${LOCATION_KM} km\\s*one way`), { timeout: 15000 });
 
       // A location edit leaves the recorded distance alone and shows the drift.
       await db.update(schema.supplierLocationFacilityDistances)
@@ -167,7 +167,7 @@ test.describe("Distance override (#420)", () => {
       view = await openFeedstock(page, seededData, created.id);
       const drift = view.getByTestId("transport-distance-drift");
       await expect(drift).toContainText(`Recorded ${LOCATION_KM} km. Location now ${LOCATION_KM_AFTER_EDIT} km.`, { timeout: 15000 });
-      await expect(route()).toContainText(`${LOCATION_KM} km one way`);
+      await expect(route()).toContainText(new RegExp(`${LOCATION_KM} km\\s*one way`));
 
       // Edit sheet: a compact refresh under the derived distance, same dialog.
       await page.getByRole("button", { name: "Edit feedstock" }).click();
@@ -190,7 +190,7 @@ test.describe("Distance override (#420)", () => {
 
       view = await openFeedstock(page, seededData, created.id);
       await expect(view.getByTestId("transport-distance-drift")).toHaveCount(0);
-      await expect(route()).toContainText(`${LOCATION_KM_AFTER_EDIT} km one way`, { timeout: 15000 });
+      await expect(route()).toContainText(new RegExp(`${LOCATION_KM_AFTER_EDIT} km\\s*one way`), { timeout: 15000 });
     } finally {
       await pool.end();
     }
@@ -219,7 +219,7 @@ test.describe("Distance override (#420)", () => {
       await page.fill('input[name="distanceKmOverride"]', String(DELIVERY_OVERRIDE_KM));
       await sheet.getByRole("textbox", { name: "Distance note" }).fill(OVERRIDE_NOTE);
       await expect(sheet.getByRole("list", { name: "Biochar distribution route" }))
-        .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM * 2} km\\s*round trip`));
+        .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM} km\\s*one way`));
 
       await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
 
@@ -240,7 +240,7 @@ test.describe("Distance override (#420)", () => {
       await expectReadProvenance(page, view, `Override. Location default is ${SEEDED_CUSTOMER_KM} km.`);
       await expect(view.getByText(OVERRIDE_NOTE)).toBeVisible();
       await expect(view.getByRole("list", { name: "Biochar distribution route" }))
-        .toContainText(`${DELIVERY_OVERRIDE_KM} km one way`, { timeout: 15000 });
+        .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM} km\\s*one way`), { timeout: 15000 });
 
       await page.getByRole("button", { name: "Edit delivery" }).click();
       const editSheet = page.locator('[role="dialog"]');
@@ -258,7 +258,7 @@ test.describe("Distance override (#420)", () => {
       const derivedView = page.locator('[role="dialog"]');
       await expectReadProvenance(page, derivedView, `From ${seededData.customerLocation.name}. Source: Manual entry.`);
       const deliveryRoute = () => derivedView.getByRole("list", { name: "Biochar distribution route" });
-      await expect(deliveryRoute()).toContainText(`${SEEDED_CUSTOMER_KM} km one way`, { timeout: 15000 });
+      await expect(deliveryRoute()).toContainText(new RegExp(`${SEEDED_CUSTOMER_KM} km\\s*one way`), { timeout: 15000 });
 
       // Read view: a location edit shows the drift notice; refresh it there.
       await db.update(schema.customerLocationFacilityDistances)
@@ -273,7 +273,7 @@ test.describe("Distance override (#420)", () => {
       await confirm.getByRole("button", { name: "Refresh", exact: true }).click();
       await expect(confirm).toBeHidden();
       await expect(drift).toHaveCount(0);
-      await expect(deliveryRoute()).toContainText(`${CUSTOMER_KM_AFTER_EDIT} km one way`, { timeout: 15000 });
+      await expect(deliveryRoute()).toContainText(new RegExp(`${CUSTOMER_KM_AFTER_EDIT} km\\s*one way`), { timeout: 15000 });
       const [refreshed] = await db.select().from(schema.deliveries).where(eq(schema.deliveries.id, created.id));
       expect(refreshed.recordedDistanceKm).toBe(CUSTOMER_KM_AFTER_EDIT);
     } finally {

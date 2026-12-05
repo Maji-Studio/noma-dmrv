@@ -769,9 +769,10 @@ beforeEach(() => {
       }
     },
   );
-  vi.mocked(
-    productionClaimReservations.reserveProductionEmissionsClaims,
-  ).mockResolvedValue(undefined);
+  vi.mocked(productionClaimReservations.reserveProductionEmissionsClaims).mockImplementation(async (_ctx, { submissionId }) => {
+    const row = storedRows.find(candidate => candidate.id === submissionId);
+    return !row?.externalId && !BLOCKING_EXTERNAL_MUTATIONS.has(getMetadataValue(row?.metadata, SUBMISSION_METADATA_KEYS.externalMutation));
+  });
   vi.mocked(
     productionClaimReservations.rejectSubmissionAndReleaseProductionClaims,
   ).mockImplementation(async (ctx, args) => {
@@ -808,13 +809,16 @@ beforeEach(() => {
     },
   );
   vi.mocked(ledger.retireStaleSubmissionDraft).mockImplementation(
-    async (_userId, id) => {
-      const row = storedRows.find((r) => r.id === id);
-      if (row && row.status === "draft") {
+    async (ctx, id, { expectedLockedAt }) => {
+      const row = storedRows.find((r) => r.id === id && r.organizationId === ctx.organizationId);
+      if (row?.status === "draft" && row.lockedAt?.getTime() === expectedLockedAt.getTime() && row.externalId === null &&
+        !BLOCKING_EXTERNAL_MUTATIONS.has(getMetadataValue(row.metadata, SUBMISSION_METADATA_KEYS.externalMutation))) {
         row.status = "superseded";
         row.supersededAt = new Date();
         row.lockedAt = null;
+        return true;
       }
+      return false;
     },
   );
   vi.mocked(ledger.appendSyncEvent).mockResolvedValue(undefined as never);

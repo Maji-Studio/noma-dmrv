@@ -60,8 +60,9 @@ describe("TransportJourney leg row", () => {
   it("renders a leg with a distance as before", () => {
     const rendered = render({});
 
-    expect(rendered).toContain("Road · 15 km one way");
+    expect(rendered).toContain("Road");
+    expect(rendered).toContain("15 km one way");
     expect(rendered).toContain("Distance source: Manual entry · Load: 2.0 t");
-    expect(rendered).toContain("round trip");
+    expect(rendered).not.toContain("round trip");
   });
 });

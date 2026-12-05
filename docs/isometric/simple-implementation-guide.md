@@ -47,9 +47,10 @@ measurement.
 
 The unchanged Readings file gates readiness by presence. Its contents remain
 the operator's responsibility; parsed readings are independent and there is no
-reactor time-series upload. Transport distances are stored one-way; aggregation
-applies the round trip once. Vehicle type/year can be recorded, while emission
-factors stay in the registry template.
+reactor time-series upload. Transport aggregation uses the stored one-way
+distances (#1767). Operators
+can record vehicle type and model year. Emission factors stay in the registry
+template.
 
 Feedstock eligibility, counterfactual/leakage evidence and distance-method
 justification remain outside noma under the recorded operator decisions.

@@ -53,17 +53,17 @@ it("preserves reviewed and historic assignments on reapply and accepts an explic
   expect(assignmentsFromPlan(plan, { [row.id]: row.unsetOptionId! }, {}).one.vehicleTypes).toEqual(["cycle"]);
 });
 
-it("counts each owner's round trips and sends a real zero for an owner without trips", () => {
-  expect(Object.values(deliveryComponentFigures(sources, legs))).toEqual([{ count: 1, magnitude: "4" }, { count: 1, magnitude: "6" }]);
+it("counts each owner's one-way trips and sends a real zero for an owner without trips", () => {
+  expect(Object.values(deliveryComponentFigures(sources, legs))).toEqual([{ count: 1, magnitude: "2" }, { count: 1, magnitude: "3" }]);
   expect(Object.values(deliveryComponentFigures(sources, []))).toEqual([{ count: 0, magnitude: "0" }, { count: 0, magnitude: "0" }]);
 });
 
 it("keeps a sent trip on its recorded component after the fleet or mapping changes", () => {
   const [sent] = deliveryComponentTrips(sources, [legs[0]]);
   const retyped = { ...legs[0], vehicleType: "truck", countedComponentId: sent.componentId };
-  expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: "4" }, { count: 0, magnitude: "0" }]);
+  expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: "2" }, { count: 0, magnitude: "0" }]);
   const remapped = { ...sources, one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true as const } };
-  expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "4" });
+  expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "2" });
 });
 
 it("keeps an eligible frozen owner and displaces missing or unowned components", () => {
@@ -157,7 +157,7 @@ it("sums fractional contributions on a former owner in the datapoint and batch l
     automaticFigures: { "delivery-transport": { magnitude: "999", unit: "km * tonne" } }, deliveryComponentFigures: figures, entries: [] });
   for (const [index, line] of lines.entries()) {
     const quantity = componentQuantity(line.componentId, [current.one, current.two][index], figures);
-    expect(quantity.magnitude).toBe([0.3, 0][index]);
+    expect(quantity.magnitude).toBe([0.15, 0][index]);
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
 });
@@ -193,7 +193,7 @@ it("shows each component's submitted tonne kilometres on its batch row", () => {
     automaticFigures: { "delivery-transport": { magnitude: "999", unit: "km * tonne" } }, deliveryComponentFigures: figures, entries: [] });
   for (const [index, line] of lines.entries()) {
     const quantity = componentQuantity(line.componentId, [sources.one, sources.two][index], figures);
-    expect(quantity.magnitude).toBe([4, 6][index]);
+    expect(quantity.magnitude).toBe([2, 3][index]);
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
 });

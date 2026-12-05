@@ -11,7 +11,6 @@ import { canonicalDecimal, canonicalProductScale, canonicalUnit } from "@/lib/is
 import { selectTransportLedgerRows, type TransportLedgerRow, type LedgerRowOrder } from "./input-selection";
 import type { TransportLeg } from "@/db/schema";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import {
   aggregateTransportMassDistance,
   aggregateBiocharTransportMassDistance,
@@ -110,13 +109,9 @@ function basisOf(leg: TransportLeg): LedgerDistanceBasis {
 }
 
 function buildLeg({ leg, input }: TransportLedgerRow, ref: string): LedgerLeg {
-  const { loadMassKg } = input;
+  const { distanceKm, loadMassKg } = input;
   const massMissing = loadMassKg === 0;
-  // Every leg counts its round trip (issue #852), so the row carries the
-  // doubled distance into the t·km and reconciles to the category subtotal,
-  // which `aggregateTransportMassDistance` also doubles.
-  const effectiveDistanceKm = countedRoundTripKm(input.distanceKm);
-  const tkm = round2(effectiveDistanceKm * kgToTonnes(loadMassKg));
+  const tkm = round2(distanceKm * kgToTonnes(loadMassKg));
   const vehicle =
     leg.vehicleType && leg.modelYear
       ? `${leg.vehicleType} · ${leg.modelYear}`
@@ -127,8 +122,7 @@ function buildLeg({ leg, input }: TransportLedgerRow, ref: string): LedgerLeg {
     destinationName: leg.destinationName,
     originGeo: geoOf(leg.originGpsLatitude, leg.originGpsLongitude),
     destinationGeo: geoOf(leg.destinationGpsLatitude, leg.destinationGpsLongitude),
-    oneWayDistanceKm: input.distanceKm,
-    distanceKm: effectiveDistanceKm,
+    distanceKm,
     loadMassKg,
     mode: input.transportMethodType,
     vehicle,

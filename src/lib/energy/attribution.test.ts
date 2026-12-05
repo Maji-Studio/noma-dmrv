@@ -90,7 +90,7 @@ describe("buildEnergyBreakdown", () => {
     expect(breakdown.flows.every((flow) => !("kg" in flow))).toBe(true);
   });
 
-  it("counts every transport leg as a round trip", () => {
+  it("counts the one-way distance of each transport leg", () => {
     const breakdown = buildEnergyBreakdown(
       inputs({
         runs: [run({ id: "a" })],
@@ -103,8 +103,8 @@ describe("buildEnergyBreakdown", () => {
       }),
       ALL_TIME,
     );
-    expect(record(breakdown.records, "a").footprint.activity.feedstockTransport).toBeCloseTo(40);
-    expect(record(breakdown.records, "d").footprint.activity.biocharTransport).toBeCloseTo(50);
+    expect(record(breakdown.records, "a").footprint.activity.feedstockTransport).toBeCloseTo(20);
+    expect(record(breakdown.records, "d").footprint.activity.biocharTransport).toBeCloseTo(25);
   });
 
   it("counts a feedstock with a non-road leg as missing instead of counting it as road tonne-km", () => {
@@ -153,34 +153,34 @@ describe("buildEnergyBreakdown", () => {
       }),
       ALL_TIME,
     );
-    const feedstockTonneKm = 2 * 15 * 3;
+    const feedstockTonneKm = 15 * 3;
     expect(sumFlows(breakdown, "feedstockTransport")).toBeCloseTo(feedstockTonneKm);
     const unassigned = breakdown.flows.find(
       (flow) => flow.source === "feedstockTransport" && flow.creditBatchId == null,
     );
     expect(unassigned).toBeUndefined();
-    expect(sumFlows(breakdown, "biocharTransport")).toBeCloseTo(2 * 20 * 1);
+    expect(sumFlows(breakdown, "biocharTransport")).toBeCloseTo(20);
 
     const b1 = record(breakdown.records, "b1");
     const b2 = record(breakdown.records, "b2");
-    expect(b1.footprint.activity.biocharTransport + b2.footprint.activity.biocharTransport).toBeCloseTo(40);
+    expect(b1.footprint.activity.biocharTransport + b2.footprint.activity.biocharTransport).toBeCloseTo(20);
     expect(b1.footprint.activity.feedstockTransport).toBeCloseTo(feedstockTonneKm);
     expect(b2.footprint.activity.feedstockTransport).toBe(0);
   });
 
-  it("counts all 1,000 tonne-km on the owner of a feedstock drawn 60/40", () => {
+  it("counts all 500 tonne-km on the owner of a feedstock drawn 60/40", () => {
     const breakdown = buildEnergyBreakdown(sharedFeedstockInputs(), ALL_TIME);
     for (const id of ["feb", "feb-batch"]) {
-      expect(record(breakdown.records, id).footprint.activity.feedstockTransport).toBe(1000);
+      expect(record(breakdown.records, id).footprint.activity.feedstockTransport).toBe(500);
     }
     for (const id of ["mar", "mar-batch"]) {
       expect(record(breakdown.records, id).footprint.activity.feedstockTransport).toBe(0);
       expect(record(breakdown.records, id).footprint.gaps.feedstockTransport).toBeUndefined();
     }
     expect(breakdown.flows.filter((flow) => flow.source === "feedstockTransport")).toEqual([
-      { source: "feedstockTransport", creditBatchId: "feb-batch", day: "2026-01-10", activity: 1000 },
+      { source: "feedstockTransport", creditBatchId: "feb-batch", day: "2026-01-10", activity: 500 },
     ]);
-    expect(sumFlows(breakdown, "feedstockTransport")).toBe(1000);
+    expect(sumFlows(breakdown, "feedstockTransport")).toBe(500);
   });
 
   it.each([null, "unloaded-owner"])("leaves transport unattributed with owner %s", (transportOwnerRunId) => {
@@ -188,7 +188,7 @@ describe("buildEnergyBreakdown", () => {
     base.feedstocks[0].transportOwnerRunId = transportOwnerRunId;
     const breakdown = buildEnergyBreakdown(base, ALL_TIME);
     expect(breakdown.flows.filter((flow) => flow.source === "feedstockTransport")).toEqual([
-      { source: "feedstockTransport", creditBatchId: null, day: "2026-01-10", activity: 1000 },
+      { source: "feedstockTransport", creditBatchId: null, day: "2026-01-10", activity: 500 },
     ]);
     for (const row of breakdown.records) {
       expect(row.footprint.activity.feedstockTransport).toBe(0);
@@ -257,7 +257,7 @@ describe("buildEnergyBreakdown", () => {
     const breakdown = buildEnergyBreakdown(base, ALL_TIME);
     const owner = record(breakdown.records, "owner-delivery").footprint;
     const other = record(breakdown.records, "other-delivery").footprint;
-    expect(owner.activity.feedstockTransport).toBeCloseTo(1000 / 3);
+    expect(owner.activity.feedstockTransport).toBeCloseTo(500 / 3);
     expect(other.activity.feedstockTransport).toBe(0);
     expect(other.gaps.feedstockTransport).toBeUndefined();
   });
@@ -323,8 +323,8 @@ describe("buildEnergyBreakdown", () => {
     for (const breakdown of [withShares, fromDelivery]) {
       const p = record(breakdown.records, "p");
       expect(p.footprint.activity.genset).toBeCloseTo(20 / 3);
-      expect(p.footprint.activity.biocharTransport).toBeCloseTo(40 / 3);
-      expect(p.footprint.activity.feedstockTransport).toBeCloseTo(40 / 3);
+      expect(p.footprint.activity.biocharTransport).toBeCloseTo(20 / 3);
+      expect(p.footprint.activity.feedstockTransport).toBeCloseTo(20 / 3);
       expect(p.creditBatchIds).toEqual(["b1"]);
       expect(p.context).toBe("North block");
     }
@@ -349,7 +349,7 @@ describe("buildEnergyBreakdown", () => {
     );
     const d = record(breakdown.records, "d");
     expect(d.footprint.gaps.feedstockTransport).toBeUndefined();
-    expect(d.footprint.activity.feedstockTransport).toBeCloseTo(20);
+    expect(d.footprint.activity.feedstockTransport).toBeCloseTo(10);
     expect(d.footprint.gaps.startup).toEqual({ missing: 1, of: 2, unit: "run", recorded: true });
   });
 
@@ -366,7 +366,7 @@ describe("buildEnergyBreakdown", () => {
       { ownerId: "d", runId: "mar", dryMassKg: 450 },
     ];
     const d = record(buildEnergyBreakdown(base, ALL_TIME).records, "d");
-    expect(d.footprint.activity.feedstockTransport).toBe(500);
+    expect(d.footprint.activity.feedstockTransport).toBe(250);
     expect(d.footprint.gaps.feedstockTransport).toEqual({ missing: 1, of: 2, unit: "feedstock", recorded: true });
   });
 
@@ -419,8 +419,8 @@ describe("buildEnergyBreakdown", () => {
       genset: 40,
       preprocessing: 10,
       grid: 150,
-      feedstockTransport: 40,
-      biocharTransport: 50,
+      feedstockTransport: 20,
+      biocharTransport: 25,
     });
     expect(batch.runCount).toBe(2);
     expect(batch.deliveryCount).toBe(1);

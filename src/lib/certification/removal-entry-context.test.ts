@@ -31,7 +31,8 @@ function facts(): BatchEmissionContext {
     previousObservations: new Map(), automaticFigures: { "run-electricity": { magnitude: "10", unit: "kWh" }, "delivery-transport": { magnitude: "20", unit: "km * tonne" } },
     contenders: [{ contenderKind: "draft", removalId: "r1", createdAt: "2026-01-01", creditBatchIds: ["b1", "b2"], window: { start: "2026-01-01", end: "2026-02-01" } }],
     entries: [{ id: `entry-${id}`, creditBatchId: id, componentId: "electricity", kind: "value", lineRule: "additive", occurredOn: "2026-02-01",
-      contentRevision: 1, deletedAt: null, sentByRemovalId: null, sendReservedBySubmissionId: null, confirmedForRemovalId: null,
+      contentRevision: 1, deletedAt: null, sentByRemovalId: null, heldForRemovalId: null, sendReservedBySubmissionId: null,
+      confirmedForRemovalId: null,
       counts: true, hasEvidence: true, evidenceDocumentIds: [`doc-${id}`], values: [{ inputKey: "electricity_use", magnitude: "2", unit: "kWh" }] }],
   }])) as unknown as BatchEmissionContext;
 }
@@ -133,22 +134,23 @@ it.each([false, true])("preserves an empty snapshot only after reservation (%s)"
 });
 
 it("keeps payload and review hashes stable when carried-entry and evidence discovery order reverse", async () => {
-  const observation = {
+  type CarryEntries = NonNullable<LoadedBatchEmissionContext["carryContext"]>["entries"];
+  const observation: CarryEntries[number]["entryObservation"] = {
     ...facility.templatesById.t1!.observation!,
     externalTemplateId: "t1",
     definition: { groups: [{ id: "g", key: "pyrolysis", displayName: "Group", description: "",
       components: [{ id: "electricity", displayName: "Electricity", description: null, blueprintKey: "grid_electricity_use",
         inputs: [{ key: "electricity_use", type: "monitored", quantityKind: "energy" }] }] }] },
     lineSources: { electricity: { scope: "operating", origin: "reviewed", entryPolicy: "additive" } },
-  } as NonNullable<FacilityCertifierFacts["templatesById"][string]>["observation"];
-  const carryEntries = ["carry-a", "carry-b"].map(id => ({
+  };
+  const carryEntries: CarryEntries = ["carry-a", "carry-b"].map(id => ({
     ...facts().b1.entries[0], id, creditBatchId: "origin", creditBatchCode: "CB-origin",
-    entryObservation: observation, reservedByRemovalId: null, reservationKnownInactive: true,
-    reportedIn: null, earlierRemovalCode: "RM-origin",
+    entryObservation: observation, reservedByRemovalId: null, reservationKnownInactive: true, waitingAfterClaim: false,
+    ownerRemovalId: null, revisionOf: null, reportedIn: null, earlierRemovalCode: "RM-origin",
     evidenceDocumentIds: [id + "-doc-b", id + "-doc-a"],
     carry: { receiver: { removalId: "r1", removalCode: "RM-1", creditBatchIds: ["b1", "b2"],
       creditBatchCodes: ["CB-1", "CB-2"], anotherCreditBatch: true }, waitingReason: null },
-  })) as NonNullable<LoadedBatchEmissionContext["carryContext"]>["entries"];
+  }));
   const compile = async (entries: typeof carryEntries) => {
     const result = await loadRemovalEntryContext(makeTestOrgContext(), scope, {
       batchFacts: facts(), carryContext: { entries, contenders: [], ownContenders: [], batches: [] },

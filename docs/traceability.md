@@ -542,6 +542,6 @@ biochar, and does not present the rest of a run as a current stock balance.
 
 Application slices identify the deliveries used by a Removal. Its submission,
 review and evidence ledger count each eligible delivery's entire wet load times
-its recorded one-way distance times two. The first Removal that sends the trip
+its recorded one-way distance ([#1767](./archive/2026-12-04-transport-one-way.md)). The first Removal that sends the trip
 claims it. Later Removals can use other slices from that delivery and count zero
 transport for it. The submitted payload snapshot retains each counted delivery and its component ID. Each transport component with counted trips has a separate evidence ledger. Its rows follow the same ownership as the submitted figure, including trips retained by their original component after a vehicle mapping changes.

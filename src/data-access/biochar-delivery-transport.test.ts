@@ -23,11 +23,11 @@ function reader(owner: string | null, mass: number | null = FULL_LOAD_KG, distan
 
 describe("whole delivery transport", () => {
   it.each([
-    { owner: null, removalId: "A", expected: 480 },
-    { owner: "A", removalId: "A", expected: 480 },
+    { owner: null, removalId: "A", expected: 240 },
+    { owner: "A", removalId: "A", expected: 240 },
     { owner: "A", removalId: "B", expected: 0 },
     { owner: "A", removalId: null, expected: 0 },
-    { owner: null, removalId: "B", expected: 480 },
+    { owner: null, removalId: "B", expected: 240 },
   ])("counts the load once for $removalId with owner $owner", async ({ owner, removalId, expected }) => {
     const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), {
       removalId, deliveryIds: [DELIVERY_ID, DELIVERY_ID],
@@ -65,7 +65,7 @@ it.each(["remap", "retype"])("rebuilds an unsplit send after a %s using the subm
   expect(evidence.categories.find(row => row.key === "biochar")?.legs[0].vehicle).toBe("trike");
   const sources = { original: { ...owner, vehicleTypes: ["truck"] }, other: { ...owner, vehicleTypes: ["trike"] } };
   expect(deliveryComponentFigures(sources, rebuilt)).toEqual({
-    '["truck"]': { magnitude: "480", count: 1 }, '["trike"]': { magnitude: "0", count: 0 },
+    '["truck"]': { magnitude: "240", count: 1 }, '["trike"]': { magnitude: "0", count: 0 },
   });
   expect(deliveryComponentTrips(sources, rebuilt)).toEqual(snapshot);
   const replacement = { replacement: sources.original, other: sources.other };

@@ -35,7 +35,7 @@ import { creditBatches } from "@/db/schema/credits";
 import { feedstockTypes } from "@/db/schema/feedstock";
 import { productionProcesses } from "@/db/schema/production-processes";
 import { acquireFacilityDurabilityLock } from "@/data-access/facility-durability-lock";
-import { markSubmissionRejected } from "@/data-access/certification";
+import { markSubmissionRejected, retireStaleSubmissionDraft } from "@/data-access/certification";
 import { updateFacility } from "@/data-access/facilities";
 import { discardLocalRemovalDraft } from "@/data-access/certifier-removals";
 import { SafeError } from "@/lib/errors";
@@ -353,7 +353,7 @@ describe("claimSubmissionDraft — create path", () => {
     });
   });
 
-  it("supersedes a submitted row with a different hash and forwards its id", async () => {
+  it("keeps the submitted predecessor across a retired correction", async () => {
     const fixture = await createFixture();
     const prior = await seedRow(fixture.key, {
       version: 1,
@@ -362,7 +362,9 @@ describe("claimSubmissionDraft — create path", () => {
       externalId: fixture.ext("v1"),
     });
 
-    const outcome = await claimSubmissionDraft(makeTestOrgContext(USER_ID), baseArgs(fixture));
+    const ctx = makeTestOrgContext(USER_ID);
+    const claim = () => claimSubmissionDraft(ctx, baseArgs(fixture));
+    const outcome = await claim();
 
     expect(outcome).toMatchObject({
       kind: "claimed",
@@ -370,8 +372,12 @@ describe("claimSubmissionDraft — create path", () => {
       supersedePreviousId: prior.id,
       reason: "submitted-hash-changed",
     });
-    if (outcome.kind !== "claimed") throw new Error("unreachable");
+    if (outcome.kind !== "claimed" || !outcome.row.lockedAt) throw new Error("unreachable");
     expect(outcome.row.version).toBe(2);
+    expect(await retireStaleSubmissionDraft(ctx, outcome.row.id, {
+      expectedLockedAt: outcome.row.lockedAt, reason: "fixture drift",
+    })).toBe(true);
+    expect(await claim()).toMatchObject({ kind: "claimed", row: { version: 3 }, reason: "after-superseded", supersedePreviousId: prior.id });
   });
 
   it("returns existing for a submitted row with the same hash", async () => {

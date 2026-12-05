@@ -19,7 +19,7 @@ const EARLY_LEGS = 77;
 const MARCH_LEGS = 30;
 const LEG_MASS_KG = 1_000;
 const LEG_DISTANCE_KM = 10;
-const ROUND_TRIP_TONNE_KM = 20;
+const ONE_WAY_TONNE_KM = 10;
 const ROLLBACK = new Error("rollback transport ownership fixture");
 
 describe("feedstock transport ownership data access", () => {
@@ -77,7 +77,7 @@ describe("feedstock transport ownership data access", () => {
         const automatic = (await loadBatchesEmissionAutomaticFacts(ctx, [batch.id], {}, tx))[batch.id];
         expect(automatic.automaticRecordCounts?.["feedstock-transport"]).toBe(1);
         expect(automatic.automaticFigures["feedstock-transport"]).toEqual({
-          magnitude: String(ROUND_TRIP_TONNE_KM), unit: "km * tonne",
+          magnitude: String(ONE_WAY_TONNE_KM), unit: "km * tonne",
         });
         throw ROLLBACK;
       })).rejects.toBe(ROLLBACK);
@@ -136,7 +136,7 @@ describe("feedstock transport ownership data access", () => {
         const automatic = (await loadBatchesEmissionAutomaticFacts(ctx, [batch.id], {}, tx))[batch.id];
         expect(automatic.automaticRecordCounts?.["feedstock-transport"]).toBe(expected);
         expect(automatic.automaticFigures["feedstock-transport"]).toEqual({
-          magnitude: String(expected * ROUND_TRIP_TONNE_KM), unit: "km * tonne",
+          magnitude: String(expected * ONE_WAY_TONNE_KM), unit: "km * tonne",
         });
         expect(Number(automatic.automaticFigures["feedstock-dry-mass"]?.magnitude)).toBe(LEG_MASS_KG);
       }

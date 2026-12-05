@@ -10,7 +10,7 @@ const BATCH_B = "batch-b";
 const DATE = "2026-02-01";
 const INTAKE_KG = 10_000;
 const ONE_WAY_KM = 42;
-const WHOLE_LEG_TONNE_KM = 840;
+const WHOLE_LEG_TONNE_KM = 420;
 
 function facts(): EmissionAllocationFacts {
   return { facilityId: "facility", batches: [BATCH_A, BATCH_B].map((id, index) => ({ id, code: `CB-${index}`,
@@ -87,12 +87,12 @@ describe("buildEmissionAllocation", () => {
     expect(record.quantities.map(quantity => quantity.value)).toEqual([22, 8, 4, 168]);
   });
 
-  it("counts the whole round trip on the carrier and retains both load shares", () => {
+  it("counts the whole load once on the carrier and retains both load shares", () => {
     const input = facts();
     input.deliveries = [{ id: "delivery", code: "DL-1", date: DATE, wetKg: 4_000, oneWayKm: 88, carryingBatchId: BATCH_B,
       loads: [{ creditBatchId: BATCH_A, code: "CB-0", kg: 1_200 }, { creditBatchId: BATCH_B, code: "CB-1", kg: 2_800 }] }];
     const [record] = buildEmissionAllocation(input).records;
-    expect(record.quantities[0].value).toBe(704);
+    expect(record.quantities[0].value).toBe(352);
     expect(record.parts.map(part => part.fraction)).toEqual([0, 1]);
     expect(record.parts.map(part => part.basis[0].kg)).toEqual([1_200, 2_800]);
   });

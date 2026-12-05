@@ -12,7 +12,7 @@ export const supplierLocationRepresentationSchema = z.object({
   isDefault: z.boolean().describe("Whether this is the supplier default source."),
   archivedAt: z.null().describe("Always null; a location follows its supplier archive state."),
   supplierId: z.uuid().describe("Owning supplier identifier, UUID."),
-  facilityDistances: z.array(facilityDistanceSchema).describe("One-way road distances by facility, in kilometres. Missing pairs have no recorded default. GPS-derived values are estimates. The server counts the round trip."),
+  facilityDistances: z.array(facilityDistanceSchema).describe("One-way road distances by facility, in kilometres. Missing pairs have no recorded default. GPS-derived values are estimates."),
   gpsLatitude: z.number().describe("WGS 84 latitude in decimal degrees."),
   gpsLongitude: z.number().describe("WGS 84 longitude in decimal degrees."),
 }).omit({ code: true });

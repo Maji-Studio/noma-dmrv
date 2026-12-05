@@ -565,9 +565,9 @@ async function submitRemovalCore(
           row: claimed.row,
           preserveForReconciliation: attempt.externalMutation !== "none",
         };
-        // Check live entries before the reservation freezes the draft’s entry set.
-        await assertClaimedRemovalPayloadFresh(freshnessCheck);
-        await reserveProductionEmissionsClaims(orgCtx, {
+        // Capture member rows for the lock-time check, then recheck live eligibility on every mutation-free attempt.
+        const observedMemberEntries = await assertClaimedRemovalPayloadFresh(freshnessCheck);
+        const liveEntrySelection = await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
           creditBatchIds: productionClaimBatchIds,
@@ -579,9 +579,13 @@ async function submitRemovalCore(
           frozenLineFileSet: [...new Map(readRemovalSourceBindingPlan(claimed.row)
             .filter(file => file.nomaRole === "emission_line_file" && file.lineFile && productionClaimBatchIds.includes(file.lineFile.creditBatchId))
             .map(file => [file.lineage.entityId, { anchorId: file.lineage.entityId, version: file.lineFile!.anchorVersion }])).values()],
-          entryClaim: { memberBatchIds: ctx.memberBatches.map((batch) => batch.id), frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet },
+          entryClaim: {
+            memberBatchIds: ctx.memberBatches.map((batch) => batch.id),
+            frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet,
+            observedMemberEntries,
+          },
         });
-        await assertClaimedRemovalPayloadFresh(freshnessCheck);
+        await assertClaimedRemovalPayloadFresh({ ...freshnessCheck, liveEntrySelection });
         if (claimed.reason === "rejected-hash-changed") {
           log.warn(
             { submissionId: claimed.row.id },

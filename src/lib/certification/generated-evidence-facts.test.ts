@@ -44,14 +44,14 @@ function context(tier: "200_year" | "1000_year"): RemovalSubmissionContext {
   } as unknown as RemovalSubmissionContext;
 }
 
-// Source-fact pins stay frozen; rendered-model pins include the owning organization.
+// The rendered transport hash reflects the one-way rows. The source-fact pins stay frozen.
 it.each([
   ["200_year", "6728022445c054c6858c7a714fac47052b34fbdd3a28b462e080db83c5a74635", "1b7214372e1d942c09cc44ec6f9247721f94dd9a6778eae3131f53ebfe9b2efa"],
   ["1000_year", "571b6a6a8e44759fb9153158121b55db1400daf365fe95fd917f9800080aeeeb", "c110345ca85c513ac1592d1fef99a901eac0dec4e437d1195aee91e7dc96ee34"],
 ] as const)("preserves frozen fingerprints and ledger content for %s", (tier, durability, modelHash) => {
   const ctx = context(tier);
   expect(generatedEvidenceFacts(ctx)).toEqual({ format: "ledger-inputs-v4", transport: "94bb7350342ed23b0c431eb1d9eeee17edfab24cd8435ef35b9057459b7bb05b", durability });
-  expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("762a1802d960971a0d73699e495c5024a0be813f913f5c83c4d3bb4780524c9b");
+  expect(stableLedgerContentHash(transportLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon"))).toBe("baf90d96645bd42f71ccd695c9b81754807c9f9a7d0a28d3b106a3f60175563d");
   expect(stableLedgerContentHash(durabilityLedgerModel(ctx, "Facility", "2026-01-20", "Example Carbon").model)).toBe(modelHash);
 });
 

@@ -38,7 +38,7 @@ const SECOND_DRAW_KG = 400;
 const HALF_LOAD_WET_KG = 150;
 const DRAFT_DELIVERY_KG = 300;
 const HALF_LOAD_DRY_KG = 142.5;
-const EXPECTED_FEEDSTOCK_TONNE_KM = 20;
+const EXPECTED_FEEDSTOCK_TONNE_KM = 10;
 const ROLLBACK = new Error("rollback allocation parity fixture");
 const ctx = makeTestOrgContext();
 
@@ -149,13 +149,13 @@ describe("allocation transport parity with the Emissions tab (real database)", (
           automaticFigures: { "delivery-transport": { magnitude: "0" } } });
         await tx.update(creditBatchApplications).set({ removalId: fixture.removalId }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
         const eligible = (await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], {}, tx))[fixture.batchId];
-        expect(eligible.automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+        expect(eligible.automaticFigures["delivery-transport"]?.magnitude).toBe("3");
         await tx.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
         await tx.update(certifierRemovals).set({ metadata: secondRemoval.metadata }).where(eq(certifierRemovals.id, secondRemoval.id));
         const soleDraft = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
         expect(soleDraft[fixture.batchId].deliveryTransportCountedOn).toEqual([{ key: fixture.deliveryId, deliveryId: fixture.deliveryId, recordId: fixture.deliveryId, recordKind: "delivery", label: firstTrip.code, date: "2026-06-15", figure: { magnitude: "0", unit: "km * tonne" }, creditBatchId: laterBatch.id, code: laterBatch.code }]);
         expect(soleDraft[fixture.batchId].automaticFigures["delivery-transport"]?.magnitude).toBe("0");
-        expect(soleDraft[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+        expect(soleDraft[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("3");
         // Both batches belong to the same draft. Read the later batch alone to exercise sibling discovery.
         await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
         await tx.update(creditBatches).set({ startDate: "2026-06-02" }).where(eq(creditBatches.id, laterBatch.id));
@@ -168,7 +168,7 @@ describe("allocation transport parity with the Emissions tab (real database)", (
           expect(tab.deliveryAwaitingFirstSend).toEqual([fixture.deliveryId]);
           const review = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { removalId }, tx))[batchId];
           expect(review.automaticRecordCounts?.["delivery-transport"]).toBe(1);
-          expect(review.automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+          expect(review.automaticFigures["delivery-transport"]?.magnitude).toBe("3");
           expect(review.deliveryAwaitingFirstSend).toEqual([]);
         }
         for (const holder of [fixture.removalId, secondRemoval.id]) {
@@ -198,7 +198,7 @@ describe("allocation transport parity with the Emissions tab (real database)", (
                 rtcInput: { input_key: inputKey, display_name: inputKey, datapoint_id: null, type: "monitored", quantity_kind: quantityKind },
                 blueprintInput: { input_key: inputKey, compatible_unit: unit, quantity_kind: quantityKind, data_shape: "SCALAR", description: "" },
                 agg, projectId: "parity", supplierRefId: removalId });
-              expect(payload.quantity.magnitude).toBe(source === "delivery-transport" ? (holder === removalId ? 6 : 0) : slice.allocatedDryMassKg);
+              expect(payload.quantity.magnitude).toBe(source === "delivery-transport" ? (holder === removalId ? 3 : 0) : slice.allocatedDryMassKg);
               expect(tab.automaticFigures[source]?.magnitude).toBe(String(payload.quantity.magnitude));
             }
           }
@@ -211,9 +211,9 @@ describe("allocation transport parity with the Emissions tab (real database)", (
           eq(outputStockRunAllocations.allocationId, layer.id), eq(outputStockRunAllocations.productionRunId, laterRun.id)));
         const zeroShare = await getEmissionAllocation(ctx, { creditBatchId: fixture.batchId }, tx);
         expect(batchTransport(zeroShare, fixture.batchId, "deliveryTransport")).toBe(0);
-        expect(batchTransport(zeroShare, laterBatch.id, "deliveryTransport")).toBe(6);
+        expect(batchTransport(zeroShare, laterBatch.id, "deliveryTransport")).toBe(3);
         const carried = await loadBatchesEmissionAutomaticFacts(ctx, batchIds, {}, tx);
-        expect(carried[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("6");
+        expect(carried[laterBatch.id].automaticFigures["delivery-transport"]?.magnitude).toBe("3");
         await expect(getEmissionAllocation({ ...ctx, organizationId: `foreign-${crypto.randomUUID()}` }, { creditBatchId: fixture.batchId }, tx))
           .rejects.toThrow("Credit batch or Removal was not found.");
         throw ROLLBACK;
@@ -380,7 +380,7 @@ describe("Removal allocation parity with submission (real database)", () => {
           const submitted = aggregateBiocharTransportMassDistance(legs, legs.length === 0 && deliveryIds.length > 0).massDistanceTonneKm;
           const fraction = record.removalParts.find(part => part.key === removalId)?.fraction ?? 0;
           expect(fraction * record.quantities[0].value!).toBe(submitted);
-          expect(submitted).toBe(removalId === fixture.removalId ? 6 : 0);
+          expect(submitted).toBe(removalId === fixture.removalId ? 3 : 0);
         }
         for (const source of allocation.records) {
           expect(source.removalParts.reduce((sum, part) => sum + part.fraction, 0)).toBe(1);

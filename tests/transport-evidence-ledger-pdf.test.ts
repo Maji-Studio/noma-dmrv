@@ -17,13 +17,12 @@ function leg(index: number): TransportLeg {
     destinationName: "Facility",
     destinationGpsLatitude: -3.348,
     destinationGpsLongitude: 37.34,
-    // One way; the ledger counts the 1 km round trip.
     distanceKm: 0.5,
     distanceSource: "map_estimate",
     transportMethodType: "road",
     vehicleType: "Heavy truck",
     modelYear: null,
-    loadMassKg: 5,
+    loadMassKg: 10,
     calculationMethodType: "distance_based",
     isDerived: false,
   } as unknown as TransportLeg;
@@ -66,8 +65,8 @@ async function firstPageItems(pdfBytes: Buffer): Promise<Array<{ str: string; ri
 
 describe("renderEvidenceLedgerPdf", () => {
   it.each([
-    { manualContribution: undefined, total: "12.658" },
-    { manualContribution: { count: 2, value: { magnitude: "406.8", unit: "kg * km" } }, total: "13.0648" },
+    { manualContribution: undefined, total: "6.329" },
+    { manualContribution: { count: 2, value: { magnitude: "406.8", unit: "kg * km" } }, total: "6.7358" },
   ])("prints the exact component submission value $total in the claim and subtotal", async ({ manualContribution, total }) => {
     const model = buildLedgerModel({
       legsByCategory: {
@@ -86,9 +85,10 @@ describe("renderEvidenceLedgerPdf", () => {
     const compactText = (await pageTexts(await renderEvidenceLedgerPdf(model))).join(" ").replace(/\s+/g, "");
     expect(compactText).toContain(`${total}tonne·km`);
     // The leg row prints its exact t·km, so no rounding rows appear.
-    expect(compactText).toMatch(/BL-01.*?MAP·ESTIMATE12\.658/);
+    expect(compactText).toMatch(/BL-01.*?MAP·ESTIMATE6\.329/);
     // The row prints the distance operand the exact t·km uses.
-    expect(compactText).toContain("12.658km·rt6.329oneway");
+    expect(compactText).toContain("6.329km1,000kg");
+    expect(compactText).not.toContain("km·rt");
     expect(compactText).not.toContain("DISPLAYEDROWSUM");
     // One value per sheet: no "matches" check line, and the legend explains
     // only the distance basis the legs use.
@@ -98,7 +98,7 @@ describe("renderEvidenceLedgerPdf", () => {
     expect(compactText).toContain("tonne·kilometre=distance(km)×load(t).");
     expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}METHODNOTE`));
     if (manualContribution) {
-      expect(compactText).toContain("Trips12.658t·km+2manualentries0.4068t·km");
+      expect(compactText).toContain("Trips6.329t·km+2manualentries0.4068t·km");
       expect(compactText).toContain("MANUALENTRIES·20.4068SUBTOTAL");
     }
   });
@@ -134,8 +134,8 @@ describe("renderEvidenceLedgerPdf", () => {
     expect(compactText).toContain("dMRV·EXAMPLECARBON");
     expect(compactText).not.toContain("DARKEARTHCARBON");
     expect(compactText).toContain("DISPLAYEDROWSUM");
-    // Each row shows the counted round trip with the one-way distance under it.
-    expect(compactText).toContain("1km·rt0.5oneway");
+    expect(compactText).toContain("0.5km10kg");
+    expect(compactText).not.toContain("km·rt");
     expect(compactText).toContain("ROUNDINGADJUSTMENT");
     expect(compactText).not.toContain("SCALINGADJUSTMENT");
 
@@ -163,7 +163,7 @@ describe("renderEvidenceLedgerPdf", () => {
     });
 
     const items = await firstPageItems(await renderEvidenceLedgerPdf(model));
-    const legValue = items.find((item) => item.str === "0.2");
+    const legValue = items.find((item) => item.str === "0.1");
     const footValues = items.filter((item) => item.str === long);
     expect(legValue).toBeDefined();
     // The claim prints it once; the subtotal prints it again.

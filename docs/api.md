@@ -611,9 +611,8 @@ with 422 at `/sources`. Never infer a new reading from historical bin estimates.
 
 PATCH changes only code, driver, vehicle and distance metadata. Other omitted values
 stay unchanged; null clears a distance override and its source. The documentary
-provenance exception remains. Overrides must be above zero and are one-way km;
-the server counts the round trip. Mass, moisture, sources, time, order and bin
-are not PATCH fields; corrections stay in the app.
+provenance exception remains. Overrides are one-way distances in km and must be above zero.
+Correct mass, moisture, sources, time, order and bin in the app.
 
 The representation uses stored delivery fields plus the order destination in
 `destinationCustomerLocationId`: masses have 3 decimal places, moisture 6, and
