@@ -646,7 +646,12 @@ it.each(["removed", "ineligible", "no longer the owner", "last component"])("kee
   const linkedGaps = displacedTripPreviewGaps(removed, facts.b.sentDeliveryTrips, "facility");
   expect(linkedGaps).toEqual([]);
   if (scenario === "last component") expect(linkedLines).toEqual([]);
-  expect(linkedLines.flatMap(line => line.records?.tripsCountedOn ?? [])).toEqual([]);
+  // A linked trip on a mapped but ineligible component keeps its zero "Counted on" row: it is a record, not a trip this batch counts.
+  if (scenario === "ineligible") {
+    expect(facts.b.deliveryComponentById).toEqual({ delivery: "truck" });
+    expect(linkedLines.flatMap(line => line.records?.tripsCountedOn ?? [])).toEqual([expect.objectContaining({ recordId: "delivery", figure: expect.objectContaining({ magnitude: "0" }) })]);
+    expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+  } else expect(linkedLines.flatMap(line => line.records?.tripsCountedOn ?? [])).toEqual([]);
   if (scenario === "removed") expect(buildCo2eBalance(linkedLines, { tonnes: 1, gap: null }, linkedGaps).netIsUpperBound).toBe(false);
 });
 

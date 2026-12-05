@@ -127,8 +127,12 @@ describe("Co2eSankey displaced trip warnings", () => {
     mocks.width = 400;
     withStored([gap("truck")], [diesel]);
     renderSankey();
+    const notices = screen.getByTestId("displaced-trip-notices");
     expect(screen.getAllByTestId("displaced-trip-notices")).toHaveLength(1);
     expect(screen.getAllByText(/2 delivery trips were sent on truck/)).toHaveLength(1);
+    // Straight after the headline, straight before the rows.
+    expect(notices.nextElementSibling).toBe(screen.getByLabelText("CO₂e balance by template group"));
+    expect(notices.previousElementSibling?.textContent).toContain("net removal (preview)");
   });
 
   it("shows each warning once below the headline and chart grid in the chart layout", () => {
@@ -148,7 +152,9 @@ describe("Co2eSankey displaced trip warnings", () => {
     const { container } = renderSankey();
     expect(screen.getAllByTestId("displaced-trip-notices")).toHaveLength(1);
     for (const name of ["truck", "van", "bus"]) expect(screen.getByText(new RegExp(`sent on ${name}`))).toBeTruthy();
-    expect((container.firstChild as HTMLElement).className).toContain("overflow-auto");
+    const outer = container.firstChild as HTMLElement;
+    expect(outer.className).toContain("overflow-auto");
+    expect((outer.firstChild as HTMLElement).className).toContain("min-h-full");
     expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
   });
 });

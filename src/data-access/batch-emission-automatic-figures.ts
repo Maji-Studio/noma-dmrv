@@ -167,10 +167,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       const local = selected.filter(leg => countedIds.has(leg.id));
       return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
     }));
-    const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs)
-      .filter(trip => !components || !linkedIds.has(trip.deliveryId) ||
-        !displacedDeliveryComponent(trip.componentId, sources, components))
-      .map(trip => [trip.deliveryId, trip.componentId]));
+    const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs).map(trip => [trip.deliveryId, trip.componentId]));
     const count = emissionRuns.length;
     const heldApplicationCount = new Set(held.map(application => application.id)).size;
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
