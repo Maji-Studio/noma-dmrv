@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../../tests/helpers/test-org";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations";
 import { loadBatchEmissionContext } from "./batch-emission-context";
+import { collectObservedMemberEntries } from "./removal-entry-snapshot";
 import { resolveRemovalTemplate } from "./resolve-removal-template";
 import { toBatchHealthFacts } from "@/lib/certification/batch-health-facts";
 import { deriveBatchHealth } from "@/lib/certification/batch-health";
@@ -122,6 +123,16 @@ it("loads three batches once per bulk loader and matches the per-batch entry fac
   expect(getTemplateObservationById).not.toHaveBeenCalled();
   expect(result.one.previousObservations.has("other-current")).toBe(false);
   expect(result.three.previousObservations.get("missing")).toBeNull();
+});
+
+it("includes the effective hold in the observed member fingerprint", async () => {
+  const held = storedEntry("one", { heldForRemovalId: "previous-removal", contentRevision: 1, version: 2 });
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([held]);
+  const { batchFacts } = await loadBatchEmissionContext(makeTestOrgContext(), "facility",
+    [{ id: "one", removalTemplateId: "template" }], facilityFacts);
+  expect(collectObservedMemberEntries(batchFacts)).toEqual([{
+    entryId: held.id, contentRevision: held.contentRevision, version: held.version, heldForRemovalId: "previous-removal",
+  }]);
 });
 
 it("only loads batches with a readable observation, including batches without entries", async () => {

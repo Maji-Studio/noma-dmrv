@@ -95,9 +95,10 @@ it("retires the draft when a vehicle is retyped between the first freshness chec
           { deliveryId: f.deliveryId, vehicleType: "trike", componentId: "component-a" },
         ] } });
         await updateVehicle(orgCtx, trike.id, { ...trike, vehicleType: "truck" }, trike.version);
-        await realReservations.reserveProductionEmissionsClaims(orgCtx, args);
+        const live = await realReservations.reserveProductionEmissionsClaims(orgCtx, args);
         const [held] = await db.select().from(deliveries).where(eq(deliveries.id, f.deliveryId));
         expect(held).toMatchObject({ transportReservedBySubmissionId: draft.id, transportClaimedByRemovalId: null });
+        return live;
       });
       // The rebuild after the reservation reads the live type, so its hash differs and the draft retires.
       await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).rejects.toThrow("The stale draft was retired");

@@ -20,6 +20,7 @@ import {
   type CertificationSubmissionRow,
 } from "@/data-access/certification";
 import { listProductionClaimDraftContenders } from "@/data-access/certifier-removals";
+import { SUBMISSION_LOCK_CHANGED_MESSAGE } from "@/lib/certification/submission-lock-message";
 import { SafeError } from "@/lib/errors";
 import {
   INTERRUPTED_REMOVAL_RECHECK_FAILED_MESSAGE,
@@ -47,6 +48,7 @@ export interface MemberBatchLineage {
 export async function retireClaimedRemovalDraftForDrift(args: {
   orgCtx: OrgContext;
   submissionId: string;
+  expectedLockedAt: Date | null;
   reason: string;
   preserveForReconciliation: boolean;
   /** The recheck proved a change (hash, mapping revision, durability gate), not merely failed to run. */
@@ -57,9 +59,11 @@ export async function retireClaimedRemovalDraftForDrift(args: {
     if (args.changed) throw new InterruptedRemovalChangedError();
     throw new SafeError(INTERRUPTED_REMOVAL_RECHECK_FAILED_MESSAGE);
   }
-  await retireStaleSubmissionDraft(args.orgCtx, args.submissionId, {
+  const retired = args.expectedLockedAt && await retireStaleSubmissionDraft(args.orgCtx, args.submissionId, {
+    expectedLockedAt: args.expectedLockedAt,
     reason: args.reason,
   });
+  if (!retired) throw new SafeError(SUBMISSION_LOCK_CHANGED_MESSAGE);
 }
 
 // See module docblock: one fresh scope read verifies lineage and claim state.
@@ -166,6 +170,7 @@ export async function assertResumedSnapshotRevisionCurrent(
   await retireClaimedRemovalDraftForDrift({
     orgCtx,
     submissionId: row.id,
+    expectedLockedAt: row.lockedAt,
     reason: `mapping revision drift: snapshot ${String(revision)} != current ${MAPPING_REVISION}`,
     preserveForReconciliation,
     changed: true,

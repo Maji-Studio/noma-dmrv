@@ -28,7 +28,12 @@ export interface EntryTemplateContext {
 }
 
 export type BatchEmissionContext = Record<string,
-  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & { corrections?: EntryCorrectionState[]; productionReservationSubmissionId?: string | null; contenders?: EntryContender[]; entriesWithoutRemoval?: string[] }>;
+  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & {
+    corrections?: EntryCorrectionState[];
+    productionReservationSubmissionId?: string | null;
+    contenders?: EntryContender[];
+    entriesWithoutRemoval?: string[];
+  }>;
 
 export interface LoadedBatchEmissionContext {
   batchFacts: BatchEmissionContext;
@@ -99,7 +104,8 @@ export async function loadBatchEmissionContext(
     batches: [...new Map([...owned.batches, ...discovered.batches].map(batch => [batch.id, batch])).values()],
   } : discovered;
   const reservations = await loadEmissionEntryReservations(ctx, [...new Set(storedEntries.flatMap((entry) => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []))]);
-  const liveReservationIds = new Set(reservations.filter((row) => isLiveEntryReservation(row, Date.now())).map((row) => row.submissionId));
+  const nowMs = Date.now();
+  const liveReservationIds = new Set(reservations.filter((row) => isLiveEntryReservation(row, nowMs)).map((row) => row.submissionId));
   const observationsById = new Map(readableBatches.map(({ observation }) => [observation.id, observation]));
   const previousIds = [...new Set(storedEntries.map((entry) => entry.observationId))]
     .filter((id) => !observationsById.has(id));

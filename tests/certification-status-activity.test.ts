@@ -9,6 +9,7 @@ import {
 import { applyGhgRemoteState } from "@/data-access/certifier-ghg-remote-state";
 import { listEntityActivity } from "@/data-access/activity-events";
 import type { OrgContext } from "@/lib/auth/server";
+import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import type { GhgStatement } from "@/lib/isometric";
 
 const LOCKED_AT = new Date("2026-10-15T10:00:00Z");
@@ -36,7 +37,7 @@ const events = (id: string) => listEntityActivity(ctx, "ghg_statement", id);
 
 it.each([
   ["submit", "draft", "submitted", (id: string) => markSubmissionSubmitted(ctx, id, { externalId: crypto.randomUUID(), expectedLockedAt: LOCKED_AT })],
-  ["retire", "draft", "superseded", (id: string) => retireStaleSubmissionDraft(ctx, id, { reason: "stale" })],
+  ["retire", "draft", "superseded", (id: string) => retireStaleSubmissionDraft(ctx, id, { expectedLockedAt: LOCKED_AT, reason: "stale" })],
   ["reject", "draft", "rejected", (id: string) => markSubmissionRejected(ctx, id, { errorMessage: "Rejected", expectedLockedAt: LOCKED_AT })],
   ["terminal", "submitted", "accepted", (id: string) => setSubmissionTerminalStatus(ctx, id, { status: "accepted" })],
   ["resubmit", "accepted", "submitted", (id: string) => clearTerminalStatusForResubmit(ctx, id)],
@@ -143,11 +144,22 @@ it("records concurrent metadata refreshes once", async () => {
 });
 
 it.each([
-  ["retire", (id: string) => retireStaleSubmissionDraft(ctx, id, { reason: "stale" })],
+  ["retire", (id: string) => retireStaleSubmissionDraft(ctx, id, { expectedLockedAt: LOCKED_AT, reason: "stale" })],
   ["reject", (id: string) => markSubmissionRejected(ctx, id, { errorMessage: "Rejected" })],
 ] as const)("does not record %s on an already submitted row", async (_name, write) => {
   const row = await submission({ status: "submitted" });
   await write(row.id);
+  expect(await events(row.localEntityId)).toEqual([]);
+});
+
+it.each([
+  { externalId: "existing-registry-id" },
+  { metadata: { [SUBMISSION_METADATA_KEYS.externalMutation]: SUBMISSION_EXTERNAL_MUTATIONS.confirmed } },
+])("keeps a matching draft lease with a confirmed registry write (%j)", async (overrides) => {
+  const row = await submission(overrides);
+  await retireStaleSubmissionDraft(ctx, row.id, { expectedLockedAt: LOCKED_AT, reason: "stale" });
+  const [stored] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, row.id));
+  expect(stored).toMatchObject({ status: "draft", lockedAt: LOCKED_AT, ...overrides });
   expect(await events(row.localEntityId)).toEqual([]);
 });
 
