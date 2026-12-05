@@ -36,7 +36,7 @@ type StoredEntries = Awaited<ReturnType<typeof listEmissionEntriesForBatches>>;
 export async function loadBatchesEmissionLines(
   ctx: OrgContext,
   batches: readonly { id: string; facilityId: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
-  { comments = false }: { comments?: boolean } = {},
+  { comments = false, componentNames }: { comments?: boolean; componentNames?: "historical" } = {},
 ): Promise<Map<string, BatchEmissionLinesResult>> {
   if (!batches.length) return new Map();
   const ids = batches.map((batch) => batch.id);
@@ -47,7 +47,11 @@ export async function loadBatchesEmissionLines(
   ]);
   const byTemplate = new Map(observations.map((observation) => [observation.externalTemplateId, observation]));
   // Missing observations block the batch; incomplete enrichment produces display lines with review blockers.
-  const readyIds = batches.filter((batch) => batch.removalTemplateId && byTemplate.has(batch.removalTemplateId)).map((batch) => batch.id);
+  const readyTemplates = new Map(batches.flatMap(batch => {
+    const template = batch.removalTemplateId ? byTemplate.get(batch.removalTemplateId) : undefined;
+    return template ? [[batch.id, template] as const] : [];
+  }));
+  const readyIds = [...readyTemplates.keys()];
   const byId = new Map(observations.map((observation) => [observation.id, observation]));
   const readyIdSet = new Set(readyIds);
   const previousIds = [...new Set(storedEntries.filter((entry) => readyIdSet.has(entry.creditBatchId))
@@ -55,7 +59,7 @@ export async function loadBatchesEmissionLines(
   const claimedReadyIds = batches.filter((batch) => readyIdSet.has(batch.id) && batch.productionEmissionsClaimedByRemovalId).map((batch) => batch.id);
   const [previous, automatic, storedComments, carryEntries, lineFiles, contenders, fileReservations] = await Promise.all([
     getTemplateObservationsByIds(ctx, previousIds),
-    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, sourcesByBatch: Object.fromEntries(batches.filter(batch => readyIdSet.has(batch.id)).map(batch => [batch.id, byTemplate.get(batch.removalTemplateId!)!.lineSources])) }),
+    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, templatesByBatch: Object.fromEntries(readyTemplates), excludeDisplacedTrips: true }),
     comments && readyIds.length ? listEmissionLineCommentsForBatches(ctx, readyIds) : [],
     loadBatchEmissionEntryCarry(ctx, readyIds),
     listEmissionLineFilesForBatches(ctx, readyIds),
@@ -82,22 +86,23 @@ export async function loadBatchesEmissionLines(
     commentsByBatch.set(comment.creditBatchId, list);
   }
   const absentByTemplate = new Map<string, Set<string>>();
-  for (const batch of batches) {
-    const template = batch.removalTemplateId && byTemplate.get(batch.removalTemplateId);
-    const trips = automatic[batch.id]?.sentDeliveryTrips;
-    if (!template || !trips?.length) continue;
-    const present = new Set(template.definition.groups.flatMap(group => group.components.map(component => component.id)));
-    for (const { componentId } of trips) {
-      if (present.has(componentId)) continue;
-      const absent = absentByTemplate.get(template.externalTemplateId) ?? new Set<string>();
-      absent.add(componentId);
-      absentByTemplate.set(template.externalTemplateId, absent);
+  if (componentNames === "historical") {
+    for (const [batchId, template] of readyTemplates) {
+      const trips = automatic[batchId]?.sentDeliveryTrips;
+      if (!trips?.length) continue;
+      const present = new Set(template.definition.groups.flatMap(group => group.components.map(component => component.id)));
+      for (const { componentId } of trips) {
+        if (present.has(componentId)) continue;
+        const absent = absentByTemplate.get(template.externalTemplateId) ?? new Set<string>();
+        absent.add(componentId);
+        absentByTemplate.set(template.externalTemplateId, absent);
+      }
     }
   }
   const historicalNames = new Map(await Promise.all([...absentByTemplate].map(async ([templateId, ids]) =>
     [templateId, await getLatestObservedComponentNames(ctx, ISOMETRIC_PROVIDER, templateId, [...ids])] as const)));
   return new Map(batches.map((batch): readonly [string, BatchEmissionLinesResult] => {
-    const observation = batch.removalTemplateId ? byTemplate.get(batch.removalTemplateId) : undefined;
+    const observation = readyTemplates.get(batch.id);
     const stored = entriesByBatch.get(batch.id) ?? [];
     if (!batch.removalTemplateId) return [batch.id, { status: "blocked", blocker: "unpinnedTemplate", storedEntries: stored }];
     if (!observation) return [batch.id, { status: "blocked", blocker: "templateNotFullyRead", storedEntries: stored }];
@@ -122,7 +127,11 @@ export async function loadBatchesEmissionLines(
     const lines = buildBatchEmissionLines(observation, entries, byId, { ...automatic[batch.id], recordsFileLocked, recordsFileReplaceable },
       commentsByBatch.get(batch.id), groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === batch.id)), sentDocumentIds);
     const displacedTripGaps = displacedTripPreviewGaps(observation, automatic[batch.id]?.sentDeliveryTrips, batch.facilityId, historicalNames.get(observation.externalTemplateId));
-    return [batch.id, { status: "ready", lines, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
+    // A delivery line the warning names has trips the preview leaves out: its empty state must not say "No deliveries yet".
+    const displacedComponents = new Set(displacedTripGaps.map(gap => gap.componentId));
+    const flagged = displacedComponents.size === 0 ? lines : lines.map(line => line.records?.source === "deliveries" && displacedComponents.has(line.componentId)
+      ? { ...line, records: { ...line.records, displacedTrips: true } } : line);
+    return [batch.id, { status: "ready", lines: flagged, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
   }));
 }
 

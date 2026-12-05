@@ -27,5 +27,5 @@ it("passes the template sources into file review and excludes generated transpor
   const tx = {} as DbTransaction;
   // Transport generates its evidence, so no uploaded component anchor enters the frozen set.
   await expect(assertComponentFileClaimFresh(ctx, tx, [{ id: "batch", removalTemplateId: "template" }], [], "removal")).resolves.toBeUndefined();
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["batch"], { removalId: "removal", sourcesByBatch: { batch: lineSources } }, tx);
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["batch"], { removalId: "removal", templatesByBatch: { batch: expect.objectContaining({ lineSources }) } }, tx);
 });

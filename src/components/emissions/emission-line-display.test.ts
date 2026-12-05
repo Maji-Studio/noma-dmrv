@@ -108,6 +108,19 @@ describe("records copy", () => {
     expect(recordsChipText({ source: "transportLegs", count: 1, figure: { magnitude: "5", unit: "km * tonne" } })).toBe("1 leg");
   });
 
+  it("says the preview leaves sent trips out instead of \"No deliveries yet\"", () => {
+    const empty = { source: "deliveries" as const, count: 0, figure: null };
+    expect(recordsChipText(empty)).toBe("No deliveries yet");
+    expect(recordsChipText({ ...empty, displacedTrips: true })).toBe("No deliveries counted in this preview");
+    expect(recordsText({ ...empty, displacedTrips: true })).toBe("No deliveries counted in this preview");
+    expect(recordsText(empty)).toBe("No deliveries yet");
+    // A known zero held with no record counted yet reads the same way.
+    const zero = { ...empty, figure: { magnitude: "0", unit: "km * tonne" }, producedDryMass: { magnitude: "10", unit: "kg" } };
+    expect(recordsText(zero)).toBe("0 t·km, no deliveries yet");
+    expect(recordsText({ ...zero, displacedTrips: true })).toBe("0 t·km, no deliveries counted in this preview");
+    expect(recordsSourceText({ ...zero, displacedTrips: true })).toBe("No deliveries counted in this preview");
+  });
+
   it("names the batches that count the legs instead of a bare zero", () => {
     const zero = { magnitude: "0", unit: "km * tonne" };
     const counted = { source: "transportLegs" as const, count: 0, figure: zero, countedOn: [{ creditBatchId: "a", code: "CB-26-001" }, { creditBatchId: "b", code: "CB-26-002" }] };

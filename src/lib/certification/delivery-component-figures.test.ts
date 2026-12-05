@@ -10,7 +10,7 @@ import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation"
 import { resolveLineSources, validateLineSources, type TemplateDefinition, type LineContract } from "@/lib/isometric/template-observations";
 import { assignmentsFromPlan, setupPlan } from "./removal-template-setup-plan";
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
-import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers, displacedDeliveryComponent, repairComponentsFromDefinition } from "./certify-lineage-blockers";
 
 const definition: TemplateDefinition = { groups: [{ id: "group", description: "", key: "biochar-transport", displayName: "Biochar transport", components: ["one", "two"].map(id => ({
   id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
@@ -64,6 +64,17 @@ it("keeps a sent trip on its recorded component after the fleet or mapping chang
   expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: "2" }, { count: 0, magnitude: "0" }]);
   const remapped = { ...sources, one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true as const } };
   expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "2" });
+});
+
+it("keeps an eligible frozen owner and displaces missing or unowned components", () => {
+  const components = repairComponentsFromDefinition(definition);
+  expect(displacedDeliveryComponent("one", sources, components)).toBeNull();
+  expect(displacedDeliveryComponent("one", sources, components.filter(component => component.id !== "one")))
+    .toMatchObject({ present: false, eligible: false });
+  expect(displacedDeliveryComponent("toString", {}, undefined)).toMatchObject({ present: false, eligible: false });
+  const manual = { ...owner, automaticSource: undefined };
+  expect(displacedDeliveryComponent("one", { one: manual }, components)).toMatchObject({ present: true, eligible: true });
+  expect(displacedDeliveryComponent("one", { one: { ...manual, vehicleMappingEntry: true } }, components)).toBeNull();
 });
 
 it("links missing vehicles to the delivery and unmapped types to facility settings", () => {

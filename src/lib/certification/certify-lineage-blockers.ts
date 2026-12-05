@@ -6,6 +6,7 @@ import { removalTemplatesSettingsHref, removalTemplateSetupHref } from "./links"
 import { recordHref } from "@/lib/record-links";
 import { unownedDeliveryTrips } from "./delivery-vehicle-types";
 import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
+import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import type { BatchLineageRunFact } from "@/data-access/credit-batch-lineage-types";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { applicationDestinationBlockerMessage, deliveryDistanceBlockerMessage, deliveryProofBlockerMessage, feedstockTransportMessage, type SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -38,8 +39,11 @@ interface VehicleMapping {
   previousNames?: ReadonlyMap<string, string>;
 }
 
-export function displacedDeliveryComponent(componentId: string, sources: LineSources, components?: VehicleMapping["components"]) {
-  const stored = sources[componentId];
+/** A null result keeps a sent trip on its frozen component. */
+export function displacedDeliveryComponent(
+  componentId: string, sources: LineSources, components?: VehicleMapping["components"],
+) {
+  const stored = ownValue(sources, componentId);
   const owner = stored && effectiveContract(stored);
   const component = components?.find(item => item.id === componentId);
   const present = components ? !!component : !!stored;

@@ -83,7 +83,7 @@ export async function loadBatchEmissionContext(
     listEmissionEntriesForBatches(ctx, ids),
     loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId: ownedRemovalId ?? claimedAttempt?.removalId ?? null,
       applicationIdsByBatch: Object.fromEntries(readableBatches.map(batch => [batch.id, batch.applicationIds ?? []])),
-      sourcesByBatch: Object.fromEntries(readableBatches.map(({ id, observation }) => [id, observation.lineSources])) }),
+      templatesByBatch: Object.fromEntries(readableBatches.map(({ id, observation }) => [id, observation])) }),
     coversBatches(coveredContenders, ids, claimedAttempt) ? coveredContenders.contenders : listEmissionEntryDraftContenders(ctx, ids, undefined, claimedAttempt),
     listEmissionEntryAvailableApplications(ctx, ids),
     listEmissionLineFilesForBatches(ctx, ids),

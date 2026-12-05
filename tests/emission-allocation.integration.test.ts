@@ -319,7 +319,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         expect(withoutVehicle.records.find(record => record.id === delivery.id)?.removalParts)
           .toEqual([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet", label: delivery.code, kg: DRAFT_DELIVERY_KG }] }]);
         const unavailable = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId],
-          { sourcesByBatch: { [fixture.batchId]: lineSources } }, tx);
+          { templatesByBatch: { [fixture.batchId]: observation } }, tx);
         const lines = buildBatchEmissionLines(observation, [], new Map(), unavailable[fixture.batchId]);
         const transport = lines.find(line => line.contract?.automaticSource === "delivery-transport");
         expect(transport?.records).toMatchObject({ count: 0, figure: null, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } });

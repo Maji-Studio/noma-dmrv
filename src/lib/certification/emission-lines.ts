@@ -30,6 +30,8 @@ export interface EmissionLineRecords {
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
   tripsCountedOn?: readonly CountedOnTrip[];
+  /** Delivery trips already sent on this component that the preview leaves out: with a count of 0, the row says so instead of "No deliveries yet". */
+  displacedTrips?: boolean;
   /** Records no Removal holds yet, so the row does not count them. */
   notHeld?: readonly string[];
   /** Deliveries with member Removals, none eligible to send their unclaimed trip. */

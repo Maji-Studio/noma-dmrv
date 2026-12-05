@@ -334,6 +334,12 @@ export function isRecordsGap(records: LineRecords | null): boolean {
   return !isCountedElsewhere(records);
 }
 
+/** "No deliveries yet", or "No deliveries counted in this preview" when sent trips on the line are left out of it. */
+function noRecordsText(records: LineRecords, { lower = false } = {}): string {
+  const text = `No ${SOURCE_WORDS[records.source].many} ${records.displacedTrips ? "counted in this preview" : "yet"}`;
+  return lower ? text.toLowerCase() : text;
+}
+
 function withWaitingTail(text: string, records: LineRecords, readOnly: boolean): string {
   const tail = partialWaitingTail(records, readOnly);
   return tail ? `${text}, ${tail}` : text;
@@ -354,11 +360,11 @@ export function recordsChipText(records: LineRecords, readOnly = false): string 
   if (waiting) return waiting;
   if (isCountedElsewhere(records)) return countedOnText(records);
   const words = SOURCE_WORDS[records.source];
-  if (isKnownZeroNoRecords(records)) return `No ${words.many} yet`;
+  if (isKnownZeroNoRecords(records)) return noRecordsText(records);
   if (showsFigure(records) || isCalculatedByRegistry(records)) return withWaitingTail(countWords(records.count, words.shortOne, words.shortMany), records, readOnly);
   if (hasLocalGapBesideCountedOn(records)) return MISSING_VALUE.notRecorded;
   if (records.count > 0) return withWaitingTail(`None on ${countWords(records.count, words.shortOne, words.shortMany)}`, records, readOnly);
-  return `No ${words.many} yet`;
+  return noRecordsText(records);
 }
 
 /** Full sentence: "120 L from 22 production runs", "Not recorded on 22 production runs", "No deliveries yet", "1 delivery, not in a Removal yet". */
@@ -369,10 +375,10 @@ export function recordsText(records: LineRecords, readOnly = false): string {
   const words = SOURCE_WORDS[records.source];
   const counted = countWords(records.count, words.one, words.many);
   if (isCalculatedByRegistry(records)) return withWaitingTail(counted, records, readOnly);
-  if (isKnownZeroNoRecords(records)) return `${formatFigure(records.figure)}, no ${words.many} yet`;
+  if (isKnownZeroNoRecords(records)) return `${formatFigure(records.figure)}, ${noRecordsText(records, { lower: true })}`;
   if (showsFigure(records)) return withWaitingTail(`${formatFigure(records.figure)} from ${counted}`, records, readOnly);
   if (hasLocalGapBesideCountedOn(records)) return MISSING_VALUE.notRecorded;
-  if (records.count === 0) return `No ${words.many} yet`;
+  if (records.count === 0) return noRecordsText(records);
   return withWaitingTail(`Not recorded on ${counted}`, records, readOnly);
 }
 
@@ -393,7 +399,7 @@ export function recordsSourceText(records: LineRecords): string {
   if (recordsStatusText(records)) return notHeldCount(records);
   if (isCountedElsewhere(records)) return countedOnText(records);
   const words = SOURCE_WORDS[records.source];
-  if (isKnownZeroNoRecords(records)) return `No ${words.many} yet`;
+  if (isKnownZeroNoRecords(records)) return noRecordsText(records);
   return showsFigure(records) ? countWords(records.count, words.one, words.many) : recordsText(records);
 }
 
