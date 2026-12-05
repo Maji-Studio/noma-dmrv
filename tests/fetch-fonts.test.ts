@@ -118,7 +118,7 @@ describe("licensed font fetch", () => {
     const result = runCli(["--out", "."], TEST_ENV,
       `globalThis.fetch = async () => new Response(null, { status: ${HTTP_FORBIDDEN} });`);
     expect(result.status).toBe(EXIT_FAILURE);
-    expect(result.stderr.trim()).toBe(`Font fetch failed for noma-dmrv-assets/fonts/${FONT_FILES[0]} (HTTP ${HTTP_FORBIDDEN}).`);
+    expect(result.stderr.trim()).toBe(`Font fetch failed for assets/fonts/${FONT_FILES[0]} (HTTP ${HTTP_FORBIDDEN}).`);
     expect(result.stderr).not.toContain(EXAMPLE_SECRET_KEY);
     expect(result.stderr).not.toContain("Signature=");
   });
@@ -135,7 +135,7 @@ describe("licensed font fetch", () => {
     await populate();
     request.mockRejectedValue(new Error(`transport leaked ${EXAMPLE_SECRET_KEY} Signature=private`));
     await expect(fetchFonts(directory, { force: true, env: TEST_ENV })).rejects.toThrow(
-      `Font fetch failed for noma-dmrv-assets/fonts/${FONT_FILES[0]} (HTTP unavailable).`,
+      `Font fetch failed for assets/fonts/${FONT_FILES[0]} (HTTP unavailable).`,
     );
     expect(await readFile(join(directory, FONT_FILES[0]), "utf8")).toBe("cached font");
     expect((await readdir(directory)).sort()).toEqual([...FONT_FILES].sort());

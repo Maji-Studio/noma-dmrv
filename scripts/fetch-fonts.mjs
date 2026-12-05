@@ -7,8 +7,8 @@ import { parseArgs } from "node:util";
 
 const DEFAULT_ENDPOINT = "https://fra1.digitaloceanspaces.com";
 const DEFAULT_REGION = "fra1";
-const DEFAULT_BUCKET = "maji";
-const DEFAULT_PREFIX = "noma-dmrv-assets/fonts";
+const DEFAULT_BUCKET = "noma";
+const DEFAULT_PREFIX = "assets/fonts";
 const REQUEST_TIMEOUT_MS = 30_000;
 const HTTP_OK = 200;
 const EXIT_FAILURE = 1;
