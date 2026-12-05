@@ -634,3 +634,20 @@ it("loads a removed trip component name only when requested without adding a tas
     href: removalTemplatesSettingsHref("facility"),
   }] });
 });
+
+it("marks a retained delivery line whose sent trips the preview leaves out", async () => {
+  const owner = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleTypes: ["truck"] } as const;
+  // The component is still in the template but cannot take deliveries any more: its monitored input is gone.
+  const truck = { id: "truck", displayName: "Truck transport", description: null, blueprintKey: "mass_distance_based_ci_emissions",
+    inputs: [{ key: "new_mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }] };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, enrichment: {},
+    definition: { groups: [{ id: "transport", key: "biochar-transport", displayName: "Transport", description: "", components: [truck] }] },
+    lineSources: { truck: owner } }] as never);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
+    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "truck" }],
+  } });
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready");
+  expect(result).toMatchObject({ status: "ready", displacedTripGaps: [{ componentId: "truck", eligible: false }] });
+  const line = result?.status === "ready" ? result.lines.find(item => item.componentId === "truck") : undefined;
+  expect(line?.records).toMatchObject({ source: "deliveries", count: 0, displacedTrips: true });
+});

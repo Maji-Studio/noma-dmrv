@@ -127,7 +127,11 @@ export async function loadBatchesEmissionLines(
     const lines = buildBatchEmissionLines(observation, entries, byId, { ...automatic[batch.id], recordsFileLocked, recordsFileReplaceable },
       commentsByBatch.get(batch.id), groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === batch.id)), sentDocumentIds);
     const displacedTripGaps = displacedTripPreviewGaps(observation, automatic[batch.id]?.sentDeliveryTrips, batch.facilityId, historicalNames.get(observation.externalTemplateId));
-    return [batch.id, { status: "ready", lines, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
+    // A delivery line the warning names has trips the preview leaves out: its empty state must not say "No deliveries yet".
+    const displacedComponents = new Set(displacedTripGaps.map(gap => gap.componentId));
+    const flagged = displacedComponents.size === 0 ? lines : lines.map(line => line.records?.source === "deliveries" && displacedComponents.has(line.componentId)
+      ? { ...line, records: { ...line.records, displacedTrips: true } } : line);
+    return [batch.id, { status: "ready", lines: flagged, storedEntries: stored, ...(displacedTripGaps.length > 0 && { displacedTripGaps }) }];
   }));
 }
 
