@@ -73,12 +73,16 @@ S3-compatible PUT, GET, HEAD, DELETE, and `putObject`, but it is never stored in
 the DB. The local-fs provider ignores it entirely. This keeps the logical key
 stable when an environment moves bucket or prefix.
 
-`documents` and `storage_object_deletions` rows store `storage_bucket`. Rows
-written before the move hold `maji`. GHG Statement report approval and submission
-require `document.storageBucket === storage.bucket` in
+`documents` and `storage_object_deletions` rows store `storage_bucket`. Uploaded
+rows written before the move hold `maji`; external-link rows hold null. GHG
+Statement report approval and submission require
+`document.storageBucket === storage.bucket` in
 [`stored-ghg-statement-report-core.ts`](../src/fn/certification/stored-ghg-statement-report-core.ts).
-After a bucket move, update `storage_bucket` on rows whose objects were copied.
-Keep the logical `storage_key` unchanged because it never stores the prefix.
+After a bucket move, update `storage_bucket` on `documents` rows whose objects
+were copied. The deletion worker only drains entries for the current bucket, so
+update pending `storage_object_deletions` entries too, or delete the ones whose
+objects were never copied. Keep the logical `storage_key` unchanged because it
+never stores the prefix.
 
 **Browser upload logical keys** (stored without a leading `/`):
 
