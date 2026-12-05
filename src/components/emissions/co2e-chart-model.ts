@@ -49,7 +49,7 @@ export interface Co2eChartModel {
 /** Detail for the selected column, shared by the chart and the rows. */
 export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
   if (column.kind === "start") return "Carbon stored in the biochar this credit batch applied, before emissions.";
-  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components have no preview or only a partial amount, so the net can only be lower" : ""}.`;
+  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components are still missing figures, so the net can only be lower" : ""}.`;
   if (column.kind === "total") return "Every previewed component added up.";
 
   const [step] = column.lines;
@@ -62,9 +62,9 @@ export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): str
     .filter(Boolean).join(" ");
 }
 
-/** The selected column's amount: signed, or "at least ..." when the step has records without a reading. */
+/** The selected column's amount: signed; a partial step reads like any other. */
 export function co2eColumnAmount(column: Co2eColumn, balance: Co2eBalance, { short = false }: { short?: boolean } = {}): string {
-  return co2eContributionText(column.kg, balance, { short, partial: column.incomplete });
+  return co2eContributionText(column.kg, balance, { short });
 }
 
 /** Position along the visible axis, clamped below the cut. */
@@ -117,7 +117,7 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   for (const group of balance.groups) {
     for (const step of group.lines) {
       const [top, bottom] = descending ? [level, level - (step.kg ?? 0)] : [level + (step.kg ?? 0), level];
-      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true, partial: step.incomplete }), lines: [step], icon: iconOf(step), incomplete: step.incomplete });
+      columns.push({ key: step.componentId, kind: "step", label: step.label, groupKey: group.key, kg: step.kg ?? 0, top, bottom, value: co2eContributionText(step.kg ?? 0, balance, { short: true }), lines: [step], icon: iconOf(step), incomplete: step.incomplete });
       level = descending ? bottom : top;
     }
     for (const step of group.notInPreview) {
@@ -140,7 +140,7 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
     const all = [...group.lines, ...group.notInPreview];
     const kind = group.lines.length ? "step" : "gap";
     const partial = groupIsPartial(group);
-    const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : co2eContributionText(group.kg, balance, { short: true, partial });
+    const value = kind === "gap" ? NOT_IN_PREVIEW_LABEL : co2eContributionText(group.kg, balance, { short: true });
     columns.push({ key: `group:${group.key}`, kind, label: group.label, groupKey: group.key, kg: group.kg, top, bottom, value, lines: all, icon: "group", incomplete: partial });
     level = descending ? bottom : top;
   }
@@ -149,9 +149,9 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
 
 function closeColumns(balance: Co2eBalance, columns: Co2eColumn[]): Co2eColumn[] {
   if (balance.netKg !== null) {
-    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: balance.netIsUpperBound ? `≤ ${shortCo2e(balance.netKg, "upper")}` : shortCo2e(balance.netKg), lines: [], icon: "net", incomplete: false });
+    columns.push({ key: "net", kind: "end", label: "Net removal (preview)", groupKey: null, kg: balance.netKg, top: Math.max(0, balance.netKg), bottom: Math.min(0, balance.netKg), value: shortCo2e(balance.netKg), lines: [], icon: "net", incomplete: false });
   } else if (balance.storedKg === null && balance.hasPreview) {
-    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: balance.netIsUpperBound ? `≥ ${shortCo2e(balance.emissionsKg, "lower")}` : shortCo2e(balance.emissionsKg), lines: [], icon: "total", incomplete: false });
+    columns.push({ key: "total", kind: "total", label: "Emissions (preview)", groupKey: null, kg: balance.emissionsKg, top: balance.emissionsKg, bottom: 0, value: shortCo2e(balance.emissionsKg), lines: [], icon: "total", incomplete: false });
   }
   return columns;
 }

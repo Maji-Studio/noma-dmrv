@@ -103,11 +103,9 @@ export function NetHeadline({ balance, size = "large", withStoredGap = true, wit
   }
   const hasNet = balance.netKg !== null;
   const figure = hasNet ? balance.netKg! : balance.emissionsKg;
-  const bound = hasNet ? (balance.netIsUpperBound ? "at most" : null) : (balance.netIsUpperBound ? "at least" : null);
-  const [number, ...unit] = co2eText(figure, balance.netIsUpperBound ? (hasNet ? "upper" : "lower") : undefined).split(" ");
+  const [number, ...unit] = co2eText(figure).split(" ");
   return (
     <div className="flex min-w-0 flex-col">
-      {bound && <div className={cn("body-small", MUTED)}>{bound}</div>}
       {/* Divs, not <p>: the global p rule would beat the size utilities. */}
       <div
         className={cn("font-light tabular-nums tracking-[-0.02em]", size === "large" ? "text-[48px]" : "text-[36px]")}
