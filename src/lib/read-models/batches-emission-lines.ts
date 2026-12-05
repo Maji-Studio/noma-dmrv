@@ -59,7 +59,7 @@ export async function loadBatchesEmissionLines(
   const claimedReadyIds = batches.filter((batch) => readyIdSet.has(batch.id) && batch.productionEmissionsClaimedByRemovalId).map((batch) => batch.id);
   const [previous, automatic, storedComments, carryEntries, lineFiles, contenders, fileReservations] = await Promise.all([
     getTemplateObservationsByIds(ctx, previousIds),
-    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, templatesByBatch: Object.fromEntries(readyTemplates) }),
+    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, templatesByBatch: Object.fromEntries(readyTemplates), excludeDisplacedTrips: true }),
     comments && readyIds.length ? listEmissionLineCommentsForBatches(ctx, readyIds) : [],
     loadBatchEmissionEntryCarry(ctx, readyIds),
     listEmissionLineFilesForBatches(ctx, readyIds),

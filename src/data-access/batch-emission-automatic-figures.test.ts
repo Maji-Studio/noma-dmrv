@@ -418,7 +418,7 @@ it("keeps a Removal's empty trike component at zero when an unapplied van shippe
   } } } as never);
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(shipments.map(({ id }) => ({ id, vehicleType: id, distanceKm: 10 })) as never);
   const options = { templatesByBatch: { a: deliveryTransportTemplate(lineSources) } };
-  const preview = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], options);
+  const preview = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { ...options, excludeDisplacedTrips: true });
   expect(preview.a.unownedDeliveryCounts).toEqual({ missingVehicle: 0, unmappedType: 1 });
   const removal = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { ...options, removalId: "R1", applicationIdsByBatch: { a: ["applied"] } });
   const { emissionLinesByBatchId, emptyLinesByBatchId } = deriveRemovalEmissionLines({ a: { ...removal.a, lineSources, problems: [], enrichmentComplete: true, entries: [],
@@ -570,7 +570,7 @@ it.each([
   });
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(legs as never);
 
-  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: template } });
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: template }, excludeDisplacedTrips: true });
   const [row] = buildBatchEmissionLines(template, [], new Map(), a);
   const sent = deliveryComponentFigures(template.lineSources, legs as never);
   const blockers = displacedTripBlockers([], { sources: template.lineSources, legs, facilityId: "facility",
@@ -619,7 +619,17 @@ it.each(["removed", "ineligible", "no longer the owner", "last component"])("kee
   const original = observation("original", true);
   const preview = (facts: Awaited<ReturnType<typeof loadBatchesEmissionAutomaticFacts>>[string], template: EntryObservation) =>
     buildBatchEmissionLines(template, [], new Map(), facts);
-  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch: { a: removed, b: removed } });
+  const templatesByBatch = { a: removed, b: removed };
+  const allTrips = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch });
+  const explicitFalse = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch, excludeDisplacedTrips: false });
+  expect(explicitFalse).toEqual(allTrips);
+  expect(allTrips.a.automaticFigures["delivery-transport"]?.magnitude).toBe("20");
+  expect(allTrips.a.automaticRecordCounts?.["delivery-transport"]).toBe(1);
+  expect(allTrips.a.deliveryComponentById).toEqual(scenario === "ineligible" ? { delivery: "truck" } : {});
+  if (scenario === "ineligible") expect(allTrips.a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 1, magnitude: "20" });
+
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch, excludeDisplacedTrips: true });
+  expect(facts.a.sentDeliveryTrips).toEqual(allTrips.a.sentDeliveryTrips);
   const lines = preview(facts.a, removed);
   if (scenario === "last component") expect(lines).toEqual([]);
   else expect(lines.find(line => line.componentId === "trike")).toMatchObject({
@@ -639,7 +649,7 @@ it.each(["removed", "ineligible", "no longer the owner", "last component"])("kee
     : scenario === "no longer the owner" ? "Map a vehicle type to Truck transport in the Removal template setup."
       : "Add Truck transport back to the template in Isometric, or ask Isometric support.");
   expect(displacedTripPreviewGaps(original, facts.a.sentDeliveryTrips, "facility")).toEqual([]);
-  const accepted = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: original } });
+  const accepted = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: original }, excludeDisplacedTrips: true });
   expect(accepted.a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 1, magnitude: "20" });
   expect(facts.b.sentDeliveryTrips).toEqual([]);
   const linkedLines = preview(facts.b, removed);

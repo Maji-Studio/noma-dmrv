@@ -28,6 +28,8 @@ type AutomaticOptions = {
   useArchivedSubmission?: boolean;
   applicationIdsByBatch?: Record<string, readonly string[]>;
   templatesByBatch?: Record<string, Pick<EntryObservation, "definition" | "lineSources">>;
+  /** Display reads can omit displaced trips from figures while retaining them for warnings. */
+  excludeDisplacedTrips?: boolean;
   requireDeliveryMass?: boolean;
   removalId?: string | null;
 };
@@ -111,8 +113,8 @@ export async function loadBatchesEmissionAutomaticFacts(
       const leg = legById.get(delivery.id);
       return leg?.countedComponentId ? [{ id: delivery.id, code: delivery.code, componentId: leg.countedComponentId }] : [];
     });
-    const components = template && repairComponentsFromDefinition(template.definition);
-    const displacedIds = new Set(sources ? sentDeliveryTrips.flatMap(trip =>
+    const components = options.excludeDisplacedTrips && template ? repairComponentsFromDefinition(template.definition) : undefined;
+    const displacedIds = new Set(sources && components ? sentDeliveryTrips.flatMap(trip =>
       displacedDeliveryComponent(trip.componentId, sources, components) ? [trip.id] : []) : []);
     const countedDeliveries = carried.filter(delivery => !displacedIds.has(delivery.id));
     const countedIds = new Set(countedDeliveries.map(delivery => delivery.id));
