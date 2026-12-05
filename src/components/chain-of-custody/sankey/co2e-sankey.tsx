@@ -208,13 +208,14 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       <div ref={measure} className="container-max flex flex-col gap-24 pb-96 pt-24">
         {rows ? (
           <>
-            <NetHeadline balance={balance} withFix={canManageTemplates} />
+            <NetHeadline balance={balance} withFix={canManageTemplates} withNotices={false} />
+            <DisplacedTripNotices balance={balance} withFix={canManageTemplates} />
             <Co2eWaterfallRows model={model} groupLabels={new Map()} activeKey={selected.key} onSelect={focus.toggle} renderDetail={detail} ariaLabel="CO₂e balance by template group" />
           </>
         ) : (
           <>
             <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,9fr)] items-end gap-48">
-              <div className="pb-72"><NetHeadline balance={balance} withFix={canManageTemplates} /></div>
+              <div className="pb-72"><NetHeadline balance={balance} withFix={canManageTemplates} withNotices={false} /></div>
               <div ref={measureChart} className="min-w-0">
                 <Co2eWaterfallChart
                   model={model}
@@ -229,6 +230,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
                 />
               </div>
             </div>
+            <DisplacedTripNotices balance={balance} withFix={canManageTemplates} />
             <section className="border-[1.5px] border-[var(--clr-dark-purple-40)] bg-[var(--paper)]" aria-label={`Behind ${selected.label}`} aria-live="polite">
               <RecordsHeader column={selected} balance={balance} />
               <div className="pt-8"><ColumnRecords column={selected} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} onSelect={focus.pin} /></div>

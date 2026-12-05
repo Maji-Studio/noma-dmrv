@@ -55,10 +55,10 @@ const ADMIN_HANDOFF = "Ask an Admin to update the Removal template.";
  * then the instruction once, with a link to the fix. Without `withFix` (a
  * viewer who cannot change templates) it states the fact and who to ask.
  */
-export function DisplacedTripNotices({ balance, withFix = true }: { balance: Pick<Co2eBalance, "displacedTripGaps">; withFix?: boolean }) {
+export function DisplacedTripNotices({ balance, withFix = true, className }: { balance: Pick<Co2eBalance, "displacedTripGaps">; withFix?: boolean; className?: string }) {
   if (balance.displacedTripGaps.length === 0) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-8" data-testid="displaced-trip-notices">
+    <div className={cn("flex min-w-0 flex-col gap-8", className)} data-testid="displaced-trip-notices">
       {balance.displacedTripGaps.map((gap) => (
         <Notice
           key={gap.componentId}
@@ -77,9 +77,13 @@ export function DisplacedTripNotices({ balance, withFix = true }: { balance: Pic
   );
 }
 
-/** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. */
-export function NetHeadline({ balance, size = "large", withStoredGap = true, withFix = true }: { balance: Co2eBalance; size?: "large" | "medium"; withStoredGap?: boolean; withFix?: boolean }) {
+/** Big figure: the net preview, or the emissions preview when there is no stored figure; then one sentence. `withNotices` false leaves the displaced trip warnings to the caller, for a layout where this column is narrow. */
+export function NetHeadline({ balance, size = "large", withStoredGap = true, withFix = true, withNotices = true }: { balance: Co2eBalance; size?: "large" | "medium"; withStoredGap?: boolean; withFix?: boolean; withNotices?: boolean }) {
   if (isEmptyBalance(balance)) return null;
+  const sentence = balanceSentence(balance);
+  // The divider only when a line sits under it: a headline with just a warning has nothing to separate.
+  const hasDetail = !!sentence || balance.storedKg === null;
+  const notices = withNotices ? <DisplacedTripNotices balance={balance} withFix={withFix} className="mt-12" /> : null;
   if (!balance.hasPreview) {
     // Activity is recorded but nothing converts: no figure, and why.
     return (
@@ -87,11 +91,13 @@ export function NetHeadline({ balance, size = "large", withStoredGap = true, wit
         <div className={cn("font-light tracking-[-0.02em]", size === "large" ? "text-[36px]" : "text-[28px]")} style={{ lineHeight: 1.1 }}>
           {NO_PREVIEW_HEADLINE}
         </div>
-        <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
-          {balanceSentence(balance) && <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>}
-          <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
-        </div>
-        <div className="mt-12"><DisplacedTripNotices balance={balance} withFix={withFix} /></div>
+        {hasDetail && (
+          <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
+            {sentence && <p className={cn("body-small", MUTED)}>{sentence}</p>}
+            <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
+          </div>
+        )}
+        {notices}
       </div>
     );
   }
@@ -113,11 +119,13 @@ export function NetHeadline({ balance, size = "large", withStoredGap = true, wit
         <span className="body-medium">{unit.join(" ")} {hasNet ? "net removal (preview)" : "emissions (preview)"}</span>
         <Co2ePreviewInfo title={hasNet ? "Net removal (preview)" : "Emissions (preview)"} />
       </div>
-      <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
-        <p className={cn("body-small", MUTED)}>{balanceSentence(balance)}</p>
-        <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
-      </div>
-      <div className="mt-12"><DisplacedTripNotices balance={balance} withFix={withFix} /></div>
+      {hasDetail && (
+        <div className="mt-12 border-t border-[var(--clr-dark-purple-10)] pt-12">
+          {sentence && <p className={cn("body-small", MUTED)}>{sentence}</p>}
+          <StoredMissingLine balance={balance} className="mt-4" withGap={withStoredGap} />
+        </div>
+      )}
+      {notices}
     </div>
   );
 }

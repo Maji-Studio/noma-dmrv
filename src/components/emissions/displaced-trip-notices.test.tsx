@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { buildCo2eBalance } from "./co2e-balance-model";
-import { DisplacedTripNotices } from "./co2e-parts";
+import { DisplacedTripNotices, NetHeadline } from "./co2e-parts";
 
 afterEach(cleanup);
 
@@ -29,4 +29,22 @@ it("states the fact alone for a viewer who cannot change templates", () => {
 it("renders nothing without a gap", () => {
   const { container } = render(<DisplacedTripNotices balance={buildCo2eBalance([], { tonnes: 1, gap: null })} />);
   expect(container.firstChild).toBeNull();
+});
+
+const DIVIDER = ".border-t";
+
+it("draws no divider under a headline that has only the warning", () => {
+  const { container } = render(<NetHeadline balance={balance} />);
+  expect(screen.getByTestId("displaced-trip-notices")).toBeTruthy();
+  expect(container.querySelector(DIVIDER)).toBeNull();
+});
+
+it("draws the divider when a line sits under it", () => {
+  const { container } = render(<NetHeadline balance={buildCo2eBalance([], { tonnes: null, gap: null }, [gap("truck", true, "/setup")])} />);
+  expect(container.querySelector(DIVIDER)).not.toBeNull();
+});
+
+it("leaves the warnings to the caller with withNotices off", () => {
+  render(<NetHeadline balance={balance} withNotices={false} />);
+  expect(screen.queryByTestId("displaced-trip-notices")).toBeNull();
 });
