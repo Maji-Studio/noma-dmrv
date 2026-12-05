@@ -90,11 +90,8 @@ function splitInTwo(text: string): [string, string] {
   return [words.slice(0, best).join(" "), words.slice(best).join(" ")];
 }
 
-const PARTIAL_PREFIX = "at least ";
-
-/** The label lines above a column at this pitch: a partial step always puts "at least" above its figure; a gap label wraps onto two lines when one would reach its neighbours. */
+/** The label lines above a column at this pitch: a gap label wraps onto two lines when one would reach its neighbours. */
 export function valueLines(column: Pick<Co2eColumn, "kind" | "value">, pitch: number): string[] {
-  if (column.kind === "step" && column.value.startsWith(PARTIAL_PREFIX)) return [PARTIAL_PREFIX.trim(), column.value.slice(PARTIAL_PREFIX.length)];
   if (column.kind !== "gap" || textPx(column.value, VALUE_SIZE_GAP) + LABEL_SIDE_GAP <= pitch) return [column.value];
   const [first, second] = splitInTwo(column.value);
   return second ? [first, second] : [first];

@@ -15,8 +15,8 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, groupIsPartial, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
-import { buildChartModel, co2eColumnAmount, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "@/components/emissions/co2e-waterfall-rows";
@@ -80,7 +80,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
               <span>{group.label}</span>
               {/* A group with no previewed line says "not in preview" once, in the figure cell. */}
               <span className="text-[var(--color-text-tertiary)]">{group.lines.length && group.notInPreview.length ? `${group.notInPreview.length} not in preview` : ""}</span>
-              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance, { partial: groupIsPartial(group) }) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
+              <span className="tabular-nums">{group.lines.length ? co2eContributionText(group.kg, balance) : <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span>}</span>
               <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
             </button>
           </li>
@@ -99,7 +99,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
                 {[lineActivityText(step.line), step.line.records ? recordsSourceText(step.line.records) : null, stepManualEntriesText(step.line), stepNote(step), step.kg === null ? notInPreviewReason(step.line) : null].filter(Boolean).join(" · ")}
               </span>
             </span>
-            <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance, { partial: step.incomplete })}</span>
+            <span className="tabular-nums whitespace-nowrap">{step.kg === null ? <span className="text-[var(--color-text-tertiary)]">{NOT_IN_PREVIEW_LABEL}</span> : co2eContributionText(step.kg, balance)}</span>
             <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
           </Link>
         </li>
@@ -108,14 +108,14 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
   );
 }
 
-function RecordsHeader({ column, balance }: { column: Co2eColumn; balance: Co2eBalance }) {
+function RecordsHeader({ column }: { column: Co2eColumn }) {
   return (
     <header className="flex flex-wrap items-center gap-x-16 gap-y-4 border-b border-[var(--clr-dark-purple-10)] bg-[var(--sea)] px-16 py-8">
       <span className="body-medium flex items-center gap-8 font-medium" style={{ color: column.kind === "end" ? LIT_INK : undefined }}>
         <ColumnIcon column={column} size={18} />
         {column.label}
       </span>
-      {column.kind !== "gap" && <span className="body-small tabular-nums text-[var(--color-text-tertiary)]">{column.incomplete ? co2eColumnAmount(column, balance) : column.value}</span>}
+      {column.kind !== "gap" && <span className="body-small tabular-nums text-[var(--color-text-tertiary)]">{column.value}</span>}
     </header>
   );
 }
@@ -230,7 +230,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
               </div>
             </div>
             <section className="border-[1.5px] border-[var(--clr-dark-purple-40)] bg-[var(--paper)]" aria-label={`Behind ${selected.label}`} aria-live="polite">
-              <RecordsHeader column={selected} balance={balance} />
+              <RecordsHeader column={selected} />
               <div className="pt-8"><ColumnRecords column={selected} balance={balance} batchId={batchId} facilityId={facilityId} applied={applied} onSelect={focus.pin} /></div>
             </section>
           </>

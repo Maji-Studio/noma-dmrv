@@ -318,7 +318,8 @@ export function formatCo2e(
 export function formatCo2ePreview(kg: number): string {
   const rounded = Number(kg.toFixed(CO2E_PREVIEW_KG_FRACTION_DIGITS));
   // A value that only rounds up to 1,000 kg reads as the tonne it is shown as.
-  if (rounded >= KG_PER_TONNE) return formatCo2e(Math.max(kg, KG_PER_TONNE));
+  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its sign kept.
+  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? "-" : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
   if (kg > 0 && rounded < CO2E_PREVIEW_MIN_KG) return `<${CO2E_PREVIEW_MIN_KG.toLocaleString(undefined, { minimumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
   return `${rounded.toLocaleString(undefined, { maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
 }

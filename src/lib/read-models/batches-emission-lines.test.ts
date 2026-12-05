@@ -208,8 +208,8 @@ it.each(["proposed", "unassigned", "missing"] as const)("bounds the net while a 
   expect(sumBatchCo2ePreview(pending)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["electricity"] });
   const balance = buildCo2eBalance(pending, stored);
   expect(balance.groups[0].notInPreview).toMatchObject([{ componentId: "electricity", kg: null }]);
-  expect(balanceSentence(balance)).toBe("1 t CO₂e stored, less at least 20 kg CO₂e from 1 component. One component's automatic source needs review, so the net can only be lower.");
-  expect(netPreviewLine(balance)).toBe("at most 980 kg after emissions (preview)");
+  expect(balanceSentence(balance)).toBe("1 t CO₂e stored, less 20 kg CO₂e from 1 component. One component's automatic source needs review, so the net can only be lower.");
+  expect(netPreviewLine(balance)).toBe("980 kg after emissions (preview)");
   const gapOnly = buildCo2eBalance([unresolved], stored);
   const reason = "The component's automatic source needs review.";
   expect(balanceSentence(gapOnly)).toBe(reason);

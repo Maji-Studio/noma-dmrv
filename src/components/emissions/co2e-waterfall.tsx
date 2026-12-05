@@ -94,7 +94,7 @@ export function Co2eWaterfall({ balance, selection, onSelect, withFix = true }: 
             onSelect={select}
             renderDetail={(column) => (
               <p className={cn("body-small", MUTED)}>
-                {column.incomplete ? `${co2eColumnAmount(column, balance)}. ` : ""}{co2eCaptionDetail(column, balance)}
+                {co2eCaptionDetail(column, balance)}
               </p>
             )}
             ariaLabel="CO₂e waterfall"
