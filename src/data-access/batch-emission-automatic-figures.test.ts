@@ -1,3 +1,5 @@
+import { deliveryTransportTemplate } from "../../tests/helpers/template-line-sources";
+import { displacedTripBlockers, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { getLatestSubmissionsForEntities } from "./certification";
 vi.mock("./certification", () => ({ getLatestSubmissionsForEntities: vi.fn() }));
@@ -313,7 +315,7 @@ it("keeps the split and unsplit totals equal for two batches sharing a whole del
     { id: "delivery", vehicleType: "truck", loadMassKg: 300.3, distanceKm: 10 },
   ] as never);
   const unsplit = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId });
-  const split = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId, sourcesByBatch: { a: sources, b: sources } });
+  const split = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { removalId, templatesByBatch: { a: deliveryTransportTemplate(sources), b: deliveryTransportTemplate(sources) } });
   for (const id of ["a", "b"]) {
     const total = unsplit[id].automaticFigures["delivery-transport"]!.magnitude;
     expect(split[id].deliveryComponentFigures).toEqual({
@@ -337,8 +339,8 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(trips.map(({ id, deliveredWetMassKg }) => ({
     id, vehicleType: id, loadMassKg: deliveredWetMassKg, distanceKm: id === "truck" && missing === "distance" ? 0 : 1,
   })) as never);
-  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: {
-    a: Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }])),
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: {
+    a: deliveryTransportTemplate(Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }]))),
   } });
   expect(a.automaticFigures["delivery-transport"]).toBeNull();
   expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
@@ -352,9 +354,9 @@ it("leaves a remapped manual component empty for R2 when only R1 sent a trip on 
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["delivery", {
     removalId: "R1", creditBatchId: "a", code: "CB-A", date: "2026-06-15",
   }]]), notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set() });
-  const sourcesByBatch = { a: { A: { scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleMappingEntry: true } } } as const;
+  const templatesByBatch = { a: deliveryTransportTemplate({ A: { scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleMappingEntry: true } }) };
   const figures = async (removalId?: string) =>
-    (await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId, sourcesByBatch })).a.deliveryComponentFigures;
+    (await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId, templatesByBatch })).a.deliveryComponentFigures;
   expect(await figures()).toMatchObject({ A: { count: 1 } });
   expect(await figures("R1")).toMatchObject({ A: { count: 1 } });
   expect(await figures("R2")).toEqual({});
@@ -368,10 +370,10 @@ it("excludes a delivery claimed elsewhere from both prospective Removal figures"
     id: "delivery", vehicleType: "truck", distanceKm: 10, transportClaimedByRemovalId: "R1",
   }] as never);
   const source = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
-  const sourcesByBatch = { a: { trucks: { ...source, vehicleTypes: ["truck"] } } };
-  const standalone = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch });
+  const templatesByBatch = { a: deliveryTransportTemplate({ trucks: { ...source, vehicleTypes: ["truck"] } }) };
+  const standalone = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch });
   expect(standalone.a.deliveryComponentFigures?.['["truck"]']?.count).toBe(1);
-  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: null, sourcesByBatch });
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { removalId: null, templatesByBatch });
   expect(a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 0, magnitude: "0" });
   expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
 });
@@ -384,7 +386,7 @@ it.each([
     scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive", ...(split && { vehicleTypes: [id] }),
   } as const]));
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType, distanceKm: 10 }] as never);
-  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { sourcesByBatch: { a: lineSources } });
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: deliveryTransportTemplate(lineSources) } });
   const unownedDeliveryCounts = { missingVehicle: vehicleType ? 0 : 1, unmappedType: vehicleType ? 1 : 0 };
   expect(a.unownedDeliveryCounts).toEqual(unownedDeliveryCounts);
   const makeLines = (facts: typeof a) => deriveBatchEmissionLines({ ...facts, lineSources, problems: [], enrichmentComplete: true, entries: [],
@@ -415,7 +417,7 @@ it("keeps a Removal's empty trike component at zero when an unapplied van shippe
     runs: [], applications: [{ id: "applied", delivery: { id: "truck" } }], runForwards: { a: [{ id: "product", deliveries: shipments }] },
   } } } as never);
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(shipments.map(({ id }) => ({ id, vehicleType: id, distanceKm: 10 })) as never);
-  const options = { sourcesByBatch: { a: lineSources } };
+  const options = { templatesByBatch: { a: deliveryTransportTemplate(lineSources) } };
   const preview = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], options);
   expect(preview.a.unownedDeliveryCounts).toEqual({ missingVehicle: 0, unmappedType: 1 });
   const removal = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { ...options, removalId: "R1", applicationIdsByBatch: { a: ["applied"] } });
@@ -453,7 +455,7 @@ it("matches both Removal components on both batches and partitions linked and wa
     notHeld: new Set(["unheld"]), awaiting: new Set(["contested"]), noEligibleRemoval: new Set(["ineligible"]),
   });
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(trips as never);
-  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: lineSources, b: lineSources } });
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch: { a: { lineSources, definition }, b: { lineSources, definition } } });
   for (const id of ["a", "b"]) {
     const lines = deriveBatchEmissionLines({ ...facts[id], lineSources, definition, enrichmentComplete: true, entries: [], problems: [] });
     const sent = deliveryComponentFigures(lineSources, trips.filter(trip => trip.id === (id === "a" ? "truck-trip" : "trike-trip")) as never);
@@ -498,14 +500,11 @@ it.each([
   const source = { scope: "operating", origin: "reviewed", automaticSource: "delivery-transport", entryPolicy: "additive" } as const;
   const sender = { frozen: { ...source, vehicleTypes: ["trike"] } };
   const viewer: NonNullable<EntryObservation["lineSources"]> = everyType ? { all: source } : { trike: { ...source, vehicleTypes: ["trike"] }, truck: { ...source, vehicleTypes: ["truck"] } };
-  const viewerTemplate: EntryObservation = { externalTemplateId: "viewer", lineSources: viewer, enrichment: {},
-    definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
-      components: Object.keys(viewer).map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
-        inputs: [{ key: "mass_distance", type: "monitored", quantityKind: "mass_distance" }] })) }] } };
+  const viewerTemplate: EntryObservation = { externalTemplateId: "viewer", enrichment: {}, ...deliveryTransportTemplate(viewer) };
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType,
     countedComponentId: "frozen", transportClaimedByRemovalId: "r", loadMassKg: 1000, distanceKm: 10 }] as never);
   const { a, b } = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], {
-    sourcesByBatch: { a: sender }, previewTemplatesByBatch: { b: viewerTemplate },
+    templatesByBatch: { a: deliveryTransportTemplate(sender), b: viewerTemplate },
   });
   expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "20" });
   const lines = deriveBatchEmissionLines({ ...b, ...viewerTemplate, problems: [], enrichmentComplete: true, entries: [] });
@@ -547,7 +546,51 @@ it("finds an archived failed intake carrier outside the requested batch", async 
   expect(b.feedstockTripsCountedOn).toMatchObject([{ recordId: "shared", creditBatchId: "a", code: "CB-A" }]);
 });
 
-it.each(["removed", "ineligible", "last component", "vehicle no longer accepted"])("keeps a sent delivery visible when its component is %s", async scenario => {
+it.each([
+  { scenario: "changed vehicle filter", frozenIds: ["retained"] },
+  { scenario: "removed component", frozenIds: ["removed"] },
+  { scenario: "retained and removed components in one batch", frozenIds: ["retained", "removed"] },
+])("matches the Removal send for $scenario", async ({ frozenIds }) => {
+  const template: EntryObservation = {
+    externalTemplateId: "template", enrichment: {},
+    ...deliveryTransportTemplate({ retained: { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive",
+      origin: "reviewed", vehicleTypes: ["van"] } }),
+  };
+  const legs = frozenIds.map(countedComponentId => ({
+    id: `trip-${countedComponentId}`, countedComponentId, vehicleType: "truck", transportClaimedByRemovalId: "r",
+    loadMassKg: 1000, distanceKm: countedComponentId === "retained" ? 10 : 3,
+  }));
+  const deliveries = legs.map(({ id, loadMassKg }) => ({ id, code: id, deliveredWetMassKg: loadMassKg }));
+  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
+    runs: [], applications: [], runForwards: { run: [{ deliveries }] },
+  } } } as never);
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
+    carriers: new Map(legs.map(({ id }) => [id, { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }])),
+    notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set(),
+  });
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(legs as never);
+
+  const { a } = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: template } });
+  const [row] = buildBatchEmissionLines(template, [], new Map(), a);
+  const sent = deliveryComponentFigures(template.lineSources, legs as never);
+  const blockers = displacedTripBlockers([], { sources: template.lineSources, legs, facilityId: "facility",
+    components: repairComponentsFromDefinition(template.definition) });
+  const gaps = displacedTripPreviewGaps(template, a.sentDeliveryTrips, "facility");
+
+  const accepted = frozenIds.includes("retained");
+  const displaced = frozenIds.includes("removed");
+  const expected = { count: accepted ? 1 : 0, magnitude: accepted ? "20" : "0" };
+  expect(blockers.map(blocker => blocker.record.id)).toEqual(displaced ? ["trip-removed"] : []);
+  expect(gaps.map(gap => gap.fact)).toEqual(blockers.map(blocker => blocker.fact));
+  expect(sent).toEqual({ '["van"]': expected });
+  expect(a.deliveryComponentFigures).toEqual(sent);
+  expect(row.records).toMatchObject({ count: expected.count, figure: { magnitude: expected.magnitude } });
+  expect(a.automaticFigures["delivery-transport"]?.magnitude).toBe(expected.magnitude);
+  expect(a.automaticRecordCounts?.["delivery-transport"]).toBe(expected.count);
+  expect(a.deliveryComponentById).toEqual(accepted ? { "trip-retained": "retained" } : {});
+});
+
+it.each(["removed", "ineligible", "no longer the owner", "last component"])("keeps a sent delivery visible when its component is %s", async scenario => {
   const owner = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed" } as const;
   const truck = { ...owner, vehicleTypes: ["truck"] };
   const trike = { ...owner, vehicleTypes: ["trike"] };
@@ -564,10 +607,10 @@ it.each(["removed", "ineligible", "last component", "vehicle no longer accepted"
   const observation = (id: string, retainsTruck: boolean): EntryObservation => ({
     externalTemplateId: id, enrichment: { trike: enrichment, truck: enrichment },
     lineSources: retainsTruck || scenario === "ineligible" ? { truck, trike }
-      : scenario === "vehicle no longer accepted" ? { truck: { ...owner, vehicleTypes: ["van"] }, trike } : { trike },
+      : scenario === "no longer the owner" ? { truck: { ...truck, automaticSource: undefined }, trike } : { trike },
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "", components: [
       ...(scenario === "last component" && !retainsTruck ? [] : [component("trike")]),
-      ...(retainsTruck || scenario === "vehicle no longer accepted" ? [component("truck")] : scenario === "ineligible"
+      ...(retainsTruck || scenario === "no longer the owner" ? [component("truck")] : scenario === "ineligible"
         ? [{ ...component("truck"), inputs: component("truck").inputs.map(input => input.key === "mass_distance" ? { ...input, key: "new_mass_distance" } : input) }]
         : []),
     ] }] },
@@ -576,9 +619,7 @@ it.each(["removed", "ineligible", "last component", "vehicle no longer accepted"
   const original = observation("original", true);
   const preview = (facts: Awaited<ReturnType<typeof loadBatchesEmissionAutomaticFacts>>[string], template: EntryObservation) =>
     buildBatchEmissionLines(template, [], new Map(), facts);
-  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { previewTemplatesByBatch: { a: removed, b: removed } });
-  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
-  expect(facts.a.automaticRecordCounts?.["delivery-transport"]).toBe(0);
+  const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { templatesByBatch: { a: removed, b: removed } });
   const lines = preview(facts.a, removed);
   if (scenario === "last component") expect(lines).toEqual([]);
   else expect(lines.find(line => line.componentId === "trike")).toMatchObject({
@@ -589,12 +630,16 @@ it.each(["removed", "ineligible", "last component", "vehicle no longer accepted"
   const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
   expect(balance.netIsUpperBound).toBe(true);
   expect(balance.emissionsKg).toBe(0);
+  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("0");
+  expect(facts.a.automaticRecordCounts?.["delivery-transport"]).toBe(0);
+  expect(Object.values(facts.a.deliveryComponentFigures ?? {}).every(figure => figure.count === 0 && figure.magnitude === "0")).toBe(true);
+  expect(facts.a.deliveryComponentById).toEqual({});
   expect(gaps[0].instruction).toBe(scenario === "ineligible"
     ? "Restore the delivery transport input on Truck transport in Isometric."
-    : scenario === "vehicle no longer accepted" ? "Map a vehicle type to Truck transport in the Removal template setup."
+    : scenario === "no longer the owner" ? "Map a vehicle type to Truck transport in the Removal template setup."
       : "Add Truck transport back to the template in Isometric, or ask Isometric support.");
   expect(displacedTripPreviewGaps(original, facts.a.sentDeliveryTrips, "facility")).toEqual([]);
-  const accepted = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { previewTemplatesByBatch: { a: original } });
+  const accepted = await loadBatchesEmissionAutomaticFacts(ctx, ["a"], { templatesByBatch: { a: original } });
   expect(accepted.a.deliveryComponentFigures?.['["truck"]']).toEqual({ count: 1, magnitude: "20" });
   expect(facts.b.sentDeliveryTrips).toEqual([]);
   const linkedLines = preview(facts.b, removed);
@@ -624,7 +669,7 @@ it("bounds the net once for two trips on a removed component and keeps both coun
     deliveryComponentFigures: { '["trike"]': { count: 1, magnitude: "4" }, '["van"]': { count: 1, magnitude: "6" } },
   });
   expect(lines.map(line => [line.state, line.total?.magnitude])).toEqual([["filled", "4"], ["filled", "6"]]);
-  const gaps = displacedTripPreviewGaps(template, ["DL-1", "DL-2"].map(code => ({ code, componentId: "retired-id", vehicleType: "truck" })), "facility");
+  const gaps = displacedTripPreviewGaps(template, ["DL-1", "DL-2"].map(code => ({ code, componentId: "retired-id" })), "facility");
   expect(gaps).toEqual([expect.objectContaining({ componentId: "retired-id", tripCount: 2, fact: expect.stringContaining("2 delivery trips (DL-1, DL-2) were sent to Isometric on a delivery transport component") })]);
   expect(gaps[0].fact).not.toContain("retired-id");
   const balance = buildCo2eBalance(lines, { tonnes: 1, gap: null }, gaps);
@@ -639,7 +684,7 @@ it("links a displaced component to the Check step while a vehicle can still be m
     externalTemplateId: "template", enrichment: {}, lineSources: { truck: { scope: "operating", entryPolicy: "additive", origin: "reviewed" } },
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "", components: [component(inputs)] }] },
   });
-  const trips = ["DL-1", "DL-2"].map(code => ({ code, componentId: "truck", vehicleType: "truck" }));
+  const trips = ["DL-1", "DL-2"].map(code => ({ code, componentId: "truck" }));
   const [mappable] = displacedTripPreviewGaps(template(input), trips, "facility");
   expect(mappable).toMatchObject({ eligible: true, tripCount: 2, href: removalTemplateSetupHref("facility", { step: "check", templateId: "template" }) });
   const [stuck] = displacedTripPreviewGaps(template([]), trips, "facility");

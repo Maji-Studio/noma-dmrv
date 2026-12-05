@@ -59,7 +59,7 @@ export async function loadBatchesEmissionLines(
   const claimedReadyIds = batches.filter((batch) => readyIdSet.has(batch.id) && batch.productionEmissionsClaimedByRemovalId).map((batch) => batch.id);
   const [previous, automatic, storedComments, carryEntries, lineFiles, contenders, fileReservations] = await Promise.all([
     getTemplateObservationsByIds(ctx, previousIds),
-    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, previewTemplatesByBatch: Object.fromEntries(readyTemplates) }),
+    loadBatchesEmissionAutomaticFacts(ctx, readyIds, { useArchivedSubmission: true, templatesByBatch: Object.fromEntries(readyTemplates) }),
     comments && readyIds.length ? listEmissionLineCommentsForBatches(ctx, readyIds) : [],
     loadBatchEmissionEntryCarry(ctx, readyIds),
     listEmissionLineFilesForBatches(ctx, readyIds),
@@ -149,8 +149,8 @@ export function displacedTripPreviewGaps(
   if (!trips?.length) return [];
   const byComponent = new Map<string, { codes: Set<string>; gap: NonNullable<ReturnType<typeof displacedDeliveryComponent>> }>();
   const components = repairComponentsFromDefinition(observation.definition);
-  for (const { componentId, code, vehicleType } of trips) {
-    const gap = displacedDeliveryComponent(componentId, observation.lineSources, components, vehicleType);
+  for (const { componentId, code } of trips) {
+    const gap = displacedDeliveryComponent(componentId, observation.lineSources, components);
     if (!gap) continue;
     const group = byComponent.get(componentId) ?? { codes: new Set<string>(), gap };
     group.codes.add(code);

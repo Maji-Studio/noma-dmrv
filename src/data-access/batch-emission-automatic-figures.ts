@@ -4,7 +4,7 @@ import { deliveryTripCountsForRemoval, countUnownedDeliveryTrips } from "@/lib/c
 import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
 import { displacedDeliveryComponent, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
-import { effectiveContract, type LineSources } from "@/lib/isometric/template-observations/line-sources";
+import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -27,9 +27,7 @@ import { SafeError } from "@/lib/errors";
 type AutomaticOptions = {
   useArchivedSubmission?: boolean;
   applicationIdsByBatch?: Record<string, readonly string[]>;
-  sourcesByBatch?: Record<string, LineSources>;
-  /** The batch preview checks frozen trips against the current template. */
-  previewTemplatesByBatch?: Record<string, Pick<EntryObservation, "definition" | "lineSources">>;
+  templatesByBatch?: Record<string, Pick<EntryObservation, "definition" | "lineSources">>;
   requireDeliveryMass?: boolean;
   removalId?: string | null;
 };
@@ -107,15 +105,15 @@ export async function loadBatchesEmissionAutomaticFacts(
       const missing = carried.find(delivery => delivery.deliveredWetMassKg === null);
       if (missing) throw new SafeError(`Delivery ${missing.code} has no load mass. Add it before submitting.`);
     }
-    const preview = options.previewTemplatesByBatch?.[id];
-    const sources = preview?.lineSources ?? options.sourcesByBatch?.[id];
+    const template = options.templatesByBatch?.[id];
+    const sources = template?.lineSources;
     const sentDeliveryTrips = carried.flatMap(delivery => {
       const leg = legById.get(delivery.id);
-      return leg?.countedComponentId ? [{ id: delivery.id, code: delivery.code, componentId: leg.countedComponentId, vehicleType: leg.vehicleType }] : [];
+      return leg?.countedComponentId ? [{ id: delivery.id, code: delivery.code, componentId: leg.countedComponentId }] : [];
     });
-    const components = preview && repairComponentsFromDefinition(preview.definition);
-    const displacedIds = new Set(preview ? sentDeliveryTrips.flatMap(trip =>
-      displacedDeliveryComponent(trip.componentId, preview.lineSources, components, trip.vehicleType) ? [trip.id] : []) : []);
+    const components = template && repairComponentsFromDefinition(template.definition);
+    const displacedIds = new Set(sources ? sentDeliveryTrips.flatMap(trip =>
+      displacedDeliveryComponent(trip.componentId, sources, components) ? [trip.id] : []) : []);
     const countedDeliveries = carried.filter(delivery => !displacedIds.has(delivery.id));
     const countedIds = new Set(countedDeliveries.map(delivery => delivery.id));
     const deliveryNotHeld = deliveries.filter(delivery => notHeld.has(delivery.id)).map(delivery => delivery.id);
@@ -170,8 +168,8 @@ export async function loadBatchesEmissionAutomaticFacts(
       return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
     }));
     const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs)
-      .filter(trip => !preview || !linkedIds.has(trip.deliveryId) ||
-        !displacedDeliveryComponent(trip.componentId, sources, components, trip.vehicleType))
+      .filter(trip => !components || !linkedIds.has(trip.deliveryId) ||
+        !displacedDeliveryComponent(trip.componentId, sources, components))
       .map(trip => [trip.deliveryId, trip.componentId]));
     const count = emissionRuns.length;
     const heldApplicationCount = new Set(held.map(application => application.id)).size;
@@ -181,7 +179,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
       deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
       deliveryComponentById,
-      sentDeliveryTrips: sentDeliveryTrips.map(({ code, componentId, vehicleType }) => ({ code, componentId, vehicleType })),
+      sentDeliveryTrips: sentDeliveryTrips.map(({ code, componentId }) => ({ code, componentId })),
       unownedDeliveryCounts,
       deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),

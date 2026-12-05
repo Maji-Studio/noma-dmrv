@@ -66,15 +66,15 @@ it("keeps a sent trip on its recorded component after the fleet or mapping chang
   expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "4" });
 });
 
-it("uses the frozen component and vehicle type to decide whether a sent trip belongs in the preview", () => {
+it("keeps an eligible frozen owner and displaces missing or unowned components", () => {
   const components = repairComponentsFromDefinition(definition);
-  expect(displacedDeliveryComponent("one", sources, components, " TrIkE ")).toBeNull();
-  expect(displacedDeliveryComponent("one", sources, components, "truck")).toMatchObject({ present: true, eligible: true });
-  expect(displacedDeliveryComponent("one", sources, components, null)).toMatchObject({ present: true, eligible: true });
-  expect(displacedDeliveryComponent("one", sources, components.filter(component => component.id !== "one"), "trike"))
+  expect(displacedDeliveryComponent("one", sources, components)).toBeNull();
+  expect(displacedDeliveryComponent("one", sources, components.filter(component => component.id !== "one")))
     .toMatchObject({ present: false, eligible: false });
-  const manual = { ...owner, automaticSource: undefined, vehicleMappingEntry: true as const };
-  expect(displacedDeliveryComponent("one", { one: manual }, components, "trike")).toBeNull();
+  expect(displacedDeliveryComponent("toString", {}, undefined)).toMatchObject({ present: false, eligible: false });
+  const manual = { ...owner, automaticSource: undefined };
+  expect(displacedDeliveryComponent("one", { one: manual }, components)).toMatchObject({ present: true, eligible: true });
+  expect(displacedDeliveryComponent("one", { one: { ...manual, vehicleMappingEntry: true } }, components)).toBeNull();
 });
 
 it("links missing vehicles to the delivery and unmapped types to facility settings", () => {

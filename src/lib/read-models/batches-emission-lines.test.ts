@@ -72,7 +72,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, previewTemplatesByBatch: { ready: observation } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, templatesByBatch: { ready: observation } });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -91,7 +91,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, previewTemplatesByBatch: {} });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, templatesByBatch: {} });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -616,7 +616,7 @@ it("keeps the local MWh total and the stopped incoming kWh review facts", () => 
 it("loads a removed trip component name only when requested without adding a task line", async () => {
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, definition: { groups: [] }, lineSources: {} }] as never);
   vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
-    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired", vehicleType: "truck" }],
+    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired" }],
   }, sibling: { automaticFigures: {}, sentDeliveryTrips: [] } });
   vi.mocked(getLatestObservedComponentNames).mockResolvedValue(new Map([["retired", "Truck transport"]]));
   const bulk = await loadBatchesEmissionLines(ctx, [batches[0], { ...batches[0], id: "sibling" }], { comments: true });
