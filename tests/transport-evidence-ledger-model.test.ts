@@ -28,7 +28,6 @@ function leg(overrides: Partial<TransportLeg>): TransportLeg {
     destinationName: "Facility",
     destinationGpsLatitude: -3.348,
     destinationGpsLongitude: 37.34,
-    // One way; every leg counts its round trip, so t·km use 10 km.
     distanceKm: 5,
     distanceSource: "map_estimate",
     transportMethodType: "road",
@@ -54,7 +53,7 @@ const META = {
 };
 
 describe("buildLedgerModel", () => {
-  it("computes per-leg t·km as round-trip distance × loadMassKg ÷ 1000, rounded to 2dp", () => {
+  it("computes per-leg t·km as one-way distance × loadMassKg ÷ 1000, rounded to 2dp", () => {
     const model = buildLedgerModel({
       ...META,
       legsByCategory: {
@@ -62,13 +61,13 @@ describe("buildLedgerModel", () => {
         feedstock: [leg({ distanceKm: 17, loadMassKg: 4500 })],
       },
     });
-    // (17 × 2) * 4500 / 1000 = 153
+    // 17 × 4500 ÷ 1000 = 76.5
     expect(model.categories.find((c) => c.key === "feedstock")!.legs[0].tkm).toBe(
-      153,
+      76.5,
     );
   });
 
-  it("carries the one-way and the counted round-trip distance, reconciling to the subtotal", () => {
+  it("carries the one-way distance and reconciles the row to the subtotal", () => {
     const model = buildLedgerModel({
       ...META,
       legsByCategory: {
@@ -77,16 +76,13 @@ describe("buildLedgerModel", () => {
       },
     });
     const cat = model.categories.find((c) => c.key === "feedstock")!;
-    // Round trip: distance counted as 68 (34 × 2), t·km = 68 × 4.5 = 306.
-    expect(cat.legs[0].oneWayDistanceKm).toBe(34);
-    expect(cat.legs[0].distanceKm).toBe(68);
-    expect(cat.legs[0].tkm).toBe(306);
-    expect(cat.subtotalTkm).toBe(306);
+    expect(cat.legs[0].distanceKm).toBe(34);
+    expect(cat.legs[0].tkm).toBe(153);
+    expect(cat.subtotalTkm).toBe(153);
   });
 
-  it("counts a delivery the Mafinga seed used to set one way as a round trip", () => {
-    // Seeded coffee farm delivery: 240 km one way, 800 kg dry biochar. It used
-    // to count 240 km (192 t·km); every leg now counts 480 km.
+  it("uses the one-way distance of the seeded Mafinga delivery", () => {
+    // Seeded coffee farm delivery at 240 km and 800 kg.
     const model = buildLedgerModel({
       ...META,
       legsByCategory: {
@@ -95,9 +91,9 @@ describe("buildLedgerModel", () => {
       },
     });
     const bio = model.categories.find((c) => c.key === "biochar")!;
-    expect(bio.legs[0].distanceKm).toBe(480);
-    expect(bio.legs[0].tkm).toBe(384);
-    expect(bio.subtotalTkm).toBe(384);
+    expect(bio.legs[0].distanceKm).toBe(240);
+    expect(bio.legs[0].tkm).toBe(192);
+    expect(bio.subtotalTkm).toBe(192);
   });
 
   it("sets subtotal from the canonical raw-sum scalar, not Σ rounded rows", () => {
@@ -105,8 +101,8 @@ describe("buildLedgerModel", () => {
       ...META,
       legsByCategory: {
         feedstock: [
-          leg({ id: "leg-1", distanceKm: 0.5, loadMassKg: 5 }), // row display 0.01
-          leg({ id: "leg-2", distanceKm: 0.5, loadMassKg: 5 }), // row display 0.01
+          leg({ id: "leg-1", distanceKm: 0.5, loadMassKg: 10 }), // row display 0.01
+          leg({ id: "leg-2", distanceKm: 0.5, loadMassKg: 10 }), // row display 0.01
         ],
         biochar: [leg({ distanceKm: 16, loadMassKg: 2000 })],
         sample: [leg({ distanceKm: 41, loadMassKg: 5 })],
@@ -119,12 +115,12 @@ describe("buildLedgerModel", () => {
     expect(feed.displayedRowSumTkm).toBe(0.02);
     expect(feed.subtotalTkm).toBe(0.01);
     expect(feed.roundingAdjustmentTkm).toBe(-0.01);
-    expect(bio.subtotalTkm).toBe(64);
+    expect(bio.subtotalTkm).toBe(32);
     // Omit reconciliation-only state so unaffected ledger content hashes stay stable.
     expect("displayedRowSumTkm" in bio).toBe(false);
     expect(bio.roundingAdjustmentTkm).toBeUndefined();
-    expect(samp.subtotalTkm).toBe(0.41);
-    expect(model.totalTkm).toBe(0.01 + 64 + 0.41);
+    expect(samp.subtotalTkm).toBe(0.21);
+    expect(model.totalTkm).toBe(0.01 + 32 + 0.21);
     expect(model.totalLegs).toBe(4);
   });
 
@@ -233,9 +229,9 @@ describe("buildLedgerModel", () => {
   // Biochar rows already carry the immutable wet application loads (#1021).
   describe("attributed delivery loads", () => {
     const attributedLegs: TransportLegsByCategory = {
-      feedstock: [leg({ id: "leg-f", distanceKm: 25, loadMassKg: 1000 })], // 50
-      biochar: [leg({ id: "leg-b", distanceKm: 5, loadMassKg: 1000 })], // 10
-      sample: [leg({ id: "leg-s", distanceKm: 10, loadMassKg: 500 })], // 10
+      feedstock: [leg({ id: "leg-f", distanceKm: 25, loadMassKg: 1000 })], // 25
+      biochar: [leg({ id: "leg-b", distanceKm: 5, loadMassKg: 1000 })], // 5
+      sample: [leg({ id: "leg-s", distanceKm: 10, loadMassKg: 500 })], // 5
     };
 
     it("reconciles all category subtotals to their leg sums", () => {
@@ -247,12 +243,12 @@ describe("buildLedgerModel", () => {
       const bio = model.categories.find((c) => c.key === "biochar")!;
       const samp = model.categories.find((c) => c.key === "sample")!;
       // PRODUCTION-bucket categories: raw sums, no scaling detail.
-      expect(feed.subtotalTkm).toBe(50);
-      expect(samp.subtotalTkm).toBe(10);
+      expect(feed.subtotalTkm).toBe(25);
+      expect(samp.subtotalTkm).toBe(5);
       // DELIVERY bucket: sum the already-attributed rows.
-      expect(bio.subtotalTkm).toBe(10);
+      expect(bio.subtotalTkm).toBe(5);
       // The grand total sums the RECONCILED subtotals (matches submission).
-      expect(model.totalTkm).toBe(50 + 10 + 10);
+      expect(model.totalTkm).toBe(25 + 5 + 5);
     });
 
     it("rounds the canonical unrounded delivery total", () => {
@@ -260,12 +256,12 @@ describe("buildLedgerModel", () => {
         ...META,
         legsByCategory: {
           ...emptyCategories(),
-          biochar: [leg({ distanceKm: 5.0025, loadMassKg: 1000 })],
+          biochar: [leg({ distanceKm: 5.006, loadMassKg: 1000 })],
         },
       });
       const bio = model.categories.find((c) => c.key === "biochar")!;
 
-      expect(bio.subtotalTkm).toBe(10.01);
+      expect(bio.subtotalTkm).toBe(5.01);
     });
 
   });
@@ -302,7 +298,7 @@ describe("transport component ledgers", () => {
         totalGensetDieselLitres: 0, totalDieselLitres: 0, totalElectricityKwh: 0,
         feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,
         deliveryComponentFigures: deliveryComponentFigures(ctx.lineSources, ctx.transportLegs.biochar),
-        biocharTransportMassDistanceTonneKm: 195.1867,
+        biocharTransportMassDistanceTonneKm: 97.59335,
       },
       projectId: "project", supplierRefId: componentId,
     });
@@ -311,7 +307,7 @@ describe("transport component ledgers", () => {
   it("reconciles each delivery ledger to its submitted automatic figure, including a retained trip", () => {
     const ctx = context();
     const ledgers = transportLedgerModels(ctx, null, META.generatedAtIso, META.organizationName);
-    expect(ledgers.map(({ model }) => model.totalTkm)).toEqual([1.2667, 193.92]);
+    expect(ledgers.map(({ model }) => model.totalTkm)).toEqual([0.63335, 96.96]);
     for (const { component, model } of ledgers) {
       const { quantity } = deliveryDatapoint(ctx, component.id);
       expect(model).toMatchObject({ component, totalLegs: 1, totalTkm: quantity.magnitude,
@@ -337,11 +333,11 @@ describe("transport component ledgers", () => {
     const models = ledgers();
     const { quantity } = deliveryDatapoint(ctx, "trike", value);
 
-    expect(quantity.magnitude).toBe(1.6735);
+    expect(quantity.magnitude).toBe(1.04015);
     expect(models.find(({ component }) => component.id === "trike")?.model).toMatchObject({
       totalTkm: quantity.magnitude, submittedMagnitude: String(quantity.magnitude),
-      manualEntries: { count: 1, magnitude: "0.4068" }, tripsMagnitude: "1.2667",
-      categories: [{ subtotalTkm: 1.2667, legs: [{ tkmMagnitude: "1.2667" }] }],
+      manualEntries: { count: 1, magnitude: "0.4068" }, tripsMagnitude: "0.63335",
+      categories: [{ subtotalTkm: 0.63335, legs: [{ tkmMagnitude: "0.63335" }] }],
     });
     // Exact rows add up to the sent figure, so no rounding row is needed.
     expect(models.find(({ component }) => component.id === "trike")?.model.categories[0].roundingAdjustmentMagnitude).toBeUndefined();
@@ -359,6 +355,6 @@ describe("transport component ledgers", () => {
     ctx.lineSources = { truck: owner };
     ctx.transportLegs.biochar[0].countedComponentId = "truck";
     const ledgers = transportLedgerModels(ctx, null, META.generatedAtIso, META.organizationName);
-    expect(ledgers.map(({ model }) => [model.component?.id, model.totalLegs, model.totalTkm])).toEqual([["truck", 2, 195.1867]]);
+    expect(ledgers.map(({ model }) => [model.component?.id, model.totalLegs, model.totalTkm])).toEqual([["truck", 2, 97.59335]]);
   });
 });

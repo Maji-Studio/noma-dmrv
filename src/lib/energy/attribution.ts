@@ -21,7 +21,6 @@
  *
  * Pure: no database, no clock. The caller supplies facility days.
  */
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { creditBatchInPeriod, dayInPeriod } from "./period";
 import {
@@ -99,7 +98,7 @@ function runReadings(run: EnergyRunInput): Record<RunSourceKey, Reading | null> 
 }
 
 /**
- * Round-trip tonne-km of a set of road legs; null when any load is unknown or
+ * One-way tonne-km of a set of road legs. Null when any load is unknown or
  * any leg is not by road, since only road tonne-km are counted.
  */
 function legsTonneKm(feedstock: EnergyFeedstockInput): number | null {
@@ -108,7 +107,7 @@ function legsTonneKm(feedstock: EnergyFeedstockInput): number | null {
   for (const leg of feedstock.legs) {
     if (leg.method !== "road") return null;
     if (leg.loadMassKg == null || leg.loadMassKg <= 0) return null;
-    tonneKm += countedRoundTripKm(leg.distanceKm) * kgToTonnes(leg.loadMassKg);
+    tonneKm += leg.distanceKm * kgToTonnes(leg.loadMassKg);
   }
   return tonneKm;
 }
@@ -118,7 +117,7 @@ function deliveryTonneKm(delivery: EnergyDeliveryInput): number | null {
     return null;
   }
   return (
-    countedRoundTripKm(delivery.effectiveDistanceKm) *
+    delivery.effectiveDistanceKm *
     kgToTonnes(delivery.deliveredWetMassKg)
   );
 }

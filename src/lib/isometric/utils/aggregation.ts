@@ -2,7 +2,6 @@ import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle
 import type { DeliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { positiveOrNull } from "@/lib/calculations/transport-leg";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { formatCount } from "@/lib/copy-utils";
 import { SafeError } from "@/lib/errors";
@@ -220,16 +219,12 @@ function transportAggregationProblem(
 export function aggregateTransportMassDistance(legs: TransportLeg[], categoryLabel: string, transportOwnedElsewhere = false): TransportAggregationResult {
   const problem = transportAggregationProblem(legs, categoryLabel, transportOwnedElsewhere);
   if (problem) return problem;
-  // Σⱼ(2 × distⱼ_km × massⱼ_tonnes). One mass-distance scalar per category:
-  // the single SCALAR the blueprint expects (there is no LIST-shaped transport
-  // input in the Certify catalog). Every leg counts its full round trip (×2 of
-  // the stored one-way distance) against the outbound load mass, because the
-  // vehicle returns empty (Transportation v1.1 §5, issue #852). The stored
-  // `distanceKm` stays one way; the ×2 lives here, not in the leg.
+  // Sum one-way distance × load mass into one scalar per Certify component.
+  // One-way distance per the #1767 decision (docs/archive/2026-12-04-transport-one-way.md).
   let massDistanceTonneKm = 0;
   for (const leg of legs) {
     massDistanceTonneKm +=
-      countedRoundTripKm(leg.distanceKm) *
+      leg.distanceKm *
       kgToTonnes(leg.loadMassKg as number);
   }
   return { massDistanceTonneKm, warning: null };

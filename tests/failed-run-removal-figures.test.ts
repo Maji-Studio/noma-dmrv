@@ -27,7 +27,7 @@ it("counts full failed production and transport with no material membership or s
       "run-genset-diesel": { magnitude: "7", unit: "L" },
       "run-electricity": { magnitude: "5", unit: "kWh" },
       "feedstock-dry-mass": { magnitude: "100", unit: "kg" },
-      "feedstock-transport": { magnitude: "20", unit: "km * tonne" },
+      "feedstock-transport": { magnitude: "10", unit: "km * tonne" },
       "biochar-dry-mass": null, "safety-margin": null,
     });
     expect(facts.automaticRecordCounts?.["run-electricity"]).toBe(1);
@@ -85,7 +85,7 @@ it.each(["submitted", "draft", "rejected"] as const)("excludes failed-owned tran
     await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
       distanceKm: 10, loadMassKg: 1000, transportMethodType: "road" });
     const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [f.batch!.id], {}, tx))[f.batch!.id];
-    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: status === "rejected" ? "20" : "0", unit: "km * tonne" });
+    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: status === "rejected" ? "10" : "0", unit: "km * tonne" });
     expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(status === "rejected" ? 1 : 0);
     const manifest = await loadProductionSourceManifest(ctx, [f.batch!.id], tx, current.id);
     expect(manifest.failedContributors.map(run => run.runId)).toEqual([f.run.id]);

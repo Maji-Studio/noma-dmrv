@@ -71,7 +71,7 @@ it("counts unique records and assigns the whole trip to its carrying batch", asy
   expect(facts.a.automaticFigures["safety-margin"]).toEqual({ magnitude: "6.6", unit: "kg" });
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
-  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "19.98", unit: "km * tonne" });
+  expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "9.99", unit: "km * tonne" });
   expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], { includeRunForwards: true }, expect.anything());
   expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything());
@@ -92,7 +92,7 @@ it("keeps known feedstock transport when another owned feedstock lacks a leg", a
 
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a"]);
 
-  expect(facts.a.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0.4", unit: "km * tonne" });
+  expect(facts.a.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0.2", unit: "km * tonne" });
   expect(facts.a.automaticSourcesWithMissingReadings).toContain("feedstock-transport");
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "missing"], expect.anything());
 });
@@ -238,8 +238,8 @@ it("requests both carrying Removals in one leg read and projects each whole trip
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
   expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledExactlyOnceWith(ctx,
     { removalByDelivery: new Map([["a", "removal-a"], ["b", "removal-b"]]) }, expect.anything());
-  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
-  expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("4");
+  expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("1");
+  expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
 });
 
 it("retains local, unheld, contested and other-batch records together", async () => {
@@ -321,8 +321,8 @@ it("keeps the split and unsplit totals equal for two batches sharing a whole del
     });
   }
   const magnitudes = ["a", "b"].map(id => split[id].deliveryComponentFigures!['["truck"]']!.magnitude);
-  expect(magnitudes).toEqual(["6.006", "0"]);
-  expect(sumFigures(magnitudes.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("6.006");
+  expect(magnitudes).toEqual(["3.003", "0"]);
+  expect(sumFigures(magnitudes.map(magnitude => ({ magnitude: String(magnitude), unit: "km * tonne" })))?.magnitude).toBe("3.003");
 });
 
 it.each(["mass", "distance"])("isolates a truck with missing %s from a complete trike", async missing => {
@@ -341,7 +341,7 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
     a: Object.fromEntries(trips.map(({ id }) => [id, { ...source, vehicleTypes: [id] }])),
   } });
   expect(a.automaticFigures["delivery-transport"]).toBeNull();
-  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.2" }, '["truck"]': { count: 1, magnitude: null } });
+  expect(a.deliveryComponentFigures).toEqual({ '["trike"]': { count: 1, magnitude: "0.1" }, '["truck"]': { count: 1, magnitude: null } });
 });
 
 it("leaves a remapped manual component empty for R2 when only R1 sent a trip on it", async () => {
@@ -463,7 +463,7 @@ it("matches both Removal components on both batches and partitions linked and wa
       const local = id === (truck ? "a" : "b");
       const records = line.records!;
       expect(records.count).toBe(local ? 1 : 0);
-      expect(records.figure).toEqual({ magnitude: local ? (truck ? "6" : "10") : "0", unit: "km * tonne" });
+      expect(records.figure).toEqual({ magnitude: local ? (truck ? "3" : "5") : "0", unit: "km * tonne" });
       expect(records.figure?.magnitude).toBe(sent[JSON.stringify([line.componentId])].magnitude);
       expect(records.tripsCountedOn?.map(trip => trip.recordId) ?? []).toEqual(local ? [] : [line.componentId + "-trip"]);
       expect(records.countedOn?.map(batch => batch.creditBatchId) ?? []).toEqual(local ? [] : [truck ? "a" : "b"]);
@@ -501,7 +501,7 @@ it.each([
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{ id: "delivery", vehicleType,
     countedComponentId: "frozen", transportClaimedByRemovalId: "r", loadMassKg: 1000, distanceKm: 10 }] as never);
   const { a, b } = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], { sourcesByBatch: { a: sender, b: viewer } });
-  expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "20" });
+  expect(a.deliveryComponentFigures?.['["trike"]']).toEqual({ count: 1, magnitude: "10" });
   const lines = deriveBatchEmissionLines({ ...b, lineSources: viewer, problems: [], enrichmentComplete: true, entries: [],
     definition: { groups: [{ id: "g", key: "biochar-transport", displayName: "Transport", description: "",
       components: Object.keys(viewer).map(id => ({ id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",

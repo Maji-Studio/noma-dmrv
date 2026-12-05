@@ -236,8 +236,7 @@ export const transportLegs = pgTable(
     destinationGpsLatitude: doublePrecision('destination_gps_latitude'),
     destinationGpsLongitude: doublePrecision('destination_gps_longitude'),
     destinationName: text('destination_name'),
-    // One-way road distance. Every leg counts its round trip (×2) at the
-    // mass-distance aggregation seam (`@/lib/calculations/round-trip`).
+    // One-way road distance in kilometres, used directly in transport totals.
     distanceKm: realColumn('distance_km').notNull(),
     // Provenance of distanceKm. On a derived leg this is inherited from the
     // level that won the distance-priority resolution (NOT a blanket

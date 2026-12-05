@@ -210,7 +210,7 @@ export function FeedstockForm({
     control,
     name: "transportDistanceSource",
   }) as DistanceSourceValue | null | undefined;
-  // The one-way entry as a number; the route preview adds the round trip.
+  // The one-way entry as a number; the route preview shows it as one way.
   const oneWayTransportDistanceKm =
     typeof transportDistanceDraft === "number" &&
     Number.isFinite(transportDistanceDraft) &&

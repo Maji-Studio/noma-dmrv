@@ -24,7 +24,7 @@ it("includes all run values unscaled, including preprocessing in genset", () => 
   expect(figures["run-genset-diesel"]).toEqual({ magnitude: "20", unit: "L" });
 });
 
-it("maps active transport categories through the existing round-trip aggregators", () => {
+it("maps active transport categories using one-way distances", () => {
   const leg: TransportLegsByCategory["feedstock"][number] = {
     id: "leg", entityId: "feedstock", entityType: "feedstock", organizationId: "org", version: 1,
     createdAt: new Date("2026-10-01"), updatedAt: new Date("2026-10-01"),
@@ -34,8 +34,8 @@ it("maps active transport categories through the existing round-trip aggregators
     distanceKm: 10, loadMassKg: 1000, transportMethodType: "road", calculationMethodType: "distance_based",
   };
   const { automaticFigures: figures } = batchAutomaticFigures([], { feedstock: [leg], biochar: [{ ...leg, distanceKm: 20 }], sample: [{ ...leg, loadMassKg: 10 }] });
-  expect(figures["feedstock-transport"]).toEqual({ magnitude: "20", unit: "km * tonne" });
-  expect(figures["delivery-transport"]).toEqual({ magnitude: "40", unit: "km * tonne" });
+  expect(figures["feedstock-transport"]).toEqual({ magnitude: "10", unit: "km * tonne" });
+  expect(figures["delivery-transport"]).toEqual({ magnitude: "20", unit: "km * tonne" });
   expect(figures["sample-transport"]).toBeNull();
 });
 

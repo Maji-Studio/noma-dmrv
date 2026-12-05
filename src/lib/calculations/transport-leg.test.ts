@@ -122,7 +122,7 @@ describe("deriveTransportLeg", () => {
     expect(leg.distanceSource).toBe("manual");
   });
 
-  it("keeps the one-way distance and carries no trip type (every leg is a round trip, #852)", () => {
+  it("keeps the one-way distance and carries no trip type", () => {
     const leg = deriveTransportLeg({
       origin, destination, vehicle, loadMassKg: 1500, storedDistanceKm: 40,
     });
@@ -235,7 +235,7 @@ describe("aggregateDistributionLegs", () => {
     expect(agg.distanceSource).toBeNull();
   });
 
-  it("carries no trip type on the aggregated leg (every leg is a round trip, #852)", () => {
+  it("carries no trip type on the aggregated leg", () => {
     const agg = aggregateDistributionLegs([row(250, 40, "Plot A")]);
     expect(agg.weightedDistanceKm).toBe(40);
     expect("tripType" in agg).toBe(false);

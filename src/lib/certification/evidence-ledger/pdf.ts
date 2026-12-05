@@ -27,7 +27,7 @@ const CAT_COLOR: Record<LedgerCategory["key"], string> = {
 
 // Column widths in points (A4 content ≈ 527pt; route flexes). t·km is generous
 // (60pt) so 4-digit-thousands subtotals never sit flush against the edge, and
-// distance fits an exact "24.2468 km · rt" on one line.
+// distance fits an exact "24.2468 km" on one line.
 // Numeric columns carry a left gap (paddingLeft) so right-aligned values don't
 // touch the next column ("4,500 kg" against "Road").
 const COL = { leg: 30, distance: 78, mass: 52, mode: 50, basis: 72, tkm: 60 };
@@ -81,7 +81,6 @@ const styles = {
   routeArrow: { color: C.ink40 },
   geo: { fontFamily: MONO, fontSize: 6.5, color: C.ink40, marginTop: 2 },
   qtyUnit: { color: C.ink40, fontSize: 7 },
-  oneWay: { fontFamily: MONO, fontSize: 6.5, color: C.ink40, marginTop: 2, textAlign: "right" },
   modeText: { fontFamily: MONO, fontSize: 8 },
   veh: { fontFamily: SANS, fontSize: 7, color: C.ink40, marginTop: 1 },
   // Plain text, not a chip: every row carries one, and a bordered chip wrapped
@@ -184,7 +183,7 @@ function claimBand(model: LedgerModel): ReactElement {
     t([styles.claimUnit, { color: "rgba(255,255,255,0.55)" }], "tonne·kilometres"),
   );
   const cells = [...model.categories.map(claimCell), totalCell];
-  const equation = "value = sum of distance × mass for each category";
+  const equation = "value = sum of one-way distance × mass for each category";
   return v(styles.claim, {},
     v(styles.claimHead, {},
       t(styles.claimHeadLabel, "Prepared for submission: mass · distance"),
@@ -217,14 +216,9 @@ function legRow(leg: LedgerCategory["legs"][number], isLast: boolean): ReactElem
   return v([styles.tr, isLast && styles.trLast], { wrap: false },
     t([styles.legRef, { width: COL.leg }], leg.ref),
     routeCell(leg),
-    // Counted round trip on top (it feeds the t·km), the entered one-way
-    // distance under it so the doubling is visible on the row.
-    v({ width: COL.distance, paddingLeft: 4 }, {},
-      h(Text, { style: styles.qty },
-        num(leg.distanceKm),
-        h(Text, { style: styles.qtyUnit }, " km · rt")),
-      t(styles.oneWay, `${num(leg.oneWayDistanceKm)} one way`),
-    ),
+    h(Text, { style: [styles.qty, { width: COL.distance, paddingLeft: 4 }] },
+      num(leg.distanceKm),
+      h(Text, { style: styles.qtyUnit }, " km")),
     h(Text, { style: [styles.qty, { width: COL.mass, paddingLeft: GAP }] },
       leg.massMissing ? MISSING_VALUE.notRecorded : num(leg.loadMassKg),
       leg.massMissing ? "" : h(Text, { style: styles.qtyUnit }, " kg")),
@@ -244,7 +238,7 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
     v([styles.rule, { backgroundColor: CAT_COLOR[cat.key] }], {}),
     t(styles.sectionName, cat.name),
     t(styles.sectionTag, cat.tag),
-    t(styles.sectionEqn, "round-trip distance × mass ÷ 1000 = t·km"),
+    t(styles.sectionEqn, "one-way distance × mass ÷ 1000 = t·km"),
   );
   const th = v(styles.th, {},
     t([styles.thText, { width: COL.leg }], "Leg"),
@@ -297,7 +291,7 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
 }
 
 const METHOD_NOTE_COMBINED =
-  "Each leg's contribution is distance × mass, summed per category into the single " +
+  "Each leg's contribution is one-way distance × mass, summed per category into the single " +
   "mass and distance value prepared for Isometric Certify. The removal template's fixed transport factor is applied " +
   "by the registry. Vehicle type and model year are Transportation module records. noma prepares distance and mass; Certify computes " +
   "the sum of (distance × mass) over legs, times that factor. This sheet shows the " +

@@ -3,7 +3,7 @@
  *
  * A pure, render-agnostic description of the per-leg `mass_distance` ledger that
  * backs a Removal's submitted transport scalars. Built by `build-model.ts` from
- * the removal's real transport legs; consumed by `pdf.tsx` (react-pdf). Keeping
+ * the removal's real transport legs; consumed by `pdf.ts` (react-pdf). Keeping
  * the model free of any react-pdf type means the math is unit-testable without a
  * renderer, and "submitted scalar = claim" is decided here, not in the layout.
  */
@@ -43,14 +43,7 @@ export interface LedgerLeg {
   /** "lat, lng" or null when GPS not recorded. */
   originGeo: string | null;
   destinationGeo: string | null;
-  /** The one-way road distance the operator entered. */
-  oneWayDistanceKm: number;
-  /**
-   * The distance carried into the t·km calc: the ROUND-TRIP distance
-   * (2 × one way), because every leg counts its empty return (issue #852).
-   * Shown in the ledger so `distance × mass ÷ 1000 = t·km` reconciles on the
-   * row.
-   */
+  /** Stored one-way distance used to compute this row's t·km. */
   distanceKm: number;
   loadMassKg: number;
   /** Capitalised mode, e.g. "Road" / "Rail". */

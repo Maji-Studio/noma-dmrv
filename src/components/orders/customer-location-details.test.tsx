@@ -34,8 +34,9 @@ describe("CustomerLocationDetails", () => {
 
     expect(rendered).toContain("Moshi plant");
     expect(rendered).toContain("North field");
-    expect(rendered).toContain("Road · 25 km one way");
-    expect(rendered).toContain("50 km round trip");
+    expect(rendered).toContain("Road");
+    expect(rendered).toContain("25 km one way");
+    expect(rendered).not.toContain("50 km");
     expect(rendered).toContain("Route calculation");
   });
 

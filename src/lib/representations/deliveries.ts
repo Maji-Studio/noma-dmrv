@@ -14,7 +14,7 @@ export const deliveryRepresentationSchema = z.object({
   dryBiocharKg: z.number().nullable().describe("Server-derived dry biochar kilograms from the stored dry mass, to 3 decimal places; null when not recorded."),
   driverId: z.uuid().nullable().describe("Driver identifier, UUID, or null when unspecified."),
   vehicleId: z.uuid().nullable().describe("Vehicle identifier, UUID, or null when unspecified."),
-  distanceKmOverride: z.number().nullable().describe("One-way distance override in kilometres; the server counts the round trip. Null uses the destination distance. Stored as 32-bit floating-point real, about 6 significant decimal digits."),
+  distanceKmOverride: z.number().nullable().describe("One-way distance override in kilometres. Null uses the destination distance. Stored as 32-bit floating-point real, about 6 significant decimal digits."),
   distanceSource: z.literal([...distanceSources, null]).describe("Distance provenance, or null when unspecified. Documentary evidence may be stored without an override."),
   distanceNote: z.string().nullable().describe("Distance evidence note, or null when unspecified."),
   destinationCustomerLocationId: z.uuid().describe("Order destination customer location identifier, UUID."),

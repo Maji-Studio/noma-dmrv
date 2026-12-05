@@ -50,7 +50,7 @@ it("agrees on complete and failed batch activity and once-only transport while k
     expect(activity.startup).toBe(4);
     expect(activity.genset + activity.preprocessing).toBe(14);
     expect(activity.grid).toBe(10);
-    expect(activity.feedstockTransport).toBe(40);
+    expect(activity.feedstockTransport).toBe(20);
     expect(activity.startup).toBe(Number(automatic["run-startup-diesel"]!.magnitude));
     expect(activity.genset + activity.preprocessing).toBe(Number(automatic["run-genset-diesel"]!.magnitude));
     expect(activity.grid).toBe(Number(automatic["run-electricity"]!.magnitude));
@@ -120,8 +120,8 @@ it.each([
     const { inputs } = await getRecordedEnergyInputs(ctx, f.facility.id, tx);
     const energy = buildEnergyBreakdown(inputs, { from: null, to: "2026-03-31" });
     const activity = energy.records.find(record => record.scope === "batch" && record.id === batchId)!.footprint.activity;
-    expect(activity.feedstockTransport).toBe(own ? 20 : 0);
-    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: own ? "20" : "0", unit: "km * tonne" });
+    expect(activity.feedstockTransport).toBe(own ? 10 : 0);
+    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: own ? "10" : "0", unit: "km * tonne" });
     expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(own ? 1 : 0);
     if (own) expect(facts).toEqual(before);
     throw ROLLBACK;
@@ -199,7 +199,7 @@ it("replays only the sent failed run for archived component and Allocation total
     expect(electricity).toMatchObject([{ value: 5 }]);
     expect(facts.automaticFigures["run-electricity"]?.magnitude).toBe(String(electricity[0].value));
     const trip = counted.find(record => record.id === f.stock.id);
-    expect(trip?.feedstock).toMatchObject({ firstRun: { id: f.run.id }, tonneKm: 20 });
+    expect(trip?.feedstock).toMatchObject({ firstRun: { id: f.run.id }, tonneKm: 10 });
     expect(facts.automaticFigures["feedstock-transport"]?.magnitude).toBe(String(trip?.feedstock?.tonneKm));
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
