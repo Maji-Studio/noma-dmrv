@@ -118,7 +118,7 @@ describe("failed emission writer serialization", () => {
       ready.resolve();
       await release.promise;
     });
-    let reservation: Promise<void> | undefined;
+    let reservation: ReturnType<typeof reserveProductionEmissionsClaims> | undefined;
     try {
       await Promise.race([ready.promise, writer]);
       reservation = reserveProductionEmissionsClaims(ctx, {

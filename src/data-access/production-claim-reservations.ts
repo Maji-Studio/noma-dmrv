@@ -6,9 +6,12 @@ import { assertComponentFileClaimFresh } from "./component-file-claim";
 import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
+import { loadMemberEntryFingerprints } from "./emission-entries";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
+import { ownsFrozenEntryReservation } from "@/lib/certification/frozen-removal-entries";
+import { memberEntryFingerprintsMatch, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
@@ -55,7 +58,8 @@ function deliveryCodes(rows: { code: string }[]): string {
  * Atomically reserves every unclaimed batch before the first registry write.
  * The exact submission may resume its own reservation. A different submission
  * can take over only when the prior ledger attempt is definitively mutation-
- * free and no longer protected by the shared submission-lock TTL.
+ * free and no longer protected by the shared submission-lock TTL. Returns true
+ * when submission must recheck live eligibility after this transaction commits.
  */
 export async function reserveProductionEmissionsClaims(
   ctx: OrgContext,
@@ -68,9 +72,13 @@ export async function reserveProductionEmissionsClaims(
     now?: Date;
     frozenProductionSourceManifest?: ProductionSourceManifest | null;
     frozenLineFileSet?: { anchorId: string; version: number }[];
-    entryClaim?: { memberBatchIds: string[]; frozenEntrySet: { entryId: string; contentRevision: number }[] };
+    entryClaim?: {
+      memberBatchIds: string[];
+      frozenEntrySet: { entryId: string; contentRevision: number }[];
+      observedMemberEntries?: ObservedEntryRevision[];
+    };
   },
-): Promise<void> {
+): Promise<boolean> {
   requireOrgScope(ctx);
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
@@ -79,7 +87,7 @@ export async function reserveProductionEmissionsClaims(
   const usedDeliveryIds = args.countedDeliveryIds ? [...new Set(args.usedDeliveryIds ?? countedDeliveryIds)].sort() : [];
   const deliveryIds = [...new Set([...usedDeliveryIds, ...countedDeliveryIds])];
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const frozenIds = entryClaim?.frozenEntrySet.map(entry => entry.entryId) ?? [];
     const origins = frozenIds.length ? await tx.select({ creditBatchId: emissionEntries.creditBatchId }).from(emissionEntries)
       .where(and(eq(emissionEntries.organizationId, ctx.organizationId), inArray(emissionEntries.id, frozenIds))) : [];
@@ -209,6 +217,16 @@ export async function reserveProductionEmissionsClaims(
       })) throw entryChanged();
     }
     const resumeFrozen = Boolean(current.externalId) || hasPossibleExternalMutation(current);
+    const ownsProductionReservation = batches.some(batch => (entryClaim ? memberIds : productionIds).includes(batch.id) &&
+      batch.productionEmissionsClaimReservedBySubmissionId === current.id);
+    const ownsReservation = ownsFrozenEntryReservation(current.id, ownsProductionReservation, frozen, entries);
+    // Taking ownership bumps row versions. A retry still checks live eligibility
+    // after commit, but cannot compare against the pre-reservation fingerprint.
+    if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
+      // collectObservedMemberEntries builds the matching fingerprints before reservation.
+      const liveFingerprints = await loadMemberEntryFingerprints(ctx, memberIds, tx);
+      if (!memberEntryFingerprintsMatch(entryClaim.observedMemberEntries, liveFingerprints)) throw entryChanged();
+    }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
     const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));
     const available = checkedRows.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);
@@ -260,7 +278,7 @@ export async function reserveProductionEmissionsClaims(
     for (const entry of reservedEntries) await recordActivityChange(ctx, tx, {
       entityType: "emission_entry", entityId: entry.id, creditBatchId: entry.creditBatchId, action: "updated", source: "form",
     }, entries.find((before) => before.id === entry.id)!, entry, { skipEmpty: true });
-    if (!productionIds.length) return;
+    if (!productionIds.length) return !resumeFrozen;
     const reserved = await tx
       .update(creditBatches)
       .set({ version: nextVersion(creditBatches.version),
@@ -283,6 +301,7 @@ export async function reserveProductionEmissionsClaims(
       entityType: toActivityEntityType("credit_batch"), entityId: batch.id, creditBatchId: batch.id,
       action: "updated", source: "form",
     }, batches.find(row => row.id === batch.id)!, batch, { skipEmpty: true });
+    return !resumeFrozen;
   });
 }
 

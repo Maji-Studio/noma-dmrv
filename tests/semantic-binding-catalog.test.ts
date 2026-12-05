@@ -28,7 +28,7 @@ import {
 } from "@/lib/isometric/transformers/datapoint";
 
 const ENTRY_CONTRIBUTION_MAPPING_REVISION =
-  "0f93d5c2ae1e489d942b25658e12a5059333a8c7a22b618a565aaebd07cbf05d";
+  "93b7772dfe7c451391b8bb43968fd2ea4be2ae1f02bc7511007f2e0a9b886837";
 
 const PRE_CATALOG_INPUT_MAPPING = {
   "co2-stored": {
@@ -82,7 +82,7 @@ const PRE_CATALOG_INPUT_MAPPING = {
     },
     "specific_volume_based_emissions": {
       "feedstock_mass": {
-        "source": "totalBiocharDryMassKg",
+        "source": "heldSliceDryMassKg",
         "unit": "kg",
         "datapointType": "REPORTED",
         "expectedQuantityKind": "mass",
@@ -128,9 +128,9 @@ const PRE_CATALOG_INPUT_MAPPING = {
   "miscellaneous": {
     "mass_based_ci_emissions": {
       "mass": {
-        "source": "totalBiocharDryMassKg",
+        "source": "heldSliceDryMassKg",
         "sourceByComponent": {
-          "safety margin": "totalBiocharDryMassKg"
+          "safety margin": "heldSliceDryMassKg"
         },
         "unit": "kg",
         "datapointType": "REPORTED",
@@ -215,7 +215,7 @@ describe("semantic binding catalog parity", () => {
     expect(resolveDatapointSource(diesel, { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "run-startup-diesel" } satisfies LineContract)).toBe("totalStartupDieselLitres");
     expect(() => resolveDatapointSource(diesel, { scope: "operating", entryPolicy: "none", origin: "reviewed" } satisfies LineContract)).toThrow();
     const margin = lookupInputMapping("miscellaneous", "mass_based_ci_emissions", "mass")!;
-    expect(resolveDatapointSource(margin, { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "safety-margin" } satisfies LineContract)).toBe("totalBiocharDryMassKg");
+    expect(resolveDatapointSource(margin, { scope: "operating", entryPolicy: "none", origin: "reviewed", automaticSource: "safety-margin" } satisfies LineContract)).toBe("heldSliceDryMassKg");
   });
 
   it("projects PERIOD_INPUT_TUPLES to the pre-catalog literal", () => {

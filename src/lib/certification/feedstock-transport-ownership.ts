@@ -37,8 +37,8 @@ export function hasLinkedFeedstock(runs: readonly FeedstockTransportRun[]): bool
   return runs.some((run) => run.feedstocks.length > 0);
 }
 
-/** Linked feedstock ids whose transport another credit batch counts: the runs link feedstock but none owns its transport. */
-export function linkedFeedstockIdsOwnedElsewhere(runs: readonly (FeedstockTransportRun & { feedstocks: readonly { id: string }[] })[]): string[] {
-  if (!hasLinkedFeedstock(runs) || ownedTransportFeedstockIds(runs).length > 0) return [];
-  return [...new Set(runs.flatMap((run) => run.feedstocks.map((feedstock) => feedstock.id)))];
+/** A feedstock may appear on both an owning and a non-owning run of the same batch. */
+export function linkedFeedstockIdsOwnedElsewhere(runs: readonly FeedstockTransportRun[]): string[] {
+  const owned = new Set(ownedTransportFeedstockIds(runs));
+  return [...new Set(runs.flatMap(run => run.feedstocks.map(feedstock => feedstock.id)))].filter(id => !owned.has(id));
 }

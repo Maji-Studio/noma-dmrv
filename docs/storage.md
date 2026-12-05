@@ -53,14 +53,36 @@ the DB** — so users never see "URL expired".
 
 ## Bucket and prefix convention
 
-One bucket per environment (`noma-dev`/`noma-staging`/`noma-prod`), or a shared
-bucket plus `STORAGE_PREFIX` (e.g. `STORAGE_BUCKET=maji`,
-`STORAGE_PREFIX=noma-dmrv/staging`).
+Deployed environments share the dedicated DigitalOcean Space `noma` (fra1) and
+are separated by `STORAGE_PREFIX`:
+
+| Setting | Contents | Key |
+| ------- | -------- | --- |
+| `STORAGE_PREFIX=production` | production evidence | `noma-production` (read/write/delete) |
+| `STORAGE_PREFIX=staging` | staging evidence | `noma-staging` (read/write/delete) |
+| `FONTS_S3_PREFIX=assets/fonts` | licensed fonts ([design-system.md](./design-system.md#fonts)) | `noma-fonts-read` (read) |
+
+DigitalOcean keys are scoped per bucket, not per prefix, so each key can reach
+the whole Space. File listing on the Space must stay restricted. Database and
+upload backups stay in the separate `maji` Space (`noma-dmrv/`) with credentials
+from the backups item, so losing one Space never takes both copies.
+[Backups and restore](./database.md#backups-and-restore) describes the backup setup.
 
 The prefix is a **provider concern**: `physicalKey()` prepends it to every
 S3-compatible PUT, GET, HEAD, DELETE, and `putObject`, but it is never stored in
 the DB. The local-fs provider ignores it entirely. This keeps the logical key
 stable when an environment moves bucket or prefix.
+
+`documents` and `storage_object_deletions` rows store `storage_bucket`. Uploaded
+rows written before the move hold `maji`; external-link rows hold null. GHG
+Statement report approval and submission require
+`document.storageBucket === storage.bucket` in
+[`stored-ghg-statement-report-core.ts`](../src/fn/certification/stored-ghg-statement-report-core.ts).
+After a bucket move, update `storage_bucket` on `documents` rows whose objects
+were copied. The deletion worker only drains entries for the current bucket, so
+update pending `storage_object_deletions` entries too, or delete the ones whose
+objects were never copied. Keep the logical `storage_key` unchanged because it
+never stores the prefix.
 
 **Browser upload logical keys** (stored without a leading `/`):
 
@@ -87,7 +109,7 @@ org/{organizationId}/ghgStatementReport/{reportId}/pdf/{ulid}.pdf
 
 Transport and durability ledgers key by their semantic model hash so identical
 content reuses the current artifact/Source; changed content creates a new object
-before older local ledgers are retired. A GHG Statement report always allocates
+before older local ledgers are retired. Transport documents store the Removal ID, Isometric component ID and group key. Each component with counted trips has one current PDF and Source. Regeneration retires superseded versions, components without trips and any earlier combined ledger. A GHG Statement report always allocates
 a new report version and object. Its key is
 `ghgStatementReportKeyPrefix(organizationId, reportId)` plus a lowercase ULID
 and `.pdf`. Approval and submission reject any stored key outside that prefix. These are logical keys: the
@@ -332,19 +354,14 @@ allowing an old marketing/app hostname does not cover the new app subdomain:
 ]
 ```
 
-Run `pnpm storage:cors` to check the configured app origin.
-`pnpm storage:cors --apply` repairs the upload rule for that exact HTTPS origin
-and preserves existing rules for other applications sharing the bucket. This
-administrative command needs bucket CORS read/write permission; it does not
-change object ACLs or make files public. On staging, dispatch **Storage health**
-with `repair_cors=true` to load the staging settings from 1Password, apply the
-repair, and verify the real storage round-trip. Scheduled health runs never
-change bucket configuration. If the storage key lacks CORS administration
-permission, a bucket administrator must apply the rule through the control panel.
+Change CORS on the `noma` Space in the DigitalOcean control panel under
+*Spaces → Settings → CORS Configurations*. Run `pnpm storage:cors` to check the
+upload rule for the configured app origin. `pnpm storage:cors --apply` can change
+the rule only with a key that has bucket CORS admin permission. The `noma` app
+keys lack that permission.
 
-DO Spaces: *Spaces → Settings → CORS Configurations*. AWS S3: bucket
-*Permissions → CORS*. local-fs needs none — `/api/storage-local/...` is
-same-origin.
+For AWS S3, use *Permissions → CORS* on the bucket. The local-fs upload route
+`/api/storage-local/...` is same-origin and needs no CORS rule.
 
 ## Testing
 
@@ -389,7 +406,7 @@ application upload policy described above.
 the configured bucket — presigned PUT → HEAD → signed GET byte-for-byte → DELETE →
 HEAD 404 — covering exactly what the unit-test fakes deliberately don't:
 credentials, region/endpoint, path-style addressing, bucket permissions. It
-refuses to run against `local-fs` (exit 2), runs daily against staging via
+refuses to run against `local-fs` (exit 2), runs daily against staging and production via
 `.github/workflows/storage-health.yml`, and checks the browser PUT preflight for
 the configured app origin plus the actual PUT response CORS header. This catches
 stale origin allowlists as well as credential and storage failures. A full UI

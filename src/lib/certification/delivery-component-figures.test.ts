@@ -10,7 +10,7 @@ import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation"
 import { resolveLineSources, validateLineSources, type TemplateDefinition, type LineContract } from "@/lib/isometric/template-observations";
 import { assignmentsFromPlan, setupPlan } from "./removal-template-setup-plan";
 import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
-import { deliveryRepairComponents, buildSubmissionLineageBlockers } from "./certify-lineage-blockers";
+import { deliveryRepairComponents, buildSubmissionLineageBlockers, displacedDeliveryComponent, repairComponentsFromDefinition } from "./certify-lineage-blockers";
 
 const definition: TemplateDefinition = { groups: [{ id: "group", description: "", key: "biochar-transport", displayName: "Biochar transport", components: ["one", "two"].map(id => ({
   id, displayName: id, description: null, blueprintKey: "mass_distance_based_ci_emissions",
@@ -53,17 +53,28 @@ it("preserves reviewed and historic assignments on reapply and accepts an explic
   expect(assignmentsFromPlan(plan, { [row.id]: row.unsetOptionId! }, {}).one.vehicleTypes).toEqual(["cycle"]);
 });
 
-it("counts each owner's round trips and sends a real zero for an owner without trips", () => {
-  expect(Object.values(deliveryComponentFigures(sources, legs))).toEqual([{ count: 1, magnitude: "4" }, { count: 1, magnitude: "6" }]);
+it("counts each owner's one-way trips and sends a real zero for an owner without trips", () => {
+  expect(Object.values(deliveryComponentFigures(sources, legs))).toEqual([{ count: 1, magnitude: "2" }, { count: 1, magnitude: "3" }]);
   expect(Object.values(deliveryComponentFigures(sources, []))).toEqual([{ count: 0, magnitude: "0" }, { count: 0, magnitude: "0" }]);
 });
 
 it("keeps a sent trip on its recorded component after the fleet or mapping changes", () => {
   const [sent] = deliveryComponentTrips(sources, [legs[0]]);
   const retyped = { ...legs[0], vehicleType: "truck", countedComponentId: sent.componentId };
-  expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: "4" }, { count: 0, magnitude: "0" }]);
+  expect(Object.values(deliveryComponentFigures(sources, [retyped]))).toEqual([{ count: 1, magnitude: "2" }, { count: 0, magnitude: "0" }]);
   const remapped = { ...sources, one: { ...owner, automaticSource: undefined, vehicleMappingEntry: true as const } };
-  expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "4" });
+  expect(deliveryComponentFigures(remapped, [retyped]).one).toEqual({ count: 1, magnitude: "2" });
+});
+
+it("keeps an eligible frozen owner and displaces missing or unowned components", () => {
+  const components = repairComponentsFromDefinition(definition);
+  expect(displacedDeliveryComponent("one", sources, components)).toBeNull();
+  expect(displacedDeliveryComponent("one", sources, components.filter(component => component.id !== "one")))
+    .toMatchObject({ present: false, eligible: false });
+  expect(displacedDeliveryComponent("toString", {}, undefined)).toMatchObject({ present: false, eligible: false });
+  const manual = { ...owner, automaticSource: undefined };
+  expect(displacedDeliveryComponent("one", { one: manual }, components)).toMatchObject({ present: true, eligible: true });
+  expect(displacedDeliveryComponent("one", { one: { ...manual, vehicleMappingEntry: true } }, components)).toBeNull();
 });
 
 it("links missing vehicles to the delivery and unmapped types to facility settings", () => {
@@ -129,7 +140,7 @@ function componentQuantity(componentId: string, lineContract: LineContract, figu
     rtcInput: { datapoint_id: null, display_name: "Distance", type: "monitored", input_key: "mass_distance", quantity_kind: "mass_distance" },
     blueprintInput: { description: "", data_shape: "SCALAR", input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km" },
     agg: {
-      sourceProductionRunIds: [], biocharTransportMassDistanceTonneKm: 999, deliveryComponentFigures: figures,
+      heldSliceDryMassKg: 0, sourceProductionRunIds: [], biocharTransportMassDistanceTonneKm: 999, deliveryComponentFigures: figures,
       weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null,
       totalBiocharDryMassKg: 0, totalFeedstockDryMassKg: 0, totalStartupDieselLitres: 0, totalGensetDieselLitres: 0,
       totalDieselLitres: 0, totalElectricityKwh: 0, feedstockTransportMassDistanceTonneKm: null, sampleTransportMassDistanceTonneKm: null,
@@ -146,7 +157,7 @@ it("sums fractional contributions on a former owner in the datapoint and batch l
     automaticFigures: { "delivery-transport": { magnitude: "999", unit: "km * tonne" } }, deliveryComponentFigures: figures, entries: [] });
   for (const [index, line] of lines.entries()) {
     const quantity = componentQuantity(line.componentId, [current.one, current.two][index], figures);
-    expect(quantity.magnitude).toBe([0.3, 0][index]);
+    expect(quantity.magnitude).toBe([0.15, 0][index]);
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
 });
@@ -182,7 +193,7 @@ it("shows each component's submitted tonne kilometres on its batch row", () => {
     automaticFigures: { "delivery-transport": { magnitude: "999", unit: "km * tonne" } }, deliveryComponentFigures: figures, entries: [] });
   for (const [index, line] of lines.entries()) {
     const quantity = componentQuantity(line.componentId, [sources.one, sources.two][index], figures);
-    expect(quantity.magnitude).toBe([4, 6][index]);
+    expect(quantity.magnitude).toBe([2, 3][index]);
     expect(line.records?.figure?.magnitude).toBe(String(quantity.magnitude));
   }
 });

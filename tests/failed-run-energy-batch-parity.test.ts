@@ -1,6 +1,6 @@
 import { countQueries } from "./helpers/query-counter";
 import { loadRunEmissionContributors } from "@/data-access/credit-batch-emission-contributors";
-import { loadCountedFailedTransportOwners } from "@/data-access/production-source-manifest";
+import { loadProductionSourceManifest, loadCountedFailedTransportOwners } from "@/data-access/production-source-manifest";
 import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { eq } from "drizzle-orm";
@@ -50,7 +50,7 @@ it("agrees on complete and failed batch activity and once-only transport while k
     expect(activity.startup).toBe(4);
     expect(activity.genset + activity.preprocessing).toBe(14);
     expect(activity.grid).toBe(10);
-    expect(activity.feedstockTransport).toBe(40);
+    expect(activity.feedstockTransport).toBe(20);
     expect(activity.startup).toBe(Number(automatic["run-startup-diesel"]!.magnitude));
     expect(activity.genset + activity.preprocessing).toBe(Number(automatic["run-genset-diesel"]!.magnitude));
     expect(activity.grid).toBe(Number(automatic["run-electricity"]!.magnitude));
@@ -120,8 +120,8 @@ it.each([
     const { inputs } = await getRecordedEnergyInputs(ctx, f.facility.id, tx);
     const energy = buildEnergyBreakdown(inputs, { from: null, to: "2026-03-31" });
     const activity = energy.records.find(record => record.scope === "batch" && record.id === batchId)!.footprint.activity;
-    expect(activity.feedstockTransport).toBe(own ? 20 : 0);
-    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: own ? "20" : "0", unit: "km * tonne" });
+    expect(activity.feedstockTransport).toBe(own ? 10 : 0);
+    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: own ? "10" : "0", unit: "km * tonne" });
     expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(own ? 1 : 0);
     if (own) expect(facts).toEqual(before);
     throw ROLLBACK;
@@ -169,6 +169,38 @@ it("loads counted snapshots once for batches with distinct claiming Removals", a
     const excluded = await loadCountedFailedTransportOwners(ctx, contributors, tx, claims);
     expect(excluded.has(fixtures[0].stock.id)).toBe(false);
     expect(excluded.size).toBe(CLAIMED_BATCH_COUNT - 1);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("replays only the sent failed run for archived component and Allocation totals", async () => {
+  await expect(db.transaction(async tx => {
+    const ctx = makeTestOrgContext();
+    const f = await failedRunFixture(tx);
+    const batchId = f.batch!.id;
+    const [sender] = await insertRemovalFixture(tx, [f.site]);
+    const archivedAt = new Date();
+    const [earlier] = await tx.insert(productionRuns).values({ ...f.run, id: undefined,
+      code: `FR-EARLIER-${crypto.randomUUID()}`, startTime: new Date("2026-02-27"), archivedAt }).returning();
+    await tx.insert(productionRunFeedstocks).values({ ...f.org, productionRunId: earlier.id, feedstockId: f.stock.id, wetMassUsedKg: 100 });
+    await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
+      distanceKm: 10, loadMassKg: 1000, transportMethodType: "road" });
+    const manifest = await loadProductionSourceManifest(ctx, [batchId], tx, sender.id);
+    expect(manifest.failedContributors.map(run => run.runId)).toEqual([f.run.id]);
+    await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
+      localEntityType: "removal", localEntityId: sender.id, version: 1, status: "submitted", submittedAt: new Date(),
+      payloadSnapshot: { productionSourceManifest: manifest } });
+    await tx.update(creditBatches).set({ archivedAt, productionEmissionsClaimedByRemovalId: sender.id }).where(eq(creditBatches.id, batchId));
+    await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.id, f.run.id));
+    const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { useArchivedSubmission: true }, tx))[batchId];
+    const allocation = await getEmissionAllocation(ctx, { creditBatchId: batchId }, tx);
+    const counted = allocation.records.filter(record => record.parts.some(part => part.key === batchId && part.fraction === 1));
+    const electricity = counted.filter(record => record.group === "production").flatMap(record => record.quantities.filter(q => q.unit === "kWh"));
+    expect(electricity).toMatchObject([{ value: 5 }]);
+    expect(facts.automaticFigures["run-electricity"]?.magnitude).toBe(String(electricity[0].value));
+    const trip = counted.find(record => record.id === f.stock.id);
+    expect(trip?.feedstock).toMatchObject({ firstRun: { id: f.run.id }, tonneKm: 10 });
+    expect(facts.automaticFigures["feedstock-transport"]?.magnitude).toBe(String(trip?.feedstock?.tonneKm));
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });

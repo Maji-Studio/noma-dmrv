@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../../tests/helpers/test-org";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations";
 import { loadBatchEmissionContext } from "./batch-emission-context";
+import { collectObservedMemberEntries } from "./removal-entry-snapshot";
 import { resolveRemovalTemplate } from "./resolve-removal-template";
 import { toBatchHealthFacts } from "@/lib/certification/batch-health-facts";
 import { deriveBatchHealth } from "@/lib/certification/batch-health";
@@ -115,13 +116,23 @@ it("loads three batches once per bulk loader and matches the per-batch entry fac
   const ids = batches.map(batch => batch.id);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, ["previous", "missing"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: null, applicationIdsByBatch: Object.fromEntries(ids.map(id => [id, []])), sourcesByBatch: Object.fromEntries(ids.map(id => [id, observation.lineSources])) });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ids, { removalId: null, applicationIdsByBatch: Object.fromEntries(ids.map(id => [id, []])), templatesByBatch: { one: observation, two: other, three: observation } });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ids);
   expect(requireOrgFacility).toHaveBeenCalledExactlyOnceWith(ctx, "facility");
   expect(listEmissionEntries).not.toHaveBeenCalled();
   expect(getTemplateObservationById).not.toHaveBeenCalled();
   expect(result.one.previousObservations.has("other-current")).toBe(false);
   expect(result.three.previousObservations.get("missing")).toBeNull();
+});
+
+it("includes the effective hold in the observed member fingerprint", async () => {
+  const held = storedEntry("one", { heldForRemovalId: "previous-removal", contentRevision: 1, version: 2 });
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([held]);
+  const { batchFacts } = await loadBatchEmissionContext(makeTestOrgContext(), "facility",
+    [{ id: "one", removalTemplateId: "template" }], facilityFacts);
+  expect(collectObservedMemberEntries(batchFacts)).toEqual([{
+    entryId: held.id, contentRevision: held.contentRevision, version: held.version, heldForRemovalId: "previous-removal",
+  }]);
 });
 
 it("only loads batches with a readable observation, including batches without entries", async () => {
@@ -135,7 +146,7 @@ it("only loads batches with a readable observation, including batches without en
     readable: { entries: [], previousObservations: new Map(), automaticFigures: {} },
   });
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: null, applicationIdsByBatch: { readable: [] }, sourcesByBatch: { readable: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"], { removalId: null, applicationIdsByBatch: { readable: [] }, templatesByBatch: { readable: observation } });
   expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["readable"]);
   vi.clearAllMocks();
   expect(await loadBatchEmissionContext(ctx, "facility", batches.slice(1), facilityFacts)).toEqual({ batchFacts: {} });
@@ -339,7 +350,7 @@ it("shares discovery across different Removals but reads each Removal's retained
   const ctx = makeTestOrgContext();
   const cache = new Map<string, ReturnType<typeof loadFacilityEmissionEntryCarry>>();
   const waiting = { ...deriveEmissionEntryFacts([storedEntry("origin")], observation as never, new Map())[0],
-    ownerRemovalId: null, reservedByRemovalId: null, reservationKnownInactive: true,
+    waitingAfterClaim: false, ownerRemovalId: null, reservedByRemovalId: null, reservationKnownInactive: true,
     carry: { receiver: null, waitingReason: "noDraft" as const }, reportedIn: null, revisionOf: null,
     earlierRemovalCode: undefined, creditBatchCode: "CB-origin", entryObservation: observation as never };
   vi.mocked(loadFacilityEmissionEntryCarry).mockImplementation(async (_ctx, _facility, _executor, _claim, _scope, ownedOnly) =>
@@ -347,7 +358,7 @@ it("shares discovery across different Removals but reads each Removal's retained
   const removalIds = ["first", "second", "third"];
   const loaded = await Promise.all(removalIds.map(ownedRemovalId => loadBatchEmissionContext(ctx, "facility",
     [{ id: "one", removalTemplateId: "template" }], facilityFacts, { carryReads: cache, ownedRemovalId })));
-  for (const removalId of removalIds) expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["one"], { removalId, applicationIdsByBatch: { one: [] }, sourcesByBatch: { one: observation.lineSources } });
+  for (const removalId of removalIds) expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledWith(ctx, ["one"], { removalId, applicationIdsByBatch: { one: [] }, templatesByBatch: { one: observation } });
   const calls = vi.mocked(loadFacilityEmissionEntryCarry).mock.calls;
   expect(calls.filter(call => !call[5])).toHaveLength(1);
   expect(calls.filter(call => call[5]).map(call => call[4]?.ownedRemovalId).sort()).toEqual([...removalIds].sort());

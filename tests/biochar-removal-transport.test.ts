@@ -1,3 +1,4 @@
+import { deliveryTransportTemplate } from "./helpers/template-line-sources";
 import { updateDelivery } from "@/lib/operations/deliveries";
 import { getRecordLockViews } from "@/data-access/record-lock-views";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
@@ -32,7 +33,7 @@ const ctx = makeTestOrgContext();
 const HALF_WET_KG = 100;
 const HALF_DRY_KG = 95;
 const DISTANCE_KM = 10;
-const EXPECTED_TONNE_KM = 6;
+const EXPECTED_TONNE_KM = 3;
 const PRODUCT_WET_KG = 600;
 const PRODUCT_DRY_KG = 570;
 const MOISTURE_PERCENT = 5;
@@ -227,7 +228,7 @@ describe("Removal delivery transport", () => {
       await preparePureOutputProductFixture(db, fixture.productId);
       await db.update(deliveries).set({ vehicleId: null }).where(eq(deliveries.id, fixture.deliveryId));
       const sources = { owner: { scope: "operating", entryPolicy: "additive", origin: "reviewed", automaticSource: "delivery-transport" } } as const;
-      const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { sourcesByBatch: { [fixture.batchId]: sources } });
+      const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { templatesByBatch: { [fixture.batchId]: deliveryTransportTemplate(sources) } });
       expect(facts[fixture.batchId]).toMatchObject({ unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 }, deliveryComponentFigures: { owner: { count: 0, magnitude: "0" } } });
       const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: fixture.removalId });
       expect(buildSubmissionLineageBlockers([], [], {}, [], undefined, { facilityId: fixture.facilityId, sources, legs }))

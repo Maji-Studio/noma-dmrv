@@ -1,6 +1,7 @@
 "use client";
 
 
+import { DISTANCE_FIELD_LABEL } from "@/components/transport-legs/distance-override";
 import { useLatchedSubmit } from "@/hooks/use-latched-submit";
 import { useId } from "react";
 import { useController, useForm, useWatch } from "react-hook-form";
@@ -29,7 +30,6 @@ import {
 } from "@/schemas/distance-source";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 import { nextTransportDistanceSource } from "./distance-provenance";
-import { ONE_WAY_CUE, oneWayDistanceCue } from "@/lib/format-utils";
 import type { TransportLeg } from "@/db/schema";
 import { TransportEvidencePanel } from "./transport-evidence-documents";
 import { numberInputConstraintsFor } from "@/lib/number-input-constraints";
@@ -249,9 +249,7 @@ export function TransportLegForm({
             </FormField>
             <DistanceCalcField
               id="distanceKm"
-              label="Distance"
-              // Every leg counts its round trip; show what the entry counts.
-              cue={oneWayDistanceCue(distanceKm, ONE_WAY_CUE)}
+              label={DISTANCE_FIELD_LABEL}
               required
               certifyRequired={isTransportLegCertifyField("distanceKm")}
               certifyStatus={certStatus("distanceKm")}

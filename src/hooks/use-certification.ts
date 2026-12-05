@@ -540,7 +540,7 @@ export function useSelectableBatches(facilityId: string, enabled = true) {
 }
 
 // Submits an existing removal directly (the workspace's single submit entry).
-export function useSubmitRemoval() {
+export function useSubmitRemoval(facilityId: string) {
   const queryClient = useQueryClient();
   return useMutation<RemovalSubmissionResult, SubmissionError, {
     input: SubmitRemovalInput;
@@ -553,12 +553,12 @@ export function useSubmitRemoval() {
         vars.onProgress,
       ),
     onSuccess: () =>
-      invalidateCertificationReadiness(queryClient),
+      invalidateCertificationReadiness(queryClient, { removalFacilityId: facilityId }),
     onError: () => {
       // A Removal failure can happen after its draft was claimed. Refresh the
       // submission state before the operator returns to review so the active
       // lock, if any, gates the next attempt.
-      invalidateCertificationReadiness(queryClient);
+      invalidateCertificationReadiness(queryClient, { removalFacilityId: facilityId });
     },
     // Claim reservation and release record activity even when the registry
     // call fails afterwards. The dashboard's Needs attention rows read the
@@ -584,9 +584,9 @@ export function useCreateRemovalWithBatches() {
     meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry),
     mutationFn: async (input: CreateRemovalWithBatchesInput) =>
       unwrap(await createRemovalWithBatchesAction(input)),
-    onSuccess: () => {
+    onSuccess: (_data, { facilityId }) => {
       void queryClient.invalidateQueries({ queryKey: activityKeys.all });
-      invalidateCertificationReadiness(queryClient);
+      invalidateCertificationReadiness(queryClient, { removalFacilityId: facilityId });
     },
   });
 }
@@ -597,9 +597,9 @@ export function useDeleteRemoval() {
     meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry),
     mutationFn: async (input: DeleteRemovalInput) => unwrap(await deleteRemovalAction(input)),
     // Deleting an interrupted Removal drops its Needs attention row (#1528).
-    onSuccess: () => Promise.all([
+    onSuccess: (_data, { facilityId }) => Promise.all([
       invalidateCertificationReadiness(queryClient, {
-        creditBatchPreviews: true,
+        creditBatchPreviews: true, removalFacilityId: facilityId,
       }),
       queryClient.invalidateQueries({ queryKey: dashboardOverviewKeys.all }),
       // Deletion releases the Removal's delivery transport, which bumps each delivery's version.

@@ -3,6 +3,7 @@ import { isCarryCompatibleLine } from "@/lib/certification/emission-entry-carry"
 import { entryHoldingRemovalId, inWindow } from "@/lib/certification/removal-emission-contributions";
 import { assertSentEntryInCorrectionWindow, emissionCorrectionWindow, isCarriedEmissionCorrection, loadEmissionCorrectionReceiverObservation } from "./emission-entry-corrections";
 import { entryLine, resolveEmissionEntryDate } from "@/lib/certification/emission-entry-rules";
+import { toObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import {
@@ -76,6 +77,14 @@ export async function listEmissionEntries(ctx: OrgContext, creditBatchId: string
   return listEmissionEntriesForBatches(ctx, [creditBatchId], executor);
 }
 
+function liveBatchEntriesWhere(organizationId: string, creditBatchIds: readonly string[]) {
+  return and(
+    eq(emissionEntries.organizationId, organizationId),
+    inArray(emissionEntries.creditBatchId, creditBatchIds),
+    isNull(emissionEntries.deletedAt),
+  );
+}
+
 /** Set-based reads, including one hold lookup only when replacements exist. */
 export async function listEmissionEntriesForBatches(
   ctx: OrgContext, creditBatchIds: string[], executor: Executor = db,
@@ -85,15 +94,29 @@ export async function listEmissionEntriesForBatches(
   const entries = await executor
     .select()
     .from(emissionEntries)
-    .where(
-      and(
-        eq(emissionEntries.organizationId, ctx.organizationId),
-        inArray(emissionEntries.creditBatchId, creditBatchIds),
-        isNull(emissionEntries.deletedAt),
-      ),
-    )
+    .where(liveBatchEntriesWhere(ctx.organizationId, creditBatchIds))
     .orderBy(asc(emissionEntries.occurredOn), asc(emissionEntries.id));
   return hydrateEmissionEntries(ctx, entries, executor);
+}
+
+export async function loadMemberEntryFingerprints(
+  ctx: OrgContext, creditBatchIds: readonly string[], executor: Executor,
+) {
+  requireOrgScope(ctx);
+  if (!creditBatchIds.length) return [];
+  const entries = await executor
+    .select({
+      id: emissionEntries.id,
+      contentRevision: emissionEntries.contentRevision,
+      version: emissionEntries.version,
+      replacesEntryId: emissionEntries.replacesEntryId,
+    })
+    .from(emissionEntries)
+    .where(liveBatchEntriesWhere(ctx.organizationId, creditBatchIds));
+  const holds = await loadEmissionEntryHolds(ctx, entries, executor);
+  return entries.map(entry => toObservedEntryRevision({
+    ...entry, heldForRemovalId: holds.get(entry.id) ?? null,
+  }));
 }
 
 /** Hydrate an already organization-scoped entry selection without widening it to whole batches. */

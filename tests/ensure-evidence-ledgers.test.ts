@@ -21,10 +21,10 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(ensureTransportEvidenceLedgerSourceFromContext).mockResolvedValue({
+  vi.mocked(ensureTransportEvidenceLedgerSourceFromContext).mockResolvedValue([{
     status: "skipped",
     reason: "no-legs",
-  });
+  }]);
   vi.mocked(ensureDurabilityEvidenceLedgerSourceFromContext).mockResolvedValue({
     status: "skipped",
     reason: "no-samples",

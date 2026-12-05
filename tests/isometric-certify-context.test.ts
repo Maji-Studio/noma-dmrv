@@ -629,7 +629,13 @@ describe("loadCertifyContextForCreditBatchForUser", () => {
     );
     mockedListProjects.mockResolvedValue([project(EXTERNAL_PROJECT_ID)]);
     const resolvedTemplate = template("rvt_resolved", [storageKey]);
-    resolvedTemplate.groups.push(...transportTemplate("rvt_resolved", omit).groups);
+    const transportGroups = transportTemplate(resolvedTemplate.id, omit).groups;
+    for (const group of transportGroups) {
+      for (const component of group.components) {
+        component.id = `${component.id}-transport`;
+      }
+    }
+    resolvedTemplate.groups.push(...transportGroups);
     mockedListTemplates.mockResolvedValue([resolvedTemplate]);
     mockedListBlueprints.mockResolvedValue([]);
 
@@ -689,7 +695,7 @@ describe("loadCertifyContextForCreditBatchForUser", () => {
     vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
       id: "delivery-missing-distance", entityId: "delivery-missing-distance", entityType: "biochar",
       distanceKm: 0, loadMassKg: 25, isDerived: true,
-      transportMethodType: "road", calculationMethodType: "distance_based",
+      transportMethodType: "road", calculationMethodType: "distance_based", vehicleType: "truck",
     } as never]);
 
     const result = await loadCertifyContextForCreditBatchForUser(

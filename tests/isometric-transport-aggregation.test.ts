@@ -5,7 +5,6 @@ import { buildRemovalRequirementsChecklist, deriveRemovalReadiness } from "@/lib
 import { describe, expect, it } from "vitest";
 import { TEST_ORG_ID } from "./helpers/test-org";
 import type { TransportLeg } from "@/db/schema";
-import { ROUND_TRIP_DISTANCE_FACTOR } from "@/lib/calculations/round-trip";
 import {
   aggregateTransportMassDistance,
   aggregateBiocharTransportMassDistance,
@@ -52,23 +51,20 @@ describe("aggregateTransportMassDistance", () => {
     expect(result.warning).toBeNull();
   });
 
-  it("returns round-trip distance × load-mass (tonne·km) for a single leg", () => {
-    // (50 km × 2) × 1.0 t = 100 t·km: every leg counts its round trip
+  it("returns one-way distance × load mass (tonne·km) for a single leg", () => {
+    // 50 km × 1.0 t = 50 t·km
     const result = aggregateTransportMassDistance([leg(50, 1000)], "Feedstock");
-    expect(result.massDistanceTonneKm).toBe(100);
+    expect(result.massDistanceTonneKm).toBe(50);
     expect(result.warning).toBeNull();
   });
 
-  it("sums Σⱼ(2 × distⱼ × massⱼ) across multiple legs (mass-weighted)", () => {
-    // The "storage bins pile up" case: a run's feedstock arrives across two
-    // deliveries. 100 km × 1 t + 200 km × 4 t = 100 + 800 = 900 t·km (round
-    // trips of 50 and 100 km). The larger load over the longer distance
-    // dominates — exactly the mass-weighting.
+  it("sums one-way distance × load mass across multiple legs", () => {
+    // 50 km × 1 t + 100 km × 4 t = 450 t·km.
     const result = aggregateTransportMassDistance(
       [leg(50, 1000), leg(100, 4000)],
       "Feedstock",
     );
-    expect(result.massDistanceTonneKm).toBe(900);
+    expect(result.massDistanceTonneKm).toBe(450);
     expect(result.warning).toBeNull();
   });
 
@@ -83,7 +79,7 @@ describe("aggregateTransportMassDistance", () => {
       "Biochar",
     );
 
-    expect(result.massDistanceTonneKm).toBe(14.015);
+    expect(result.massDistanceTonneKm).toBe(7.0075);
     expect(result.warning).toBeNull();
   });
 
@@ -111,25 +107,25 @@ describe("aggregateTransportMassDistance", () => {
   });
 
   it("handles zero-distance legs cleanly", () => {
-    // 0 km × 1 t + (100 km × 2) × 1 t = 200 t·km
+    // 0 km × 1 t + 100 km × 1 t = 100 t·km
     const result = aggregateTransportMassDistance(
       [leg(0, 1000), leg(100, 1000)],
       "Feedstock",
     );
-    expect(result.massDistanceTonneKm).toBe(200);
+    expect(result.massDistanceTonneKm).toBe(100);
     expect(result.warning).toBeNull();
   });
 });
 
 describe("aggregateBiocharTransportMassDistance", () => {
-  it("counts 25 kg applied from a 50 kg delivery at 10 km as 0.5 tonne-km, regardless of the 100 kg produced", () => {
+  it("counts 25 kg applied from a 50 kg delivery at 10 km as 0.25 tonne-km, regardless of the 100 kg produced", () => {
     expect(aggregateBiocharTransportMassDistance([leg(10, 25)]))
-      .toEqual({ massDistanceTonneKm: 0.5, warning: null });
+      .toEqual({ massDistanceTonneKm: 0.25, warning: null });
   });
 
   it("sums two delivery slices at their own distances using wet mass", () => {
     expect(aggregateBiocharTransportMassDistance([leg(10, 25), leg(30, 40)]))
-      .toEqual({ massDistanceTonneKm: 2.9, warning: null });
+      .toEqual({ massDistanceTonneKm: 1.45, warning: null });
   });
 
   it.each([0, -1, NaN, Infinity])("names only affected deliveries for unusable distance %s", (distanceKm) => {
@@ -155,15 +151,11 @@ describe("aggregateBiocharTransportMassDistance", () => {
 });
 
 describe("enrichWithTransportLegs", () => {
-  // These cases assert category plumbing, not the doubling, so each leg is
-  // built from the distance it COUNTS (its round trip): half of it one way.
-  const roundTripLeg = (countedKm: number, loadMassKg: number | null) =>
-    leg(countedKm / ROUND_TRIP_DISTANCE_FACTOR, loadMassKg);
-
   const baseAgg: AggregatedProductionData = {
     weightedOrganicCarbonPercent: 80,
     weightedHToCorgRatio: 0.4,
     weightedOToCorgRatio: 0.2,
+    heldSliceDryMassKg: 1000,
     totalBiocharDryMassKg: 1000,
     totalFeedstockDryMassKg: 4000,
     totalStartupDieselLitres: 50,
@@ -217,7 +209,7 @@ describe("enrichWithTransportLegs", () => {
       expect.objectContaining({ status: "met" }),
     ]);
     const enriched = enrichWithTransportLegs(baseAgg, legs);
-    expect(enriched.feedstockTransportMassDistanceTonneKm).toBe(350);
+    expect(enriched.feedstockTransportMassDistanceTonneKm).toBe(175);
     // removal-submission-build blocks on this warning array, never the advisories.
     expect(enriched.warnings).toEqual([]);
   });
@@ -254,7 +246,7 @@ describe("enrichWithTransportLegs", () => {
     expect(readiness.state).toBe("ready");
     expect(readiness.transportVehicleAdvisories).toEqual([]);
     const enriched = enrichWithTransportLegs(baseAgg, legs);
-    expect(enriched.biocharTransportMassDistanceTonneKm).toBe(includeManual ? 350 : 300);
+    expect(enriched.biocharTransportMassDistanceTonneKm).toBe(includeManual ? 175 : 150);
     expect(enriched.warnings).toEqual([]);
   });
 
@@ -299,9 +291,9 @@ describe("enrichWithTransportLegs", () => {
 
   it("populates all three transport fields with mass-distance (tonne·km)", () => {
     const enriched = enrichWithTransportLegs(baseAgg, {
-      feedstock: [roundTripLeg(50, 1000), roundTripLeg(100, 4000)], // 50 + 400 = 450
-      biochar: [roundTripLeg(200, 1000)], // 200
-      sample: [roundTripLeg(10, 500), roundTripLeg(30, 500)], // 5 + 15 = 20
+      feedstock: [leg(50, 1000), leg(100, 4000)], // 50 + 400 = 450
+      biochar: [leg(200, 1000)], // 200
+      sample: [leg(10, 500), leg(30, 500)], // 5 + 15 = 20
     });
 
     expect(enriched.feedstockTransportMassDistanceTonneKm).toBe(450);
@@ -312,7 +304,7 @@ describe("enrichWithTransportLegs", () => {
 
   it("does not mutate the input aggregation object", () => {
     const enriched = enrichWithTransportLegs(baseAgg, {
-      feedstock: [roundTripLeg(50, 1000)],
+      feedstock: [leg(50, 1000)],
       biochar: [],
       sample: [],
     });
@@ -341,7 +333,7 @@ describe("enrichWithTransportLegs", () => {
   it("leaves feedstock/biochar null (fail closed) when those categories have no legs", () => {
     const enriched = enrichWithTransportLegs(baseAgg, {
       feedstock: [],
-      biochar: [roundTripLeg(100, 1000)], // 100
+      biochar: [leg(100, 1000)], // 100
       sample: [],
     });
 
@@ -352,9 +344,9 @@ describe("enrichWithTransportLegs", () => {
 
   it("appends a warning per category with a leg missing load mass", () => {
     const enriched = enrichWithTransportLegs(baseAgg, {
-      feedstock: [roundTripLeg(50, 1000), roundTripLeg(100, null)],
-      biochar: [roundTripLeg(200, 1000)],
-      sample: [roundTripLeg(10, 500), roundTripLeg(30, null)],
+      feedstock: [leg(50, 1000), leg(100, null)],
+      biochar: [leg(200, 1000)],
+      sample: [leg(10, 500), leg(30, null)],
     });
 
     expect(enriched.feedstockTransportMassDistanceTonneKm).toBeNull();
@@ -370,7 +362,7 @@ describe("enrichWithTransportLegs", () => {
       warnings: ["Run PR-2026-001: missing biocharDryMassKg"],
     };
     const enriched = enrichWithTransportLegs(aggWithExisting, {
-      feedstock: [roundTripLeg(50, 1000)],
+      feedstock: [leg(50, 1000)],
       biochar: [],
       sample: [],
     });
@@ -385,7 +377,7 @@ describe("enrichWithTransportLegs", () => {
       baseAgg,
       {
         feedstock: [],
-        biochar: [roundTripLeg(10, 1000)], // 10 t·km
+        biochar: [leg(10, 1000)], // 10 t·km
         sample: [],
       },
     );
@@ -396,9 +388,9 @@ describe("enrichWithTransportLegs", () => {
     const enriched = enrichWithTransportLegs(
       baseAgg,
       {
-        feedstock: [roundTripLeg(50, 1000)], // 50 t·km
-        biochar: [roundTripLeg(10, 1000)], // 10 t·km
-        sample: [roundTripLeg(10, 500), roundTripLeg(30, 500)], // 20 t·km
+        feedstock: [leg(50, 1000)], // 50 t·km
+        biochar: [leg(10, 1000)], // 10 t·km
+        sample: [leg(10, 500), leg(30, 500)], // 20 t·km
       },
     );
     // PRODUCTION-bucket categories stay whole.
@@ -411,7 +403,7 @@ describe("enrichWithTransportLegs", () => {
   it("sums biochar legs without a share factor", () => {
     const enriched = enrichWithTransportLegs(baseAgg, {
       feedstock: [],
-      biochar: [roundTripLeg(10, 1000)],
+      biochar: [leg(10, 1000)],
       sample: [],
     });
     expect(enriched.biocharTransportMassDistanceTonneKm).toBe(10);
@@ -421,7 +413,7 @@ describe("enrichWithTransportLegs", () => {
     const enriched = enrichWithTransportLegs(
       baseAgg,
       {
-        feedstock: [roundTripLeg(50, 1000)],
+        feedstock: [leg(50, 1000)],
         biochar: [], // no legs ⇒ null (fails closed at submit)
         sample: [],
       },

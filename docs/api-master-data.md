@@ -48,7 +48,7 @@ Create returns `data` and `locations`. The last `isDefault: true` location wins;
 otherwise the first location is the default. Optional `facilityDistances` pairs
 use one-way km, from 0.001 to 20,000, and `manual`, `map_estimate` or `document`
 evidence. Each facility appears once per location and must be active in this
-Organization. The server counts the round trip. Customer locations also accept
+Organization. Customer locations also accept
 `siteDescription` and `defaultSoilTemperatureC`; both parties' locations accept
 `stateRegion` and `city`.
 

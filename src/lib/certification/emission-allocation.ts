@@ -1,9 +1,8 @@
 import { allocationProductionOwner } from "./emission-allocation-production";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { massGrams } from "@/lib/calculations/gram-allocation";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import { NOT_YET, type AllocationRecord, type EmissionAllocation, type Part, type PartBasis } from "@/types/emission-allocation";
-import type { AllocationDeliveryFact, AllocationFeedstockFact, EmissionAllocationFacts } from "./emission-allocation-facts";
+import type { AllocationDeliveryFact, AllocationFeedstockFact, AllocationManualFact, EmissionAllocationFacts } from "./emission-allocation-facts";
 
 function wholePart(creditBatchId: string | null, basis: PartBasis): Part[] {
   return [{ key: creditBatchId ?? NOT_YET, fraction: 1, basis: [basis] }];
@@ -44,9 +43,9 @@ function loadShareParts(fact: AllocationDeliveryFact, loads: { key: string; kg: 
 
 function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocationFacts): AllocationRecord {
   const { usage } = fact;
-  const owner = usage.owningBatch?.creditBatchId ?? null;
+  const owner = fact.firstRun?.creditBatchId ?? usage.owningBatch?.creditBatchId ?? null;
   const tonneKm = !fact.legs.length || fact.legs.some(leg => leg.loadKg === null || leg.loadKg <= 0 || leg.oneWayKm <= 0)
-    ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * countedRoundTripKm(leg.oneWayKm), 0);
+    ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * leg.oneWayKm, 0);
   const parts = wholePart(owner, owner && fact.firstRun
     ? { kind: "firstRun", label: fact.firstRun.code, recordId: fact.firstRun.id, kg: null }
     : { kind: "notYet", label: fact.binName, kg: usage.intakeWetKg });
@@ -74,8 +73,11 @@ function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocatio
 }
 
 function deliveryRecord(fact: AllocationDeliveryFact): AllocationRecord {
-  const parts = loadShareParts(fact, fact.loads.map(load => ({ key: load.creditBatchId, kg: load.kg,
+  const shares = loadShareParts(fact, fact.loads.map(load => ({ key: load.creditBatchId, kg: load.kg,
     basis: { kind: "load" as const, label: load.code, kg: load.kg } })), "Delivery batch shares exceed the whole load");
+  const parts = shares.filter(part => part.key !== NOT_YET)
+    .map(part => ({ ...part, fraction: part.key === fact.carryingBatchId ? 1 : 0 }));
+  if (!fact.carryingBatchId) parts.push(...wholePart(null, { kind: fact.awaitingFirstSend ? "awaitingFirstSend" : "notYet", label: fact.code, kg: fact.wetKg }));
   // The owner counts the whole load, independent of the batch split.
   const removalParts = fact.awaitingFirstSend
     ? wholePart(null, { kind: "awaitingFirstSend", label: fact.code, kg: fact.wetKg })
@@ -86,9 +88,18 @@ function deliveryRecord(fact: AllocationDeliveryFact): AllocationRecord {
     id: fact.id, code: fact.code, group: "deliveryTransport", date: fact.date,
     detail: { kind: "deliveryTransport", wetKg: fact.wetKg, oneWayKm: fact.oneWayKm },
     quantities: [{ value: fact.wetKg === null || fact.oneWayKm === null ? null
-      : kgToTonnes(fact.wetKg) * countedRoundTripKm(fact.oneWayKm), unit: "t·km", label: "Transport" }],
-    parts, removalParts, basisWord: "biochar on the load",
+      : kgToTonnes(fact.wetKg) * fact.oneWayKm, unit: "t·km", label: "Transport" }],
+    parts, removalParts, basisWord: "the first batch of the sending Removal with biochar on the load",
   };
+}
+
+function manualParts(entry: AllocationManualFact): Part[] {
+  const owner = entry.countingBatchId === undefined ? entry.creditBatchId : entry.countingBatchId;
+  const basis: PartBasis = { kind: "recordedOnBatch", label: entry.componentId, recordId: entry.id, kg: null };
+  const parts = wholePart(owner, owner ? basis : { ...basis, kind: "notYet" });
+  if (entry.stoppedOnBatchId) parts.push({ key: entry.stoppedOnBatchId, fraction: 0, basis: [basis] });
+  if (owner !== entry.creditBatchId) parts.push({ key: entry.creditBatchId, fraction: 0, basis: [basis] });
+  return parts;
 }
 
 /** Pure projection of saved facts. Ownership and physical stock replay stay in their existing seams. */
@@ -114,9 +125,9 @@ export function buildEmissionAllocation(facts: EmissionAllocationFacts): Emissio
       detail: { kind: "manual", creditBatchId: entry.creditBatchId, componentId: entry.componentId,
         componentName: entry.componentName, kindOfEntry: entry.kind, omittedInputKeys: entry.omittedInputKeys },
       quantities: entry.quantities,
-      parts: wholePart(entry.creditBatchId, { kind: "recordedOnBatch", label: entry.componentId, recordId: entry.id, kg: null }),
+      parts: manualParts(entry),
       removalParts: claimedPart(entry.removalId, entry.componentId, entry.pending),
-      basisWord: "the batch it was recorded on",
+      basisWord: "the batch that counts it",
     })),
   ];
   return { facilityId: facts.facilityId, batches: facts.batches, removals: facts.removals,

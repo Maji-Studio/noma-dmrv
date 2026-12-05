@@ -17,8 +17,8 @@ const metadata = {
 
 describe("biochar transport reconciliation", () => {
   it.each([
-    { loads: [[25, 10]], expected: 0.5 },
-    { loads: [[25, 10], [40, 30]], expected: 2.9 },
+    { loads: [[25, 10]], expected: 0.25 },
+    { loads: [[25, 10], [40, 30]], expected: 1.45 },
   ])("reconciles submission, preview and evidence at $expected tonne-km", ({ loads, expected }) => {
     const biochar = loads.map(([loadMassKg, distanceKm], index) => ({
       id: `delivery-${index}`, entityId: `delivery-${index}`, entityType: "biochar",
@@ -31,7 +31,6 @@ describe("biochar transport reconciliation", () => {
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-1", memberBatchClaims: [], runs: [run], lineages: [],
       transportLegs, attributionByRunId,
-      runSummary: { runCount: 1, totalBiocharOutputKg: 100, appliedDryKg: 25 },
       requiredTransportCategories: ["biochar"],
     });
     const ledger = buildLedgerModel({ ...metadata, legsByCategory: transportLegs });

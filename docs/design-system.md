@@ -101,8 +101,8 @@ Read these first. Each one fails quietly rather than loudly.
 
 GT Flexa is commercially licensed. Never commit its font files in this public app repo.
 `scripts/fetch-fonts.mjs` downloads them from private DigitalOcean Spaces objects
-at `https://fra1.digitaloceanspaces.com`, region `fra1`, bucket `maji`, prefix
-`noma-dmrv-assets/fonts`, with a read-only key in `FONTS_S3_ACCESS_KEY_ID` and
+at `https://fra1.digitaloceanspaces.com`, region `fra1`, bucket `noma`, prefix
+`assets/fonts`, with a read-only key in `FONTS_S3_ACCESS_KEY_ID` and
 `FONTS_S3_SECRET_ACCESS_KEY`. Like every secret, the key lives in the three
 1Password items (`.env.tpl`, `.env.local.tpl`); `pnpm env:vercel` carries it to
 the noma-dmrv project. Optional overrides are `FONTS_S3_ENDPOINT`,

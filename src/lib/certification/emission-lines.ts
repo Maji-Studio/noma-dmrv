@@ -8,7 +8,7 @@ import { effectiveFilePolicy, recordsNeedFile, type FilePolicy } from "@/lib/iso
 import { effectiveContract, validateLineSources, type LineContract, type LineSources, type LineSourceProblem } from "@/lib/isometric/template-observations/line-sources";
 import type { TemplateDefinition } from "@/lib/isometric/template-observations/types";
 import type { EntryCarryDisposition, EntryCarryDestination, EntryRevisionDestination } from "./emission-entry-carry";
-import { entryFileMissing } from "./emission-entry-evidence";
+import { localEntryFileMissing } from "./emission-entry-evidence";
 import { emissionLineBindingDecision } from "./emission-line-binding";
 import type { BlockerCopy } from "./removal-template-blockers";
 import type { RemovalBlocker } from "./removal-blockers";
@@ -29,18 +29,38 @@ export interface EmissionLineRecords {
   unownedDeliveryCounts?: UnownedDeliveryCounts;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
-  /** A recorded zero whose legs another credit batch counts: those batches, linked in place of the count. */
+  tripsCountedOn?: readonly CountedOnTrip[];
+  /** Delivery trips already sent on this component that the preview leaves out: with a count of 0, the row says so instead of "No deliveries yet". */
+  displacedTrips?: boolean;
+  /** Records no Removal holds yet, so the row does not count them. */
+  notHeld?: readonly string[];
+  /** Deliveries with member Removals, none eligible to send their unclaimed trip. */
+  noEligibleRemoval?: readonly string[];
+  /** Not-held deliveries that several draft Removals use: the first one sent carries the trip. */
+  awaitingFirstSend?: readonly string[];
+  /** Other credit batches carrying records this batch links; with a count of 0, linked in place of the count. */
   countedOn?: readonly CountedOnBatch[];
+}
+export interface CountedOnTrip extends CountedOnBatch {
+  key: string;
+  figure: EmissionFigure;
+  recordId: string;
+  recordKind: "delivery" | "feedstock";
+  label: string;
+  date: string;
 }
 export interface CountedOnBatch { creditBatchId: string; code: string }
 const RECORD_SOURCES: Record<AutomaticSourceId, EmissionRecordSource> = {
   "run-genset-diesel": "productionRuns", "run-startup-diesel": "productionRuns",
   "run-electricity": "productionRuns", "feedstock-dry-mass": "productionRuns",
-  "biochar-dry-mass": "deliveries", "safety-margin": "applications",
+  "biochar-dry-mass": "applications", "safety-margin": "applications",
   "feedstock-transport": "transportLegs", "sample-transport": "transportLegs",
   "delivery-transport": "deliveries", sequestration: "applications",
 };
-export interface EmissionLineEntryFact {
+export type EntryOrigin =
+  | { carriedFromBatchId: string; carriedFromBatchCode: string }
+  | { carriedFromBatchId?: never; carriedFromBatchCode?: never };
+export type EmissionLineEntryFact = EntryOrigin & {
   carry?: EntryCarryDisposition;
   reportedIn?: EntryCarryDestination | null;
   revisionOf?: EntryRevisionDestination | null;
@@ -56,21 +76,32 @@ export interface EmissionLineEntryFact {
   confirmedForRemovalId?: string | null;
   total: EmissionFigure | null; counts: boolean; reason?: string | null; unitMismatch?: boolean;
 }
-export interface BatchEmissionLineFacts {
+export interface BatchEmissionAutomaticFacts {
+  sentDeliveryTrips?: { code: string; componentId: string }[];
+  unownedDeliveryCounts?: UnownedDeliveryCounts;
+  deliveryComponentFigures?: DeliveryComponentFigures;
+  deliveryComponentById?: Record<string, string>;
+  automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
+  /** The other batches counting linked feedstock trips. */
+  feedstockTransportCountedOn?: readonly CountedOnBatch[];
+  applicationNotHeld?: readonly string[];
+  deliveryNoEligibleRemoval?: readonly string[];
+  deliveryNotHeld?: readonly string[];
+  deliveryAwaitingFirstSend?: readonly string[];
+  deliveryTransportCountedOn?: readonly (CountedOnTrip & { deliveryId: string })[];
+  feedstockTripsCountedOn?: readonly (CountedOnTrip & { feedstockId: string })[];
+  producedDryMass?: EmissionFigure | null;
+  automaticSourcesWithMissingReadings?: readonly AutomaticSourceId[];
+  automaticRecordCounts?: Partial<Record<AutomaticSourceId, number>>;
+}
+export interface BatchEmissionLineFacts extends BatchEmissionAutomaticFacts {
   definition: TemplateDefinition; lineSources: LineSources; problems: readonly LineSourceProblem[];
   enrichmentComplete: boolean;
   entriesCanSubmit?: boolean;
   recordsFileLocked?: boolean;
   recordsFileReplaceable?: boolean;
   lineFiles?: readonly { anchor: { id: string; componentId: string; version: number; retiredAt?: Date | null }; documents: { id: string; fileName: string; version: number }[] }[];
-  unownedDeliveryCounts?: UnownedDeliveryCounts;
-  deliveryComponentFigures?: DeliveryComponentFigures;
-  automaticFigures: Partial<Record<AutomaticSourceId, EmissionFigure | null>>;
-  /** The batches counting this batch's linked feedstock transport, when every leg is owned elsewhere. */
-  feedstockTransportCountedOn?: readonly CountedOnBatch[];
   omittedAutomaticSources?: readonly AutomaticSourceId[];
-  automaticSourcesWithMissingReadings?: readonly AutomaticSourceId[];
-  automaticRecordCounts?: Partial<Record<AutomaticSourceId, number>>;
   entries: readonly EmissionLineEntryFact[];
 }
 
@@ -83,6 +114,20 @@ export function componentAutomaticFigure(
     ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: SOURCE_UNITS["delivery-transport"] }
     : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
   return { filteredDelivery, automaticFigure };
+}
+
+function deliveryRecordLinks(facts: BatchEmissionAutomaticFacts, componentId: string) {
+  const belongs = (id: string) => !facts.deliveryComponentById || ownValue(facts.deliveryComponentById, id) === componentId;
+  const trips = facts.deliveryTransportCountedOn?.filter(trip => belongs(trip.deliveryId));
+  const notHeld = facts.deliveryNotHeld?.filter(belongs);
+  const noEligibleRemoval = facts.deliveryNoEligibleRemoval?.filter(belongs);
+  const awaitingFirstSend = facts.deliveryAwaitingFirstSend?.filter(belongs);
+  return {
+    ...(trips?.length ? { tripsCountedOn: trips, countedOn: [...new Map(trips.map(trip => [trip.creditBatchId, trip])).values()] } : {}),
+    ...(notHeld?.length ? { notHeld } : {}),
+    ...(noEligibleRemoval?.length ? { noEligibleRemoval } : {}),
+    ...(awaitingFirstSend?.length ? { awaitingFirstSend } : {}),
+  };
 }
 
 export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
@@ -101,28 +146,32 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const { filteredDelivery } = componentFigure;
     const hasUnownedTrips = (contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry) &&
       !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
-    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count ? null : componentFigure.automaticFigure;
+    const deliveryLinks = contract?.automaticSource === "delivery-transport" || filteredDelivery
+      ? deliveryRecordLinks(facts, component.id) : {};
+    const hasLinkedTrips = deliveryLinks.tripsCountedOn || deliveryLinks.notHeld || deliveryLinks.noEligibleRemoval || deliveryLinks.awaitingFirstSend;
+    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count && !hasLinkedTrips ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {
       source: RECORD_SOURCES[recordSource],
       count: filteredDelivery?.count ?? (hasUnownedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
       figure: automaticFigure,
-      ...(contract?.automaticSource === "safety-margin" ? {
-        producedDryMass: facts.automaticSourcesWithMissingReadings?.includes("biochar-dry-mass")
-          ? null : facts.automaticFigures["biochar-dry-mass"] ?? null,
+      ...(recordSource === "safety-margin" || recordSource === "biochar-dry-mass" ? {
+        producedDryMass: facts.producedDryMass ?? null,
       } : {}),
-      ...(hasUnownedTrips ? { unownedDeliveryCounts: facts.unownedDeliveryCounts } : {}),
       ...(facts.automaticSourcesWithMissingReadings?.includes(recordSource) &&
         !facts.omittedAutomaticSources?.includes(recordSource) ? { hasMissingReadings: true } : {}),
+      ...((recordSource === "safety-margin" || recordSource === "biochar-dry-mass") && facts.applicationNotHeld?.length ? { notHeld: facts.applicationNotHeld } : {}),
+      ...(hasUnownedTrips ? { unownedDeliveryCounts: facts.unownedDeliveryCounts } : {}),
+      ...deliveryLinks,
       ...(calculatedByIsometric ? { calculatedBy: "isometric" as const } : {}),
       ...(recordSource === "feedstock-transport" && facts.feedstockTransportCountedOn?.length
-        ? { countedOn: facts.feedstockTransportCountedOn } : {}),
+        ? { countedOn: facts.feedstockTransportCountedOn, tripsCountedOn: facts.feedstockTripsCountedOn } : {}),
     } : null;
     let state: EmissionLineState;
     let blocker: (RemovalBlocker & { copy?: BlockerCopy }) | undefined = decision?.blocker;
     if (decision && decision.state !== "empty") { state = decision.state; blocker = decision.blocker; }
-    else if (values.some((entry) => entryFileMissing(filePolicy, entry))) {
+    else if (values.some((entry) => localEntryFileMissing(filePolicy, entry))) {
       state = "missingEvidence";
       blocker = { code: "entryMissingEvidence", message: ENTRY_FILE_MISSING_INSTRUCTION, copy: { instruction: ENTRY_FILE_MISSING_INSTRUCTION }, fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };
     } else if (recordsNeedFile(filePolicy, automaticFigure?.magnitude ?? "0") &&
@@ -147,12 +196,15 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
     const figures = [
       ...(automaticFigure ? [automaticFigure] : []), ...values.flatMap((entry) => entry.total ? [entry.total] : []),
     ];
-    const unitMismatch = entries.some((entry) => entry.unitMismatch) || figures.some((figure) => figure.unit !== figures[0]?.unit);
-    if (unitMismatch) {
+    const localEntries = entries.filter(entry => !entry.carriedFromBatchId);
+    const unitMismatch = entries.some(entry => entry.unitMismatch && (entry.counts || !entry.carriedFromBatchId)) || figures.some(figure => figure.unit !== figures[0]?.unit);
+    const localFigures = [...(automaticFigure ? [automaticFigure] : []), ...localEntries.flatMap(entry =>
+      entry.counts && entry.kind === "value" && entry.total ? [entry.total] : [])];
+    if (localEntries.some(entry => entry.unitMismatch) || localFigures.some(figure => figure.unit !== localFigures[0]?.unit)) {
       state = "needsReview";
       blocker = { code: "lineNeedsReview", message: UNIT_MISMATCH_MESSAGE, copy: UNIT_MISMATCH_COPY, fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };
     }
-    const stale = entries.find((entry) => !entry.counts);
+    const stale = localEntries.find((entry) => !entry.counts);
     if (stale) {
       state = "needsReview";
       blocker = { code: "lineNeedsReview", message: stale.reason ?? REENTER_EMISSION_ENTRY, ...(stale.reason == null ? { copy: { instruction: REENTER_EMISSION_ENTRY } } : {}), fixTarget: "emissions", lineRef: { componentId: component.id, displayName: component.displayName } };

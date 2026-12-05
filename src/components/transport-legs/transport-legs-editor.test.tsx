@@ -118,22 +118,23 @@ describe("TransportLegsEditor route rail", () => {
     }
   });
 
-  it("reads a leg as mode and one-way distance, with the counted round trip beside it", () => {
+  it("reads a leg as mode and one-way distance", () => {
     const html = renderEditor({ readOnly: true });
     const rendered = text(html);
 
-    expect(rendered).toContain("Road · 12 km one way");
-    expect(rendered).toContain("24 km round trip");
+    expect(rendered).toContain("Road");
+    expect(rendered).toContain("12 km one way");
+    expect(rendered).not.toContain("24 km");
     expect(html).toContain('role="img" aria-label="No evidence"');
     expect(html).not.toContain("Evidence attached");
   });
 
-  it("states a single leg's counted distance once, with its load on the leg", () => {
+  it("states a single leg's distance once, with its load on the leg", () => {
     const rendered = text(renderEditor({ readOnly: true }));
 
-    expect(rendered.match(/24 km/g)).toHaveLength(1);
+    expect(rendered.match(/12 km/g)).toHaveLength(1);
     expect(rendered).toContain("Distance source: Manual entry · Load: 2 kg");
-    expect(rendered).not.toContain("Distance counted");
+    expect(rendered).not.toContain("Total distance");
     expect(rendered).not.toContain("Load carried");
   });
 
@@ -162,7 +163,7 @@ describe("TransportLegsEditor route rail", () => {
     ];
     const rendered = text(renderEditor({ readOnly: true }));
 
-    expect(rendered).toContain("Distance counted, all legs 384 km");
+    expect(rendered).toContain("Total distance, all legs 192 km");
     expect(rendered).toContain("Load carried 2 kg");
     expect(rendered).not.toContain("Load: 2 kg");
   });
@@ -196,7 +197,7 @@ describe("TransportLegsEditor route rail", () => {
     ];
     const rendered = text(renderEditor({ readOnly: true }));
 
-    expect(rendered).toContain("Distance counted, all legs 24 km");
+    expect(rendered).toContain("Total distance, all legs 12 km");
     expect(rendered).toContain("1 leg has no recorded distance.");
   });
 

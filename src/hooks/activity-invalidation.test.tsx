@@ -82,7 +82,7 @@ it.each([
   ["customer location update", () => useUpdateCustomerLocation(), { locationId: RECORD_ID, expectedVersion: 1 }],
   ["vehicle update", () => useUpdateVehicle(), { vehicleId: RECORD_ID, expectedVersion: 1 }],
   ["output stock", () => usePostOutputStock(), { storageLocationId: RECORD_ID }],
-  ["removal submission", () => useSubmitRemoval(), { input: { removalId: RECORD_ID }, onProgress: (): void => undefined }],
+  ["removal submission", () => useSubmitRemoval("facility"), { input: { removalId: RECORD_ID }, onProgress: (): void => undefined }],
   ["removal creation", () => useCreateRemovalWithBatches(), { creditBatchIds: [BATCH_ID] }],
   ["GHG statement sync", () => useSyncGhgStatementsFromRegistry(), RECORD_ID],
   ["GHG statement report preparation", () => usePrepareGhgStatementReport(), { ghgStatementId: RECORD_ID }],
@@ -130,7 +130,7 @@ it.each([
 // Failed certification writes can commit claim, document, or rejection activity,
 // so they must still refresh activity.
 it.each([
-  ["removal submission", () => useSubmitRemoval(), { input: { removalId: RECORD_ID }, onProgress: (): void => undefined }, streamCertificationSubmission],
+  ["removal submission", () => useSubmitRemoval("facility"), { input: { removalId: RECORD_ID }, onProgress: (): void => undefined }, streamCertificationSubmission],
   ["GHG statement submission", () => useSubmitGhgStatementToVerifier(), { ghgStatementId: RECORD_ID, input: {}, onProgress: (): void => undefined }, streamCertificationSubmission],
   ["GHG statement creation", () => useCreateGhgStatement(), { facilityId: RECORD_ID }, createGhgStatementDraft],
 ] as const)("refreshes batch activity after a failed %s write", async (_kind, useHook, variables, action) => {

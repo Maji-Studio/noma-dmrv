@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { renderThousandYearDurabilityLedgerPdf } from "./durability-1000-pdf";
-import { theme } from "./pdf-theme";
+import { MASTHEAD_MARK_SIZE, theme } from "./pdf-theme";
 import { CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR } from "@/lib/isometric/storage-blueprints";
 
 const PAGE_MARGIN = Number(theme.page.paddingHorizontal);
-// Width of the `noma` wordmark in pt, with a little slack for the gap.
-const WORDMARK_WIDTH = 46;
+// Width of the noma mark in pt, with a little slack into the gap after it.
+const WORDMARK_WIDTH = MASTHEAD_MARK_SIZE + 4;
 const WORDMARK_RIGHT = PAGE_MARGIN + WORDMARK_WIDTH;
 const GEOMETRY_TOLERANCE = 0.5;
 // Distance from the page top (pt): the name lines end above the eyebrow,

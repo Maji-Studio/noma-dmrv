@@ -13,7 +13,7 @@ const metadata = {
   driverId: uuidSchema().nullable().optional().describe("Driver UUID; null clears the driver on update."),
   vehicleId: uuidSchema().describe("Vehicle UUID. Required on create."),
   distanceKmOverride: z.number().finite().positive(DELIVERY_DISTANCE_MESSAGE).nullable().optional()
-    .describe("One-way km; the server counts the round trip. Omit to use the location distance."),
+    .describe("One-way km. Omit to use the location distance."),
   distanceSource: optionalDistanceSource.describe("Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."),
   distanceNote: z.string().max(DELIVERY_DISTANCE_NOTE_MAX_LENGTH).nullable().optional().describe("Distance evidence note. Omission preserves it on update; null clears it."),
 };

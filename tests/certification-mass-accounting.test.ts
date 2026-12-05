@@ -57,6 +57,13 @@ describe("buildMassAccounting — runSummary", () => {
     expect(runSummary.appliedDryKg).toBe(2000);
   });
 
+  it("sums frozen dry kilograms exactly even above the run output", () => {
+    const slices = [0.1, 0.2].map(allocatedDryMassKg => ({
+      productionRun: { id: "a" }, application: { allocatedDryMassKg, biocharAppliedDryTons: null },
+    }));
+    expect(buildMassAccounting(slices, [run("a", 0.25)]).runSummary.appliedDryKg).toBe(0.3);
+  });
+
   it("ignores lineages that never resolve to a production run", () => {
     const { runSummary } = buildMassAccounting(
       [lineage(null, 3), lineage("a", 0.5)],

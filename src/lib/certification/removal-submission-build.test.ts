@@ -530,7 +530,7 @@ describe("buildRemovalSubmissionBuild", () => {
       runSummary: {
         runCount: 1,
         totalBiocharOutputKg: 1_200,
-        appliedDryKg: 600,
+        appliedDryKg: 600.001,
       },
       submissionWarnings: [],
       memberBatchClaims: [
@@ -604,7 +604,7 @@ describe("buildRemovalSubmissionBuild", () => {
       expect(build.agg.latestEndTime).toEqual(run.endTime);
     }
     if (failed) {
-      expect(build.agg).toMatchObject({ totalBiocharDryMassKg: 600, totalFeedstockDryMassKg: followup ? 0 : 4123,
+      expect(build.agg).toMatchObject({ totalBiocharDryMassKg: 600, heldSliceDryMassKg: 600.001, totalFeedstockDryMassKg: followup ? 0 : 4123,
         totalStartupDieselLitres: followup ? 0 : 2, totalGensetDieselLitres: followup ? 0 : 7, totalElectricityKwh: followup ? 0 : 5 });
       expect(build.agg.sourceProductionRunIds).toEqual(followup ? [run.id] : [run.id, "failed-run"]);
       const snapshot = materializeRemovalSubmissionSnapshot({ compiled: build, template,
@@ -619,13 +619,13 @@ describe("buildRemovalSubmissionBuild", () => {
       expect.objectContaining({
         removalTemplateComponentId: "component-safety-margin",
         inputKey: "mass",
-        quantity: { magnitude: 600, unit: "kg" },
+        quantity: { magnitude: 600.001, unit: "kg" },
       }),
     );
     expect(
       build.datapointBodyByKey.get("component-safety-margin::mass"),
     ).toMatchObject({
-      quantity: { magnitude: 600, unit: "kg" },
+      quantity: { magnitude: 600.001, unit: "kg" },
       source_ids: ["source-inventory"],
     });
   });
@@ -652,7 +652,7 @@ describe("buildRemovalSubmissionBuild", () => {
       },
     ] as const;
 
-    const evidenceFacts = { format: "ledger-inputs-v2" as const, transport: "transport-input-fingerprint", durability: null };
+    const evidenceFacts = { format: "ledger-inputs-v4" as const, transport: "transport-input-fingerprint", durability: null };
     const semanticPayload = { removalId: "removal-1" };
     const snapshot = materializeRemovalSubmissionSnapshot({
       compiled: {

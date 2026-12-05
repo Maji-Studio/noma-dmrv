@@ -17,13 +17,12 @@ function leg(index: number): TransportLeg {
     destinationName: "Facility",
     destinationGpsLatitude: -3.348,
     destinationGpsLongitude: 37.34,
-    // One way; the ledger counts the 1 km round trip.
     distanceKm: 0.5,
     distanceSource: "map_estimate",
     transportMethodType: "road",
     vehicleType: "Heavy truck",
     modelYear: null,
-    loadMassKg: 5,
+    loadMassKg: 10,
     calculationMethodType: "distance_based",
     isDerived: false,
   } as unknown as TransportLeg;
@@ -50,7 +49,60 @@ async function pageTexts(pdfBytes: Buffer): Promise<string[]> {
   }
 }
 
+/** Text items on the first page with their right edge (pt). */
+async function firstPageItems(pdfBytes: Buffer): Promise<Array<{ str: string; right: number }>> {
+  const loadingTask = getDocument({ data: new Uint8Array(pdfBytes), verbosity: 0 });
+  const pdf = await loadingTask.promise;
+  try {
+    const content = await (await pdf.getPage(1)).getTextContent();
+    return content.items.flatMap((item) =>
+      "str" in item ? [{ str: item.str, right: item.transform[4] + item.width }] : [],
+    );
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
 describe("renderEvidenceLedgerPdf", () => {
+  it.each([
+    { manualContribution: undefined, total: "6.329" },
+    { manualContribution: { count: 2, value: { magnitude: "406.8", unit: "kg * km" } }, total: "6.7358" },
+  ])("prints the exact component submission value $total in the claim and subtotal", async ({ manualContribution, total }) => {
+    const model = buildLedgerModel({
+      legsByCategory: {
+        feedstock: [],
+        biochar: [{ ...leg(1), entityType: "biochar", distanceKm: 6.329, loadMassKg: 1000 }],
+        sample: [],
+      },
+      componentLine: { component: { id: "trike", name: "Delivery by trike" }, category: "biochar", manualContribution },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const compactText = (await pageTexts(await renderEvidenceLedgerPdf(model))).join(" ").replace(/\s+/g, "");
+    expect(compactText).toContain(`${total}tonne·km`);
+    // The leg row prints its exact t·km, so no rounding rows appear.
+    expect(compactText).toMatch(/BL-01.*?MAP·ESTIMATE6\.329/);
+    // The row prints the distance operand the exact t·km uses.
+    expect(compactText).toContain("6.329km1,000kg");
+    expect(compactText).not.toContain("km·rt");
+    expect(compactText).not.toContain("DISPLAYEDROWSUM");
+    // One value per sheet: no "matches" check line, and the legend explains
+    // only the distance basis the legs use.
+    expect(compactText).not.toContain("matchesthepreparedvalue");
+    expect(compactText).toContain("Routedestimatebetweenrecordedlocations.");
+    for (const unused of ["MAP·DERIVED", "MAP·MANUAL", "DOCUMENT"]) expect(compactText).not.toContain(unused);
+    expect(compactText).toContain("tonne·kilometre=distance(km)×load(t).");
+    expect(compactText).toMatch(new RegExp(`SUBTOTAL:BIOCHAR·(SUBMISSIONVALUE|1LEG)${total.replace(".", "\\.")}METHODNOTE`));
+    if (manualContribution) {
+      expect(compactText).toContain("Trips6.329t·km+2manualentries0.4068t·km");
+      expect(compactText).toContain("MANUALENTRIES·20.4068SUBTOTAL");
+    }
+  });
+
   it("keeps the method and distance-basis apparatus together in a multipage ledger", async () => {
     const model = buildLedgerModel({
       legsByCategory: {
@@ -82,8 +134,8 @@ describe("renderEvidenceLedgerPdf", () => {
     expect(compactText).toContain("dMRV·EXAMPLECARBON");
     expect(compactText).not.toContain("DARKEARTHCARBON");
     expect(compactText).toContain("DISPLAYEDROWSUM");
-    // Each row shows the counted round trip with the one-way distance under it.
-    expect(compactText).toContain("1km·rt0.5oneway");
+    expect(compactText).toContain("0.5km10kg");
+    expect(compactText).not.toContain("km·rt");
     expect(compactText).toContain("ROUNDINGADJUSTMENT");
     expect(compactText).not.toContain("SCALINGADJUSTMENT");
 
@@ -94,5 +146,28 @@ describe("renderEvidenceLedgerPdf", () => {
         text.includes("tonne·kilometre"),
     );
     expect(apparatusPage).toBeDefined();
+  });
+
+  it("prints long exact foot values in full, ending on the leg values' right edge", async () => {
+    const trip = (index: number, oneWayKm: number) =>
+      ({ ...leg(index), entityType: "biochar" as const, distanceKm: oneWayKm, loadMassKg: 50 });
+    const long = "0.30000000000000004";
+    const model = buildLedgerModel({
+      legsByCategory: { feedstock: [], biochar: [trip(1, 1), trip(2, 2)], sample: [] },
+      componentLine: { component: { id: "trike", name: "Delivery by trike" }, category: "biochar", automaticMagnitude: long },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const items = await firstPageItems(await renderEvidenceLedgerPdf(model));
+    const legValue = items.find((item) => item.str === "0.1");
+    const footValues = items.filter((item) => item.str === long);
+    expect(legValue).toBeDefined();
+    // The claim prints it once; the subtotal prints it again.
+    expect(footValues.length).toBeGreaterThanOrEqual(2);
+    expect(footValues.at(-1)!.right).toBeCloseTo(legValue!.right, 0);
   });
 });

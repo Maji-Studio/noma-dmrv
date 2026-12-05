@@ -2,9 +2,9 @@
 
 /**
  * The route rail: stops as dots, each leg on the rail between them with its
- * method glyph in the line, the counted distance in a right-hand column.
+ * method glyph in the line, the distance in a right-hand column.
  *
- * One leg (almost every record) shows its counted distance once, beside the
+ * One leg (almost every record) shows its distance once, beside the
  * leg, and names its load on the leg's detail line. Several legs keep their
  * own figures and add a total under the last stop, the only place a sum is
  * new information.
@@ -100,8 +100,7 @@ function LegRow({
   // Label and value pairs, so a missing value is the shared token itself.
   // Without a distance there is nothing to have a source, and the right-hand
   // column already says "Not recorded", so the left side names only the method.
-  // The counted distance derives from the one-way distance, so both are missing
-  // together. The same goes for a load: with none recorded the caption drops
+  // The same goes for a load: with none recorded the caption drops
   // its Load part instead of repeating "Not recorded" on every line.
   const hasDistance = leg.oneWayKm != null;
   const load = showLoad && leg.loadKg != null ? `Load: ${formatMass(leg.loadKg)}` : "";
@@ -123,13 +122,7 @@ function LegRow({
       <div className="min-w-0 space-y-2 py-12">
         <p className="body-medium text-[var(--color-text-secondary)]">
           <span className="sr-only">{`Leg to ${stopName(leg.destinationName)}. `}</span>
-          {hasDistance ? (
-            <>
-              {method} · <span className="tabular-nums">{formatDistanceKm(leg.oneWayKm)}</span> one way
-            </>
-          ) : (
-            method
-          )}
+          {method}
         </p>
         {showCaption && (
           <p className="flex items-start gap-8 body-caption text-[var(--color-text-tertiary)]">
@@ -140,14 +133,14 @@ function LegRow({
       </div>
       <div className="flex items-start gap-4 py-12">
         <div className="text-right">
-          {leg.countedKm == null ? (
+          {leg.oneWayKm == null ? (
             <p className="body-medium text-[var(--color-text-tertiary)]">{MISSING_VALUE.notRecorded}</p>
           ) : (
             <>
               <p className="body-medium tabular-nums text-[var(--color-text-primary)]">
-                {formatDistanceKm(leg.countedKm)}
+                {formatDistanceKm(leg.oneWayKm)}
               </p>
-              <p className="body-caption text-[var(--color-text-tertiary)]">round trip</p>
+              <p className="body-caption text-[var(--color-text-tertiary)]">one way</p>
             </>
           )}
         </div>
@@ -192,9 +185,9 @@ export function TransportJourney({
         <div className={cn(GRID, "mt-16")}>
           <span />
           <dl className="col-span-2 grid grid-cols-[1fr_auto] gap-x-12 gap-y-4 body-small">
-            <dt className="text-[var(--color-text-tertiary)]">Distance counted, all legs</dt>
+            <dt className="text-[var(--color-text-tertiary)]">Total distance, all legs</dt>
             <dd className="text-right body-medium tabular-nums text-[var(--color-text-primary)]">
-              {formatDistanceKm(journey.totalCountedKm)}
+              {formatDistanceKm(journey.totalKm)}
             </dd>
             {journey.sharedLoadKg != null && (
               <>

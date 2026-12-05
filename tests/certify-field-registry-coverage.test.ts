@@ -51,7 +51,7 @@ describe("CERTIFY_FIELD_REGISTRY drift guard", () => {
     expect(delivered.mappings).toEqual([expect.objectContaining({ source: "biocharTransportMassDistanceTonneKm" })]);
     expect(resolveCertifyFieldInputTuples(delivered)).not.toEqual([]);
     expect(resolveCertifyFieldInputTuples(delivered)).toEqual(resolveCertifyFieldInputTuples(distance));
-    expect(applied.mappings).toEqual([{ source: "totalBiocharDryMassKg" }]);
+    expect(applied.mappings).toEqual([{ source: "totalBiocharDryMassKg" }, { source: "heldSliceDryMassKg" }]);
     expect(resolveCertifyFieldInputTuples(applied)).not.toEqual([]);
   });
 

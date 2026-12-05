@@ -343,7 +343,7 @@ describe("component disambiguation", () => {
     expect(resolveDatapointSource(diesel, { scope: "operating", automaticSource: "run-genset-diesel", entryPolicy: "additive", origin: "reviewed" })).toBe("totalGensetDieselLitres");
     expect(resolveDatapointSource(diesel, { scope: "operating", automaticSource: "run-startup-diesel", entryPolicy: "additive", origin: "reviewed" })).toBe("totalStartupDieselLitres");
     const margin = lookupInputMapping("miscellaneous", "mass_based_ci_emissions", "mass")!;
-    expect(resolveDatapointSource(margin, { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" })).toBe("totalBiocharDryMassKg");
+    expect(resolveDatapointSource(margin, { scope: "operating", automaticSource: "safety-margin", entryPolicy: "none", origin: "reviewed" })).toBe("heldSliceDryMassKg");
   });
 
   it("rejects an evidence target on a component the role does not name", () => {

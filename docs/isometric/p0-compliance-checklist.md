@@ -23,7 +23,7 @@ interpretation pinned in [versions.json](./versions.json). Code checked
 | `P0-14` | Reversal risk and buffer | Registry supplies risk score and buffer allocation | Registry owns assessment; existing Removal/statement result cards display risk and allocation | registry-owned |
 | `P0-15` | Embodied emissions | Generic documents only | Reproducible full-lifecycle inventory and complete per-factor records | open |
 | `P0-16` | Transport method hierarchy | Method is stored; distance-method justification lives in the PDD (#942 q11) | Maintain the justification in the PDD; no noma field or gate | outside noma |
-| `P0-17` | Transport trip/evidence completeness | Every leg counts its round trip; uploaded proof is required per Delivery | Remaining scale/record completeness checks; any onward-trip exception needs its own evidence model | open |
+| `P0-17` | Transport trip/evidence completeness | Each leg counts its stored one-way distance. Each Delivery requires uploaded proof | Scale and transport record completeness checks | open |
 | `P0-18` | Transport factor quality | Factor and justification are registry-fixed | Confirm registry factor source, vintage, fleet match and full-fuel-cycle basis; no competing local factor store | open |
 
 Current implementation evidence belongs in

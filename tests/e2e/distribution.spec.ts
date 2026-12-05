@@ -57,7 +57,7 @@ async function createOrderViaUi(
     timeout: 8000,
   });
   await expect(page.getByTestId("order-location-distance")).toContainText(
-    "25 km one way"
+    /25 km\s*one way/
   );
 
   await page.selectOption('select[name="packaging"]', "loose");

@@ -13,6 +13,9 @@ export interface CarryReadScope {
   entryIds?: string[];
   ownedBatchIds?: string[];
   ownedRemovalId?: string;
+  includeIncoming?: boolean;
+  /** Batch and Allocation previews resolve local drafts even when cross-batch carry is ineligible. */
+  includeClaimedBatchDrafts?: boolean;
 }
 
 /** Organization-scoped ledger identity shared by sent and retained carry queries. */
@@ -65,6 +68,16 @@ export async function listOwnedCarryEntries(ctx: OrgContext, facilityId: string,
   if (!scope.entryIds?.length && !scope.ownedBatchIds?.length && !scope.ownedRemovalId) return [];
   const original = alias(emissionEntries, "held_carry_original");
   const held = heldEmissionEntryPredicate(ctx, original);
+  const incoming = scope.includeIncoming && scope.ownedBatchIds?.length ? sql`exists (
+    select 1 from ${creditBatchApplications}
+    where ${creditBatchApplications.organizationId} = ${ctx.organizationId}
+      and ${inArray(creditBatchApplications.creditBatchId, scope.ownedBatchIds)}
+      and (${creditBatchApplications.removalId} = ${emissionEntries.sentByRemovalId}
+        or (${held} and ${creditBatchApplications.removalId} = ${original.sentByRemovalId})
+        or exists (select 1 from ${certificationSubmissions}
+          where ${carryRemovalSubmission(ctx, creditBatchApplications.removalId)}
+            and ${certificationSubmissions.id} = ${emissionEntries.sendReservedBySubmissionId}))
+  )` : undefined;
   return executor.select({ entry: emissionEntries, batch: creditBatches, timezone: facilities.timezone }).from(emissionEntries)
     .innerJoin(creditBatches, and(eq(creditBatches.id, emissionEntries.creditBatchId), eq(creditBatches.organizationId, ctx.organizationId)))
     .innerJoin(facilities, and(eq(facilities.id, creditBatches.facilityId), eq(facilities.organizationId, ctx.organizationId)))
@@ -73,6 +86,7 @@ export async function listOwnedCarryEntries(ctx: OrgContext, facilityId: string,
       or(sql`${emissionEntries.sentByRemovalId} is not null`, sql`${emissionEntries.sendReservedBySubmissionId} is not null`, held),
       or(scope.entryIds?.length ? inArray(emissionEntries.id, scope.entryIds) : undefined,
         scope.ownedBatchIds?.length ? inArray(emissionEntries.creditBatchId, scope.ownedBatchIds) : undefined,
+        incoming,
         scope.ownedRemovalId ? or(eq(emissionEntries.sentByRemovalId, scope.ownedRemovalId),
           and(held, eq(original.sentByRemovalId, scope.ownedRemovalId)), sql`exists (select 1 from ${certificationSubmissions}
           where ${carryRemovalSubmission(ctx, scope.ownedRemovalId)} and ${certificationSubmissions.id} = ${emissionEntries.sendReservedBySubmissionId})`) : undefined)))

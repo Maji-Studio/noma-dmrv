@@ -9,9 +9,8 @@
  * Method is always distance-based (Isometric Transportation v1.1 Eq. 3):
  *   emissions = distance (km) × cargo mass (tonnes) × EF (kg CO₂e/tonne·km)
  * We store distance + cargo mass only. The EF lives in the Isometric component
- * blueprint and Certify applies it — we never store or submit a factor. The
- * stored distance is one way; every leg counts its round trip at mass-distance
- * aggregation (`@/lib/calculations/round-trip`).
+ * blueprint and Certify applies it. Mass-distance aggregation uses the
+ * stored one-way distance.
  */
 
 import type { DistanceSourceValue } from "@/schemas/distance-source";
