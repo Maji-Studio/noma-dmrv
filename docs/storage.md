@@ -64,14 +64,21 @@ are separated by `STORAGE_PREFIX`:
 
 DigitalOcean keys are scoped per bucket, not per prefix, so each key can reach
 the whole Space. File listing on the Space must stay restricted. Database and
-upload backups stay in the separate `maji` Space (`noma-dmrv/`) with their own
-key ([database.md](./database.md#backups-and-restore)), so losing one Space never
-takes both copies. These app keys cannot change bucket CORS; use the control panel.
+upload backups stay in the separate `maji` Space (`noma-dmrv/`) with credentials
+from the backups item, so losing one Space never takes both copies.
+[Backups and restore](./database.md#backups-and-restore) describes the backup setup.
 
 The prefix is a **provider concern**: `physicalKey()` prepends it to every
 S3-compatible PUT, GET, HEAD, DELETE, and `putObject`, but it is never stored in
 the DB. The local-fs provider ignores it entirely. This keeps the logical key
 stable when an environment moves bucket or prefix.
+
+`documents` and `storage_object_deletions` rows store `storage_bucket`. Rows
+written before the move hold `maji`. GHG Statement report approval and submission
+require `document.storageBucket === storage.bucket` in
+[`stored-ghg-statement-report-core.ts`](../src/fn/certification/stored-ghg-statement-report-core.ts).
+After a bucket move, update `storage_bucket` on rows whose objects were copied.
+Keep the logical `storage_key` unchanged because it never stores the prefix.
 
 **Browser upload logical keys** (stored without a leading `/`):
 
@@ -343,19 +350,14 @@ allowing an old marketing/app hostname does not cover the new app subdomain:
 ]
 ```
 
-Run `pnpm storage:cors` to check the configured app origin.
-`pnpm storage:cors --apply` repairs the upload rule for that exact HTTPS origin
-and preserves existing rules for other applications sharing the bucket. This
-administrative command needs bucket CORS read/write permission; it does not
-change object ACLs or make files public. On staging, dispatch **Storage health**
-with `repair_cors=true` to load the staging settings from 1Password, apply the
-repair, and verify the real storage round-trip. Scheduled health runs never
-change bucket configuration. If the storage key lacks CORS administration
-permission, a bucket administrator must apply the rule through the control panel.
+Change CORS on the `noma` Space in the DigitalOcean control panel under
+*Spaces → Settings → CORS Configurations*. Run `pnpm storage:cors` to check the
+upload rule for the configured app origin. `pnpm storage:cors --apply` can change
+the rule only with a key that has bucket CORS admin permission. The `noma` app
+keys lack that permission.
 
-DO Spaces: *Spaces → Settings → CORS Configurations*. AWS S3: bucket
-*Permissions → CORS*. local-fs needs none — `/api/storage-local/...` is
-same-origin.
+For AWS S3, use *Permissions → CORS* on the bucket. The local-fs upload route
+`/api/storage-local/...` is same-origin and needs no CORS rule.
 
 ## Testing
 

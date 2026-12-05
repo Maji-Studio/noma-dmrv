@@ -333,9 +333,9 @@ fields named exactly like the env vars. Three consumers:
 
 Notes:
 
-- Nightly backups and pre-reset dumps use the separate `noma-dmrv backups` item
-  in the same vault for the destination Spaces credentials: its own key for the
-  `maji` Space, separate from the app's `noma` Space keys. Rotate it on its own. `pnpm env:check` does not check that item
+- The `noma-dmrv backups` item currently holds the former staging key for the
+  `maji` Space. Revoking that key breaks nightly backups until the item gets
+  its own key. `pnpm env:check` does not check that item
   ([database.md](./database.md#backups-and-restore)).
 - Rotating a secret = edit the 1Password item. No GitHub or Vercel change needed.
 - Vercel Production/Preview secrets sync as sensitive; `NEXT_PUBLIC_*` as

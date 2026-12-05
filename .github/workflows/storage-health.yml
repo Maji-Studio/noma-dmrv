@@ -20,7 +20,7 @@ name: Storage health
 # CI authenticates with a single repo secret, OP_SERVICE_ACCOUNT_TOKEN. When it
 # is absent the load + smoke steps are skipped so forks/PRs stay green rather
 # than failing on missing creds. NEXT_PUBLIC_APP_URL is each environment's real
-# origin for browser CORS checks; CORS repair only ever touches staging.
+# origin for browser CORS checks.
 # DATABASE_URL and BETTER_AUTH_SECRET below are format-valid placeholders only;
 # storage never opens a DB connection or boots the app.
 
@@ -33,10 +33,6 @@ on:
     inputs:
       force_failure:
         description: "Fail a probe job to verify GitHub issue notifications (skips health checks)"
-        type: boolean
-        default: false
-      repair_cors:
-        description: "Allow the exact staging app origin to upload (preserves existing bucket CORS rules)"
         type: boolean
         default: false
 
@@ -60,6 +56,7 @@ jobs:
       matrix:
         include:
           - environment: staging
+            expected_prefix: staging
             NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env staging/NEXT_PUBLIC_APP_URL
             STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env staging/STORAGE_PROVIDER
             STORAGE_BUCKET: op://Environment Variables/noma-dmrv env staging/STORAGE_BUCKET
@@ -69,6 +66,7 @@ jobs:
             STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env staging/STORAGE_ACCESS_KEY_ID
             STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env staging/STORAGE_SECRET_ACCESS_KEY
           - environment: production
+            expected_prefix: production
             NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env production/NEXT_PUBLIC_APP_URL
             STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env production/STORAGE_PROVIDER
             STORAGE_BUCKET: op://Environment Variables/noma-dmrv env production/STORAGE_BUCKET
@@ -130,9 +128,22 @@ jobs:
           STORAGE_ACCESS_KEY_ID: ${{ matrix.STORAGE_ACCESS_KEY_ID }}
           STORAGE_SECRET_ACCESS_KEY: ${{ matrix.STORAGE_SECRET_ACCESS_KEY }}
 
-      - name: Repair staging app-origin CORS (explicit dispatch only)
-        if: ${{ env.LOAD_OP_SECRETS == 'true' && matrix.environment == 'staging' && github.event_name == 'workflow_dispatch' && inputs.repair_cors }}
-        run: pnpm storage:cors --apply
+      - name: Validate storage bucket and prefix
+        if: ${{ env.LOAD_OP_SECRETS == 'true' }}
+        shell: bash
+        env:
+          EXPECTED_STORAGE_PREFIX: ${{ matrix.expected_prefix }}
+        run: |
+          status=0
+          if [[ "$STORAGE_BUCKET" != noma ]]; then
+            echo STORAGE_BUCKET >&2
+            status=1
+          fi
+          if [[ "$STORAGE_PREFIX" != "$EXPECTED_STORAGE_PREFIX" ]]; then
+            echo STORAGE_PREFIX >&2
+            status=1
+          fi
+          exit "$status"
 
       - name: Storage round-trip smoke (${{ matrix.environment }})
         if: ${{ env.LOAD_OP_SECRETS == 'true' }}
@@ -161,4 +172,6 @@ jobs:
     uses: ./.github/workflows/health-failure-notify.yml
     with:
       workflow-file: storage-health.yml
+      # Check the failed matrix leg, then inspect its matching 1Password item
+      # (noma-dmrv env staging or noma-dmrv env production).
       environment: staging and production
