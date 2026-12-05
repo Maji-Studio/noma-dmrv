@@ -28,6 +28,8 @@ import { assertSameOrg, requireOrgScope } from "./utils";
 import {
   hasStorageLocationRegistrationForExternalProject,
 } from "./certifier-storage-locations";
+import { detachSyncedGhgDrafts } from "./detach-synced-ghg-drafts";
+import { withFacilityDurabilitySessionLock } from "./facility-durability-lock";
 import { withCertifierProjectMappingLocks } from "./certifier-project-mapping-locks";
 import { adoptCreditBatchesForIsometric } from "./certifier-project-credit-batches";
 
@@ -287,6 +289,9 @@ export async function upsertCertifierProject(
         (existing.externalProjectId !== values.externalProjectId ||
           existing.externalFacilityId !== values.externalFacilityId);
       if (mappingIdentifiersChanged) {
+        if (input.provider === "isometric" && existing.externalProjectId !== values.externalProjectId) {
+          await detachSyncedGhgDrafts(ctx, tx, input.facilityId, existing.externalProjectId);
+        }
         const blocked = await hasBlockingFacilitySubmission(
           ctx,
           tx,
@@ -356,14 +361,14 @@ export async function upsertCertifierProject(
       return row;
     });
 
-  return withCertifierProjectMappingLocks(
-    ctx,
-    {
-      facilityId: input.facilityId,
-      provider: input.provider,
-      targetExternalProjectId: values.externalProjectId,
-    },
-    () => withExternalFacilityConflictGuard(values.externalFacilityId, runUpsert),
+  // Sync and verifier submission hold durability through registry I/O. Wait
+  // before taking the mapping locks or inspecting a draft for detachment.
+  return withFacilityDurabilitySessionLock(ctx, input.facilityId, () =>
+    withCertifierProjectMappingLocks(
+      ctx,
+      { facilityId: input.facilityId, provider: input.provider, targetExternalProjectId: values.externalProjectId },
+      () => withExternalFacilityConflictGuard(values.externalFacilityId, runUpsert),
+    ),
   );
 }
 
