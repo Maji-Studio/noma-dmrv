@@ -417,7 +417,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("1.5");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).toBeVisible();
     await expect(
@@ -429,7 +429,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharOutputKg"]').fill("500");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).not.toBeVisible();
 
@@ -438,7 +438,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("0");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).toBeVisible();
     await expect(

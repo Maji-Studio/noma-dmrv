@@ -55,6 +55,11 @@ describe("productionRunSheetSections", () => {
     }
   });
 
+  it("names the dry figure in the Output legend Output dry mass", () => {
+    const output = productionRunSheetSections({ ...run, status: "failed" } as unknown as ProductionRunWithRelations, []).find((s) => s.title === "Output")!;
+    expect(renderToStaticMarkup(<>{output.content}</>)).toContain("Output dry mass");
+  });
+
   it("orders Run setup like the form: status, reason, reactor, operator", () => {
     const labels = productionRunSheetSections(run, [])[0].fields.map((f) => f.label);
     expect(labels.slice(0, 4)).toEqual(["Status", "Cancellation reason", "Reactor", "Operator"]);

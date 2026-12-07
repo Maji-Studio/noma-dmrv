@@ -41,6 +41,8 @@ import {
 } from "./biochar-product-source-mass";
 import { deriveLaneStock } from "./lane-stock-derivation";
 import { requireOrgScope } from "./utils";
+import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
+import { FAILED_RUN_OUTPUT_ACTIVITY_LABEL, RUN_OUTPUT_ACTIVITY_LABEL } from "@/lib/mass-moisture";
 
 // ============================================
 // Types
@@ -332,7 +334,7 @@ export async function enrichStorageLocationRows(
               pr.created_at,
               pr.biochar_output_kg,
               pr.biochar_dry_mass_kg,
-              CASE WHEN pr.status = 'failed' THEN 'Uncarbonized output' ELSE 'Biochar produced' END,
+              CASE WHEN pr.status = ${FAILED_PRODUCTION_RUN_STATUS} THEN ${FAILED_RUN_OUTPUT_ACTIVITY_LABEL}::text ELSE ${RUN_OUTPUT_ACTIVITY_LABEL}::text END,
               0::bigint,
               'production:' || pr.id::text
             FROM production_runs pr WHERE pr.organization_id = ${ctx.organizationId} AND pr.biochar_storage_location_id IN (${storageLocationIdsSql})

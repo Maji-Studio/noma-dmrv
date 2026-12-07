@@ -302,7 +302,7 @@ describe("production-run lifecycle", () => {
         { feedstock: { basis: "consumed-mass", consumedFeedstockWetKg: 0 } },
         "must consume feedstock",
       ],
-      [{ biocharOutputKg: 0 }, "an output wet mass above 0"],
+      [{ biocharOutputKg: 0 }, "an output wet mass above zero"],
       [{ endTime: null, endTimePresent: false }, "needs an end time"],
       [{ status: "running" }, "Choose Complete or clear the end time for a Running run."],
       [
@@ -336,7 +336,7 @@ describe("production-run lifecycle", () => {
         assertProductionRunOutcome(
           makeOutcomeInput({ status: "failed", biocharOutputKg: null }),
         ),
-      ).toThrow("A failed run needs an output wet mass above 0.");
+      ).toThrow("A failed run needs an output wet mass above zero.");
     });
   });
 });

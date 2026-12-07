@@ -53,6 +53,9 @@ export const MASS_MOISTURE_LABELS = {
 
 /** A run's output is not always biochar: a failed run's output is Uncarbonized, so run surfaces say "Output". */
 export const RUN_OUTPUT_LABEL = "Output";
+/** A bin's activity label for the run that filled it; a Failed run's output is Uncarbonized. */
+export const RUN_OUTPUT_ACTIVITY_LABEL = "Biochar produced";
+export const FAILED_RUN_OUTPUT_ACTIVITY_LABEL = "Uncarbonized output";
 
 export const WET_MASS_FIELD_LABEL = "Wet mass (kg)";
 export const DRY_MASS_FIELD_LABEL = "Dry mass (kg)";
@@ -299,12 +302,15 @@ export function formatWetDryStock({
   dryKg,
   estimatedWet = false,
   missing,
+  dryNoun = "dry biochar",
 }: {
   wetKg: number | null | undefined;
   dryKg: number | null | undefined;
   estimatedWet?: boolean;
   /** A token naming the gap on a missing side, instead of leaving the side out. */
   missing?: string;
+  /** What the dry figure is called; an Uncarbonized bin does not hold biochar. */
+  dryNoun?: string;
 }): string {
   const gap = missing?.toLowerCase();
   const recorded = (kg: number | null | undefined): kg is number =>
@@ -312,7 +318,7 @@ export function formatWetDryStock({
   const wet = recorded(wetKg)
     ? `${estimatedWet ? "≈ " : ""}${formatSplitMass(wetKg)} wet mass`
     : gap ? `wet mass ${gap}` : null;
-  const dry = recorded(dryKg) ? `${formatSplitMass(dryKg)} dry biochar` : gap ? `dry biochar ${gap}` : null;
+  const dry = recorded(dryKg) ? `${formatSplitMass(dryKg)} ${dryNoun}` : gap ? `${dryNoun} ${gap}` : null;
   return [wet, dry].filter((side): side is string => side !== null).join(", ");
 }
 

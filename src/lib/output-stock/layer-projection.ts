@@ -79,10 +79,10 @@ function isResolvedDryKg(dryKg: string | null): dryKg is string {
 
 function unresolvedRunMessage(run: CompletedRunRow): string {
   if (isResolvedDryKg(run.dryKg)) return `Production run ${run.code} has no end time. Add the end time to that run, then try again.`;
-  if (!run.endTime) return `Production run ${run.code} has no dry ${OUTPUT} mass and no end time. Add the ${OUTPUT} wet mass, moisture and end time to that run, then try again.`;
+  if (!run.endTime) return `Production run ${run.code} has no ${OUTPUT} dry mass and no end time. Add the ${OUTPUT} wet mass, ${OUTPUT} moisture and end time to that run, then try again.`;
   // Zero is a measurement, not an absence: the wet mass and moisture are there.
-  if (run.dryKg != null && Number(run.dryKg) === 0) return `Production run ${run.code} has zero dry ${OUTPUT} mass. Check its ${OUTPUT} wet mass and moisture, then try again.`;
-  return `Production run ${run.code} has no dry ${OUTPUT} mass. Add the ${OUTPUT} wet mass and moisture to that run, then try again.`;
+  if (run.dryKg != null && Number(run.dryKg) === 0) return `Production run ${run.code} has zero ${OUTPUT} dry mass. Check its ${OUTPUT} wet mass and ${OUTPUT} moisture, then try again.`;
+  return `Production run ${run.code} has no ${OUTPUT} dry mass. Add the ${OUTPUT} wet mass and ${OUTPUT} moisture to that run, then try again.`;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { enrichStorageLocationRows } from "@/data-access/storage-location-enrichment";
+import { FAILED_RUN_OUTPUT_ACTIVITY_LABEL, RUN_OUTPUT_ACTIVITY_LABEL } from "@/lib/mass-moisture";
 import { seedOutputStockParents } from "./helpers/output-stock-fixture";
 
 const ROLLBACK = new Error("Roll back enrichment fixture");
@@ -28,10 +29,10 @@ async function runOutputLabel(uncarbonized: boolean): Promise<string | undefined
 
 describe("bin activity label for a run's output", () => {
   it("calls a Complete run's output Biochar produced", async () => {
-    expect(await runOutputLabel(false)).toBe("Biochar produced");
+    expect(await runOutputLabel(false)).toBe(RUN_OUTPUT_ACTIVITY_LABEL);
   });
 
   it("calls a Failed run's output Uncarbonized output", async () => {
-    expect(await runOutputLabel(true)).toBe("Uncarbonized output");
+    expect(await runOutputLabel(true)).toBe(FAILED_RUN_OUTPUT_ACTIVITY_LABEL);
   });
 });

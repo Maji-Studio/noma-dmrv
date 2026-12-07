@@ -15,7 +15,7 @@ import {
 import { CERTIFY_FIELD_REGISTRY, type CertifyEntityKind } from "@/lib/certification/certify-field-registry";
 import { documentOwnerActivityType, parseDocumentActivityReasonCode } from "@/lib/activity-entity-type";
 import { humanizeEnum, UNKNOWN_USER } from "@/lib/copy-utils";
-import { DRY_MASS_FIELD_LABEL, MOISTURE_FIELD_LABEL, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
+import { DRY_MASS_FIELD_LABEL, MOISTURE_FIELD_LABEL, qualifyMassLabel, RUN_OUTPUT_LABEL, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
 import { DOCUMENT_TYPE_LABELS, type DocumentType } from "@/schemas/documents";
 
 export type ActivityItem = CreditBatchActivityPage["items"][number];
@@ -216,6 +216,7 @@ function fieldUnitSuffix(field: string): string {
 export function activityFieldLabel(entityType: string, field: string): string {
   const known = ACTIVITY_FIELD_LABELS[field];
   if (known) return known;
+  if (entityType === "production_run" && field === "biocharDryMassKg") return qualifyMassLabel(DRY_MASS_FIELD_LABEL, RUN_OUTPUT_LABEL);
   const kind = isActivityEntityType(entityType) ? CERTIFY_KIND_BY_ENTITY[entityType] : undefined;
   const descriptor = kind
     ? CERTIFY_FIELD_REGISTRY[kind].find((entry) => entry.key === field || entry.formFields?.includes(field))

@@ -106,7 +106,7 @@ describe("ProductionRunForm output labels", () => {
     const onSubmit = vi.fn();
     render(<ProductionRunForm productionRun={{ ...savedRun, status: "failed", biocharOutputKg: null, biocharMoisturePercent: null } as unknown as ProductionRunWithRelations} onSubmit={onSubmit} lock={OPEN_LOCK} />);
     fireEvent.click(screen.getByRole("button", { name: "Update production run" }));
-    await screen.findByText("A failed run needs an output wet mass above 0.");
+    await screen.findByText("A failed run needs an output wet mass above zero.");
     expect(screen.getByText("Enter output moisture for a failed run.")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/biochar (output|moisture|wet mass)/i);
     expect(onSubmit).not.toHaveBeenCalled();

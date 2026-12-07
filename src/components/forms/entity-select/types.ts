@@ -25,8 +25,8 @@ export interface EntityOption {
     wetKg: number | null;
     /** Omit for wet-only materials; null renders an explicit unknown dry mass. */
     dryKg?: number | null;
-    /** What the dry figure measures; biochar unless the option holds feedstock. */
-    dryLabel?: "dry feedstock";
+    /** What the dry figure measures; biochar unless the option holds feedstock or an Uncarbonized bin. */
+    dryLabel?: "dry feedstock" | "dry mass";
     /** Qualifies figures whose delivered mass excludes the order being edited. */
     labelVariant?: "excluding-this-order";
   };

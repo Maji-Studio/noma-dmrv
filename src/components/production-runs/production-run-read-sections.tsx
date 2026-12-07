@@ -3,7 +3,7 @@ import { UncarbonizedBadge } from "@/components/ui/uncarbonized-badge";
 import { certificationDetailField } from "@/lib/certification/certify-field-registry";
 import { resolveFacilityTimezone } from "@/lib/date-utils";
 import { formatMassKg } from "@/lib/format-utils";
-import { formatMoisturePercent, MOISTURE_FIELD_LABEL, qualifyMassLabel, RUN_OUTPUT_LABEL, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
+import { formatMoisturePercent, MASS_MOISTURE_LABELS, MOISTURE_FIELD_LABEL, qualifyMassLabel, RUN_OUTPUT_LABEL, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
 import { MoistureSplit } from "@/components/ui/moisture-split";
 import { flowBarWidthPercent, flowScaleKg } from "./production-run-flow-scale";
 import { ProductionIncidentTable } from "./production-incident-table";
@@ -94,6 +94,7 @@ export function productionRunSheetSections(run: ProductionRunWithRelations, faci
           moisturePercent={run.biocharMoisturePercent}
           dryMassKg={run.biocharDryMassKg}
           materialLabel={RUN_OUTPUT_LABEL}
+          dryLabel={qualifyMassLabel(MASS_MOISTURE_LABELS.dry, RUN_OUTPUT_LABEL)}
           barWidthPercent={flowBarWidthPercent(run.biocharOutputKg, scaleKg)}
         />
       ),

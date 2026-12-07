@@ -637,7 +637,7 @@ it("reports Failed output prerequisites with status-specific field errors", () =
     biocharOutputKg: null, biocharStorageLocationId: null, biocharMoisturePercent: null });
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues).toEqual(expect.arrayContaining([
-    expect.objectContaining({ path: ["biocharOutputKg"], message: "A failed run needs an output wet mass above 0." }),
+    expect.objectContaining({ path: ["biocharOutputKg"], message: "A failed run needs an output wet mass above zero." }),
     expect.objectContaining({ path: ["biocharStorageLocationId"], message: "Select a biochar storage bin for a failed run." }),
     expect.objectContaining({ path: ["biocharMoisturePercent"], message: "Enter output moisture for a failed run." }),
   ]));

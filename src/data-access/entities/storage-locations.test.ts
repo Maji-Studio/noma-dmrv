@@ -75,6 +75,16 @@ describe("toOutputBinEntityOption", () => {
     expect(option.subtitle).toMatch(/^Pure biochar · /);
   });
 
+  it("calls an Uncarbonized bin's dry stock dry mass, and an ordinary bin's dry biochar", () => {
+    const ordinary = toOutputBinEntityOption(storageRow({ type: "biochar_bin" }), stock);
+    const uncarbonized = toOutputBinEntityOption(storageRow({ type: "biochar_bin", uncarbonized: true }), stock);
+    expect(ordinary.subtitle).toContain("dry biochar");
+    expect(ordinary.remainingMass).not.toHaveProperty("dryLabel");
+    expect(uncarbonized.subtitle).toContain("dry mass");
+    expect(uncarbonized.subtitle).not.toContain("dry biochar");
+    expect(uncarbonized.remainingMass).toMatchObject({ dryLabel: "dry mass" });
+  });
+
   it("keeps a biochar bin subtitle to its stock", () => {
     const option = toOutputBinEntityOption(storageRow({ type: "biochar_bin" }), stock);
     expect(option.subtitle).not.toContain(" · ");
