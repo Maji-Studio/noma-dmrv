@@ -106,10 +106,10 @@ export async function loadTransportLegsByCategory(
   const earlierComponentIds = recorded.flatMap(leg => leg.excludedFromRemoval && leg.countedComponentId ? [leg.countedComponentId] : []);
   return {
     biocharHeldElsewhere: recorded.flatMap(leg => leg.heldElsewhere ?? []),
-    biocharUnallocated: recorded.filter(leg => leg.excludedFromRemoval && leg.ownershipReason === "none"),
+    biocharUnallocated: recorded.filter(leg => leg.diagnostic),
     biocharEarlierComponentIds: [...new Set(earlierComponentIds)],
     feedstock, biochar, sample: [],
     feedstockTransportOwnedElsewhere: entityIds.feedstockTransportOwnedElsewhere,
-    biocharTransportOwnedElsewhere: recorded.length > 0 && recorded.every(leg => !!leg.heldElsewhere),
+    biocharTransportOwnedElsewhere: recorded.length > 0 && recorded.every(leg => leg.knownZero),
   };
 }

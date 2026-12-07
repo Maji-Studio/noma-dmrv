@@ -288,6 +288,7 @@ describe("Removal allocation parity with submission (real database)", () => {
     { attempt: "registry-confirmed resend retaining a possible mutation", status: "superseded", previouslySent: true, registryMissing: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
     { attempt: "confirmed mutation without confirmed registry absence", status: "superseded", previouslySent: true, counts: false, mutation: SUBMISSION_EXTERNAL_MUTATIONS.confirmed },
     { attempt: "superseded Removal without confirmed registry absence", status: "superseded", previouslySent: true, counts: false },
+    { attempt: "interrupted draft that froze zero", status: "draft", previouslySent: false, counts: true, frozenZero: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
     { attempt: "live-locked draft", status: "draft", previouslySent: false, counts: true, locked: true },
     { attempt: "rejection without an external ID", status: "rejected", previouslySent: false, counts: true },
     { attempt: "submitted Removal", status: "submitted", previouslySent: true, counts: false },
@@ -310,6 +311,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         const now = new Date();
         await tx.insert(certificationSubmissions).values({ organizationId, provider: "isometric", submissionType: "removal",
           localEntityType: "removal", localEntityId: fixture.removalId, status, externalId, lockedAt: "locked" in scenario ? now : null,
+          payloadSnapshot: { semantic: { transportDeliveryIds: previouslySent && counts ? [fixture.deliveryId] : [] } },
           submittedAt: previouslySent ? now : null, supersededAt: retired ? now : null,
           metadata: {
             ...("registryMissing" in scenario && scenario.registryMissing ? {
@@ -322,8 +324,9 @@ describe("Removal allocation parity with submission (real database)", () => {
         expect(preview.removals.find(row => row.id === fixture.removalId)?.canSendProduction).toBe(counts);
         const delivery = preview.records.find(record => record.id === fixture.deliveryId);
         expect(delivery?.quantities).toMatchObject([{ unit: "t·km", value: kgToTonnes(DRAFT_DELIVERY_KG) * DISTANCE_KM }]);
-        expect(delivery?.removalParts).toMatchObject([{ key: counts ? fixture.removalId : NOT_YET, fraction: 1,
-          basis: [{ kind: counts ? "wouldClaim" : "notYet", kg: DRAFT_DELIVERY_KG }] }]);
+        const countsTrip = counts && !("frozenZero" in scenario);
+        expect(delivery?.removalParts).toMatchObject([{ key: countsTrip ? fixture.removalId : NOT_YET, fraction: 1,
+          basis: [{ kind: countsTrip ? "wouldClaim" : "notYet", kg: DRAFT_DELIVERY_KG }] }]);
         throw ROLLBACK;
       })).rejects.toBe(ROLLBACK);
     }, "none");

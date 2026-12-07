@@ -17,21 +17,22 @@ export function deliveryClaim(
   };
 }
 
-export type DeliveryOwnershipReason = "claimed" | "reserved" | "preview" | "soleDraft" | "awaitingFirstSend" | "none";
+export type DeliveryOwnershipReason = "claimed" | "reserved" | "frozen" | "preview" | "soleDraft" | "awaitingFirstSend" | "none";
 
 export interface HeldDeliveryTrip {
   deliveryId: string;
+  deliveryCode: string;
   removalId: string;
   removalCode: string;
   reason: "claimed" | "reserved";
 }
 
-export interface DeliveryOwner {
+interface DeliveryOwner {
   ownerId: string | null;
   reason: DeliveryOwnershipReason;
 }
 
-export function deliveryDisposition(
+function liveDeliveryOwner(
   claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>, removalId?: string | null,
 ): DeliveryOwner {
   if (claim.claimedBy) return { ownerId: claim.claimedBy, reason: "claimed" };
@@ -43,10 +44,43 @@ export function deliveryDisposition(
 }
 
 /** Undefined requests the physical record. Null previews a Removal before it has an ID. */
-export function countsForDeliveryPerspective(owner: DeliveryOwner, removalId: string | null | undefined) {
+function countsForDeliveryPerspective(owner: DeliveryOwner, removalId: string | null | undefined) {
   if (removalId === undefined) return true;
-  if (removalId === null) return owner.reason !== "claimed" && owner.reason !== "reserved";
+  if (removalId === null) return !isHeldReason(owner.reason);
   return owner.ownerId === removalId;
+}
+
+export function isHeldReason(reason: DeliveryOwnershipReason): reason is HeldDeliveryTrip["reason"] {
+  return reason === "claimed" || reason === "reserved";
+}
+
+/** A written attempt retains its counted set even if the current holder releases the trip. */
+export function deliveryOwnership(
+  claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>,
+  removalId?: string | null,
+  frozen?: { deliveryId: string; byRemoval: ReadonlyMap<string, ReadonlySet<string> | null> },
+) {
+  const candidates = frozen ? new Set(members.filter(id => {
+    const ids = frozen.byRemoval.get(id);
+    return ids === undefined ? eligible.has(id) : ids?.has(frozen.deliveryId);
+  })) : eligible;
+  const frozenCount = removalId && frozen ? frozen.byRemoval.get(removalId)?.has(frozen.deliveryId) : undefined;
+  const live = liveDeliveryOwner(claim, members, candidates, removalId);
+  const owner = frozenCount && removalId && !(live.ownerId === removalId && isHeldReason(live.reason))
+    ? { ownerId: removalId, reason: "frozen" as const } : live;
+  const countsForRemoval = frozenCount ?? countsForDeliveryPerspective(owner, removalId);
+  const excludedFromRemoval = !countsForRemoval;
+  const member = !!removalId && members.includes(removalId);
+  const heldReason = isHeldReason(owner.reason) ? owner.reason : undefined;
+  const foreignHolder = heldReason && owner.ownerId && owner.ownerId !== removalId ? heldReason : undefined;
+  return { ...owner, countsForRemoval, excludedFromRemoval,
+    diagnostic: excludedFromRemoval && member && frozenCount === undefined && !heldReason,
+    knownZero: excludedFromRemoval && (!!foreignHolder || frozenCount === false),
+    holderReason: excludedFromRemoval && member ? foreignHolder : undefined,
+    awaitingFirstSend: frozenCount !== false && owner.reason === "awaitingFirstSend",
+    notHeld: frozenCount !== false && owner.reason === "none" && members.length === 0,
+    noEligibleRemoval: frozenCount !== false && owner.reason === "none" && members.length > 0,
+  };
 }
 
 export function compareCarryingBatches(a: { startDate: string; code: string; id: string }, b: typeof a) {

@@ -82,8 +82,8 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,
     productionClaims: Object.fromEntries(Object.values(rollups).map(({ batch }) => [batch.id, batch.productionEmissionsClaimedByRemovalId])),
     feedstocks, deliveries: deliveries.map(delivery => {
-      const { owner, reason } = ownership.ownerFor({ ...delivery, facilityId });
-      return { ...delivery, carryingBatchId: deliveryCarryingBatch(owner, batchesByDelivery.get(delivery.id) ?? new Set(), ownership.batchById)?.id, awaitingFirstSend: reason === "awaitingFirstSend", removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
+      const { owner, awaitingFirstSend } = ownership.ownerFor({ ...delivery, facilityId });
+      return { ...delivery, carryingBatchId: deliveryCarryingBatch(owner, batchesByDelivery.get(delivery.id) ?? new Set(), ownership.batchById)?.id, awaitingFirstSend, removalLoads: owner ? [{ removalId: owner.id, code: owner.code,
         kg: delivery.wetKg, pending: !delivery.claimedBy }] : [] };
     }), manual,
     runs: runs.map(({ run, reactorCode }) => ({ id: run.id, code: run.code, date: formatFacilityDate(run.startTime, facility.timezone),

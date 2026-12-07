@@ -1,3 +1,4 @@
+import { deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
 import { loadSentDeliveryComponents } from "./sent-delivery-components";
 import { loadDeliveryClaims, loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
 import { db, type DbTransaction } from "@/db";
@@ -65,13 +66,15 @@ export async function loadBiocharDeliveryTransportLegs(
   if (claims.length !== ids.length) throw new SafeError("A Removal delivery could not be loaded.");
   const [legs, ownership] = await Promise.all([
     loadRecordedDeliveryLegs(ctx, claims, executor),
-    scope.removalId === undefined ? undefined : loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], executor),
+    !scope.removalId ? undefined : loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], executor),
   ]);
   return legs.flatMap((leg, index) => {
     const { row, claimedBy, reservedBy, hasReservation, vehicleType } = claims[index];
-    const decision = ownership?.ownerFor({ id: row.id, facilityId: row.facilityId, claimedBy, reservedBy, hasReservation, vehicleType }, scope.removalId);
-    const countsForRemoval = decision?.countsForRemoval ?? true;
-    if (!countsForRemoval && !scope.includeExcluded) return [];
-    return [{ ...leg, excludedFromRemoval: !countsForRemoval, heldElsewhere: decision?.heldElsewhere, ownershipReason: decision?.reason }];
+    const claim = { id: row.id, code: row.code, facilityId: row.facilityId, claimedBy, reservedBy, hasReservation, vehicleType };
+    const decision = ownership?.ownerFor(claim, scope.removalId) ??
+      { ...deliveryOwnership(claim, [], new Set(), scope.removalId), heldElsewhere: undefined };
+    if (decision.excludedFromRemoval && !scope.includeExcluded) return [];
+    return [{ ...leg, excludedFromRemoval: decision.excludedFromRemoval, heldElsewhere: decision.heldElsewhere,
+      diagnostic: decision.diagnostic, knownZero: decision.knownZero }];
   });
 }

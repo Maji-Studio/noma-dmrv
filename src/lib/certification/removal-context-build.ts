@@ -345,7 +345,8 @@ export async function buildRemovalContext(
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
   const diagnosticLegs = { ...recordedTransportLegs, biochar: [...recordedTransportLegs.biochar, ...(recordedTransportLegs.biocharUnallocated ?? [])] };
-  const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const readinessLegs = requiredTransportCategories.includes("biochar") ? diagnosticLegs : transportLegs;
+  const transportCoverage = buildTransportCoverage(readinessLegs, entityIds);
   const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
   const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
@@ -374,7 +375,7 @@ export async function buildRemovalContext(
     runs,
     failedEmissionRuns,
     batchesWithSamples,
-    transportLegs,
+    transportLegs: readinessLegs,
     requiredTransportCategories,
   });
   // One mass-accounting walk: the per-run attribution the submit pipeline

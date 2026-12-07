@@ -26,13 +26,16 @@ const MEMBER_DRY_TONNES = 0.0475;
 
 export async function withTripMember(fixture: LineageFixture, run: (member: { id: string; code: string }) => Promise<void>) {
   const org = { organizationId: TEST_ORG_ID };
-  const [other] = await insertRemovalFixture(db, { ...org, facilityId: fixture.facilityId });
-  const [application] = await insertOutputApplicationFixture(db, { ...org, code: `AP-TRIP-${crypto.randomUUID()}`,
-    deliveryId: fixture.deliveryId, applicationDate: new Date("2026-06-17T00:00:00Z"),
-    biocharAppliedTons: MEMBER_WET_TONNES, biocharAppliedDryTons: MEMBER_DRY_TONNES, fieldSizeHa: 1,
-  }, row => ({ id: row.id }), true);
-  await db.insert(creditBatchApplications).values({ ...org, creditBatchId: fixture.batchId,
-    applicationId: application.id, removalId: other.id, allocatedWetMassKg: tonnesToKg(MEMBER_WET_TONNES), allocatedDryMassKg: tonnesToKg(MEMBER_DRY_TONNES) });
+  const { other, application } = await db.transaction(async tx => {
+    const [other] = await insertRemovalFixture(tx, { ...org, facilityId: fixture.facilityId });
+    const [application] = await insertOutputApplicationFixture(tx, { ...org, code: `AP-TRIP-${crypto.randomUUID()}`,
+      deliveryId: fixture.deliveryId, applicationDate: new Date("2026-06-17T00:00:00Z"),
+      biocharAppliedTons: MEMBER_WET_TONNES, biocharAppliedDryTons: MEMBER_DRY_TONNES, fieldSizeHa: 1,
+    }, row => ({ id: row.id }), true);
+    await tx.insert(creditBatchApplications).values({ ...org, creditBatchId: fixture.batchId,
+      applicationId: application.id, removalId: other.id, allocatedWetMassKg: tonnesToKg(MEMBER_WET_TONNES), allocatedDryMassKg: tonnesToKg(MEMBER_DRY_TONNES) });
+    return { other, application };
+  });
   try {
     await run(other);
   } finally {

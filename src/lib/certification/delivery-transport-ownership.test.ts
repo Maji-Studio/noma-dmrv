@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareCarryingBatches, countsForDeliveryPerspective, deliveryDisposition } from "./delivery-transport-ownership";
+import { compareCarryingBatches, deliveryOwnership } from "./delivery-transport-ownership";
 import { canTransferProductionReservation } from "./production-reservation-policy";
 import { hasFreshRemovalDeletionLease, REMOVAL_DELETION_LEASE_KEY } from "./removal-deletion-lease";
 
@@ -26,7 +26,8 @@ it.each([
   ["no members", free, [], ["A"], "A", null, "none"],
   ["no eligible members", free, ["A"], [], null, null, "none"],
 ] as const)("%s", (_case, claim, members, eligible, perspective, ownerId, reason) => {
-  expect(deliveryDisposition(claim, members, new Set<string>(eligible), perspective)).toEqual({ ownerId, reason });
+  const owner = deliveryOwnership(claim, members, new Set<string>(eligible), perspective);
+  expect([owner.ownerId, owner.reason]).toEqual([ownerId, reason]);
 });
 
 it.each([
@@ -36,15 +37,15 @@ it.each([
   [{ ...free, claimedBy: "A" }, ["A"], "claimed", false],
   [live, ["B"], "reserved", false],
 ] as const)("resolves a new Removal preview with %j and members %j", (claim, members, reason, counts) => {
-  const owner = deliveryDisposition(claim, members, new Set<string>(members), null);
+  const owner = deliveryOwnership(claim, members, new Set<string>(members), null);
   expect(owner.reason).toBe(reason);
-  expect(countsForDeliveryPerspective(owner, null)).toBe(counts);
+  expect(owner.countsForRemoval).toBe(counts);
 });
 
 it.each(["possible", "confirmed"])("keeps a retired reservation with a %s registry write", externalMutation => {
   const transferable = canTransferProductionReservation({ ...reservation, status: "superseded", metadata: { externalMutation } }, now.getTime());
-  expect(deliveryDisposition({ ...live, hasReservation: !transferable }, ["A"], new Set(["A"]), "A"))
-    .toEqual({ ownerId: "B", reason: "reserved" });
+  const owner = deliveryOwnership({ ...live, hasReservation: !transferable }, ["A"], new Set(["A"]), "A");
+  expect([owner.ownerId, owner.reason, owner.countsForRemoval]).toEqual(["B", "reserved", false]);
 });
 
 it("orders carrying batches by start date, code and id", () => {
@@ -55,4 +56,30 @@ it("orders carrying batches by start date, code and id", () => {
     { id: "c", code: "A", startDate: "2026-01-01" },
   ];
   expect(batches.sort(compareCarryingBatches).map(batch => batch.id)).toEqual(["c", "d", "b", "a"]);
+});
+
+it.each([
+  ["none", [], "none"],
+  ["sole eligible sibling", ["B"], "soleDraft"],
+  ["several eligible siblings", ["B", "C"], "awaitingFirstSend"],
+] as const)("keeps an unheld trip diagnostic for an ineligible member with %s", (_label, eligible, reason) => {
+  expect(deliveryOwnership(free, ["A", "B", "C"], new Set<string>(eligible), "A")).toMatchObject({
+    reason, excludedFromRemoval: true, diagnostic: true, knownZero: false,
+  });
+});
+
+it("limits holder notes to member perspectives", () => {
+  expect(deliveryOwnership(live, ["B"], new Set(), "A").holderReason).toBeUndefined();
+  expect(deliveryOwnership(live, ["B", "A"], new Set(), "A").holderReason).toBe("reserved");
+});
+
+it("replays a frozen inclusion or zero after the holder disappears", () => {
+  const counted = { deliveryId: "D", byRemoval: new Map([["A", new Set(["D"])]]) };
+  const zero = { deliveryId: "D", byRemoval: new Map([["A", new Set<string>()]]) };
+  expect(deliveryOwnership(free, ["A", "B"], new Set(["B"]), "A", counted)).toMatchObject({
+    ownerId: "A", countsForRemoval: true, diagnostic: false, knownZero: false,
+  });
+  expect(deliveryOwnership(free, ["A", "B"], new Set(["A", "B"]), "A", zero)).toMatchObject({
+    countsForRemoval: false, diagnostic: false, knownZero: true, holderReason: undefined,
+  });
 });

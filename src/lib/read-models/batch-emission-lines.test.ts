@@ -16,7 +16,7 @@ vi.mock("@/data-access/credit-batch-accounting", () => ({ loadCreditBatchRollups
 vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
 vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listLinkedFeedstockTrips: vi.fn(async () => []) }));
-vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ legs: [], carriers: new Map(), heldElsewhere: new Map(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() })) }));
+vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ legs: [], carriers: new Map(), heldElsewhere: new Map(), diagnostic: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({
   getLatestTemplateObservations: vi.fn(),
   getTemplateObservationsByIds: vi.fn(),
@@ -154,7 +154,7 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   const carrier = { removalId: "removal", creditBatchId: "batch", code: "CB-1", date: "2026-06-15" };
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ legs: [], carriers: new Map([["complete", carrier], ["missing", carrier]]), heldElsewhere: new Map(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
+  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ legs: [], carriers: new Map([["complete", carrier], ["missing", carrier]]), heldElsewhere: new Map(), diagnostic: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
   const lines = await loadReadyLines();
   expect(lines.length).toBeGreaterThan(0);
   expect(loadBatchDeliveryCarriers).toHaveBeenCalledWith(expect.anything(), ["complete", "missing"], expect.anything(), undefined);

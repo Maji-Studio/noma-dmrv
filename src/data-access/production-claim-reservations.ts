@@ -1,5 +1,5 @@
 import { loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
-import { deliveryClaim, deliveryDisposition } from "@/lib/certification/delivery-transport-ownership";
+import { deliveryClaim, deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
 import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { lockFacilityReferences } from "./facility-reference-guards";
 import { assertProductionSourceManifestFresh } from "./production-source-manifest";
@@ -247,7 +247,7 @@ export async function reserveProductionEmissionsClaims(
       const claim = deliveryClaim(row, reservation, nowMs);
       const owner = ownership
         ? ownership.ownerFor({ ...row, ...claim }, args.removalId)
-        : deliveryDisposition(claim, [args.removalId], frozenMember, args.removalId);
+        : deliveryOwnership(claim, [args.removalId], frozenMember, args.removalId);
       if (owner.ownerId === args.removalId) available.push(row);
       // Even two versions of the same Removal cannot take each other's protected reservation.
       if (countedDeliveryIds.has(row.id) && (owner.reason === "reserved" || owner.ownerId === args.removalId) &&

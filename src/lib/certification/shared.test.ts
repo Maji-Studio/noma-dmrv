@@ -78,7 +78,7 @@ it.each([
   [[], false],
 ] as const)("reports transport owned elsewhere for %j as %s", async (reasons, expected) => {
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(reasons.map((reason, index) => ({
-    id: String(index), excludedFromRemoval: true, ownershipReason: reason,
+    id: String(index), excludedFromRemoval: true, knownZero: reason !== "none", diagnostic: reason === "none",
     heldElsewhere: reason === "none" ? undefined : { deliveryId: String(index), removalId: "other", removalCode: "R-B", reason },
   })) as never);
   const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");

@@ -16,11 +16,11 @@ import { createTestApplication } from "./helpers/application-writers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applicationOutputAllocations, applications, biocharProducts, creditBatchApplications, deliveries, orders, productionRuns, transportLegs } from "@/db/schema";
+import { applicationOutputAllocations, applications, biocharProducts, creditBatchApplications, creditBatches, deliveries, orders, productionRuns, transportLegs } from "@/db/schema";
 import { buildMassAccounting } from "@/lib/certification/mass-accounting";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { transportTemplate } from "./fixtures/certify-context";
-import { buildCreditBatchContexts, resolveScopeForRemoval } from "@/lib/certification/certify-context-core";
+import { buildCreditBatchContexts, buildRemovalContext, type FacilityCertifierFacts, resolveScopeForRemoval } from "@/lib/certification/certify-context-core";
 import { loadTransportLegsByCategory } from "@/lib/certification/shared";
 import { updateTransportLeg } from "@/data-access/transport-legs";
 
@@ -73,6 +73,25 @@ async function withTransportFixture(run: (fixture: LineageFixture) => Promise<vo
   }, blockingVia);
 }
 
+async function withViewerTemplate(batchId: string, vehicleTypes: string[] | undefined, run: (facts: FacilityCertifierFacts) => Promise<void>) {
+  const template = transportTemplate(crypto.randomUUID(), ["feedstock", "sample"]);
+  template.groups[0].components[0].id = "transport";
+  const setup = deliveryTransportTemplate({ transport: { ...tripTemplate.lineSources.transport, vehicleTypes } });
+  const cleanup = await pinDeliveryTransportTemplate(batchId, template.id, setup);
+  try {
+    const [observation] = await db.update(removalTemplateObservations).set({
+      enrichment: { transport: { mass_distance: { unit: "tonne * km" } } },
+    }).where(and(eq(removalTemplateObservations.organizationId, ctx.organizationId),
+      eq(removalTemplateObservations.externalTemplateId, template.id))).returning();
+    const templateFacts = { template, observation, enrichmentProblems: [], lineSourceProblems: [], blueprintsForTemplate: [],
+      unresolvedBlueprintKeys: [], unbindableTemplateInputs: [], requiredTransportCategories: ["biochar" as const] };
+    await run({ ...templateFacts, facilityTimezone: "UTC", hasOrgCredentials: false, mapping: null, project: null,
+      currentTemplate: template, missingCurrentTemplateId: null, templatesById: { [template.id]: templateFacts } });
+  } finally {
+    await cleanup();
+  }
+}
+
 beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx); });
 
 describe("Removal delivery transport", () => {
@@ -112,32 +131,50 @@ describe("Removal delivery transport", () => {
 
   it("previews the whole unclaimed trip in the New Removal wizard for an unassigned batch", async () => {
     await withLineageFixture(async fixture => {
+      const completedAt = new Date("2026-06-13T12:00:00Z");
+      await db.update(productionRuns).set({ status: "complete", endTime: completedAt, outputPostedAt: completedAt })
+        .where(eq(productionRuns.id, fixture.productionRunId));
       await preparePureOutputProductFixture(db, fixture.productId);
       await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.applicationId, fixture.applicationId));
       await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
-      const template = transportTemplate(crypto.randomUUID(), ["feedstock", "sample"]);
-      template.groups[0].components[0].id = "transport";
-      const cleanup = await pinDeliveryTransportTemplate(fixture.batchId, template.id);
-      try {
-        const [observation] = await db.update(removalTemplateObservations).set({
-          enrichment: { transport: { mass_distance: { unit: "tonne * km" } } },
-        }).where(and(
-          eq(removalTemplateObservations.organizationId, ctx.organizationId), eq(removalTemplateObservations.externalTemplateId, template.id),
-        )).returning();
-        const templateFacts = { template, observation, enrichmentProblems: [], lineSourceProblems: [], blueprintsForTemplate: [],
-          unresolvedBlueprintKeys: [], unbindableTemplateInputs: [], requiredTransportCategories: ["biochar" as const] };
-        const { contextsByBatch } = await buildCreditBatchContexts(ctx, [fixture.batchId], {
-          ...templateFacts, facilityTimezone: "UTC", hasOrgCredentials: false, mapping: null, project: null,
-          currentTemplate: template, missingCurrentTemplateId: null, templatesById: { [template.id]: templateFacts },
-        }, { unassignedOnly: true });
+      await withViewerTemplate(fixture.batchId, undefined, async facts => {
+        const { contextsByBatch } = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
         const preview = contextsByBatch[fixture.batchId];
         expect(preview.removalId).toBeNull();
         expect(preview.transportCoverage.biochar.legIds).toEqual([fixture.deliveryId]);
+        expect(preview.emissionsLedger.inputs.find(input => input.id === "biochar-transport"))
+          .toMatchObject({ magnitude: EXPECTED_TONNE_KM, unit: "t·km" });
         expect(preview.emissionLinesByBatchId?.[fixture.batchId][0].records).toMatchObject({
-          count: 1, figure: { magnitude: String(EXPECTED_TONNE_KM) },
+          count: 0, figure: { magnitude: "0" },
+        });
+      });
+    }, "none");
+  });
+
+  it("keeps the van mapping blocker when only the other member draft maps vans", async () => {
+    await withLineageFixture(async fixture => {
+      await db.update(vehicles).set({ vehicleType: "van" }).where(eq(vehicles.id, fixture.vehicleId));
+      const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, fixture.batchId));
+      const [otherBatch] = await db.insert(creditBatches).values({ ...batch, id: crypto.randomUUID(),
+        code: `CB-VAN-${crypto.randomUUID()}` }).returning();
+      try {
+        await withTripMember(fixture, async other => {
+          await db.update(creditBatchApplications).set({ creditBatchId: otherBatch.id }).where(eq(creditBatchApplications.removalId, other.id));
+          await withViewerTemplate(otherBatch.id, ["van"], async () => {
+            await withViewerTemplate(batch.id, ["truck"], async facts => {
+              const otherLegs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: other.id });
+              expect(otherLegs.map(leg => leg.id)).toEqual([fixture.deliveryId]);
+              const review = await buildRemovalContext(ctx, await resolveScopeForRemoval(ctx, fixture.removalId), facts);
+              expect(review.transportLegs.biochar).toEqual([]);
+              expect(review.transportCoverage.biochar.legIds).toEqual([fixture.deliveryId]);
+              expect(review.submissionLineageBlockers).toContainEqual(expect.objectContaining({
+                kind: "deliveryVehicle", vehicleCause: "unmappedType", record: expect.objectContaining({ id: fixture.deliveryId }),
+              }));
+            });
+          });
         });
       } finally {
-        await cleanup();
+        await db.delete(creditBatches).where(eq(creditBatches.id, otherBatch.id));
       }
     }, "none");
   });
@@ -176,7 +213,7 @@ describe("Removal delivery transport", () => {
           const [holder] = await db.select().from(certifierRemovals).where(eq(certifierRemovals.id, fixture.removalId));
           const lines = deriveBatchEmissionLines({ ...facts[fixture.batchId], ...tripTemplate, problems: [], enrichmentComplete: true, entries: [] });
           expect(lines[0].records).toMatchObject({ count: 0, figure: { magnitude: "0" },
-            heldDeliveryTrips: [{ deliveryId: fixture.deliveryId, removalId: holder.id, removalCode: holder.code, reason: "reserved" }] });
+            heldDeliveryTrips: [{ deliveryId: fixture.deliveryId, deliveryCode: scope.lineages[0].delivery.code, removalId: holder.id, removalCode: holder.code, reason: "reserved" }] });
           const counted = deliveryComponentTrips(tripTemplate.lineSources, legs.biochar).map(trip => trip.deliveryId);
           expect(counted).toEqual([]);
           const attempt = await draftTransport(sender.id, 1, counted);

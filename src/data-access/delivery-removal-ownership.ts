@@ -1,11 +1,12 @@
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
-import { canRemovalSendProduction } from "@/lib/certification/production-reservation-policy";
+import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
+import { canRemovalSendProduction, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
 import { getLatestTemplateObservations } from "./removal-template-observations";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, orders, customerLocations, vehicles, facilities as facilityTable } from "@/db/schema";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
@@ -13,7 +14,7 @@ import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
 import { requireOrgScope, type Executor } from "./utils";
 import type { OrgContext } from "@/lib/auth/server";
-import { countsForDeliveryPerspective, deliveryClaim, deliveryDisposition, type DeliveryClaim, type HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
+import { deliveryOwnership, deliveryClaim, type DeliveryClaim, type HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 
 export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: string | string[], executor: typeof db | DbTransaction) {
   requireOrgScope(ctx);
@@ -30,14 +31,26 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   const [memberships, submissions, deliveryMemberships, templates] = await Promise.all([
     removalIds.length ? executor.select({ removalId: creditBatchApplications.removalId, creditBatchId: creditBatchApplications.creditBatchId })
       .from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.removalId, removalIds))) : [],
-    removalIds.length ? executor.select({ removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status, submittedAt: certificationSubmissions.submittedAt, externalId: certificationSubmissions.externalId, metadata: certificationSubmissions.metadata })
+    removalIds.length ? executor.selectDistinctOn([certificationSubmissions.localEntityId], {
+      removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status,
+      externalId: certificationSubmissions.externalId, metadata: certificationSubmissions.metadata,
+      transportDeliveryIds: sql<unknown>`${certificationSubmissions.payloadSnapshot}->'semantic'->'transportDeliveryIds'`,
+    })
       .from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.provider, ISOMETRIC_PROVIDER),
         eq(certificationSubmissions.submissionType, REMOVAL_SUBMISSION_TYPE), eq(certificationSubmissions.localEntityType, REMOVAL_ENTITY_TYPE),
-        inArray(certificationSubmissions.localEntityId, removalIds))).orderBy(desc(certificationSubmissions.version)) : [],
+        inArray(certificationSubmissions.localEntityId, removalIds))).orderBy(certificationSubmissions.localEntityId, desc(certificationSubmissions.version)) : [],
     loadAppliedDeliveryMemberships(ctx, batches.map(batch => batch.id), executor),
     getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, [...new Set(batches.flatMap(batch => batch.removalTemplateId ?? []))], executor),
   ]);
   const now = Date.now();
+  const frozenByRemoval = new Map<string, Set<string> | null>();
+  for (const attempt of submissions) {
+    if (!attempt.externalId && !hasPossibleExternalMutation(attempt)) continue;
+    const ids = readTransportDeliveryIds({ semantic: { transportDeliveryIds: attempt.transportDeliveryIds ?? undefined } });
+    // A legacy attempt without the ID list can still have a settled claim or reservation.
+    // It cannot become a prospective owner of another delivery.
+    frozenByRemoval.set(attempt.removalId, ids ? new Set(ids) : null);
+  }
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
@@ -63,15 +76,14 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     else membersByDelivery.set(deliveryId, [removalId]);
   }
   const facilityByRemoval = new Map(removalRows.map(row => [row.id, row.facilityId]));
-  function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string; vehicleType: string | null }, removalId?: string | null) {
+  function ownerFor(delivery: DeliveryClaim & { id: string; code: string; facilityId: string; vehicleType: string | null }, removalId?: string | null) {
     const members = (membersByDelivery.get(delivery.id) ?? []).filter(id => facilityByRemoval.get(id) === delivery.facilityId);
     const eligibleDraftIds = new Set(members.filter(id => hasDeliveryVehicleOwner(eligibleDrafts.get(id) ?? [], delivery.vehicleType)));
-    const { ownerId, reason } = deliveryDisposition(delivery, members, eligibleDraftIds, removalId);
-    const owner = ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined;
-    const countsForRemoval = countsForDeliveryPerspective({ ownerId, reason }, removalId);
-    const heldElsewhere: HeldDeliveryTrip | undefined = !countsForRemoval && owner && (reason === "claimed" || reason === "reserved")
-      ? { deliveryId: delivery.id, removalId: owner.id, removalCode: owner.code, reason } : undefined;
-    return { owner, ownerId, reason, countsForRemoval, heldElsewhere, hasMemberRemoval: members.length > 0 };
+    const decision = deliveryOwnership(delivery, members, eligibleDraftIds, removalId, { deliveryId: delivery.id, byRemoval: frozenByRemoval });
+    const owner = decision.ownerId && facilityByRemoval.get(decision.ownerId) === delivery.facilityId ? removalById.get(decision.ownerId) : undefined;
+    const heldElsewhere: HeldDeliveryTrip | undefined = decision.holderReason && owner
+      ? { deliveryId: delivery.id, deliveryCode: delivery.code, removalId: owner.id, removalCode: owner.code, reason: decision.holderReason } : undefined;
+    return { ...decision, owner, heldElsewhere };
   }
   return { removals, ownerFor, batchById, deliveryMemberships };
 }

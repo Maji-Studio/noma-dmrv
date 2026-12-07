@@ -33,12 +33,13 @@ export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: st
   requireOrgScope(ctx);
   const carriers = new Map<string, { removalId: string; creditBatchId: string; code: string; date: string }>();
   const heldElsewhere = new Map<string, HeldDeliveryTrip>();
+  const diagnostic = new Set<string>();
   const excluded = new Set<string>();
   const noEligibleRemoval = new Set<string>();
   const notHeld = new Set<string>();
   // Several draft Removals use the delivery and none has sent or reserved it yet.
   const awaiting = new Set<string>();
-  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval, excluded, heldElsewhere, legs: [] };
+  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs: [] };
   const [claims, batchesByDelivery] = await Promise.all([
     loadDeliveryClaims(ctx, deliveryIds, reader),
     loadDeliveryBatchMemberships(ctx, deliveryIds, reader),
@@ -48,19 +49,17 @@ export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: st
     loadRecordedDeliveryLegs(ctx, claims, reader),
   ]);
   for (const { row, timezone, ...claim } of claims) {
-    const { owner, ownerId, reason, countsForRemoval, heldElsewhere: holder, hasMemberRemoval } =
-      ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim }, removalId);
-    if (!countsForRemoval && (ownerId || reason === "reserved")) excluded.add(row.id);
-    if (holder) heldElsewhere.set(row.id, holder);
-    if (!owner) {
-      if (reason === "awaitingFirstSend") awaiting.add(row.id);
-      else if (reason === "none") {
-        (hasMemberRemoval ? noEligibleRemoval : notHeld).add(row.id);
-      }
-      continue;
-    }
+    const decision = ownership.ownerFor({ id: row.id, code: row.code, facilityId: row.facilityId, ...claim }, removalId);
+    if (decision.diagnostic) diagnostic.add(row.id);
+    if (decision.excludedFromRemoval) excluded.add(row.id);
+    if (decision.heldElsewhere) heldElsewhere.set(row.id, decision.heldElsewhere);
+    if (decision.awaitingFirstSend) awaiting.add(row.id);
+    if (decision.notHeld) notHeld.add(row.id);
+    if (decision.noEligibleRemoval) noEligibleRemoval.add(row.id);
+    const { owner } = decision;
+    if (!owner) continue;
     const carrier = deliveryCarryingBatch(owner, batchesByDelivery.get(row.id) ?? new Set(), ownership.batchById);
     if (carrier) carriers.set(row.id, { removalId: owner.id, creditBatchId: carrier.id, code: carrier.code, date: formatFacilityDate(row.deliveryDate, timezone) });
   }
-  return { carriers, notHeld, awaiting, noEligibleRemoval, excluded, heldElsewhere, legs };
+  return { carriers, notHeld, awaiting, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs };
 }

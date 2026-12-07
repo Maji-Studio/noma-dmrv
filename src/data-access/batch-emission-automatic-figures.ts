@@ -72,7 +72,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     getTransportLegsForEntities(ctx, "feedstock", feedstockIds, executor),
     loadBatchDeliveryCarriers(ctx, deliveryIds, executor, options.removalId),
   ]);
-  const { carriers, awaiting, notHeld, noEligibleRemoval, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
+  const { carriers, awaiting, notHeld, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
   for (const id of linkedFeedstockIds) {
@@ -89,15 +89,13 @@ export async function loadBatchesEmissionAutomaticFacts(
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
     const batchLegs = deliveries.flatMap(delivery => {
       const leg = legById.get(delivery.id);
-      if (!leg || excluded.has(leg.id)) return [];
+      if (!leg || (excluded.has(leg.id) && !diagnostic.has(leg.id))) return [];
       return [delivery.deliveredWetMassKg === null ? { ...leg, loadMassKg: null } : leg];
     });
     const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);
     const removalDeliveries = applicationIds && new Set(lineage.applications
       .filter(application => applicationIds.has(application.id)).map(application => application.delivery.id));
-    const wizardPreview = removalId === null && removalDeliveries;
     const carried = deliveries.filter(delivery => {
-      if (wizardPreview) return wizardPreview.has(delivery.id) && !excluded.has(delivery.id);
       const carrier = carriers.get(delivery.id);
       return carrier?.creditBatchId === id && !excluded.has(delivery.id) && (!removalId || carrier.removalId === removalId);
     });
@@ -165,8 +163,10 @@ export async function loadBatchesEmissionAutomaticFacts(
       return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
     }));
     const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs).map(trip => [trip.deliveryId, trip.componentId]));
-    const heldTrips = deliveries.flatMap(delivery => heldElsewhere.get(delivery.id) ?? []);
-    const heldLegs = heldTrips.flatMap(trip => legById.get(trip.deliveryId) ?? []);
+    const heldTrips = deliveries.filter(delivery => !removalDeliveries || removalDeliveries.has(delivery.id))
+      .flatMap(delivery => heldElsewhere.get(delivery.id) ?? []);
+    const heldLegs = heldTrips.flatMap(trip => legById.get(trip.deliveryId) ?? [])
+      .map(leg => ({ ...leg, countedComponentId: undefined }));
     if (sources && deliveryComponentById) {
       for (const trip of deliveryComponentTrips(sources, heldLegs)) deliveryComponentById[trip.deliveryId] = trip.componentId;
     }

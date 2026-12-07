@@ -112,7 +112,7 @@ it("refuses a zero during correction when a retained component has a displaced s
   } } } as never);
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
     carriers: new Map([[trip.id, { removalId, creditBatchId, code: "CB-1", date: batch.startDate }]]),
-    notHeld: new Set(), awaiting: new Set(), heldElsewhere: new Map(), excluded: new Set<string>(), noEligibleRemoval: new Set(),
+    notHeld: new Set(), awaiting: new Set(), heldElsewhere: new Map(), diagnostic: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(),
     legs: [{
       id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
       countedComponentId: component.id, transportClaimedByRemovalId: removalId,
