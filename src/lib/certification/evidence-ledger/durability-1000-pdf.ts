@@ -14,7 +14,7 @@ import type {
   ThousandYearDurabilityLedgerModel,
   ThousandYearLedgerBatch,
 } from "./durability-types";
-import { FACILITY_NOT_FOUND, MISSING_VALUE } from "@/lib/copy-utils";
+import { FACILITY_NOT_FOUND, formatCount, MISSING_VALUE } from "@/lib/copy-utils";
 
 const COL = {
   ref: 24,
@@ -113,7 +113,7 @@ function masthead(model: ThousandYearDurabilityLedgerModel): ReactElement {
     pair("Registry project", model.externalProjectId ?? MISSING_VALUE.notSet),
     pair(
       "Evidence set",
-      `${model.batches.length} batches · ${model.totalReplicates} replicates`,
+      `${formatCount(model.batches.length, "batch", "batches")} · ${formatCount(model.totalReplicates, "replicate")}`,
     ),
   );
   return v(styles.masthead, {}, left, right);
@@ -168,7 +168,7 @@ function batchSection(batch: ThousandYearLedgerBatch): ReactElement {
     { minPresenceAhead: 80 },
     v(styles.rule, {}),
     t(styles.sectionName, `Credit batch ${batch.creditBatchCode}`),
-    t(styles.sectionTag, `${batch.replicateCount} replicates`),
+    t(styles.sectionTag, formatCount(batch.replicateCount, "replicate")),
     t(styles.sectionEqn, `${mass(batch.productMassKg)} kg product mass`),
   );
   const tableHead = v(
@@ -319,7 +319,7 @@ function footer(model: ThousandYearDurabilityLedgerModel): ReactElement {
     { fixed: true },
     t(
       styles.footerText,
-      `NOMA DMRV · DURABILITY EVIDENCE LEDGER · ${model.batches.length} BATCHES`,
+      `NOMA DMRV · DURABILITY EVIDENCE LEDGER · ${formatCount(model.batches.length, "batch", "batches").toUpperCase()}`,
     ),
     h(Text, {
       style: styles.footerText,

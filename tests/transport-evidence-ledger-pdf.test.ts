@@ -170,4 +170,26 @@ describe("renderEvidenceLedgerPdf", () => {
     expect(footValues.length).toBeGreaterThanOrEqual(2);
     expect(footValues.at(-1)!.right).toBeCloseTo(legValue!.right, 0);
   });
+
+  it("ends a short subtotal on the leg values' right edge", async () => {
+    const model = buildLedgerModel({
+      legsByCategory: {
+        feedstock: [],
+        biochar: [{ ...leg(1), entityType: "biochar", distanceKm: 240, loadMassKg: 600 }],
+        sample: [],
+      },
+      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const values = (await firstPageItems(await renderEvidenceLedgerPdf(model))).filter((item) => item.str === "144");
+    // Claim, leg row, subtotal.
+    expect(values).toHaveLength(3);
+    const [, legValue, subtotal] = values;
+    expect(subtotal.right).toBeCloseTo(legValue.right, 0);
+  });
 });

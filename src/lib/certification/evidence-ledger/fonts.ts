@@ -16,12 +16,8 @@ const FONT_DIR = path.join(
   "src/lib/certification/evidence-ledger/fonts",
 );
 
-let registered = false;
-
-export function registerEvidenceLedgerFonts(): void {
-  if (registered) return;
-
-  Font.register({
+const FAMILIES = [
+  {
     family: "DM Sans",
     fonts: [
       { src: path.join(FONT_DIR, "DMSans-Regular.ttf"), fontWeight: 400 },
@@ -29,14 +25,23 @@ export function registerEvidenceLedgerFonts(): void {
       { src: path.join(FONT_DIR, "DMSans-SemiBold.ttf"), fontWeight: 600 },
       { src: path.join(FONT_DIR, "DMSans-Bold.ttf"), fontWeight: 700 },
     ],
-  });
-  Font.register({
+  },
+  {
     family: "DM Mono",
     fonts: [
       { src: path.join(FONT_DIR, "DMMono-Regular.ttf"), fontWeight: 400 },
       { src: path.join(FONT_DIR, "DMMono-Medium.ttf"), fontWeight: 500 },
     ],
-  });
+  },
+];
+
+let registered = false;
+let glyphCachePrimed: Promise<void> | null = null;
+
+function registerEvidenceLedgerFonts(): void {
+  if (registered) return;
+
+  for (const family of FAMILIES) Font.register(family);
 
   // The ledger has long org names and GPS strings; the default hyphenation
   // callback would insert soft hyphens mid-token. Disable it so wrapping
@@ -44,4 +49,38 @@ export function registerEvidenceLedgerFonts(): void {
   Font.registerHyphenationCallback((word) => [word]);
 
   registered = true;
+}
+
+/**
+ * Register the fonts and prime fontkit's glyph cache, once per process.
+ *
+ * fontkit keeps one glyph object per glyph id, with the code points it was
+ * first created with, and react-pdf's line breaking counts characters through
+ * `glyph.codePoints`. When a PDF finishes, the font subsetter loads the parts
+ * of composite glyphs (DM Sans builds `;` from `,` and `.`) with no code
+ * points. If the subsetter reaches the comma before any layout does, every
+ * later ledger in the process counts each comma as zero characters, and its
+ * line breaks drift into the middle of words ("then f" / "loors").
+ *
+ * Looking up every mapped code point first means each glyph is created with
+ * its own character, so the subsetter only ever reuses those objects.
+ */
+export function prepareEvidenceLedgerFonts(): Promise<void> {
+  registerEvidenceLedgerFonts();
+  glyphCachePrimed ??= primeGlyphCache().catch((error: unknown) => {
+    glyphCachePrimed = null;
+    throw error;
+  });
+  return glyphCachePrimed;
+}
+
+async function primeGlyphCache(): Promise<void> {
+  for (const { family } of FAMILIES) {
+    for (const source of Font.getRegisteredFonts()[family].sources) {
+      await source.load();
+      const font = source.data;
+      if (!font) continue;
+      for (const codePoint of font.characterSet) font.glyphForCodePoint(codePoint);
+    }
+  }
 }

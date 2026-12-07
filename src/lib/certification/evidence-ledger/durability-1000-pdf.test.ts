@@ -78,7 +78,43 @@ const buildModel = (organizationName: string) =>
       ],
     }) satisfies Parameters<typeof renderThousandYearDurabilityLedgerPdf>[0];
 
+async function compactText(bytes: Buffer): Promise<string> {
+  const loadingTask = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+  try {
+    const content = await (await (await loadingTask.promise).getPage(1)).getTextContent();
+    return content.items
+      .flatMap((item) => ("str" in item ? [item.str] : []))
+      .join("")
+      .replace(/\s+/g, "");
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+function withCounts(batchCount: number, replicatesPerBatch: number) {
+  const base = buildModel("Example Carbon");
+  const [batch] = base.batches;
+  const batches = Array.from({ length: batchCount }, (_, index) => ({
+    ...batch,
+    creditBatchId: `batch-${index + 1}`,
+    creditBatchCode: `CB-26-00${index + 1}`,
+    replicateCount: replicatesPerBatch,
+    replicates: batch.replicates.slice(0, replicatesPerBatch),
+  }));
+  return { ...base, batches, totalReplicates: batchCount * replicatesPerBatch };
+}
+
 describe("renderThousandYearDurabilityLedgerPdf", () => {
+  it.each([
+    { batchCount: 1, replicates: 1, evidenceSet: /1batch·1replicate(?!s)/, tag: /CB-26-0011REPLICATE(?!S)/, footer: /LEDGER·1BATCH(?!ES)/ },
+    { batchCount: 2, replicates: 3, evidenceSet: /2batches·6replicates/, tag: /CB-26-0013REPLICATES/, footer: /LEDGER·2BATCHES/ },
+  ])("counts $batchCount batch(es) of $replicates replicate(s) with the right noun", async ({ batchCount, replicates, evidenceSet, tag, footer }) => {
+    const text = await compactText(await renderThousandYearDurabilityLedgerPdf(withCounts(batchCount, replicates)));
+    expect(text).toMatch(evidenceSet);
+    expect(text).toMatch(tag);
+    expect(text).toMatch(footer);
+  });
+
   it("renders the submitted replicate values and product mass into a readable PDF", async () => {
     const bytes = await renderThousandYearDurabilityLedgerPdf(
       buildModel("Example Carbon"),
@@ -169,9 +205,9 @@ describe("renderThousandYearDurabilityLedgerPdf", () => {
       // pdfjs reports the meta column word by word; these are the exact
       // strings of the four label/value pairs for this fixture.
       const metaStrings = new Set([
-        "MEMBER", "BATCHES", "CB-26-001", "FACILITY", "Dark Earth Hub",
+        "MEMBER", "BATCHES", "CB-26-001", "FACILITY", "Dark", "Earth", "Hub",
         "REGISTRY", "PROJECT", "prj_TEST", "EVIDENCE", "SET", "1",
-        "batches ·", "3", "replicates",
+        "batch · 3", "replicates",
       ]);
       const metaItems = items.filter(
         (item) => item.fromTop < META_COLUMN_BOTTOM && metaStrings.has(item.str),

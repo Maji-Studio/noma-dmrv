@@ -21,7 +21,7 @@ import {
 } from "react";
 import { Path, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { NOMA_MARK_PATH, NOMA_MARK_VIEWBOX } from "@/lib/noma-mark";
-import { registerEvidenceLedgerFonts } from "./fonts";
+import { prepareEvidenceLedgerFonts } from "./fonts";
 
 // ── Tokens ───────────────────────────────────────────────────────────────────
 /**
@@ -85,6 +85,9 @@ export const t = (style: Style, text: ReactNode): ReactElement =>
 // ── Shared chrome ────────────────────────────────────────────────────────────
 /** Minimum gap (pt) between the masthead's left column and the meta column. */
 const MASTHEAD_COLUMN_GAP = 16;
+
+/** Minimum gap (pt) between the claim head's label and its right-hand text. */
+const CLAIM_HEAD_GAP = 16;
 
 /** Side (pt) of the square noma mark in the masthead. */
 export const MASTHEAD_MARK_SIZE = 20;
@@ -168,14 +171,25 @@ export const theme = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: C.ink12,
   },
+  // The label keeps its width; the right-hand text takes what is left and
+  // wraps there, right-aligned. With both boxes free to shrink, Yoga narrowed
+  // them without re-wrapping the text, and a long pair printed over itself.
   claimHeadLabel: {
     fontFamily: MONO,
     fontSize: 8,
     color: C.ink70,
     letterSpacing: 1.2,
     textTransform: "uppercase",
+    flexShrink: 0,
   },
-  claimHeadEq: { fontFamily: MONO, fontSize: 8, color: C.ink55 },
+  claimHeadEq: {
+    fontFamily: MONO,
+    fontSize: 8,
+    color: C.ink55,
+    flex: 1,
+    textAlign: "right",
+    marginLeft: CLAIM_HEAD_GAP,
+  },
 
   // Section head
   section: { marginTop: 13 },
@@ -288,8 +302,8 @@ export function mastheadWordmark(organizationName: string): ReactElement {
   return wordmarkWithSub(`dMRV · ${organizationName.toUpperCase()}`);
 }
 
-/** Register the bundled fonts, then render a ledger Document to a PDF buffer. */
+/** Prepare the bundled fonts, then render a ledger Document to a PDF buffer. */
 export async function renderLedgerToBuffer(doc: ReactElement): Promise<Buffer> {
-  registerEvidenceLedgerFonts();
+  await prepareEvidenceLedgerFonts();
   return renderToBuffer(doc as Parameters<typeof renderToBuffer>[0]);
 }
