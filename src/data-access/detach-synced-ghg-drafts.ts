@@ -11,7 +11,6 @@ import {
 } from "@/db/schema/certification";
 import { documents } from "@/db/schema/documentation";
 import type { OrgContext } from "@/lib/auth/server";
-import { formatCertifierMappingLockMessage } from "@/lib/certification/lineage-lock-message";
 import {
   SUBMISSION_EXTERNAL_MUTATIONS,
   SUBMISSION_METADATA_KEYS,
@@ -25,8 +24,10 @@ import {
   GHG_STATEMENT_SYNC_OPERATION,
   ISOMETRIC_PROVIDER,
 } from "@/lib/isometric/utils/constants";
+import { logger } from "@/lib/log";
 import { recordActivity } from "./activity-events";
 import { resolveIsometricClient } from "./certifier-credentials";
+import { applyGhgRemoteState } from "./certifier-ghg-remote-state";
 import { requireOrgScope } from "./utils";
 
 const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
@@ -51,7 +52,7 @@ async function findDetachableGhgDrafts(
   const executor = tx ?? db;
   const history = alias(ledger, "other_version");
   const query = executor.select({
-    id: ledger.id, statementId: ledger.localEntityId, externalId: sql<string>`${ledger.externalId}`,
+    id: ledger.id, status: ledger.status, statementId: ledger.localEntityId, externalId: sql<string>`${ledger.externalId}`,
   })
     .from(ledger)
     .innerJoin(statements, and(
@@ -95,6 +96,20 @@ async function findDetachableGhgDrafts(
   return tx ? query.for("update") : query;
 }
 
+function registryRefreshFailure(ctx: OrgContext, facilityId: string, error: unknown): DomainError {
+  logger.warn({
+    organizationId: ctx.organizationId,
+    facilityId,
+    errorName: error instanceof Error && ["Error", "TypeError", "IsometricApiError"].includes(error.name)
+      ? error.name : "UnknownError",
+  }, "GHG Statement mapping refresh failed");
+  return new DomainError(
+    "registry_unavailable",
+    "Could not confirm the GHG Statement status with Isometric. The project mapping did not change. Try again.",
+    { retryable: true },
+  );
+}
+
 /** Refresh under the mapping's advisory locks, before taking row locks. */
 export async function refreshDetachableGhgDrafts(
   ctx: OrgContext, facilityId: string, externalProjectId: string,
@@ -104,18 +119,24 @@ export async function refreshDetachableGhgDrafts(
   const refreshed = new Map<string, GhgStatement>();
   if (!mirrors.length) return refreshed;
 
-  try {
-    const client = await resolveIsometricClient(ctx);
-    const reads = await Promise.allSettled(mirrors.map(async ({ id, externalId }) =>
-      [id, await getGhgStatement(client, externalId)] as const,
-    ));
-    for (const read of reads) {
-      if (read.status === "rejected") throw read.reason;
-      refreshed.set(...read.value);
+  const client = await resolveIsometricClient(ctx).catch((error: unknown) => {
+    throw registryRefreshFailure(ctx, facilityId, error);
+  });
+  const reads = await Promise.allSettled(mirrors.map(async (mirror) =>
+    [mirror, await getGhgStatement(client, mirror.externalId)] as const,
+  ));
+  for (const read of reads) {
+    if (read.status !== "fulfilled") continue;
+    const [mirror, remote] = read.value;
+    if (remote.id !== mirror.externalId || remote.project_id !== externalProjectId) continue;
+    if (remote.status !== GHG_STATEMENT_DRAFT_STATUS || remote.submitted_at !== null) {
+      // Keep verifier evidence even if the mapping change is refused.
+      await applyGhgRemoteState(ctx, mirror, remote);
     }
-  } catch {
-    throw new DomainError("certification_locked", formatCertifierMappingLockMessage("change"));
+    refreshed.set(mirror.id, remote);
   }
+  const failedRead = reads.find((read) => read.status === "rejected");
+  if (failedRead) throw registryRefreshFailure(ctx, facilityId, failedRead.reason);
   return refreshed;
 }
 

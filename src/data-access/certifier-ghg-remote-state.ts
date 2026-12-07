@@ -23,7 +23,7 @@ import { redactReportUrlSecrets } from "@/lib/certification/report-url";
 
 export async function applyGhgRemoteState(
   ctx: OrgContext,
-  submission: CertificationSubmissionRow,
+  submission: Pick<CertificationSubmissionRow, "id" | "status">,
   remote: GhgStatement,
   extraMetadata: Record<string, unknown> = {},
   tx?: Tx,

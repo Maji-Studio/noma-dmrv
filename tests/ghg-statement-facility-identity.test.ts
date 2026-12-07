@@ -79,6 +79,7 @@ const OTHER_ORG_ID = "org_test_ghg_identity_other";
 const REPORTING_PERIOD_END = "2026-03-31";
 const COLLIDING_REPORTING_PERIOD_END = "2026-04-30";
 const IN_WINDOW_COMPLETED_ON = "2026-03-15";
+const VERIFIER_SUBMITTED_AT = "2026-04-01T00:00:00.000Z";
 const CONCURRENCY_BARRIER_TIMEOUT_MS = 10_000;
 
 const createdFacilityIds: string[] = [];
@@ -576,9 +577,10 @@ describe("switching projects after syncing a draft GHG Statement", () => {
 
   it.each([
     { status: "AWAITING_VERIFICATION", submittedAt: null },
-    { status: "DRAFT", submittedAt: "2026-04-01T00:00:00.000Z" },
+    { status: "AWAITING_VERIFICATION", submittedAt: VERIFIER_SUBMITTED_AT },
+    { status: "DRAFT", submittedAt: VERIFIER_SUBMITTED_AT },
   ] as const)(
-    "keeps the local statement when the registry returns $status with submitted_at $submittedAt",
+    "keeps verifier evidence from $status with submitted_at $submittedAt across switch attempts",
     async ({ status, submittedAt }) => {
       const { mapping, mirror, remote, ledgerId, rebind } = await syncDraft();
       const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
@@ -590,10 +592,22 @@ describe("switching projects after syncing a draft GHG Statement", () => {
       remote.submitted_at = submittedAt;
 
       await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+      const observed = await getGhgStatementSubmissionForFacility(ctx, lookup);
+      expect(observed).toMatchObject({
+        id: ledgerId,
+        localEntityId: mirror.id,
+        metadata: {
+          remoteStatus: status,
+          ...(submittedAt ? { submittedToVerifierAt: submittedAt } : {}),
+        },
+      });
+
+      remote.status = "DRAFT";
+      remote.submitted_at = null;
+      await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
       expect(await listGhgStatementsForFacility(ctx, mapping.facilityId))
         .toEqual([expect.objectContaining({ id: mirror.id })]);
-      expect(await getGhgStatementSubmissionForFacility(ctx, lookup))
-        .toMatchObject({ id: ledgerId, localEntityId: mirror.id });
+      expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toEqual(observed);
       expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
     },
   );
@@ -618,7 +632,11 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     ]);
     registry.failNext(`GET /ghg_statements/${other.id}`, "reject-before-commit");
 
-    await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+    await expect(rebind()).rejects.toMatchObject({
+      code: "registry_unavailable",
+      message: "Could not confirm the GHG Statement status with Isometric. The project mapping did not change. Try again.",
+      retryable: true,
+    });
     expect(await listLocal()).toEqual(before);
     expect(await listLedger()).toEqual(ledgerBefore);
     expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
