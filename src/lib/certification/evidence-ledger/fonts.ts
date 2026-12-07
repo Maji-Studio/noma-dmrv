@@ -84,18 +84,23 @@ type FontSource = ReturnType<typeof Font.getFont>;
 
 function guardOnLoad(source: FontSource): void {
   const load = source.load.bind(source);
-  source.load = () =>
-    load().then(
+  source.load = () => {
+    const loading = load();
+    // react-pdf sets this synchronously inside load(); keep it to compare.
+    const attempt = source.loadResultPromise;
+    return loading.then(
       () => {
         if (source.data) keepCodePointlessGlyphsUncached(source.data as unknown as GlyphCachingFont);
       },
       (error: unknown) => {
         // react-pdf keeps a rejected load for good; clear it so a later
-        // render can retry a transient read failure.
-        source.loadResultPromise = null;
+        // render can retry a transient read failure. Only clear this
+        // attempt: a render that shared it may fail after a retry began.
+        if (source.loadResultPromise === attempt) source.loadResultPromise = null;
         throw error;
       },
     );
+  };
 }
 
 const guardedFonts = new WeakSet<object>();
