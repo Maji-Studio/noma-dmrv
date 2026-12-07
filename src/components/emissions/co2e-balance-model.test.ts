@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, notInRemovalLine, emissionsText, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
@@ -19,13 +19,49 @@ const incompatibleReading = makeLine({
   records: { source: "productionRuns", count: 1, figure: { magnitude: "5", unit: "kg" } },
 });
 
+const allHeld = { heldCo2eStoredTonnes: 0, notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 } };
+
 describe("co2eStoredOf", () => {
   it("carries the batch's stored figure and its missing-input explanation", () => {
-    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: 0, missingInputs: [] } }))
-      .toEqual({ tonnes: 0, gap: null });
-    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: null, missingInputs: ["applicationIds"] } }))
-      .toEqual({ tonnes: null, gap: "No applications recorded for this batch yet." });
-    expect(co2eStoredOf({ co2eStoredPreview: null })).toEqual({ tonnes: null, gap: null });
+    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: 0, missingInputs: [], ...allHeld } }))
+      .toEqual({ tonnes: 0, gap: null, notInRemoval: null });
+    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: null, missingInputs: ["applicationIds"], heldCo2eStoredTonnes: null, notInRemoval: { applicationCount: 0, co2eStoredTonnes: null } } }))
+      .toEqual({ tonnes: null, gap: "No applications recorded for this batch yet.", notInRemoval: null });
+    expect(co2eStoredOf({ co2eStoredPreview: null })).toEqual({ tonnes: null, gap: null, notInRemoval: null });
+  });
+
+  it("takes only the applications a Removal holds for the net and names the rest (#1779)", () => {
+    expect(co2eStoredOf({ co2eStoredPreview: {
+      co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 2, notInRemoval: { applicationCount: 1, co2eStoredTonnes: 2 },
+    } })).toEqual({ tonnes: 2, gap: null, notInRemoval: { applicationCount: 1, tonnes: 2 } });
+  });
+});
+
+describe("applications not in a Removal (#1779)", () => {
+  const stored = (applicationCount: number, tonnes: number | null) => ({ tonnes: 2, gap: null, notInRemoval: { applicationCount, tonnes } });
+
+  it("nets only the held stored figure and names the rest in one line", () => {
+    const balance = buildCo2eBalance([diesel, power], stored(1, 2));
+    expect(balance.storedKg).toBe(2000);
+    expect(balance.netKg).toBeCloseTo(1630, 9);
+    expect(notInRemovalLine(balance)).toBe("1 application (2 t stored) is not in a Removal yet.");
+    expect(balanceSentence(balance)).toBe("2 t CO₂e stored in Removals, less 370 kg CO₂e from 2 components. 1 application (2 t stored) is not in a Removal yet.");
+    expect(storedLabel(balance)).toBe("CO₂e stored in Removals");
+    expect(buildChartModel(balance, { perGroup: true, breakAxis: false }).columns[0]).toMatchObject({ key: "stored", label: "CO₂e stored in Removals", kg: 2000 });
+  });
+
+  it("agrees with the count and leaves the tonnes out when they are unknown", () => {
+    expect(notInRemovalLine(buildCo2eBalance([diesel], stored(2, 3.25)))).toBe("2 applications (3.25 t stored) are not in a Removal yet.");
+    expect(notInRemovalLine(buildCo2eBalance([diesel], stored(2, null)))).toBe("2 applications are not in a Removal yet.");
+  });
+
+  it("says nothing when every application is in a Removal or there is no net", () => {
+    const held = buildCo2eBalance([diesel], { tonnes: 4, gap: null, notInRemoval: null });
+    expect(notInRemovalLine(held)).toBeNull();
+    expect(storedLabel(held)).toBe("CO₂e stored");
+    expect(balanceSentence(held)).toBe("4 t CO₂e stored, less 270 kg CO₂e from 1 component.");
+    expect(notInRemovalLine(buildCo2eBalance([direct], stored(1, 2)))).toBeNull();
+    expect(notInRemovalLine(buildCo2eBalance([diesel], { tonnes: null, gap: null, notInRemoval: null }))).toBeNull();
   });
 });
 

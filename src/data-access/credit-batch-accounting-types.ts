@@ -32,4 +32,11 @@ export interface CreditBatchCo2eStoredPreview {
   applicationResults: ApplicationCo2eStoredPreview[];
   missingInputs: string[];
   warnings: string[];
+  /**
+   * CO₂e stored of the applications a Removal holds: the stored side of the net
+   * (#1779). Null when `co2eStoredTonnes` is null.
+   */
+  heldCo2eStoredTonnes: number | null;
+  /** Applications no Removal holds yet. `co2eStoredTonnes` counts them; the net does not. */
+  notInRemoval: { applicationCount: number; co2eStoredTonnes: number | null };
 }

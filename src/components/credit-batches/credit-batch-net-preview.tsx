@@ -6,17 +6,18 @@
  * tab. Nothing on the Emissions tab itself (its headline says it), while the
  * lines load or fail, without a Removal template, and before any component has
  * a preview. Sent delivery trips the preview leaves out show a short gap line
- * instead of the net when nothing else has a preview.
+ * instead of the net when nothing else has a preview. The net counts only
+ * applications a Removal holds; a caption under it names the rest (#1779).
  */
 import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
-import { buildCo2eBalance, co2eStoredOf, netPreviewLine } from "@/components/emissions/co2e-balance-model";
+import { buildCo2eBalance, co2eStoredOf, netPreviewLine, notInRemovalLine } from "@/components/emissions/co2e-balance-model";
 import { useBatchEmissionLines } from "@/hooks/use-emission-entries";
 import { INLINE_HIT_AREA_FROM_SM } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
 import { recordHref } from "@/lib/record-links";
 import { useCreditBatchPage } from "./credit-batch-page-context";
-import { FOCUS_RING } from "./credit-batch-page-parts";
+import { FOCUS_RING, MUTED_TEXT } from "./credit-batch-page-parts";
 
 export function CreditBatchNetPreview() {
   const { batch, batchRefreshFailed, tab } = useCreditBatchPage();
@@ -28,7 +29,8 @@ export function CreditBatchNetPreview() {
   const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch), lines.displacedTripGaps);
   const text = netPreviewLine(balance);
   if (!text) return null;
-  return (
+  const outside = notInRemovalLine(balance);
+  const link = (
     <Link
       href={recordHref("creditBatch", batch.id, { facilityId: batch.facilityId, tab: "emissions" })}
       className={cn("inline-flex min-h-44 items-center gap-4 text-left body-small font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:underline sm:min-h-0", INLINE_HIT_AREA_FROM_SM, FOCUS_RING)}
@@ -36,5 +38,12 @@ export function CreditBatchNetPreview() {
       {text}
       <ArrowRightIcon size={14} aria-hidden />
     </Link>
+  );
+  if (!outside) return link;
+  return (
+    <>
+      {link}
+      <span className={cn("body-caption", MUTED_TEXT)}>{outside}</span>
+    </>
   );
 }

@@ -15,7 +15,7 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -67,7 +67,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
         {balance.storedKg !== null && (
           <li>
             <button type="button" onClick={() => onSelect(STORED_KEY)} className={cn(GROUP_ROW, "w-full text-left hover:bg-[var(--clr-dark-purple-1)]")}>
-              <span>CO₂e stored</span>
+              <span>{storedLabel(balance)}</span>
               <span />
               <span className="tabular-nums">{co2eText(balance.storedKg)}</span>
               <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />

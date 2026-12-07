@@ -8,7 +8,7 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount, co2eContributionText, groupIsPartial, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, groupIsPartial, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
 import { lineActivityText } from "./emission-line-display";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
@@ -112,7 +112,7 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
+    columns.push({ key: "stored", kind: "start", label: storedLabel(balance), groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     for (const step of group.lines) {
@@ -133,7 +133,7 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
+    columns.push({ key: "stored", kind: "start", label: storedLabel(balance), groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     const [top, bottom] = descending ? [level, level - group.kg] : [level + group.kg, level];

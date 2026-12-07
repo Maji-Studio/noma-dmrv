@@ -11,6 +11,8 @@ const preview = {
   applicationResults: [],
   missingInputs: [],
   warnings: [],
+  heldCo2eStoredTonnes: 1.25,
+  notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 },
 } satisfies CreditBatchCo2eStoredPreview;
 
 describe("resolveCreditBatchCo2ePreviews", () => {

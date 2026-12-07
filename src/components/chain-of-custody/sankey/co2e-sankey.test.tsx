@@ -118,7 +118,7 @@ describe("Co2eSankey displaced trip warnings", () => {
   const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
   const diesel = makeLine({ componentId: "diesel", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
   const withStored = (gaps: ReturnType<typeof gap>[], lines: unknown[]) => {
-    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [] } } };
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 } } } };
     mocks.lines = { ...mocks.lines, data: lines, displacedTripGaps: gaps } as typeof mocks.lines;
     expect(buildCo2eBalance(lines as never, { tonnes: 4, gap: null }, gaps).displacedTripGaps).toHaveLength(gaps.length);
   };

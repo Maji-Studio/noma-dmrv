@@ -12,6 +12,7 @@ import {
 import { CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR } from "@/lib/isometric/storage-blueprints";
 import { CURRENT_1000_YEAR_PREVIEW_FORMULA_VERSION } from "@/lib/calculations/biochar-removal";
 import { STORED_CO2E_PREVIEW_REVERIFICATION_GAP } from "@/lib/certification/preview-gaps";
+import { MINIMUM_REPLICATES_PER_BATCH } from "@/lib/calculations/biochar-eligibility";
 
 function application(): BatchLineageApplicationFact {
   return {
@@ -157,6 +158,26 @@ describe("buildCo2eStoredPreview", () => {
     expect(preview.missingInputs).not.toContain(
       STORED_CO2E_PREVIEW_REVERIFICATION_GAP,
     );
+  });
+
+  it("counts only applications a Removal holds on the net side (#1779)", () => {
+    const held = { ...application(), id: "application-1", removalId: "removal-1" };
+    const notHeld = { ...application(), id: "application-2", code: "Application 2", removalId: null };
+    const preview = buildCo2eStoredPreview(
+      batch("1000_year"),
+      "isometric",
+      { ...facts, applications: [held, notHeld], applicationIds: [held.id, notHeld.id], appliedWeightTons: 8 },
+      {
+        ...chemistry,
+        blueprint1000YearInputsComplete: true,
+        blueprint1000YearReplicates: Array.from({ length: MINIMUM_REPLICATES_PER_BATCH }, () => ({ totalCarbonPercent: 78, inorganicCarbonPercent: 2, sReflectanceFraction: 0.9 })),
+      },
+    );
+    const [first, second] = preview.applicationResults;
+    expect(first.co2eStoredTonnes).toBeGreaterThan(0);
+    expect(preview.co2eStoredTonnes).toBeCloseTo((first.co2eStoredTonnes ?? 0) + (second.co2eStoredTonnes ?? 0));
+    expect(preview.heldCo2eStoredTonnes).toBeCloseTo(first.co2eStoredTonnes ?? 0);
+    expect(preview.notInRemoval).toEqual({ applicationCount: 1, co2eStoredTonnes: second.co2eStoredTonnes });
   });
 
   it("retains the module re-verification gate for 200-year previews", () => {

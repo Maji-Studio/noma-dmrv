@@ -72,6 +72,8 @@ function makePreview(
     applicationResults: [],
     missingInputs,
     warnings: [],
+    heldCo2eStoredTonnes: co2eStoredTonnes,
+    notInRemoval: { applicationCount: 0, co2eStoredTonnes: co2eStoredTonnes === null ? null : 0 },
   };
 }
 
@@ -153,6 +155,31 @@ describe("credit batch CO₂e stored", () => {
 
     expect(panel.textContent).toContain("Could not load. Reload the page.");
     expect(panel.textContent).not.toContain("Feedstock dry mass");
+  });
+
+  it("claims what the Removal sends and names running runs (#1779)", async () => {
+    const member = { ...makeRun("complete", 1), dieselOperationLiters: 10 };
+    const running = { ...makeRun("running", 2), dieselOperationLiters: 100 };
+    const failed = { ...makeRun("failed", 3), dieselOperationLiters: 5 };
+    const panel = await openedCarbonEstimate({
+      ...baseOptions,
+      creditBatch: makeBatch({ productionRunIds: [member.id] }),
+      productionRuns: [running, member],
+      failedContributorRuns: { runs: [failed], isLoading: false, error: null },
+    });
+    expect(panel.textContent).toContain("15 L");
+    expect(panel.textContent).not.toContain("110 L");
+    expect(panel.textContent).toContain("1 running run (100 L) is not counted until it is complete.");
+  });
+
+  it("waits for the failed run read before showing claimed inputs", async () => {
+    const panel = await openedCarbonEstimate({
+      ...baseOptions,
+      creditBatch: makeBatch(),
+      failedContributorRuns: { runs: [], isLoading: false, error: new Error("request failed") },
+    });
+    expect(panel.textContent).toContain("Could not load. Reload the page.");
+    expect(panel.textContent).not.toContain("Diesel");
   });
 
   it("discloses the raw and capped 1000-year durability calculation", () => {

@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({ batchRefreshFailed: false, props: vi.fn(), ret
 
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
-    batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [] } },
+    batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 } } },
     batchRefreshFailed: state.batchRefreshFailed,
     retryBatch: state.retry,
     retryingBatch: false,
@@ -29,7 +29,7 @@ describe("CreditBatchEmissionsTab", () => {
   it("hands the stored CO₂e to the chart while the batch is current", () => {
     state.batchRefreshFailed = false;
     render(<CreditBatchEmissionsTab />);
-    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: { tonnes: 4, gap: null } }));
+    expect(state.props).toHaveBeenCalledWith(expect.objectContaining({ co2eStored: { tonnes: 4, gap: null, notInRemoval: null } }));
   });
 
   it("hands over no stored CO₂e, so the chart and its net stay hidden, after a failed batch refresh", () => {

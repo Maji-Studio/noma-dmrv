@@ -158,6 +158,9 @@ describe("credit batch accounting", () => {
         isometricFeedstockTypeId: null,
       });
       expect(accounting.co2ePreview.co2eStoredTonnes).toBeNull();
+      // No Removal holds an application yet: the net's stored side names all three (#1779).
+      expect(accounting.co2ePreview.heldCo2eStoredTonnes).toBeNull();
+      expect(accounting.co2ePreview.notInRemoval).toEqual({ applicationCount: 3, co2eStoredTonnes: null });
       expect(
         chain.lineages.filter(
           (lineage) => lineage.applicationId === multiRunApplication.id,
@@ -246,6 +249,9 @@ describe("credit batch accounting", () => {
           applicationIds: [laterApplication.id],
         }),
       );
+      // The first Removal holds the first three; only the later application is outside one.
+      const heldSplit = (await loadCreditBatchAccounting(ctx, [batch.id]))[batch.id].co2ePreview;
+      expect(heldSplit.notInRemoval.applicationCount).toBe(1);
       const secondRemovalId = await createRemovalWithCreditBatches(
         ctx,
         facility.id,

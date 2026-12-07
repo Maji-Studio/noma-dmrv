@@ -12,7 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { OrgContext } from "@/lib/auth/server";
-import { db } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import {
   creditBatches,
   creditBatchProductionRuns,
@@ -31,6 +31,7 @@ import {
 import { requireOrgScope } from "./utils";
 import { assertCreditBatchProductionWindow } from "./credit-batch-production-window";
 import { getFacilityCertifierWithExecutor } from "./credit-batch-accounting";
+import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
 import {
   productionRunDateExpr,
   productionRunMembershipDateExpr,
@@ -135,9 +136,26 @@ export async function getLinkedCreditBatchMembers(ctx: OrgContext, creditBatchId
   ));
 }
 
-async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | undefined): Promise<CreditBatchProductionRunOption[]> {
+/**
+ * The Failed runs whose production inputs count in this batch (ADR 0020,
+ * 2026-11-25), from the same contributor source the Removal sends. The side
+ * sheet adds them to the members' claimed inputs (#1779).
+ */
+export async function getCreditBatchFailedContributorRuns(
+  ctx: OrgContext,
+  creditBatchId: string,
+  executor: DbTransaction | typeof db = db,
+): Promise<CreditBatchProductionRunOption[]> {
   requireOrgScope(ctx);
-  const rows = await db
+  const contributors = await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true });
+  const runIds = (contributors[creditBatchId]?.failedContributors ?? []).map((run) => run.runId);
+  if (runIds.length === 0) return [];
+  return readCreditBatchProductionRuns(ctx, inArray(productionRuns.id, runIds), executor);
+}
+
+async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | undefined, executor: DbTransaction | typeof db = db): Promise<CreditBatchProductionRunOption[]> {
+  requireOrgScope(ctx);
+  const rows = await executor
     .select({
       id: productionRuns.id,
       code: productionRuns.code,
@@ -179,7 +197,7 @@ async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | u
   // single declared feedstock type (ADR 0016).
   const runIds = rows.map((row) => row.id);
   const typeRows = runIds.length
-    ? await db
+    ? await executor
         .selectDistinct({
           productionRunId: productionRunFeedstocks.productionRunId,
           feedstockTypeId: feedstocks.feedstockTypeId,

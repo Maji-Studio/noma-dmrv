@@ -26,9 +26,9 @@ import { CreditBatchRemovalTemplate } from "./credit-batch-removal-template";
 import { SheetLinkRow, SheetLinkRows } from "@/components/ui/sheet-link-row";
 import { COMPLETED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { APPLIED_DRY_LABEL } from "@/lib/credit-batches/batch-page";
-import { LOAD_FAILED, MISSING_VALUE, TRY_AGAIN_LABEL } from "@/lib/copy-utils";
+import { LOAD_FAILED, TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
-import { computeCohortInputTotals } from "./cohort-input-ledger";
+import { claimedProductionInputs, formatFeedstockDryMass, formatInput } from "./claimed-production-inputs";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { Notice } from "@/components/ui/notice";
 import { CreditBatchEmissionsPanel } from "./credit-batch-emissions-panel";
@@ -43,12 +43,6 @@ const CARBON_ESTIMATE_BASIS =
   "These inputs are not in the estimate. Isometric turns them into project emissions at submission.";
 /** Durable fractions read as a percentage with one decimal. */
 const DURABILITY_PERCENT_DIGITS = 1;
-
-function formatInput(value: number | null, unit: string): string {
-  return value == null
-    ? MISSING_VALUE.notRecorded
-    : `${Math.round(value).toLocaleString()} ${unit}`;
-}
 
 /**
  * Carbon estimate: one headline figure with the inputs behind it.
@@ -69,22 +63,22 @@ function CreditBatchCarbonEstimate({
   productionRuns,
   isLoadingRuns,
   runsError,
+  failedRuns,
 }: {
   creditBatch: CreditBatchWithRelations;
   productionRuns: CreditBatchProductionRunOption[];
   isLoadingRuns: boolean;
   runsError: Error | null;
+  failedRuns: FailedContributorRuns;
 }) {
-  const totals = computeCohortInputTotals(productionRuns);
+  // What the Removal sends: members and failed contributors, never running runs (#1779).
+  const { totals, runningLine } = claimedProductionInputs(productionRuns, new Set(creditBatch.productionRunIds), failedRuns.runs);
   const estimate = creditBatch.co2eStoredPreview?.co2eStoredTonnes ?? null;
   const gap = estimate == null ? carbonEstimateGap(creditBatch.co2eStoredPreview?.missingInputs ?? []) : null;
   const inputRows = [
     {
       label: "Feedstock dry mass",
-      value:
-        totals.feedstockDryKg == null
-          ? MISSING_VALUE.notRecorded
-          : formatTonnes(kgToTonnes(totals.feedstockDryKg)),
+      value: formatFeedstockDryMass(totals.feedstockDryKg),
     },
     { label: "Diesel", value: formatInput(totals.dieselLiters, "L") },
     {
@@ -92,7 +86,7 @@ function CreditBatchCarbonEstimate({
       value: formatInput(totals.electricityKwh, "kWh"),
     },
   ];
-  const runsPending = Boolean(runsError) || isLoadingRuns;
+  const runsPending = Boolean(runsError || failedRuns.error) || isLoadingRuns || failedRuns.isLoading;
 
   return (
     <CompositionCard
@@ -110,14 +104,17 @@ function CreditBatchCarbonEstimate({
               rows={[{
                 label: "Production inputs",
                 value: (
-                  <span aria-busy={isLoadingRuns || undefined} className="text-[var(--color-text-tertiary)]">
-                    {runsError ? `${LOAD_FAILED}. Reload the page.` : "Loading…"}
+                  <span aria-busy={isLoadingRuns || failedRuns.isLoading || undefined} className="text-[var(--color-text-tertiary)]">
+                    {runsError || failedRuns.error ? `${LOAD_FAILED}. Reload the page.` : "Loading…"}
                   </span>
                 ),
               }]}
             />
           ) : (
-            <StockRows label="Production inputs claimed by this batch" rows={inputRows} />
+            <div className="flex flex-col gap-4">
+              <StockRows label="Production inputs claimed by this batch" rows={inputRows} />
+              {runningLine && <p className="body-caption text-[var(--color-text-secondary)]">{runningLine}</p>}
+            </div>
           )}
           <p className="body-caption text-[var(--color-text-tertiary)]">
             {CARBON_ESTIMATE_BASIS}
@@ -247,7 +244,18 @@ function CreditBatchRunsContent({
   );
 }
 
+/** The batch's failed contributor read; idle and empty for an archived batch. */
+export interface FailedContributorRuns {
+  runs: readonly CreditBatchProductionRunOption[];
+  isLoading: boolean;
+  error: Error | null;
+}
+
+const NO_FAILED_RUNS: FailedContributorRuns = { runs: [], isLoading: false, error: null };
+
 interface CreditBatchSheetSectionsOptions extends CreditBatchRunsContentProps {
+  /** Failed runs that count in the batch: claimed inputs include them (#1779). */
+  failedContributorRuns?: FailedContributorRuns;
   /** Removal/GHG lifecycle summary; undefined while loading or unavailable. */
   healthSummary?: CreditBatchHealthSummary;
   isHealthLoading: boolean;
@@ -286,6 +294,7 @@ export function creditBatchSheetSections({
   lateRuns = [],
   onEditMissingRuns,
   readOnly = false,
+  failedContributorRuns = NO_FAILED_RUNS,
 }: CreditBatchSheetSectionsOptions): DetailPanelSection[] {
   const removalId = creditBatch.productionEmissionsClaimedByRemovalId ?? healthSummary?.removalId ?? null;
   const removalCode = creditBatch.productionEmissionsClaimedByRemovalId
@@ -409,6 +418,7 @@ export function creditBatchSheetSections({
             productionRuns={productionRuns}
             isLoadingRuns={isLoadingRuns}
             runsError={runsError}
+            failedRuns={failedContributorRuns}
           />
         </div>
       ),

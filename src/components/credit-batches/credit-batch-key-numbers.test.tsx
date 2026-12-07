@@ -7,8 +7,14 @@ const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, 
 const diesel = makeLine({ componentId: "diesel", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
 const direct = makeLine({ componentId: "ch4", co2eFactor: null, total: { magnitude: "1", unit: "kg" } } as never);
 
+/** Every application in a Removal unless `held` says less (#1779). */
+const stored = (tonnes: number | null, held = tonnes, outside = 0) => ({
+  co2eStoredTonnes: tonnes, missingInputs: [], heldCo2eStoredTonnes: held,
+  notInRemoval: { applicationCount: outside, co2eStoredTonnes: tonnes === null || held === null ? null : tonnes - held },
+});
+
 const state = vi.hoisted(() => ({
-  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[] },
+  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[]; heldCo2eStoredTonnes: number | null; notInRemoval: { applicationCount: number; co2eStoredTonnes: number | null } },
   lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
   tab: "overview" as string,
@@ -47,7 +53,7 @@ describe("CreditBatchKeyNumbers", () => {
   });
 
   it("keeps the CO₂e stored cell and three columns when there is no figure and no gap sentence", () => {
-    state.preview = { co2eStoredTonnes: null, missingInputs: [] };
+    state.preview = stored(null);
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("CO₂e stored");
     expect(html).not.toContain("Carbon estimate");
@@ -58,16 +64,25 @@ describe("CreditBatchKeyNumbers", () => {
   });
 
   it("adds the net preview as a second line under the stored figure", () => {
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel] };
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("Before project emissions");
     expect(html).toContain("3.73 t after emissions (preview)");
   });
 
+  it("nets only applications a Removal holds and names the rest under the net (#1779)", () => {
+    state.preview = stored(4, 2, 1);
+    state.lines = { data: [diesel] };
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).toContain("≈ 4.00 t CO₂e");
+    expect(html).toContain("1.73 t after emissions (preview)");
+    expect(html).toContain("1 application (2 t stored) is not in a Removal yet.");
+  });
+
   it("leaves the net line to the headline on the Emissions tab", () => {
     state.tab = "emissions";
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel] };
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("CO₂e stored");
@@ -76,14 +91,14 @@ describe("CreditBatchKeyNumbers", () => {
 
   it("disables the emissions read when the batch has no Removal template", () => {
     state.removalTemplateId = null;
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel] };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
     expect(state.useLines).toHaveBeenCalledWith(null);
   });
 
   it("shows a plain net when a recorded component has no preview", () => {
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel, direct] };
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("3.73 t after emissions (preview)");
@@ -91,19 +106,19 @@ describe("CreditBatchKeyNumbers", () => {
   });
 
   it("gives the emissions alone when there is no stored figure", () => {
-    state.preview = { co2eStoredTonnes: null, missingInputs: [] };
+    state.preview = stored(null);
     state.lines = { data: [diesel] };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("270 kg emissions (preview)");
   });
 
   it("hides the previous net when a refetch fails with cached lines", () => {
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel], error: new Error("blocked"), isError: true };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
   });
 
   it("hides the net when the batch refresh failed and the stored CO₂e is the older read", () => {
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     state.lines = { data: [diesel] };
     state.batchRefreshFailed = true;
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
@@ -112,7 +127,7 @@ describe("CreditBatchKeyNumbers", () => {
   });
 
   it("adds nothing without lines (no template, a failed read, still loading) or without a previewed component", () => {
-    state.preview = { co2eStoredTonnes: 4, missingInputs: [] };
+    state.preview = stored(4);
     for (const lines of [{ data: undefined }, { data: undefined, error: new Error("blocked") }, { data: [] }, { data: [direct] }]) {
       state.lines = lines;
       expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("(preview)");

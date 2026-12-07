@@ -20,6 +20,8 @@
 
 > **Amended 2026-12-04** ([#1767](https://github.com/Maji-Studio/noma-dmrv/issues/1767), agreed with Isometric): transport previously counted the round trip; it now counts each leg's stored one-way distance. The attribution bullet in the Decision below states the current rule.
 
+> **Amended 2026-12-07** ([#1779](https://github.com/Maji-Studio/noma-dmrv/issues/1779), Kenji's pick q1 on the [answer page](https://claude.ai/artifact/XpZe2Q5twQs2Y8L5eLfgwA)): the net preview counts only what the batch's Removals send. Its stored side is CO₂e stored of the applications a Removal holds, drafts included, which is the set the safety margin and delivery transport already preview ([ADR 0020](./0020-production-emissions-front-loaded-per-credit-batch.md) decision 4 as amended for #1749). Before this, stored carbon counted every application while those two emissions counted only held ones, so the net ran high until every application sat in a Removal. "CO₂e stored" in the key numbers stays the whole batch; the stored column of the balance reads "CO₂e stored in Removals" while applications are left out, and one line names them ("1 application (2 t stored) is not in a Removal yet."). With no application in a Removal the stored side is 0.
+
 > **Amended 2026-10-19** (proposed 2026-10-15): [ADR 0032](./0032-per-batch-emissions-entries-bound-to-template-lines.md)
 > moves operating emissions onto Removals as per-batch emissions entries.
 > Estimates stay display only. ADR 0032 was accepted on 2026-10-19. The text
