@@ -538,8 +538,8 @@ describe("net caption cause for unowned delivery trips", () => {
   });
 
   it("names both when a delivery line has activity but no factor next to an unowned trip", () => {
-    const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: null,
-      records: { source: "deliveries", count: 1, figure: null, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
+    const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: power.total,
+      records: { source: "deliveries", count: 1, figure: power.total, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
     const balance = buildCo2eBalance([diesel, noFactor], stored);
     expect(balance.netLowerCauses).toEqual({ components: true, trips: true });
     expect(caption(balance)).toContain("Some components are still missing figures and some delivery trips");
