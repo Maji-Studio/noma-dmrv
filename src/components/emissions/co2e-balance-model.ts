@@ -415,8 +415,10 @@ function noPreviewSentence(balance: Co2eBalance): string {
   let conversionGaps = 0;
   const { unresolvedSourceCount } = balance;
   for (const group of balance.groups) {
-    for (const { line } of group.notInPreview) {
-      const gap = previewGap(line);
+    for (const step of group.notInPreview) {
+      // Trip-only gaps are counted once, as trips, below.
+      if (isTripOnlyGap(step)) continue;
+      const gap = previewGap(step.line);
       if (gap === "missingReading") missingReadings++;
       if (gap === "conversion") conversionGaps++;
     }

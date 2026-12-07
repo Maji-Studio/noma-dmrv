@@ -656,6 +656,11 @@ describe("net caption cause for unowned delivery trips", () => {
       expect(balanceSentence(balance)).not.toMatch(/no preview|nothing recorded/);
     });
 
+    it("leaves a retained line that cannot be converted to the trip warning when nothing has a preview", () => {
+      const balance = buildCo2eBalance([retained({ state: "filled", co2eFactor: null, total: { magnitude: "0", unit: "kWh" } })], stored, displaced);
+      expect(balanceSentence(balance)).toBe("");
+    });
+
     it("still names components when the line has records of its own", () => {
       const balance = buildCo2eBalance([diesel, retained({ state: "filled" }, { count: 1, figure: null })], stored, displaced);
       expect(balance.netLowerCauses.components).toBe(true);
