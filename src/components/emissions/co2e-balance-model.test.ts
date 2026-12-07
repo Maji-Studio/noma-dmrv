@@ -575,3 +575,29 @@ describe("displaced sent trips", () => {
     expect(netPreviewLine(buildCo2eBalance([diesel], stored, [gap(1)]))).toBe("3.73 t after emissions (preview)");
   });
 });
+
+describe("net column caption cause", () => {
+  const gap = [{ componentId: "transport", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
+  const netColumn = (balance: ReturnType<typeof buildCo2eBalance>) =>
+    buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.find((column) => column.kind === "end")!;
+
+  it("names missing component figures", () => {
+    const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null });
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures, so the net can only be lower.");
+  });
+
+  it("names delivery trips the preview cannot place", () => {
+    const balance = buildCo2eBalance([diesel], { tonnes: 4, gap: null }, gap);
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some delivery trips are not in the preview, so the net can only be lower.");
+  });
+
+  it("names both causes", () => {
+    const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null }, gap);
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures and some delivery trips are not in the preview, so the net can only be lower.");
+  });
+
+  it("adds no cause when nothing is left out", () => {
+    const balance = buildCo2eBalance([diesel], { tonnes: 4, gap: null });
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions.");
+  });
+});
