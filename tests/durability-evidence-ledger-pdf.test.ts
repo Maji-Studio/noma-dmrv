@@ -80,7 +80,7 @@ describe("200-year durability claim head", () => {
       );
       // The label prints letter-spaced ("E L I G I B I L I T Y").
       const labelEnd = items.find((item) => item.str.replace(/\s+/g, "") === "ELIGIBILITY");
-      const rightStart = items.find((item) => item.str.startsWith("judged"));
+      const rightStart = items.find((item) => item.str.startsWith("pooled"));
       expect(labelEnd).toBeDefined();
       expect(rightStart).toBeDefined();
       expect(rightStart!.y).toBe(labelEnd!.y);

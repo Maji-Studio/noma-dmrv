@@ -77,7 +77,12 @@ export function prepareEvidenceLedgerFonts(): Promise<void> {
 async function primeGlyphCache(): Promise<void> {
   for (const { family } of FAMILIES) {
     for (const source of Font.getRegisteredFonts()[family].sources) {
-      await source.load();
+      // react-pdf keeps a rejected load for good; clear it so a later
+      // render can retry a transient read failure.
+      await source.load().catch((error: unknown) => {
+        source.loadResultPromise = null;
+        throw error;
+      });
       const font = source.data;
       if (!font) continue;
       for (const codePoint of font.characterSet) font.glyphForCodePoint(codePoint);
