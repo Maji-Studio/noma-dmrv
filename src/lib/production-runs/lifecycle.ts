@@ -7,11 +7,11 @@ export const FAILED_PRODUCTION_RUN_STATUS = "failed" as const;
 export const EMISSION_SOURCE_RUN_STATUSES = [COMPLETED_PRODUCTION_RUN_STATUS, FAILED_PRODUCTION_RUN_STATUS] as const;
 export const CANCELLED_PRODUCTION_RUN_STATUS = "cancelled" as const;
 export const DRY_MASS_BALANCE_MESSAGE =
-  "Dry output exceeds dry input. Reduce the biochar output or correct the moisture values.";
+  "Dry output exceeds dry input. Reduce the output or correct the moisture values.";
 
-export const outputMoistureMessage = (status: ProductionRunStatus) => `Enter biochar moisture for a ${status} run.`;
+export const outputMoistureMessage = (status: ProductionRunStatus) => `Enter output moisture for a ${status} run.`;
 export const outputBinMessage = (status: ProductionRunStatus) => `Select a biochar output bin for a ${status} run.`;
-export const outputRequiredMessage = (status: ProductionRunStatus) => `A ${status} run must record positive biochar output`;
+export const outputRequiredMessage = (status: ProductionRunStatus) => `A ${status} run needs an output wet mass above 0.`;
 export const RUNNING_END_FORBIDDEN_MESSAGE = "Choose Complete or clear the end time for a Running run.";
 
 export const PRODUCTION_RUN_STATUSES = [

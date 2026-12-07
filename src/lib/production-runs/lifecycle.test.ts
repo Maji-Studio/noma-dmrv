@@ -185,7 +185,7 @@ describe("production-run lifecycle", () => {
     it.each([null, undefined])("requires biochar moisture when complete: %s", (moisture) => {
       const input = makeOutcomeInput({ biocharMoisturePercent: moisture });
       expect(getProductionRunOutcomeViolations(input)).toContainEqual({ code: "terminal-output-moisture-required" });
-      expect(() => assertProductionRunOutcome(input)).toThrow("Enter biochar moisture for a complete run.");
+      expect(() => assertProductionRunOutcome(input)).toThrow("Enter output moisture for a complete run.");
     });
 
     it("accepts zero biochar moisture when complete", () => {
@@ -302,7 +302,7 @@ describe("production-run lifecycle", () => {
         { feedstock: { basis: "consumed-mass", consumedFeedstockWetKg: 0 } },
         "must consume feedstock",
       ],
-      [{ biocharOutputKg: 0 }, "positive biochar output"],
+      [{ biocharOutputKg: 0 }, "an output wet mass above 0"],
       [{ endTime: null, endTimePresent: false }, "needs an end time"],
       [{ status: "running" }, "Choose Complete or clear the end time for a Running run."],
       [
@@ -336,7 +336,7 @@ describe("production-run lifecycle", () => {
         assertProductionRunOutcome(
           makeOutcomeInput({ status: "failed", biocharOutputKg: null }),
         ),
-      ).toThrow("A failed run must record positive biochar output");
+      ).toThrow("A failed run needs an output wet mass above 0.");
     });
   });
 });
@@ -356,5 +356,5 @@ it.each(["complete", "failed"] as const)("requires all output fields for %s", st
     "terminal-output-required", "terminal-output-bin-required", "terminal-output-moisture-required",
   ]);
   expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20 })).toThrow(`Select a biochar output bin for a ${status} run.`);
-  expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20, biocharStorageLocationId: "bin" })).toThrow(`Enter biochar moisture for a ${status} run.`);
+  expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20, biocharStorageLocationId: "bin" })).toThrow(`Enter output moisture for a ${status} run.`);
 });

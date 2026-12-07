@@ -123,7 +123,7 @@ it.each(["biocharStorageLocationId", "biocharMoisturePercent"] as const)("refuse
 });
 
 const OUTPUT_PRIORITY_CASES = [
-  { endTime: END, biocharOutputKg: null, message: "A complete run must record positive biochar output" },
+  { endTime: END, biocharOutputKg: null, message: "A complete run needs an output wet mass above 0." },
   { endTime: null, biocharOutputKg: OUTPUT_KG, message: "A complete run needs an end time" },
 ] as const;
 
