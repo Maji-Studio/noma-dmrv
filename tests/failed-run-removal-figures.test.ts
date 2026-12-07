@@ -1,5 +1,8 @@
 import { loadProductionSourceManifest } from "@/data-access/production-source-manifest";
-import { certificationSubmissions } from "@/db/schema";
+import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
+import { getEmissionAllocation } from "@/data-access/emission-allocation";
+import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
+import { creditBatches, certificationSubmissions } from "@/db/schema";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { eq } from "drizzle-orm";
 import { productionRuns, storageLocations, creditBatchProductionRuns } from "@/db/schema";
@@ -72,7 +75,16 @@ it.each([null, 0])("preserves a failed electricity reading of %s", async electri
 });
 
 
-it.each(["submitted", "draft", "rejected"] as const)("excludes failed-owned transport counted by another %s attempt", async status => {
+it.each([
+  { name: "submitted", submission: { status: "submitted" }, counted: true },
+  { name: "active draft", submission: { status: "draft", lockedAt: new Date() }, counted: true },
+  { name: "rejected before send", submission: { status: "rejected" }, counted: false },
+  { name: "superseded before send", submission: { status: "superseded", supersededAt: new Date() }, counted: false },
+  { name: "draft lease expired before reservation", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, counted: false },
+  { name: "unlocked draft", submission: { status: "draft" }, counted: false },
+  { name: "superseded after send", submission: { status: "superseded", submittedAt: new Date() }, counted: true },
+  { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, counted: true },
+] as const)("resolves failed transport for a $name attempt", async ({ submission, counted }) => {
   await expect(db.transaction(async tx => {
     const f = await failedRunFixture(tx);
     const ctx = makeTestOrgContext();
@@ -80,18 +92,27 @@ it.each(["submitted", "draft", "rejected"] as const)("excludes failed-owned tran
       { ...f.site }, { ...f.site },
     ]);
     await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
-      localEntityType: "removal", localEntityId: holder.id, version: 1, status,
-      metadata: { externalMutation: "none" }, payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
+      localEntityType: "removal", localEntityId: holder.id, version: 1, ...submission, payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
     await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
       distanceKm: 10, loadMassKg: 1000, transportMethodType: "road" });
-    const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [f.batch!.id], {}, tx))[f.batch!.id];
-    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: status === "rejected" ? "10" : "0", unit: "km * tonne" });
-    expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(status === "rejected" ? 1 : 0);
+    const countedRemovals = await getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
+    expect(countedRemovals.get(f.stock.id) ?? new Set()).toEqual(new Set(counted ? [holder.id] : []));
+    const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [f.batch!.id], { removalId: current.id }, tx))[f.batch!.id];
+    expect(facts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: counted ? "0" : "10", unit: "km * tonne" });
+    expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(counted ? 0 : 1);
     const manifest = await loadProductionSourceManifest(ctx, [f.batch!.id], tx, current.id);
     expect(manifest.failedContributors.map(run => run.runId)).toEqual([f.run.id]);
-    expect(manifest.countedTransportFeedstockIds).toEqual(status === "rejected" ? [f.stock.id] : []);
+    expect(manifest.countedTransportFeedstockIds).toEqual(counted ? [] : [f.stock.id]);
     // Its own historical snapshot must not remove transport on a retry.
     expect((await loadProductionSourceManifest(ctx, [f.batch!.id], tx, holder.id)).countedTransportFeedstockIds).toEqual([f.stock.id]);
+    await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
+      localEntityType: "removal", localEntityId: current.id, status: "submitted", submittedAt: new Date(),
+      payloadSnapshot: { transportFeedstockIds: manifest.countedTransportFeedstockIds } });
+    await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: current.id }).where(eq(creditBatches.id, f.batch!.id));
+    const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.quantities).toMatchObject([{ value: 10, unit: "t·km" }]);
+    expect(trip?.removalParts.filter(part => part.key === current.id)).toMatchObject(counted ? [] : [{ fraction: 1 }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });
