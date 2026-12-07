@@ -87,7 +87,7 @@ it.each([
   { name: "unlocked draft", submission: { status: "draft" }, holderBasis: null },
   { name: "superseded after send", submission: { status: "superseded", submittedAt: new Date() }, holderBasis: "claim" },
   { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, holderBasis: "wouldClaim" },
-  { name: "confirmed registry write", submission: { status: "draft", metadata: { externalMutation: "confirmed" } }, holderBasis: "claim" },
+  { name: "confirmed registry write", submission: { status: "draft", metadata: { externalMutation: "confirmed" } }, holderBasis: "wouldClaim" },
   { name: "registry ID recorded", submission: { status: "draft", externalId: "registry-removal" }, holderBasis: "claim" },
 ] as const)("resolves failed transport for a $name attempt", async ({ submission, holderBasis }) => {
   const counted = holderBasis !== null;
@@ -160,6 +160,41 @@ it.each([true, false])("resolves competing locked transport snapshots with a bat
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.removalParts).toMatchObject([{ key: reserved ? holder.id : NOT_YET, fraction: 1,
       basis: [{ kind: reserved ? "wouldClaim" : "notYet" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("prefers the permanent batch claimant when two Removals have sent the trip", async () => {
+  await expect(db.transaction(async tx => {
+    const f = await failedRunFixture(tx);
+    const removals = await insertRemovalFixture(tx, [f.site, f.site]);
+    const [first, claimant] = removals.sort((a, b) => a.id.localeCompare(b.id));
+    const snapshot = { ...f.org, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+      status: "submitted", submittedAt: new Date(), payloadSnapshot: { transportFeedstockIds: [f.stock.id] } } as const;
+    await tx.insert(certificationSubmissions).values(removals.map(({ id }) => ({ ...snapshot, localEntityId: id })));
+    await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: claimant.id }).where(eq(creditBatches.id, f.batch!.id));
+
+    const allocation = await getEmissionAllocation(makeTestOrgContext(), { removalId: first.id }, tx);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.removalParts).toMatchObject([{ key: claimant.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("keeps the sent basis when the same Removal has a newer locked draft for the trip", async () => {
+  await expect(db.transaction(async tx => {
+    const f = await failedRunFixture(tx);
+    const [holder] = await insertRemovalFixture(tx, f.site);
+    const snapshot = { ...f.org, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+      localEntityId: holder.id, payloadSnapshot: { transportFeedstockIds: [f.stock.id] } } as const;
+    await tx.insert(certificationSubmissions).values([
+      { ...snapshot, version: 1, status: "superseded", submittedAt: new Date() },
+      { ...snapshot, version: 2, status: "draft", lockedAt: new Date() },
+    ]);
+
+    const allocation = await getEmissionAllocation(makeTestOrgContext(), { removalId: holder.id }, tx);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.removalParts).toMatchObject([{ key: holder.id, fraction: 1, basis: [{ kind: "claim" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });

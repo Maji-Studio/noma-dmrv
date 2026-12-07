@@ -58,7 +58,7 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
     const snapshots = [...(candidates?.values() ?? [])];
     const sent = snapshots.filter(snapshot => !snapshot.pending).sort((a, b) => a.removalId.localeCompare(b.removalId));
     const relative = relativeBatch && relativeRemovals.get(relativeBatch);
-    const countedOwner = sent[0] ?? (relative ? candidates?.get(relative) : undefined)
+    const countedOwner = sent.find(snapshot => snapshot.removalId === relative) ?? sent[0] ?? (relative ? candidates?.get(relative) : undefined)
       ?? (snapshots.length === 1 ? snapshots[0] : undefined);
     const runsByBatch: Record<string, string[]> = {};
     for (const draw of draws) {

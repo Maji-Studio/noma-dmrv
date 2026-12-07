@@ -131,9 +131,7 @@ export async function getTransportFeedstockSnapshotOwners(
   if (!ids.length) return result;
   const listing = alias(certificationSubmissions, "counted_transport_submission");
   const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId,
-    sent: sql<boolean>`(${listing.submittedAt} is not null or ${listing.externalId} is not null
-      or coalesce(${listing.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation}, ${SUBMISSION_EXTERNAL_MUTATIONS.none})
-        = ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed})` })
+    sent: sql<boolean>`(${listing.submittedAt} is not null or ${listing.externalId} is not null)` })
     .from(feedstocks).innerJoin(listing, and(
       eq(listing.organizationId, ctx.organizationId),
       countedTransportCondition(ctx, sql`${feedstocks.id}::text`,

@@ -37,7 +37,7 @@ export async function buildProductionSourceManifest(
   } })!;
 }
 
-/** Resolve batch-relative ownership consistently for automatic figures and Allocation. */
+/** Resolve batch-relative ownership for automatic figures. */
 export async function loadBatchFailedTransportOwners(
   ctx: OrgContext, contributors: readonly EmissionContributor[],
   batches: Parameters<typeof loadBatchProductionRelativeRemovals>[1],
