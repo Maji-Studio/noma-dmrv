@@ -8,7 +8,7 @@
  * a preview. Sent delivery trips the preview leaves out show a short gap line
  * instead of the net when nothing else has a preview. The net counts only
  * applications a Removal holds; a caption names the rest (#1779), also when
- * there is no net line.
+ * there is no net line or the emissions read failed.
  */
 import Link from "next/link";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
@@ -26,11 +26,14 @@ export function CreditBatchNetPreview() {
   const onEmissionsTab = tab === "emissions";
   const lines = useBatchEmissionLines(batch.removalTemplateId === null || onEmissionsTab ? null : { facilityId: batch.facilityId, creditBatchId: batch.id });
   // After a failed refresh the stored CO₂e is the older read: a net drawn from it would look current.
-  if (onEmissionsTab || batchRefreshFailed || lines.isError || !lines.data) return null;
-  const balance = buildCo2eBalance(lines.data, co2eStoredOf(batch, { readOnly: !!readOnly }), lines.displacedTripGaps);
-  const text = netPreviewLine(balance);
-  const outside = notInRemovalLine(balance);
+  if (onEmissionsTab || batchRefreshFailed) return null;
+  // The caption comes from the batch's own preview, so a failed emissions read still names the applications left out.
+  const stored = co2eStoredOf(batch, { readOnly: !!readOnly });
+  const outside = notInRemovalLine({ notInRemoval: stored.notInRemoval ?? null });
   const caption = outside && <span className={cn("body-caption", MUTED_TEXT)}>{outside}</span>;
+  if (lines.isError) return caption || null;
+  if (!lines.data) return null;
+  const text = netPreviewLine(buildCo2eBalance(lines.data, stored, lines.displacedTripGaps));
   if (!text) return caption || null;
   const link = (
     <Link

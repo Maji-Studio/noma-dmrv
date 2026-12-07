@@ -15,7 +15,7 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, notInRemovalLine, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -72,11 +72,6 @@ export function storedColumnRecords(applied: WaterfallItem | null, balance: Pick
 function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect }: { column: Co2eColumn; balance: Co2eBalance; batchId: string; facilityId: string; applied: WaterfallItem | null; onSelect: (key: string) => void }) {
   if (column.kind === "start") {
     const stored = storedColumnRecords(applied, balance);
-    const outside = notInRemovalLine(balance);
-    // Every application left out: say why rather than "No records behind this column".
-    if (stored && stored.records.length === 0 && outside) {
-      return <EmptyState icon={<ChartBarIcon size={32} weight="thin" />} title="No application in a Removal" description={outside} padding="sm" />;
-    }
     return stored ? <RecordRows item={stored} facilityId={facilityId} /> : null;
   }
   if (column.kind === "end" || column.kind === "total") {

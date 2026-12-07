@@ -20,6 +20,13 @@ describe("claimedProductionInputs (#1779)", () => {
     const claimed = claimedProductionInputs([running, complete], new Set(["complete"]), [failed]);
     expect(claimed.totals).toMatchObject({ dieselLiters: 15, electricityKwh: 30, feedstockDryKg: 1_200 });
     expect(claimed.runningLine).toBe("1 running run (0.32 t, 100 L, 50 kWh) is not counted until it is complete.");
+    expect(claimed.failedLine).toBe("Includes 1 failed run (0.40 t, 5 L, 10 kWh), emissions only.");
+  });
+
+  it("names several failed runs, and has no failed line without them", () => {
+    const second = run("failed-2", "failed", { dieselGensetLiters: 2 });
+    expect(claimedProductionInputs([], new Set(), [failed, second]).failedLine).toBe("Includes 2 failed runs (0.40 t, 7 L, 10 kWh), emissions only.");
+    expect(claimedProductionInputs([complete], new Set(["complete"]), []).failedLine).toBeNull();
   });
 
   it("names several running runs and leaves unrecorded inputs out of the brackets", () => {

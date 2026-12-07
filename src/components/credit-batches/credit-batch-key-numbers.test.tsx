@@ -14,7 +14,7 @@ const stored = (tonnes: number | null, held = tonnes, outside = 0) => ({
 });
 
 const state = vi.hoisted(() => ({
-  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[]; heldCo2eStoredTonnes: number | null; notInRemoval: { applicationIds: string[]; co2eStoredTonnes: number | null } },
+  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[]; heldCo2eStoredTonnes: number | null; notInRemoval: { applicationIds: string[]; co2eStoredTonnes: number | null; allOutside?: boolean } },
   lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
   tab: "overview" as string,
@@ -128,6 +128,14 @@ describe("CreditBatchKeyNumbers", () => {
     state.preview = stored(4);
     state.lines = { data: [diesel], error: new Error("blocked"), isError: true };
     expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).not.toContain("after emissions (preview)");
+  });
+
+  it("still names the application in no Removal when the emissions read fails (#1779)", () => {
+    state.preview = { ...stored(4, 0, 1), notInRemoval: { applicationIds: ["a0"], co2eStoredTonnes: 4, allOutside: true } };
+    state.lines = { data: undefined, error: new Error("blocked"), isError: true };
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).not.toContain("(preview)");
+    expect(html).toContain("1 application is not in a Removal yet.");
   });
 
   it("hides the net when the batch refresh failed and the stored CO₂e is the older read", () => {

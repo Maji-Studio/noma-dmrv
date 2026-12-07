@@ -34,6 +34,10 @@ export function splitStoredByRemoval(
   return {
     ...preview,
     heldCo2eStoredTonnes: gated ? null : subtotal(held),
-    notInRemoval: { applicationIds: outsideIds, co2eStoredTonnes: gated ? null : subtotal(outside) },
+    notInRemoval: {
+      applicationIds: outsideIds,
+      co2eStoredTonnes: gated ? null : subtotal(outside),
+      allOutside: outsideIds.length > 0 && heldIds.size === 0,
+    },
   };
 }

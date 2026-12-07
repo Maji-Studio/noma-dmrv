@@ -73,7 +73,7 @@ function makePreview(
     missingInputs,
     warnings: [],
     heldCo2eStoredTonnes: co2eStoredTonnes,
-    notInRemoval: { applicationIds: [], co2eStoredTonnes: co2eStoredTonnes === null ? null : 0 },
+    notInRemoval: { applicationIds: [], co2eStoredTonnes: co2eStoredTonnes === null ? null : 0, allOutside: false },
   };
 }
 

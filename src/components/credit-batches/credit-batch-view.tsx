@@ -72,7 +72,7 @@ function CreditBatchCarbonEstimate({
   failedRuns: FailedContributorRuns;
 }) {
   // What the Removal sends: members and failed contributors, never running runs (#1779).
-  const { totals, runningLine } = claimedProductionInputs(productionRuns, new Set(creditBatch.productionRunIds), failedRuns.runs);
+  const { totals, runningLine, failedLine } = claimedProductionInputs(productionRuns, new Set(creditBatch.productionRunIds), failedRuns.runs);
   const estimate = creditBatch.co2eStoredPreview?.co2eStoredTonnes ?? null;
   const gap = estimate == null ? carbonEstimateGap(creditBatch.co2eStoredPreview?.missingInputs ?? []) : null;
   const inputRows = [
@@ -113,6 +113,7 @@ function CreditBatchCarbonEstimate({
           ) : (
             <div className="flex flex-col gap-4">
               <StockRows label="Production inputs claimed by this batch" rows={inputRows} />
+              {failedLine && <p className="body-caption text-[var(--color-text-secondary)]">{failedLine}</p>}
               {runningLine && <p className="body-caption text-[var(--color-text-secondary)]">{runningLine}</p>}
             </div>
           )}

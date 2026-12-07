@@ -73,7 +73,8 @@ export function co2eStoredOf(batch: {
   const outsideIds = new Set(outside?.applicationIds ?? []);
   const results = preview?.applicationResults ?? [];
   const held = results.filter((result) => !outsideIds.has(result.applicationId));
-  const allOutside = results.length > 0 && held.length === 0;
+  // Also behind a batch-wide gate: with nothing held there is no stored side to wait for.
+  const allOutside = outside?.allOutside ?? false;
   const missing = results.length === 0 ? preview?.missingInputs ?? [] : [...new Set(held.flatMap((result) => result.missingInputs))];
   return {
     tonnes: allOutside ? null : preview?.heldCo2eStoredTonnes ?? null,
@@ -247,14 +248,15 @@ export function storedLabel(balance: Pick<Co2eBalance, "notInRemoval">): string 
  * The one line naming applications the stored side leaves out because no
  * Removal holds them: "1 application (182.2 kg CO₂e stored) is not in a Removal
  * yet." Read-only batches say "is not in any Removal." The amount is left out
- * when it is not known. Null when every application is in a Removal.
+ * when it is not known or when no application is in a Removal. Null when every application is in a Removal.
  */
 export function notInRemovalLine(balance: Pick<Co2eBalance, "notInRemoval">): string | null {
   const outside = balance.notInRemoval;
   if (!outside || outside.applicationIds.length === 0) return null;
   const count = outside.applicationIds.length;
   const one = count === 1;
-  const stored = outside.tonnes === null ? "" : ` (${co2eText(outside.tonnes * KG_PER_TONNE)} stored)`;
+  // With every application left out the amount is the whole batch's, which the key number already shows.
+  const stored = outside.tonnes === null || outside.allOutside ? "" : ` (${co2eText(outside.tonnes * KG_PER_TONNE)} stored)`;
   const where = outside.readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
   return `${count} ${one ? "application" : "applications"}${stored} ${one ? "is" : "are"} ${where[0].toLowerCase()}${where.slice(1)}.`;
 }

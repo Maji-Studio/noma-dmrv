@@ -167,5 +167,5 @@ it("names applications in no Removal in the empty state on the Emissions tab (#1
   const balance = buildCo2eBalance([], { tonnes: null, gap: null, notInRemoval: { applicationIds: ["a1"], tonnes: 0.5, readOnly: false, allOutside: true } });
   render(<Co2eWaterfall balance={balance} selection={null} onSelect={onSelect} />);
   expect(screen.getByText("No emissions recorded yet")).toBeTruthy();
-  expect(screen.getByText(/1 application \(500 kg CO₂e stored\) is not in a Removal yet\./)).toBeTruthy();
+  expect(screen.getByText(/1 application is not in a Removal yet\./)).toBeTruthy();
 });

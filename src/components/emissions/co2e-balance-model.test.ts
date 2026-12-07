@@ -19,19 +19,19 @@ const incompatibleReading = makeLine({
   records: { source: "productionRuns", count: 1, figure: { magnitude: "5", unit: "kg" } },
 });
 
-const allHeld = { heldCo2eStoredTonnes: 0, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0 } };
+const allHeld = { heldCo2eStoredTonnes: 0, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0, allOutside: false } };
 
 describe("co2eStoredOf", () => {
   it("carries the batch's stored figure and its missing-input explanation", () => {
     expect(co2eStoredOf({ co2eStoredPreview: { missingInputs: [], ...allHeld } }))
       .toEqual({ tonnes: 0, gap: null, notInRemoval: null });
-    expect(co2eStoredOf({ co2eStoredPreview: { missingInputs: ["applicationIds"], heldCo2eStoredTonnes: null, notInRemoval: { applicationIds: [], co2eStoredTonnes: null } } }))
+    expect(co2eStoredOf({ co2eStoredPreview: { missingInputs: ["applicationIds"], heldCo2eStoredTonnes: null, notInRemoval: { applicationIds: [], co2eStoredTonnes: null, allOutside: false } } }))
       .toEqual({ tonnes: null, gap: "No applications recorded for this batch yet.", notInRemoval: null });
     expect(co2eStoredOf({ co2eStoredPreview: null })).toEqual({ tonnes: null, gap: null, notInRemoval: null });
   });
 
   it("takes only the applications a Removal holds for the net and names the rest (#1779)", () => {
-    const preview = { missingInputs: [], heldCo2eStoredTonnes: 2, notInRemoval: { applicationIds: ["a2"], co2eStoredTonnes: 0.5 } };
+    const preview = { missingInputs: [], heldCo2eStoredTonnes: 2, notInRemoval: { applicationIds: ["a2"], co2eStoredTonnes: 0.5, allOutside: false } };
     expect(co2eStoredOf({ co2eStoredPreview: preview }))
       .toEqual({ tonnes: 2, gap: null, notInRemoval: { applicationIds: ["a2"], tonnes: 0.5, readOnly: false, allOutside: false } });
     expect(co2eStoredOf({ co2eStoredPreview: preview }, { readOnly: true }).notInRemoval?.readOnly).toBe(true);
@@ -41,7 +41,7 @@ describe("co2eStoredOf", () => {
 describe("stored side with no application in a Removal (#1779)", () => {
   const result = (applicationId: string, missingInputs: string[] = []) => ({ applicationId, missingInputs });
   const preview = (held: number | null, outsideIds: string[], results: ReturnType<typeof result>[], missingInputs: string[] = []) => ({
-    missingInputs, heldCo2eStoredTonnes: held, notInRemoval: { applicationIds: outsideIds, co2eStoredTonnes: 0.5 }, applicationResults: results,
+    missingInputs, heldCo2eStoredTonnes: held, notInRemoval: { applicationIds: outsideIds, co2eStoredTonnes: 0.5, allOutside: results.length > 0 && results.every((entry) => outsideIds.includes(entry.applicationId)) }, applicationResults: results,
   });
 
   it("has no stored figure, so the balance shows the emissions alone and the line", () => {
@@ -51,7 +51,7 @@ describe("stored side with no application in a Removal (#1779)", () => {
     expect(balance.storedKg).toBeNull();
     expect(balance.netKg).toBeNull();
     expect(netPreviewLine(balance)).toBe("270 kg emissions (preview)");
-    expect(balanceSentence(balance)).toBe("1 component with a preview. 1 application (500 kg CO₂e stored) is not in a Removal yet.");
+    expect(balanceSentence(balance)).toBe("1 component with a preview. 1 application is not in a Removal yet.");
     expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.some((column) => column.kind === "start")).toBe(false);
   });
 
@@ -59,6 +59,12 @@ describe("stored side with no application in a Removal (#1779)", () => {
     const stored = co2eStoredOf({ co2eStoredPreview: preview(0, ["a2"], [result("a1"), result("a2")]) });
     expect(stored.tonnes).toBe(0);
     expect(stored.notInRemoval?.allOutside).toBe(false);
+  });
+
+  it("has no stored figure behind a batch-wide gate when nothing is held", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: { ...preview(null, ["a1"], [], ["facilityCertifierProject"]), notInRemoval: { applicationIds: ["a1"], co2eStoredTonnes: null, allOutside: true } } });
+    expect(stored).toMatchObject({ tonnes: null, gap: null, notInRemoval: { allOutside: true } });
+    expect(balanceSentence(buildCo2eBalance([diesel], stored))).toBe("1 component with a preview. 1 application is not in a Removal yet.");
   });
 
   it("has no stored figure for a batch with no applications", () => {

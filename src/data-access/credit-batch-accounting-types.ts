@@ -38,6 +38,10 @@ export interface CreditBatchCo2eStoredPreview {
    * 0 when no Removal holds an application.
    */
   heldCo2eStoredTonnes: number | null;
-  /** Applications no Removal holds yet, and their CO₂e stored. `co2eStoredTonnes` counts them; the net does not. */
-  notInRemoval: { applicationIds: string[]; co2eStoredTonnes: number | null };
+  /**
+   * Applications no Removal holds yet, and their CO₂e stored. `co2eStoredTonnes`
+   * counts them; the net does not. `allOutside`: the batch has applications and
+   * no Removal holds any of them, so the net has no stored side.
+   */
+  notInRemoval: { applicationIds: string[]; co2eStoredTonnes: number | null; allOutside: boolean };
 }
