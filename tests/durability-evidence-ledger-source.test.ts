@@ -61,6 +61,9 @@ vi.mock(
     })),
   }),
 );
+vi.mock("@/data-access/certification-submissions", () => ({
+  getLatestSubmission: vi.fn(async () => null),
+}));
 vi.mock("@/data-access/organizations", () => ({
   getActiveOrganization: vi.fn(async () => ({ id: TEST_ORG_ID, name: "Example Carbon" })),
 }));
@@ -103,6 +106,9 @@ import {
   insertDocument,
   listDocumentsByKindForRemoval,
 } from "@/data-access/documents";
+import { getLatestSubmission } from "@/data-access/certification-submissions";
+import { deleteDocumentUploadByDocument } from "@/data-access/certifier-document-uploads";
+import { buildDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-build-model";
 import { renderDurabilityLedgerPdf } from "@/lib/certification/evidence-ledger/durability-pdf";
 import { renderThousandYearDurabilityLedgerPdf } from "@/lib/certification/evidence-ledger/durability-1000-pdf";
 import { mirrorDocumentToSourceForUser } from "@/fn/certification/sources-mirror-core";
@@ -242,6 +248,24 @@ describe("ensureDurabilityEvidenceLedgerSourceFromContext", () => {
         componentKey: CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR,
       }),
     );
+  });
+
+  it("keeps the draft-named durability ledger when the current model is empty", async () => {
+    vi.mocked(buildDurabilityLedgerModel).mockReturnValueOnce({ batches: [] } as never);
+    vi.mocked(getLatestSubmission).mockResolvedValueOnce({
+      status: "draft",
+      payloadSnapshot: { semantic: { candidateSources: [{ documentId: "doc-old", binding: null }] } },
+    } as never);
+
+    const result = await ensureDurabilityEvidenceLedgerSourceFromContext(
+      makeTestOrgContext(USER), REMOVAL, context({ durabilityOption: "200_year", hasSoilReference: true }),
+    );
+
+    expect(result).toEqual({ status: "skipped", reason: "no-samples" });
+    expect(renderDurabilityLedgerPdf).not.toHaveBeenCalled();
+    expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentRow).not.toHaveBeenCalled();
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 
   it("retires stale durability evidence when there are no sampled batches", async () => {

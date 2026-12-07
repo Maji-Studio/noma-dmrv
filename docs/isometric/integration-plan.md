@@ -63,9 +63,11 @@ supplier reference before creating. Changed reviewed inputs create a superseding
 version. See `src/data-access/certification-submissions.ts` and
 `src/lib/certification/registry-create.ts`.
 
-A draft retry keeps its frozen operator-evidence tuple. Submitted and accepted
-Removals retain that evidence on supersession while deterministic ledgers are
-regenerated. Later uploads require a new Removal or a future amendment workflow;
+A draft retry keeps its frozen operator-evidence tuple. noma keeps each generated
+ledger document named by the live draft, because a retry resends the stored
+snapshot exactly. Submitted and accepted Removals retain that evidence on
+supersession while deterministic ledgers are regenerated. Later uploads require
+a new Removal or a future amendment workflow;
 a rejected or superseded attempt with no live claim rebuilds from current evidence.
 
 Sources target exact inputs through

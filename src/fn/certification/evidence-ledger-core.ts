@@ -12,8 +12,9 @@
  * over its model (NOT the rendered bytes, which carry a render timestamp).
  *   • identical content already mirrored → reuse the existing Source (no-op);
  *   • content changed (or never mirrored) → render a NEW document + Source, then
- *     RETIRE prior versions of that artifact so only the
- *     current one resolves into `source_ids`.
+ *     retire superseded versions of that artifact.
+ * A ledger named by the live draft snapshot is kept because a draft retry
+ * resends that snapshot exactly.
  * A retired ledger's registry Source is deliberately left on Isometric: it stays
  * immutable evidence for any already-submitted snapshot that referenced it.
  * Generated-ledger retirement is therefore an internal direct local delete,
@@ -25,6 +26,7 @@
  */
 import type { OrgContext } from "@/lib/auth/server";
 import { createHash } from "node:crypto";
+import { getLatestSubmission } from "@/data-access/certification-submissions";
 import {
   deleteDocumentUploadByDocument,
   getDocumentUploadByDocument,
@@ -36,9 +38,10 @@ import {
   type DocumentRow,
 } from "@/data-access/documents";
 import { withDedicatedLockConnection } from "@/db";
+import { readRemovalCandidateSources } from "@/lib/certification/removal-snapshot-readers";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { SafeError } from "@/lib/errors";
-import { ISOMETRIC_PROVIDER } from "@/lib/isometric/utils/constants";
+import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import type { logger } from "@/lib/log";
 import { getStorageProvider } from "@/lib/storage";
 import { mirrorDocumentToSourceForUser } from "./sources-mirror-core";
@@ -142,7 +145,7 @@ async function withRemovalLedgerSerialization<T>(
         await acquireCertificationArtifactLocksSorted(tx, [
           {
             provider: ISOMETRIC_PROVIDER,
-            localEntityType: "removal",
+            localEntityType: REMOVAL_ENTITY_TYPE,
             localEntityId: removalId,
           },
         ]);
@@ -182,13 +185,44 @@ async function withRemovalLedgerSerialization<T>(
   }
 }
 
+interface DraftLedgerProtection {
+  documentIds: Set<string>;
+  storageKeys: Set<string>;
+}
+
 async function listLedgerPriors(
   orgCtx: OrgContext,
-  kind: string,
-  removalId: string,
-): Promise<DocumentRow[]> {
+  { kind, removalId, log }: Pick<RetireLedgerSourcesSpec, "kind" | "removalId" | "log">,
+) {
   try {
-    return await listDocumentsByKindForRemoval(orgCtx, kind, removalId);
+    const priors = await listDocumentsByKindForRemoval(orgCtx, kind, removalId);
+    const protection: DraftLedgerProtection = { documentIds: new Set(), storageKeys: new Set() };
+    if (!priors.length) return { priors, protection };
+
+    const latest = await getLatestSubmission(orgCtx, {
+      provider: ISOMETRIC_PROVIDER,
+      submissionType: REMOVAL_SUBMISSION_TYPE,
+      localEntityType: REMOVAL_ENTITY_TYPE,
+      localEntityId: removalId,
+    });
+    if (latest?.status === "draft") {
+      let protectedPriors = priors;
+      try {
+        const ids = new Set(readRemovalCandidateSources(latest).map(source => source.documentId));
+        protectedPriors = priors.filter(doc => ids.has(doc.id));
+      } catch (err) {
+        if (!(err instanceof SafeError)) throw err;
+        log.warn(
+          { removalId, submissionId: latest.id },
+          "kept prior evidence ledgers because draft candidates could not be read",
+        );
+      }
+      for (const doc of protectedPriors) {
+        protection.documentIds.add(doc.id);
+        if (doc.storageKey) protection.storageKeys.add(doc.storageKey);
+      }
+    }
+    return { priors, protection };
   } catch (err) {
     throw new EvidenceLedgerRetirementError(kind, err);
   }
@@ -225,9 +259,9 @@ export async function ensureLedgerSource(
     spec.kind,
     spec.log,
     async () => {
-      const priors = await listLedgerPriors(orgCtx, spec.kind, spec.removalId);
+      const { priors, protection } = await listLedgerPriors(orgCtx, spec);
 
-      return ensureLedgerWithPriors(orgCtx, spec, priors);
+      return ensureLedgerWithPriors(orgCtx, spec, priors, protection);
     },
   );
 }
@@ -239,15 +273,15 @@ export async function ensureComponentLedgerSources(
   specs: (LedgerArtifactSpec & { componentId: string })[],
 ): Promise<EnsureLedgerResult[]> {
   return withRemovalLedgerSerialization(set.removalId, set.kind, set.log, async () => {
-    const priors = await listLedgerPriors(orgCtx, set.kind, set.removalId);
+    const { priors, protection } = await listLedgerPriors(orgCtx, set);
     const active = new Set(specs.map(spec => spec.componentId));
     const results = [];
     for (const spec of specs) {
       const matching = priors.filter(doc => docMetadataString(doc, "componentId") === spec.componentId);
-      results.push(await ensureLedgerWithPriors(orgCtx, spec, matching));
+      results.push(await ensureLedgerWithPriors(orgCtx, spec, matching, protection));
     }
     const obsolete = priors.filter(doc => !active.has(docMetadataString(doc, "componentId") ?? ""));
-    await retireSupersededLedgers(orgCtx, obsolete, null, set.kind, set.log);
+    await retireSupersededLedgers(orgCtx, protection, obsolete, null, set.kind, set.log);
     return results;
   });
 }
@@ -256,11 +290,12 @@ async function ensureLedgerWithPriors(
   orgCtx: OrgContext,
   spec: LedgerArtifactSpec,
   priors: DocumentRow[],
+  protection: DraftLedgerProtection,
 ): Promise<EnsureLedgerResult> {
   if (spec.isEmpty) {
     // Nothing to evidence — drop any stale ledger so it stops riding into
     // source_ids, then skip.
-    await retireSupersededLedgers(orgCtx, priors, null, spec.kind, spec.log);
+    await retireSupersededLedgers(orgCtx, protection, priors, null, spec.kind, spec.log);
     return { status: "skipped", reason: spec.emptyReason };
   }
 
@@ -273,6 +308,7 @@ async function ensureLedgerWithPriors(
     if (upload) {
       await retireSupersededLedgers(
         orgCtx,
+        protection,
         priors,
         sameContent,
         spec.kind,
@@ -332,16 +368,17 @@ async function ensureLedgerWithPriors(
       { enforceRemovalLifecycle: false },
     );
 
-    // Supersede: retire every prior ledger now that the current one is mirrored.
+    // Supersede: retire unprotected priors now that the current one is mirrored.
     await retireSupersededLedgers(
       orgCtx,
+      protection,
       priors,
       doc,
       spec.kind,
       spec.log,
     );
     spec.log.info(
-      { documentId: doc.id, retired: priors.length },
+      { documentId: doc.id },
       "generated evidence ledger",
     );
 
@@ -359,6 +396,7 @@ async function ensureLedgerWithPriors(
     try {
       await retireSupersededLedgers(
         orgCtx,
+        protection,
         priors,
         null,
         spec.kind,
@@ -403,13 +441,10 @@ export async function retireLedgerSources(
       spec.kind,
       spec.log,
       async () => {
-        const priors = await listLedgerPriors(
-          orgCtx,
-          spec.kind,
-          spec.removalId,
-        );
+        const { priors, protection } = await listLedgerPriors(orgCtx, spec);
         await retireSupersededLedgers(
           orgCtx,
+          protection,
           priors,
           null,
           spec.kind,
@@ -425,19 +460,20 @@ export async function retireLedgerSources(
 }
 
 /**
- * Retire every ledger in `priors` except `keep` (pass `null` to retire all).
+ * Retire priors other than the current ledger and those protected by a draft.
  * Deletes the mirror mapping first (FK is RESTRICT), then the document row, then
  * best-effort the storage object — skipping the object when it's content-shared
- * with the kept document's key.
+ * with a retained document.
  */
 async function retireSupersededLedgers(
   orgCtx: OrgContext,
+  protection: DraftLedgerProtection,
   priors: DocumentRow[],
   keep: DocumentRow | null,
   kind: string,
   log: LedgerLog,
 ): Promise<void> {
-  const stale = priors.filter((p) => p.id !== keep?.id);
+  const stale = priors.filter((p) => p.id !== keep?.id && !protection.documentIds.has(p.id));
   if (stale.length === 0) return;
 
   try {
@@ -446,7 +482,7 @@ async function retireSupersededLedgers(
       stale.map(async (doc) => {
         await deleteDocumentUploadByDocument(orgCtx, ISOMETRIC_PROVIDER, doc.id);
         await deleteDocumentRow(orgCtx, doc.id, "form");
-        if (doc.storageKey && doc.storageKey !== keep?.storageKey) {
+        if (doc.storageKey && doc.storageKey !== keep?.storageKey && !protection.storageKeys.has(doc.storageKey)) {
           // Orphaned bytes are harmless (the row + mapping are gone, so it can
           // never re-enter source_ids); a delete failure must not fail the submit.
           await provider.deleteObject(doc.storageKey).catch((err) => {

@@ -358,6 +358,64 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     expect(unmappedIds).toEqual(retired ? ["doc-old"] : []);
   });
 
+  it("reuses identical content while keeping an older draft ledger and its shared bytes", async () => {
+    const orgCtx = makeTestOrgContext(USER);
+    await ensureTransportEvidenceLedgerSourceFromContext(orgCtx, REMOVAL, ctx());
+    const current = vi.mocked(insertDocument).mock.calls[0][1];
+    const sharedKey = "transport-evidence/shared.pdf";
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { ...current, id: "current" },
+      { id: "draft", storageKey: sharedKey, metadata: { componentId: "feed" } },
+      { id: "obsolete", storageKey: sharedKey, metadata: {} },
+    ] as never);
+    vi.mocked(getLatestSubmission).mockResolvedValue({
+      status: "draft",
+      payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("draft")] } },
+    } as never);
+    vi.mocked(getDocumentUploadByDocument).mockResolvedValue({ externalDocumentId: "src_current" } as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(orgCtx, REMOVAL, ctx());
+
+    expect(result).toMatchObject({ status: "reused", documentId: "current" });
+    expect(vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id)).toEqual(["obsolete"]);
+    expect(vi.mocked(deleteDocumentUploadByDocument).mock.calls.map(([, , id]) => id)).toEqual(["obsolete"]);
+    expect(deleteObject).not.toHaveBeenCalled();
+  });
+
+  it("keeps all priors when the live draft candidate list cannot be read", async () => {
+    vi.mocked(getLatestSubmission).mockResolvedValue({ status: "draft", payloadSnapshot: {} } as never);
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { id: "prior", metadata: { componentId: "feed" }, storageKey: "prior.pdf" },
+      { id: "obsolete", metadata: {}, storageKey: "obsolete.pdf" },
+    ] as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+
+    expect(result.status).toBe("created");
+    expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentRow).not.toHaveBeenCalled();
+    expect(deleteObject).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the latest submission lookup fails under the Removal lock", async () => {
+    const cause = new Error("lookup failed");
+    const orgCtx = makeTestOrgContext(USER);
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([{ id: "prior" }] as never);
+    vi.mocked(getLatestSubmission).mockRejectedValueOnce(cause);
+
+    const result = ensureTransportEvidenceLedgerSourceFromContext(orgCtx, REMOVAL, ctx());
+
+    await expect(result).rejects.toBeInstanceOf(EvidenceLedgerRetirementError);
+    await expect(result).rejects.toMatchObject({ cause });
+    expect(getLatestSubmission).toHaveBeenCalledWith(orgCtx, {
+      provider: "isometric", submissionType: "removal", localEntityType: "removal", localEntityId: REMOVAL,
+    });
+    expect(acquireCertificationArtifactLocksSorted).toHaveBeenCalledBefore(vi.mocked(getLatestSubmission));
+    expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentRow).not.toHaveBeenCalled();
+    expect(deleteObject).not.toHaveBeenCalled();
+  });
+
   it("replaces one component, reuses its sibling, and retires removed and legacy ledgers", async () => {
     const context = ctx();
     const group = context.removalTemplate!.groups[0];
