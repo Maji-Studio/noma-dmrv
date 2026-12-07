@@ -53,17 +53,19 @@ the DB** — so users never see "URL expired".
 
 ## Bucket and prefix convention
 
-Deployed environments share the dedicated DigitalOcean Space `noma` (fra1) and
-are separated by `STORAGE_PREFIX`:
+Each deployed use has its own DigitalOcean Space (fra1), because DigitalOcean
+scopes keys per Space, not per prefix. A key reaches every object in its Space,
+so production evidence sits alone in `noma`, and a staging, preview or font key
+cannot read or change it:
 
-| Setting | Contents | Key |
-| ------- | -------- | --- |
-| `STORAGE_PREFIX=production` | production evidence | `noma-production` (read/write/delete) |
-| `STORAGE_PREFIX=staging` | staging evidence | `noma-staging` (read/write/delete) |
-| `FONTS_S3_PREFIX=assets/fonts` | licensed fonts ([design-system.md](./design-system.md#fonts)) | `noma-fonts-read` (read) |
+| Space | Setting | Contents | Key |
+| ----- | ------- | -------- | --- |
+| `noma` | `STORAGE_PREFIX=production` | production evidence | `noma-production` (read/write/delete) |
+| `noma-staging` | `STORAGE_PREFIX=staging` | staging evidence | `noma-staging-app` (read/write/delete) |
+| `noma-fonts` | `FONTS_S3_PREFIX=assets/fonts` | licensed fonts ([design-system.md](./design-system.md#fonts)) | `noma-fonts-build` (read) |
 
-DigitalOcean keys are scoped per bucket, not per prefix, so each key can reach
-the whole Space. File listing on the Space must stay restricted. Database and
+`storage-health.yml` checks each environment's bucket and prefix against this
+table. File listing on every Space must stay restricted. Database and
 upload backups stay in the separate `maji` Space (`noma-dmrv/`) with credentials
 from the backups item, so losing one Space never takes both copies.
 [Backups and restore](./database.md#backups-and-restore) describes the backup setup.
@@ -73,8 +75,9 @@ S3-compatible PUT, GET, HEAD, DELETE, and `putObject`, but it is never stored in
 the DB. The local-fs provider ignores it entirely. This keeps the logical key
 stable when an environment moves bucket or prefix.
 
-`documents` and `storage_object_deletions` rows store `storage_bucket`. Uploaded
-rows written before the move hold `maji`; external-link rows hold null. GHG
+`documents` and `storage_object_deletions` rows store `storage_bucket`, the
+Space the object was written to; external-link rows hold null. Moving an
+environment to another Space therefore also means updating its rows. GHG
 Statement report approval and submission require
 `document.storageBucket === storage.bucket` in
 [`stored-ghg-statement-report-core.ts`](../src/fn/certification/stored-ghg-statement-report-core.ts).
@@ -354,10 +357,10 @@ allowing an old marketing/app hostname does not cover the new app subdomain:
 ]
 ```
 
-Change CORS on the `noma` Space in the DigitalOcean control panel under
-*Spaces → Settings → CORS Configurations*. Run `pnpm storage:cors` to check the
+Change CORS on the `noma` (production) and `noma-staging` Spaces in the
+DigitalOcean control panel under *Spaces → Settings → CORS Configurations*. Run `pnpm storage:cors` to check the
 upload rule for the configured app origin. `pnpm storage:cors --apply` can change
-the rule only with a key that has bucket CORS admin permission. The `noma` app
+the rule only with a key that has bucket CORS admin permission. The app
 keys lack that permission.
 
 For AWS S3, use *Permissions → CORS* on the bucket. The local-fs upload route
