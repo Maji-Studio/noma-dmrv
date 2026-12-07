@@ -36,6 +36,13 @@ export function isBlankRequiredLine(line: Pick<EmissionLine, "state" | "contract
     && (line.blocker?.code === "lineHasNoSource" || (line.contract?.scope === "operating" && line.contract.entryPolicy !== "none"));
 }
 
+/** A delivery line kept only because its sent trips are left out of the preview, with no records or entries of its own: the warning names those trips, so the line is a trip cause. */
+function isRetainedDisplacedLine(line: EmissionLine): boolean {
+  const { records } = line;
+  return records?.source === "deliveries" && records.displacedTrips === true && records.count === 0
+    && !records.countedOn?.length && countingValueEntryCount(line) === 0;
+}
+
 /** Applications no Removal holds yet: CO₂e stored counts them, the net does not (#1779). */
 export interface NotInRemoval {
   applicationIds: readonly string[];
@@ -156,7 +163,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   for (const line of lines) {
     // A line with records (even without readings) is a preview gap, not a blank component.
     if (!countsInBatchCo2ePreview(line)) {
-      if (isBlankRequiredLine(line)) blankCount++;
+      if (isBlankRequiredLine(line) && !isRetainedDisplacedLine(line)) blankCount++;
       continue;
     }
     // The same trips are counted on every delivery component, so take the largest count, not the sum.
@@ -230,9 +237,10 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
  * component cause that assigning the vehicle would not clear.
  */
 function isTripOnlyGap(step: Co2eLineStep): boolean {
-  if (!(step.missingVehicle || step.unmappedTrips)) return false;
+  const retained = isRetainedDisplacedLine(step.line);
+  if (!(step.missingVehicle || step.unmappedTrips || retained)) return false;
   if (step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry) return false;
-  return step.kg !== null || previewGap(step.line) === "noPreview";
+  return retained || step.kg !== null || previewGap(step.line) === "noPreview";
 }
 
 const stepHasComponentCause = (step: Co2eLineStep) => !isTripOnlyGap(step);

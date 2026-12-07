@@ -640,6 +640,33 @@ describe("net caption cause for unowned delivery trips", () => {
     expect(caption(balance)).toBe(TRIPS);
   });
 
+  describe("a retained delivery line with displaced trips", () => {
+    const displaced = [{ componentId: "delivery", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
+    const retained = (overrides: Record<string, unknown> = {}, records: Record<string, unknown> = {}) => makeLine({
+      ...power, componentId: "delivery", state: "empty", total: null, automaticFigure: null,
+      records: { source: "deliveries", count: 0, figure: null, displacedTrips: true, ...records }, ...overrides } as never);
+
+    it.each([
+      ["a blank component", {}],
+      ["a not-in-preview component with a generated zero", { state: "filled", total: { magnitude: "0", unit: "kWh" } }],
+    ])("is a trip cause only as %s", (_name, overrides) => {
+      const balance = buildCo2eBalance([diesel, retained(overrides)], stored, displaced);
+      expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+      expect(caption(balance)).toBe(TRIPS);
+      expect(balanceSentence(balance)).not.toMatch(/no preview|nothing recorded/);
+    });
+
+    it("still names components when the line has records of its own", () => {
+      const balance = buildCo2eBalance([diesel, retained({ state: "filled" }, { count: 1, figure: null })], stored, displaced);
+      expect(balance.netLowerCauses.components).toBe(true);
+    });
+
+    it("still names components when the line has a manual entry", () => {
+      const balance = buildCo2eBalance([diesel, retained({ state: "filled", co2eFactor: null, total: power.total, entries: [makeEntry()] })], stored, displaced);
+      expect(balance.netLowerCauses.components).toBe(true);
+    });
+  });
+
   it("names both when a delivery line has activity but no factor next to an unowned trip", () => {
     const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: power.total,
       records: { source: "deliveries", count: 1, figure: power.total, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
