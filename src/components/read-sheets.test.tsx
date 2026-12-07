@@ -103,6 +103,7 @@ const READ_SECTION_CASES: { file: string; name: string; sections: DetailPanelSec
     }),
     productionRuns: as([{ id: "run", date: "2026-02-01", status: "completed", biocharStorageName: "Biochar store", biocharOutputKg: 1000, biocharDryMassKg: 800 }]),
     isLoadingRuns: false, runsError: null, isRetryingRuns: false, onRetryRuns: noop, isHealthLoading: false,
+    failedContributorRuns: { runs: [], isLoading: false, error: null },
   }) },
   { file: "components/applications/application-read-sections.tsx", name: "application", sections: applicationSheetSections(as({
     id: "application", applicationDate: new Date("2026-09-02"), biocharAppliedTons: 5, biocharAppliedDryTons: 4, heldOutOfCredits: true,

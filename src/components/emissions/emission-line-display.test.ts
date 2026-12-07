@@ -25,6 +25,9 @@ import {
   countedOnHref,
   isRecordsGap,
   recordsHref,
+  runsNotListedNote,
+  EMISSIONS_RUN_LINK_MAX_IDS,
+  openRecordsLabel,
   recordsText,
   recordsFigureText,
   recordsMassNote,
@@ -136,6 +139,12 @@ describe("records copy", () => {
     const ids = { facilityId: "fac", creditBatchId: "cb" };
     expect(recordsHref(RUNS, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
     expect(recordsHref({ source: "transportLegs", count: 2, figure: null }, ids)).toBe("/feedstock-intake?facility=fac");
+  });
+
+  it("links the runs a line counted by id, so a failed contributor is listed", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const runIds = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+    expect(recordsHref({ ...RUNS, count: 3, runIds }, ids)).toBe(`/production-runs?facility=fac&ids=${runIds.join("%2C")}`);
   });
 });
 
@@ -526,5 +535,28 @@ describe("recordsMassNote", () => {
 
   it("says nothing on other lines", () => {
     expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
+  });
+
+  it("keeps the full ids link past 100 runs, up to the URL budget", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const uuids = (count: number) => Array.from({ length: count }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    const hundredAndOne = { ...RUNS, count: 101, runIds: uuids(101), failedRunCount: 1 };
+    expect(recordsHref(hundredAndOne, ids)).toBe(`/production-runs?facility=fac&ids=${uuids(101).join("%2C")}`);
+    expect(runsNotListedNote(hundredAndOne)).toBeNull();
+    expect(recordsHref({ ...hundredAndOne, runIds: uuids(EMISSIONS_RUN_LINK_MAX_IDS) }, ids)).toContain("ids=");
+  });
+
+  it("opens the batch members past the URL budget, and says when failed runs are not listed", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const many = Array.from({ length: EMISSIONS_RUN_LINK_MAX_IDS + 1 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    const members = { ...RUNS, count: many.length, runIds: many, failedRunCount: 0 };
+    const withFailed = { ...members, failedRunCount: 1 };
+    expect(recordsHref(members, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
+    expect(recordsHref(withFailed, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
+    expect(runsNotListedNote(members)).toBeNull();
+    expect(runsNotListedNote(withFailed)).toBe("1 failed run is counted but not listed.");
+    expect(runsNotListedNote({ ...withFailed, failedRunCount: 2 })).toBe("2 failed runs are counted but not listed.");
+    expect(openRecordsLabel(withFailed)).toBe("Open credit batch members");
+    expect(openRecordsLabel(members)).toBe("Open production runs");
   });
 });

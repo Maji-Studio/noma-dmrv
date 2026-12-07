@@ -117,7 +117,7 @@ describe("storage location list with an unresolved output bin", () => {
       wetMassKg: 1,
       moisturePercent: 0,
     })).rejects.toThrow(
-      `Production run ${runCode} has no dry biochar mass. Add the biochar wet mass and moisture to that run, then try again.`,
+      `Production run ${runCode} has no output dry mass. Add the output wet mass and output moisture to that run, then try again.`,
     );
   });
 

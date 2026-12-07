@@ -1,5 +1,6 @@
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
+import { isRegistryMissingSubmission } from "./registry-missing-submission";
 import { getMetadataValue, SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "./submission-metadata";
 
 export interface ProductionReservation {
@@ -10,6 +11,19 @@ export interface ProductionReservation {
   status: string;
   lockedAt: Date | null;
   metadata: unknown;
+}
+
+/**
+ * Keep allocation previews aligned with the Removal send path. Once the registry
+ * confirms a superseded Removal is missing, decideSubmissionClaim starts a fresh
+ * registry Removal even though the prior attempt's reservations stay protected.
+ */
+export function canRemovalSendProduction(
+  latest: { status: string; externalId: string | null; metadata: unknown } | undefined,
+): boolean {
+  if (!latest || latest.status === "draft") return true;
+  if (latest.status === "rejected") return !latest.externalId;
+  return latest.status === "superseded" && (!latest.externalId || isRegistryMissingSubmission(latest));
 }
 
 /** A possible or confirmed registry write protects the submission's reservations. */

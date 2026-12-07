@@ -41,7 +41,7 @@ import type { StorageLocationWithFacility } from "@/data-access/storage-location
 import { useOutputStockBalance } from "@/hooks/use-output-stock";
 import { LOAD_FAILED } from "@/lib/copy-utils";
 import { formatFacilityDay, formatFacilityDateTime, formatMassKg } from "@/lib/format-utils";
-import { formatWetDryMass } from "@/lib/mass-moisture";
+import { formatWetDryMass, MASS_MOISTURE_LABELS } from "@/lib/mass-moisture";
 import { EMPTY_STOCK_LABEL, isMassEmpty, isOutputStockEmpty } from "@/lib/stock-display";
 import { massBasisLabel, outputStockFigure } from "./stock-preview-shared";
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr";
@@ -195,7 +195,7 @@ export function StorageBinTile({
             )}
           </div>
           {!isEmpty && !loading && massKg != null && wetEstimateKg != null && (
-            <SecondaryFigure label={DRY_BIOCHAR_LABEL} value={formatMassKg(massKg)} />
+            <SecondaryFigure label={bin.uncarbonized ? MASS_MOISTURE_LABELS.dry : DRY_BIOCHAR_LABEL} value={formatMassKg(massKg)} />
           )}
         </div>
 

@@ -1,3 +1,4 @@
+import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { includesProductionInputs } from "@/lib/certification/production-claim-policy";
 import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 import { db, type DbTransaction } from "@/db";
@@ -34,6 +35,17 @@ export async function buildProductionSourceManifest(
     version: PRODUCTION_SOURCE_MANIFEST_VERSION, failedContributors,
     countedTransportFeedstockIds: [...owners.keys()].sort(),
   } })!;
+}
+
+/** Resolve batch-relative ownership for automatic figures. */
+export async function loadBatchFailedTransportOwners(
+  ctx: OrgContext, contributors: readonly EmissionContributor[],
+  batches: Parameters<typeof loadBatchProductionRelativeRemovals>[1],
+  reader: Pick<DbTransaction, "select" | "selectDistinct">, removalId?: string | null,
+) {
+  requireOrgScope(ctx);
+  const relative = removalId === undefined ? await loadBatchProductionRelativeRemovals(ctx, batches, reader) : removalId;
+  return loadCountedFailedTransportOwners(ctx, contributors, reader, relative);
 }
 
 /** Keep ownership attribution and already-counted transport identical on every read.

@@ -8,12 +8,12 @@
  * floor and the net an upper bound; figures stay plain and the one reason
  * line (`balanceSentence`) says what is missing.
  */
-import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
+import type { ApplicationCo2eStoredPreview, CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import type { DisplacedTripGap as ReadModelDisplacedTripGap } from "@/lib/read-models/batches-emission-lines";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { co2eFloorReasons, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview, type Co2eFloorReasons } from "@/lib/certification/emission-co2e-preview";
 import { formatCo2ePreview } from "@/lib/format-utils";
-import { countingValueEntryCount, type EmissionLine } from "./emission-line-display";
+import { countingValueEntryCount, NOT_HELD, NOT_HELD_READ_ONLY, type EmissionLine } from "./emission-line-display";
 
 const KG_PER_TONNE = 1000;
 const PERCENT = 100;
@@ -36,19 +36,52 @@ export function isBlankRequiredLine(line: Pick<EmissionLine, "state" | "contract
     && (line.blocker?.code === "lineHasNoSource" || (line.contract?.scope === "operating" && line.contract.entryPolicy !== "none"));
 }
 
-/** What the batch page knows about CO₂e stored: the figure, or why there is none. */
+/** Applications no Removal holds yet: CO₂e stored counts them, the net does not (#1779). */
+export interface NotInRemoval {
+  applicationIds: readonly string[];
+  /** Their CO₂e stored, or null when it is not known. */
+  tonnes: number | null;
+  /** A read-only batch says "not in any Removal": no Removal can take them. */
+  readOnly: boolean;
+  /** No Removal holds any application: there is no stored side, so no net. */
+  allOutside: boolean;
+}
+
+/** What the batch page knows about the stored side of the net: the figure, or why there is none. */
 export interface Co2eStored {
+  /** CO₂e stored of the applications a Removal holds: what the Removals send. */
   tonnes: number | null;
   /** The existing missing-value wording when there is no figure ("Missing: ..."). */
   gap: string | null;
+  /** Null when every application is in a Removal. */
+  notInRemoval?: NotInRemoval | null;
 }
 
+/**
+ * The stored side of the net: only applications a Removal holds (#1779). With
+ * none held there is no stored side: a 0 kg column would make a negative net
+ * the rest state of every new batch, so the balance shows the emissions alone.
+ * The gap names the held applications' missing inputs; a batch-wide gate (no
+ * per-application results) keeps the batch's own list.
+ */
 export function co2eStoredOf(batch: {
-  co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "co2eStoredTonnes" | "missingInputs"> | null;
-}): Co2eStored {
+  co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "missingInputs" | "heldCo2eStoredTonnes" | "notInRemoval">
+    & { applicationResults?: readonly Pick<ApplicationCo2eStoredPreview, "applicationId" | "missingInputs">[] } | null;
+}, { readOnly = false }: { readOnly?: boolean } = {}): Co2eStored {
+  const preview = batch.co2eStoredPreview;
+  const outside = preview?.notInRemoval;
+  const outsideIds = new Set(outside?.applicationIds ?? []);
+  const results = preview?.applicationResults ?? [];
+  const held = results.filter((result) => !outsideIds.has(result.applicationId));
+  // Also behind a batch-wide gate: with nothing held there is no stored side to wait for.
+  const allOutside = outside?.allOutside ?? false;
+  const missing = results.length === 0 ? preview?.missingInputs ?? [] : [...new Set(held.flatMap((result) => result.missingInputs))];
   return {
-    tonnes: batch.co2eStoredPreview?.co2eStoredTonnes ?? null,
-    gap: carbonEstimateGap(batch.co2eStoredPreview?.missingInputs ?? []),
+    tonnes: allOutside ? null : preview?.heldCo2eStoredTonnes ?? null,
+    gap: allOutside ? null : carbonEstimateGap(missing),
+    notInRemoval: outside && outside.applicationIds.length > 0
+      ? { applicationIds: outside.applicationIds, tonnes: outside.co2eStoredTonnes, readOnly, allOutside }
+      : null,
   };
 }
 
@@ -77,8 +110,11 @@ type DisplacedTripGap = Pick<ReadModelDisplacedTripGap, "componentId" | "tripCou
 
 export interface Co2eBalance {
   displacedTripGaps: readonly DisplacedTripGap[];
+  /** CO₂e stored of the applications a Removal holds: the stored side of the net. */
   storedKg: number | null;
   storedGap: string | null;
+  /** Applications outside any Removal, left out of `storedKg` (#1779). */
+  notInRemoval: NotInRemoval | null;
   groups: Co2eGroupStep[];
   emissionsKg: number;
   previewedLines: number;
@@ -161,6 +197,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     displacedTripGaps,
     storedKg,
     storedGap: storedKg === null ? stored.gap : null,
+    notInRemoval: stored.notInRemoval ?? null,
     groups: [...groups.values()],
     emissionsKg: sum.kg,
     previewedLines: sum.previewedLines,
@@ -197,6 +234,33 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
 }
 
+/** " in Removals" while some applications are left out of the stored side, else "": one check for every place that names it. */
+export function storedQualifier(balance: Pick<Co2eBalance, "notInRemoval">): string {
+  return balance.notInRemoval ? " in Removals" : "";
+}
+
+/** The stored column's name: "CO₂e stored in Removals" once some applications are left out of it. */
+export function storedLabel(balance: Pick<Co2eBalance, "notInRemoval">): string {
+  return `CO₂e stored${storedQualifier(balance)}`;
+}
+
+/**
+ * The one line naming applications the stored side leaves out because no
+ * Removal holds them: "1 application (182.2 kg CO₂e stored) is not in a Removal
+ * yet." Read-only batches say "is not in any Removal." The amount is left out
+ * when it is not known or when no application is in a Removal. Null when every application is in a Removal.
+ */
+export function notInRemovalLine(balance: Pick<Co2eBalance, "notInRemoval">): string | null {
+  const outside = balance.notInRemoval;
+  if (!outside || outside.applicationIds.length === 0) return null;
+  const count = outside.applicationIds.length;
+  const one = count === 1;
+  // With every application left out the amount is the whole batch's, which the key number already shows.
+  const stored = outside.tonnes === null || outside.allOutside ? "" : ` (${co2eText(outside.tonnes * KG_PER_TONNE)} stored)`;
+  const where = outside.readOnly ? NOT_HELD_READ_ONLY : NOT_HELD;
+  return `${count} ${one ? "application" : "applications"}${stored} ${one ? "is" : "are"} ${where[0].toLowerCase()}${where.slice(1)}.`;
+}
+
 /** Format a preview amount at the displayed precision. */
 export function co2eText(kg: number): string {
   return formatCo2ePreview(kg);
@@ -226,14 +290,16 @@ export function co2eContributionText(
  * the net after emissions, or the emissions alone when there is no stored
  * figure. Null when no component has a preview yet (nothing to say).
  */
-export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "emissionsKg" | "hasPreview" | "displacedTripGaps">): string | null {
+export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "emissionsKg" | "hasPreview" | "displacedTripGaps" | "notInRemoval">): string | null {
   if (!balance.hasPreview) {
     const trips = displacedTripCount(balance);
     if (trips === 0) return null;
     return trips === 1 ? "One sent delivery trip is not in the preview" : `${trips} sent delivery trips are not in the preview`;
   }
   const figure = netText(balance) ?? emissionsText(balance);
-  return figure === null ? null : `${figure.replace(" CO₂e", "")} ${balance.netKg === null ? "emissions" : "after emissions"} (preview)`;
+  // While applications are left out, the net names its basis so it does not read as the whole batch's.
+  const basis = balance.netKg === null ? "emissions" : `${storedQualifier(balance)} after emissions`.trimStart();
+  return figure === null ? null : `${figure.replace(" CO₂e", "")} ${basis} (preview)`;
 }
 
 /** The net figure: "4.278 t CO₂e". Plain even when lines are left out; `balanceSentence` says what is missing. */
@@ -356,8 +422,14 @@ export function isEmptyBalance(balance: Pick<Co2eBalance, "countedLines" | "disp
   return balance.countedLines === 0 && balance.displacedTripGaps.length === 0;
 }
 
-/** One sentence under the net figure: how it is made, in the batch's own numbers. */
+/** One sentence under the net figure: how it is made, in the batch's own numbers, then the applications it leaves out. */
 export function balanceSentence(balance: Co2eBalance): string | null {
+  const outside = notInRemovalLine(balance);
+  const sentence = howTheNetIsMade(balance);
+  return outside ? [sentence, outside].filter(Boolean).join(" ") : sentence;
+}
+
+function howTheNetIsMade(balance: Co2eBalance): string | null {
   if (isEmptyBalance(balance)) return "No emissions recorded yet.";
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
@@ -381,7 +453,7 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;
-  return `${co2eText(balance.storedKg)} stored, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
+  return `${co2eText(balance.storedKg)} stored${storedQualifier(balance)}, less ${emissions} from ${componentCountText(balance.previewedLines)}.${bound}`;
 }
 
 /** Additional detail for a component that sits in "Not in preview", or null when the label says it all. */

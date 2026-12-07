@@ -26,7 +26,7 @@ const CAT_COLOR: Record<LedgerCategory["key"], string> = {
 };
 
 // Column widths in points (A4 content ≈ 527pt; route flexes). t·km is generous
-// (60pt) so 4-digit-thousands subtotals never sit flush against the edge, and
+// (60pt) so a 4-digit-thousands leg value never sits flush against Basis, and
 // distance fits an exact "24.2468 km" on one line.
 // Numeric columns carry a left gap (paddingLeft) so right-aligned values don't
 // touch the next column ("4,500 kg" against "Road").
@@ -251,11 +251,14 @@ function ledgerSection(cat: LedgerCategory, model: LedgerModel): ReactElement {
   );
   const rows = cat.legs.map((leg, i) => legRow(leg, i === cat.legs.length - 1));
   // Foot values end on the leg values' right edge; the column head carries
-  // the unit. A long exact value grows the cell to the left, never clipped.
+  // the unit. The value cell is as wide as its text and the label takes the
+  // rest, so a long exact value grows the cell to the left, never clipped.
+  // No minWidth: react-pdf does not right-align text inside a box minWidth
+  // has widened, which left a short subtotal 32pt short of the edge.
   const footRow = (label: string, value: string, override?: Record<string, unknown>) =>
     v([styles.tfoot, override], {},
       t([styles.subLabel, { flex: 1 }], label),
-      t([styles.subVal, { minWidth: COL.tkm, flexShrink: 0, paddingLeft: GAP }], value),
+      t([styles.subVal, { flexShrink: 0, paddingLeft: GAP }], value),
     );
   // Intermediate operand rows sit on the lighter wash; the submitted subtotal
   // keeps the default emphasized footer treatment.

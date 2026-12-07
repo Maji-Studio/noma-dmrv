@@ -15,7 +15,7 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, notInRemovalLine, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -56,10 +56,23 @@ function lineHref(batchId: string, facilityId: string, componentId: string): str
   return `${recordHref("creditBatch", batchId, { facilityId, tab: "emissions" })}&line=${encodeURIComponent(componentId)}`;
 }
 
+/**
+ * The applications behind the stored column: while some are in no Removal, only
+ * the held ones, since only they count on the stored side (#1779). The mass
+ * view's Applied column keeps every application.
+ */
+export function storedColumnRecords(applied: WaterfallItem | null, balance: Pick<Co2eBalance, "notInRemoval">): WaterfallItem | null {
+  const outside = balance.notInRemoval;
+  if (!applied || !outside) return applied;
+  const left = new Set(outside.applicationIds);
+  return { ...applied, records: applied.records.filter((record) => !left.has(record.id)) };
+}
+
 /** What stands behind a column: the applications behind CO₂e stored, a group's lines, the ledger behind the net. */
 function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect }: { column: Co2eColumn; balance: Co2eBalance; batchId: string; facilityId: string; applied: WaterfallItem | null; onSelect: (key: string) => void }) {
   if (column.kind === "start") {
-    return applied ? <RecordRows item={applied} facilityId={facilityId} /> : null;
+    const stored = storedColumnRecords(applied, balance);
+    return stored ? <RecordRows item={stored} facilityId={facilityId} /> : null;
   }
   if (column.kind === "end" || column.kind === "total") {
     return (
@@ -67,7 +80,7 @@ function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect
         {balance.storedKg !== null && (
           <li>
             <button type="button" onClick={() => onSelect(STORED_KEY)} className={cn(GROUP_ROW, "w-full text-left hover:bg-[var(--clr-dark-purple-1)]")}>
-              <span>CO₂e stored</span>
+              <span>{storedLabel(balance)}</span>
               <span />
               <span className="tabular-nums">{co2eText(balance.storedKg)}</span>
               <CaretRightIcon size={14} className="text-[var(--color-text-tertiary)]" aria-hidden />
@@ -130,7 +143,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data), lines.displacedTripGaps)
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }), lines.displacedTripGaps)
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
@@ -163,6 +176,11 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   else if (!live && retained && (retained.batchId !== batchId || !retryPending)) setRetained(null);
   const recovery = live ?? (retained?.batchId === batchId && retryPending ? retained : null);
   const blocker = recovery?.blocker ?? null;
+  // The batch read still knows which applications no Removal holds: name them beside a failed or blocked read (#1779).
+  const outside = recovery && batch.data
+    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }).notInRemoval ?? null })
+    : null;
+  const withOutside = (description: string) => (outside ? `${description} ${outside}` : description);
   if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
     const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
@@ -175,7 +193,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
-      templateSetupNoticeText(blocker, !canManageTemplates),
+      withOutside(templateSetupNoticeText(blocker, !canManageTemplates)),
       action,
     );
   }
@@ -184,7 +202,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       if (batch.isError) void batch.refetch();
       if (lines.isError) void lines.refetch();
     };
-    return empty("CO₂e could not be loaded", "The balance could not be read for this credit batch.", (
+    return empty("CO₂e could not be loaded", withOutside("The balance could not be read for this credit batch."), (
       <>
         <Button variant="weak" busy={lines.isFetching || batch.isFetching} onClick={retry}>{TRY_AGAIN_LABEL}</Button>
         {openEmissions}
@@ -192,7 +210,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
     ));
   }
   if (!balance) return <div className="container-max pt-24"><Skeleton className="h-320 w-full" /></div>;
-  if (isEmptyBalance(balance)) return empty("No emissions recorded yet", noEmissionsDescription(), openEmissions);
+  if (isEmptyBalance(balance)) return empty("No emissions recorded yet", noEmissionsDescription(balance), openEmissions);
 
   // Activity is recorded but nothing converts: no chart of gaps, the balance sentence says why.
   if (!balance.hasPreview) return empty(NO_PREVIEW_HEADLINE, balanceSentence(balance) ?? "", openEmissions, <div className="mt-16"><DisplacedTripNotices balance={balance} withFix={canManageTemplates} /></div>);

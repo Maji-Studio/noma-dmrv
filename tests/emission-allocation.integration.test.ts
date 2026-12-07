@@ -1,10 +1,12 @@
+import { REGISTRY_MISSING_CONFIRMED_AT, REGISTRY_MISSING_EXTERNAL_ID } from "@/lib/certification/registry-missing-submission";
+import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { REMOVAL_DELETION_LEASE_KEY } from "@/lib/certification/removal-deletion-lease";
 import { countQueries } from "./helpers/query-counter";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  applicationOutputAllocations, biocharProductSourceAllocations, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries,
+  applicationOutputAllocations, biocharProductSourceAllocations, certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries,
   emissionEntries, emissionEntryValues, removalTemplateObservations,
   outputStockAllocations, outputStockRunAllocations, productionRunFeedstockDraws,
   productionRunFeedstocks, productionRuns, transportLegs,
@@ -24,7 +26,7 @@ import { getProductionRunsForCertification } from "@/data-access/production-runs
 import { projectChainOfCustodyFromBatchFacts } from "@/data-access/chain-of-custody";
 import { buildMassAccounting } from "@/lib/certification/mass-accounting";
 import { aggregateProductionRuns, enrichWithTransportLegs, aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
-import { tonnesToKg } from "@/lib/calculations/unit-conversions";
+import { kgToTonnes, tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { NOT_YET } from "@/types/emission-allocation";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { insertOutputApplicationFixture } from "./helpers/output-contract-fixtures";
@@ -280,6 +282,55 @@ describe("manual allocation names (real database)", () => {
 
 
 describe("Removal allocation parity with submission (real database)", () => {
+  it.each([
+    { attempt: "retired draft", status: "superseded", previouslySent: false, counts: true },
+    // Registry absence is confirmed before the operator reviews the new version.
+    { attempt: "registry-confirmed resend without a mutation marker", status: "superseded", previouslySent: true, registryMissing: true, counts: true },
+    { attempt: "registry-confirmed resend", status: "superseded", previouslySent: true, registryMissing: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.confirmed },
+    { attempt: "registry-confirmed resend retaining a possible mutation", status: "superseded", previouslySent: true, registryMissing: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
+    { attempt: "confirmed mutation without confirmed registry absence", status: "superseded", previouslySent: true, counts: false, mutation: SUBMISSION_EXTERNAL_MUTATIONS.confirmed },
+    { attempt: "superseded Removal without confirmed registry absence", status: "superseded", previouslySent: true, counts: false },
+    { attempt: "live-locked draft", status: "draft", previouslySent: false, counts: true, locked: true },
+    { attempt: "rejection without an external ID", status: "rejected", previouslySent: false, counts: true },
+    { attempt: "submitted Removal", status: "submitted", previouslySent: true, counts: false },
+    { attempt: "rejection with an external ID", status: "rejected", previouslySent: true, counts: false },
+  ] as const)("previews the unclaimed delivery for a $attempt", async scenario => {
+    const { status, previouslySent, counts } = scenario;
+    await withLineageFixture(async fixture => {
+      await expect(db.transaction(async tx => {
+        const organizationId = ctx.organizationId;
+        const templateId = crypto.randomUUID();
+        const definition = normalizeTemplateDefinition(sandbox as GhgEntryTemplate);
+        await tx.insert(removalTemplateObservations).values({ organizationId, provider: "isometric",
+          externalProjectId: "allocation-project", externalTemplateId: templateId, semanticFingerprint: "template",
+          fullFingerprint: "template", definition, enrichment: {}, lineSources: resolveLineSources({ definition }) });
+        await tx.update(creditBatches).set({ removalTemplateId: templateId }).where(eq(creditBatches.id, fixture.batchId));
+        await tx.update(deliveries).set({ distanceKmOverride: DISTANCE_KM, distanceSource: "manual" })
+          .where(eq(deliveries.id, fixture.deliveryId));
+        const externalId = previouslySent ? crypto.randomUUID() : null;
+        const retired = status === "superseded";
+        const now = new Date();
+        await tx.insert(certificationSubmissions).values({ organizationId, provider: "isometric", submissionType: "removal",
+          localEntityType: "removal", localEntityId: fixture.removalId, status, externalId, lockedAt: "locked" in scenario ? now : null,
+          submittedAt: previouslySent ? now : null, supersededAt: retired ? now : null,
+          metadata: {
+            ...("registryMissing" in scenario && scenario.registryMissing ? {
+              [REGISTRY_MISSING_CONFIRMED_AT]: now.toISOString(), [REGISTRY_MISSING_EXTERNAL_ID]: externalId,
+            } : {}),
+            ...("mutation" in scenario ? { [SUBMISSION_METADATA_KEYS.externalMutation]: scenario.mutation } : {}),
+          } });
+
+        const preview = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
+        expect(preview.removals.find(row => row.id === fixture.removalId)?.canSendProduction).toBe(counts);
+        const delivery = preview.records.find(record => record.id === fixture.deliveryId);
+        expect(delivery?.quantities).toMatchObject([{ unit: "t·km", value: kgToTonnes(DRAFT_DELIVERY_KG) * DISTANCE_KM }]);
+        expect(delivery?.removalParts).toMatchObject([{ key: counts ? fixture.removalId : NOT_YET, fraction: 1,
+          basis: [{ kind: counts ? "wouldClaim" : "notYet", kg: DRAFT_DELIVERY_KG }] }]);
+        throw ROLLBACK;
+      })).rejects.toBe(ROLLBACK);
+    }, "none");
+  });
+
   it("previews an unclaimed draft's production and the whole delivery it would claim", async () => {
     await withLineageFixture(async fixture => {
       await expect(db.transaction(async tx => {

@@ -30,7 +30,7 @@ import type { CreditBatchTimelineFacts } from "@/data-access/credit-batch-timeli
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batches";
 import { invalidateEntityTypeQueries } from "./entity-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { invalidateCertificationReadiness } from "./stale-reads";
+import { invalidateCertificationReadiness, invalidateFacilityEmissions } from "./stale-reads";
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { unwrap } from "@/hooks/types";
 
@@ -227,14 +227,20 @@ export function useUpdateCreditBatch() {
 
   return useMutation({
     meta: recordLockMeta(RECORD_LOCK_TOUCHES.creditBatch),
-    mutationFn: async (data: UpdateCreditBatchData): Promise<Awaited<ReturnType<typeof updateCreditBatchFn>>> => {
+    // `savedFacilityId` is the facility of the saved snapshot the edit's expectedVersion comes from:
+    // a move refreshes that facility's Emissions as well as the new one.
+    mutationFn: async ({ savedFacilityId, ...data }: UpdateCreditBatchData & { savedFacilityId?: string }): Promise<Awaited<ReturnType<typeof updateCreditBatchFn>>> => {
+      void savedFacilityId;
       const result = await updateCreditBatchFn(data);
       if (!result.success) throwActionError(result);
       return result;
     },
-    onSuccess: (result) => {
+    onSuccess: (result, { savedFacilityId: previous }) => {
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.runPreviewPrefix() });
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.recordPreviewPrefix() });
+      if (previous && result.success && previous !== result.data?.facilityId) {
+        invalidateFacilityEmissions(queryClient, previous);
+      }
       if (result.success) patchArrayListCachesByPrefixWithSavedRow(queryClient, creditBatchKeys.lists(), result.data);
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.lists() });
       queryClient.invalidateQueries({
@@ -242,8 +248,10 @@ export function useUpdateCreditBatch() {
       });
       // A rename changes the picker label (name and dates) in the by-id and option caches.
       invalidateEntityTypeQueries(queryClient, "creditBatch");
+      // The edit can move the window or type, so the facility's Emissions lines and overview totals are stale.
       invalidateCertificationReadiness(queryClient, {
         creditBatchPreviews: true,
+        removalFacilityId: result.success ? result.data?.facilityId : undefined,
       });
       if (result.success && result.data) {
         queryClient.setQueryData(creditBatchKeys.detail(result.data.id), (old: object | undefined) => old ? { ...old, ...result.data } : old);

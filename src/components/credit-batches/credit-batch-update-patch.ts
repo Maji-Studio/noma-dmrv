@@ -96,14 +96,14 @@ export async function saveCreditBatchEdit({
   data: CreditBatchFormData;
   saved: CreditBatchMembershipDefinition & { id: string; version: number };
   lock: RecordLockView | undefined;
-  update: (input: Omit<UpdateCreditBatchData, "sampling">) => Promise<SaveResult>;
+  update: (input: Omit<UpdateCreditBatchData, "sampling"> & { savedFacilityId: string }) => Promise<SaveResult>;
 }): Promise<CreditBatchSaveOutcome> {
   try {
     const { sampling, ...mutableData } = data;
     void sampling;
     const patch = creditBatchUpdatePatch(mutableData, saved, lock);
     if (!patch) return { status: "error", message: CREDIT_BATCH_MEMBERSHIP_HELD_MESSAGE };
-    const result = await update({ creditBatchId: saved.id, expectedVersion: saved.version, ...patch });
+    const result = await update({ creditBatchId: saved.id, expectedVersion: saved.version, savedFacilityId: saved.facilityId, ...patch });
     if (!result.success) return { status: "error", message: result.error || NOT_SAVED_MESSAGE };
     return result.warning ? { status: "saved", warning: result.warning } : { status: "saved" };
   } catch (err) {

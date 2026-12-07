@@ -23,6 +23,7 @@ import {
   type CertificationLineageLockEntityType,
   type CertificationLineageMutation,
 } from "@/lib/certification/lineage-lock-message";
+import { TRANSPORT_FEEDSTOCK_IDS_KEY } from "@/lib/certification/removal-snapshot-readers";
 import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { recordLocks, type RecordLockRemoval } from "@/lib/record-lock";
 import { DomainError } from "@/lib/domain-errors";
@@ -75,8 +76,21 @@ function targetCondition(target: CertifiedLineageTarget): SQL {
   }
 }
 
-/** Snapshot key written by removal-submission-build.ts (materializeRemovalSubmissionSnapshot). */
-const TRANSPORT_FEEDSTOCK_IDS_KEY = "transportFeedstockIds";
+/**
+ * Unlike canTransferProductionReservation and isLiveEntryReservation, transport counting
+ * must fail closed on an expired draft lease because a stalled worker can still send.
+ */
+function neverSentSubmissionCondition(): SQL {
+  const submission = certificationSubmissions;
+  return sql`(
+    ${submission.externalId} is null
+    and ${submission.submittedAt} is null
+    and coalesce(${submission.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation}, ${SUBMISSION_EXTERNAL_MUTATIONS.none})
+      not in (${SUBMISSION_EXTERNAL_MUTATIONS.possible}, ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed})
+    and (${submission.status} = 'superseded'
+      or (${submission.status} in ('draft', 'rejected') and ${submission.lockedAt} is null))
+  )`;
+}
 
 // Shared snapshot predicate: lineage locks include legacy snapshots, while
 // recount prevention requires an explicit counted intake identity.
@@ -88,13 +102,7 @@ function countedTransportCondition(ctx: OrgContext, feedstockId: string | SQL, r
       and ${certificationSubmissions.localEntityType} = 'removal'
       and ${certificationSubmissions.submissionType} = 'removal'
       and ${removalCondition}
-      and not (
-        ${certificationSubmissions.status} = 'rejected'
-        and ${certificationSubmissions.externalId} is null
-        and (${certificationSubmissions.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} is null
-          or ${certificationSubmissions.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} not in (${SUBMISSION_EXTERNAL_MUTATIONS.possible}, ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed}))
-        and ${certificationSubmissions.lockedAt} is null
-      )
+      and not ${neverSentSubmissionCondition()}
       and ${certificationSubmissions.payloadSnapshot} is not null
       and ((${includeLegacy} and not (${certificationSubmissions.payloadSnapshot} ? ${TRANSPORT_FEEDSTOCK_IDS_KEY}))
         or (${certificationSubmissions.payloadSnapshot}->${TRANSPORT_FEEDSTOCK_IDS_KEY}) ? ${feedstockId})
@@ -107,18 +115,29 @@ export async function getTransportFeedstockCountedRemovals(
   reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
 ): Promise<Map<string, Set<string>>> {
   requireOrgScope(ctx);
-  const result = new Map<string, Set<string>>();
+  const counts = await getTransportFeedstockSnapshotOwners(ctx, ids, reader);
+  return new Map([...counts].map(([id, owners]) => [id, new Set(owners.keys())]));
+}
+
+/** A Removal is pending only if none of its counting snapshots has evidence of a send. */
+export async function getTransportFeedstockSnapshotOwners(
+  ctx: OrgContext, ids: readonly string[],
+  reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
+) {
+  requireOrgScope(ctx);
+  const result = new Map<string, Map<string, { removalId: string; pending: boolean }>>();
   if (!ids.length) return result;
   const listing = alias(certificationSubmissions, "counted_transport_submission");
-  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId })
+  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId,
+    sent: sql<boolean>`(${listing.submittedAt} is not null or ${listing.externalId} is not null)` })
     .from(feedstocks).innerJoin(listing, and(
       eq(listing.organizationId, ctx.organizationId),
       countedTransportCondition(ctx, sql`${feedstocks.id}::text`,
         eq(certificationSubmissions.id, listing.id), false),
     )).where(and(eq(feedstocks.organizationId, ctx.organizationId), inArray(feedstocks.id, [...ids])));
   for (const row of rows) {
-    const removals = result.get(row.id) ?? new Set<string>();
-    removals.add(row.removalId);
+    const removals = result.get(row.id) ?? new Map<string, { removalId: string; pending: boolean }>();
+    if (!removals.has(row.removalId) || row.sent) removals.set(row.removalId, { removalId: row.removalId, pending: !row.sent });
     result.set(row.id, removals);
   }
   return result;
@@ -127,13 +146,8 @@ export async function getTransportFeedstockCountedRemovals(
 function transportTargetCondition(ctx: OrgContext, target: CertifiedLineageTarget, owner: string | undefined): SQL {
   // No eligible transport owner must retain the lock through every linked run.
   if (!owner) return targetCondition(target);
-  // Any snapshot of the Removal that counted this record, or predates the
-  // counted list (fails closed), keeps the lock. Drafts count too: an
-  // interrupted attempt may already have reached the registry, and the lineage
-  // guard still decides whether a draft holds a lock at all. Rejected attempts
-  // with no registry mutation never reached Isometric, so cannot have counted
-  // anything and are excluded. A Removal without a snapshot is covered by the
-  // current owner. Artifact/row lock order is unchanged.
+  // Sent or in-flight snapshots retain the lock, including legacy snapshots
+  // without a counted list. The current run owner also participates in lineage.
   const countedTransport = countedTransportCondition(ctx, target.entityId, eq(certificationSubmissions.localEntityId, certifierRemovals.id), true);
   return and(targetCondition(target), or(eq(productionRuns.id, owner), countedTransport))!;
 }

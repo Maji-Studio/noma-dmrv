@@ -23,11 +23,11 @@ export function plural(n: number, singular: string, pluralWord?: string): string
 
 /**
  * A facility-scoped list link. `ids` filters a list that takes `?ids=` to
- * those records, while they fit the filter's limit; past it the link opens
+ * those records, while they fit the filter's limit (or `maxIds`, for a list page that chunks); past it the link opens
  * the plain list rather than one the list would refuse.
  */
-export function facilityListHref(path: string, facilityId: string, ids?: readonly string[]): string {
+export function facilityListHref(path: string, facilityId: string, ids?: readonly string[], maxIds = EXACT_ID_FILTER_MAX): string {
   const params = new URLSearchParams({ facility: facilityId });
-  if (ids && ids.length > 0 && ids.length <= EXACT_ID_FILTER_MAX) params.set("ids", ids.join(","));
+  if (ids && ids.length > 0 && ids.length <= maxIds) params.set("ids", ids.join(","));
   return `${path}?${params.toString()}`;
 }

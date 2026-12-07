@@ -597,8 +597,8 @@ describe("complete run output requirements", () => {
       biocharStorageLocationId: missing, biocharMoisturePercent: missing });
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.issues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ path: ["biocharStorageLocationId"], message: "Select a biochar output bin for a complete run." }),
-      expect.objectContaining({ path: ["biocharMoisturePercent"], message: "Enter biochar moisture for a complete run." }),
+      expect.objectContaining({ path: ["biocharStorageLocationId"], message: "Select a biochar storage bin for a complete run." }),
+      expect.objectContaining({ path: ["biocharMoisturePercent"], message: "Enter output moisture for a complete run." }),
     ]));
   });
   it("accepts zero biochar moisture", () => {
@@ -637,9 +637,9 @@ it("reports Failed output prerequisites with status-specific field errors", () =
     biocharOutputKg: null, biocharStorageLocationId: null, biocharMoisturePercent: null });
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues).toEqual(expect.arrayContaining([
-    expect.objectContaining({ path: ["biocharOutputKg"], message: "A failed run needs positive biochar output." }),
-    expect.objectContaining({ path: ["biocharStorageLocationId"], message: "Select a biochar output bin for a failed run." }),
-    expect.objectContaining({ path: ["biocharMoisturePercent"], message: "Enter biochar moisture for a failed run." }),
+    expect.objectContaining({ path: ["biocharOutputKg"], message: "A failed run needs an output wet mass above zero." }),
+    expect.objectContaining({ path: ["biocharStorageLocationId"], message: "Select a biochar storage bin for a failed run." }),
+    expect.objectContaining({ path: ["biocharMoisturePercent"], message: "Enter output moisture for a failed run." }),
   ]));
   expect(productionRunFormSchema.safeParse({ ...completeProductionRunInput, status: "failed" }).success).toBe(true);
 });

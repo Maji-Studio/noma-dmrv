@@ -6,11 +6,12 @@ import type { FeedstockDeliveryUsage } from '@/types/feedstock-delivery-usage';
 import { CANCELLED_PRODUCTION_RUN_STATUS } from '@/lib/production-runs/lifecycle';
 import { MASS_PRECISION_FACTOR } from '@/lib/feedstock-draw-replay';
 import { replayFeedstockBinStock } from './feedstock-bin-ledger';
-import { getFeedstockTransportOwnerBatches } from './feedstock-transport-ownership';
 import { requireOrgScope } from './utils';
 
 /** Saved run shares and the same physical replay used by the bin card. */
 export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedstockIds: readonly string[] } | { creditBatchId: string },
+  /** Run to credit batch by the emissions contributors, so a failed run counts where its end day falls. Pass an empty map for membership only. */
+  batchByRun: ReadonlyMap<string, string>,
   reader: Pick<typeof db, 'select' | 'selectDistinct'> = db): Promise<FeedstockDeliveryUsage[]> {
   requireOrgScope(ctx);
   const links = 'creditBatchId' in input ? await reader.select({ feedstockId: productionRunFeedstocks.feedstockId })
@@ -20,24 +21,34 @@ export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedst
   const ids = [...new Set(links.map(row => row.feedstockId))];
   if (!ids.length) return [];
   const deliveries = await reader.select().from(feedstocks).where(and(eq(feedstocks.organizationId, ctx.organizationId), inArray(feedstocks.id, ids)));
-  const shares = await reader.select({ feedstockId: productionRunFeedstocks.feedstockId, wetKg: productionRunFeedstocks.wetMassUsedKg,
+  const shares = await reader.select({ feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id, wetKg: productionRunFeedstocks.wetMassUsedKg,
     creditBatchId: creditBatches.id, code: creditBatches.code }).from(productionRunFeedstocks)
     .innerJoin(productionRuns, and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.id, productionRunFeedstocks.productionRunId), ne(productionRuns.status, CANCELLED_PRODUCTION_RUN_STATUS)))
     .leftJoin(creditBatchProductionRuns, and(eq(creditBatchProductionRuns.organizationId, ctx.organizationId), eq(creditBatchProductionRuns.productionRunId, productionRuns.id)))
     .leftJoin(creditBatches, and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchProductionRuns.creditBatchId)))
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.feedstockId, ids)));
-  const owners = await getFeedstockTransportOwnerBatches(ctx, ids, reader);
   const result = new Map(deliveries.map((delivery): [string, FeedstockDeliveryUsage] => [delivery.id, {
     id: delivery.id, code: delivery.code, intakeWetKg: Number(delivery.massWetKg), stillInBinWetKg: 0, lostWetKg: 0, countWetKg: 0, ingredientWetKg: 0,
-    creditBatches: [], unbatchedRunWetKg: 0, owningBatch: owners.get(delivery.id)?.[0] ?? null,
+    creditBatches: [], unbatchedRunWetKg: 0,
   }]));
   const add = (left: number, right: number) => Math.round((left + right) * MASS_PRECISION_FACTOR) / MASS_PRECISION_FACTOR;
+  const codes = new Map(shares.flatMap(share => share.creditBatchId ? [[share.creditBatchId, share.code!] as const] : []));
+  const missing = [...new Set(shares.flatMap(share => {
+    const id = batchByRun.get(share.runId);
+    return id && !codes.has(id) ? [id] : [];
+  }))];
+  if (missing.length) {
+    const named = await reader.select({ id: creditBatches.id, code: creditBatches.code }).from(creditBatches)
+      .where(and(eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.id, missing)));
+    for (const row of named) codes.set(row.id, row.code);
+  }
   for (const share of shares) {
     const usage = result.get(share.feedstockId)!;
-    if (!share.creditBatchId) usage.unbatchedRunWetKg = add(usage.unbatchedRunWetKg, share.wetKg);
+    const creditBatchId = batchByRun.get(share.runId) ?? share.creditBatchId;
+    if (!creditBatchId) usage.unbatchedRunWetKg = add(usage.unbatchedRunWetKg, share.wetKg);
     else {
-      let batch = usage.creditBatches.find(row => row.creditBatchId === share.creditBatchId);
-      if (!batch) { batch = { creditBatchId: share.creditBatchId, code: share.code!, wetKg: 0 }; usage.creditBatches.push(batch); }
+      let batch = usage.creditBatches.find(row => row.creditBatchId === creditBatchId);
+      if (!batch) { batch = { creditBatchId, code: codes.get(creditBatchId)!, wetKg: 0 }; usage.creditBatches.push(batch); }
       batch.wetKg = add(batch.wetKg, share.wetKg);
     }
   }

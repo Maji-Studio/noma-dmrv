@@ -17,6 +17,8 @@ export const creditBatchKeys = {
     [...creditBatchKeys.recordPreviewPrefix(), input] as const,
   // Run and credit batch mutations invalidate runPreviewPrefix, refreshing these facility to-dos too.
   failedRunEmissionTodos: (facilityId: string) => [...creditBatchKeys.runPreviewPrefix(), "failed-run-emission-todos", facilityId] as const,
+  // Under runPreviewPrefix so run and credit batch mutations refresh the side sheet's claimed inputs.
+  failedContributorRuns: (creditBatchId: string) => [...creditBatchKeys.runPreviewPrefix(), "failed-contributor-runs", creditBatchId] as const,
   runPreviewPrefix: () => [...creditBatchKeys.all, "runPreview"] as const,
   runPreview: (input: ProductionRunCreditBatchPreviewInput | null) =>
     [...creditBatchKeys.runPreviewPrefix(), input] as const,

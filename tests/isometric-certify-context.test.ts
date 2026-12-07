@@ -459,7 +459,7 @@ describe("loadCertifyContextForCreditBatchForUser", () => {
 
     expect(result.productionReadinessGap).toBeNull();
     expect(result.entityReadinessGaps).toEqual([
-      "Production run PR-1: Feedstock wet mass · Feedstock moisture · Biochar wet mass · Biochar moisture · Startup / plant diesel · Preprocess fuel · Genset diesel · Electricity",
+      "Production run PR-1: Feedstock wet mass · Feedstock moisture · Output wet mass · Output moisture · Startup / plant diesel · Preprocess fuel · Genset diesel · Electricity",
     ]);
   });
 

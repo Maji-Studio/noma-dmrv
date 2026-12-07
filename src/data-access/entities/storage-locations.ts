@@ -47,14 +47,18 @@ import { requireOrgScope } from "../utils";
  * Bin option subtitle, in the words of the selected bin's caption: "≈ 277 kg wet mass, 249.6 kg dry biochar".
  * Product bins lead with their formulation so bins with similar names stay distinguishable.
  */
+/** Uncarbonized bins hold output that never counts as biochar, so their dry figure is plain dry mass. */
+const UNCARBONIZED_DRY_NOUN = "dry mass" as const;
+
 function outputBinStockSubtitle(
-  row: Pick<StorageLocationOptionRow, "type" | "formulationName">,
+  row: Pick<StorageLocationOptionRow, "type" | "formulationName"> & { uncarbonized?: boolean },
   stock: { estimatedWetMassKg: number | null; dryMassKg: number | null },
 ): string {
   const stockText = formatWetDryStock({
     wetKg: stock.estimatedWetMassKg,
     dryKg: stock.dryMassKg,
     estimatedWet: true,
+    dryNoun: row.uncarbonized ? UNCARBONIZED_DRY_NOUN : undefined,
   });
   if (row.type !== "product_bin") return stockText;
   const formulation = row.formulationName ?? PURE_BIOCHAR_LABEL;
@@ -243,7 +247,11 @@ export function toOutputBinEntityOption(
     code: row.code,
     name: row.name,
     uncarbonized: row.uncarbonized,
-    remainingMass: { wetKg: stock.estimatedWetMassKg, dryKg: stock.dryMassKg },
+    remainingMass: {
+      wetKg: stock.estimatedWetMassKg,
+      dryKg: stock.dryMassKg,
+      ...(row.uncarbonized ? { dryLabel: UNCARBONIZED_DRY_NOUN } : {}),
+    },
     subtitle: outputBinStockSubtitle(row, stock),
   };
 }

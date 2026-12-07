@@ -3,7 +3,7 @@ import { UncarbonizedBadge } from "@/components/ui/uncarbonized-badge";
 import { certificationDetailField } from "@/lib/certification/certify-field-registry";
 import { resolveFacilityTimezone } from "@/lib/date-utils";
 import { formatMassKg } from "@/lib/format-utils";
-import { formatMoisturePercent, MOISTURE_FIELD_LABEL, qualifyMassLabel, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
+import { formatMoisturePercent, MASS_MOISTURE_LABELS, MOISTURE_FIELD_LABEL, qualifyMassLabel, RUN_OUTPUT_LABEL, WET_MASS_FIELD_LABEL } from "@/lib/mass-moisture";
 import { MoistureSplit } from "@/components/ui/moisture-split";
 import { flowBarWidthPercent, flowScaleKg } from "./production-run-flow-scale";
 import { ProductionIncidentTable } from "./production-incident-table";
@@ -85,15 +85,16 @@ export function productionRunSheetSections(run: ProductionRunWithRelations, faci
             ? <span className="inline-flex flex-wrap items-center gap-6">{run.biocharStorageLocationName}<UncarbonizedBadge /></span>
             : run.biocharStorageLocationName,
         },
-        { label: qualifyMassLabel(WET_MASS_FIELD_LABEL, "Biochar"), certifyRequired: !failed && certificationDetailField("productionRun", "biocharOutputKg").certifyRequired, value: formatMassKg(run.biocharOutputKg) },
-        { label: qualifyMassLabel(MOISTURE_FIELD_LABEL, "Biochar"), certifyRequired: !failed && certificationDetailField("productionRun", "biocharMoisturePercent").certifyRequired, value: formatMoisturePercent(run.biocharMoisturePercent) },
+        { label: qualifyMassLabel(WET_MASS_FIELD_LABEL, RUN_OUTPUT_LABEL), certifyRequired: !failed && certificationDetailField("productionRun", "biocharOutputKg").certifyRequired, value: formatMassKg(run.biocharOutputKg) },
+        { label: qualifyMassLabel(MOISTURE_FIELD_LABEL, RUN_OUTPUT_LABEL), certifyRequired: !failed && certificationDetailField("productionRun", "biocharMoisturePercent").certifyRequired, value: formatMoisturePercent(run.biocharMoisturePercent) },
       ],
       content: (
         <MoistureSplit
           wetMassKg={run.biocharOutputKg}
           moisturePercent={run.biocharMoisturePercent}
           dryMassKg={run.biocharDryMassKg}
-          materialLabel="Biochar"
+          materialLabel={RUN_OUTPUT_LABEL}
+          dryLabel={qualifyMassLabel(MASS_MOISTURE_LABELS.dry, RUN_OUTPUT_LABEL)}
           barWidthPercent={flowBarWidthPercent(run.biocharOutputKg, scaleKg)}
         />
       ),

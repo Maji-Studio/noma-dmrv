@@ -1,22 +1,33 @@
 import type { EmissionContributor } from "./credit-batch-emission-contributors";
 import type { db, DbTransaction } from "@/db";
 import type { OrgContext } from "@/lib/auth/server";
-import { readProductionSourceManifest } from "@/lib/certification/production-source-manifest";
+import { readProductionSourceManifest, type ProductionSourceManifest } from "@/lib/certification/production-source-manifest";
+import { readTransportFeedstockIds, TRANSPORT_FEEDSTOCK_IDS_KEY } from "@/lib/certification/removal-snapshot-readers";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { getLatestSubmissionsForEntities } from "./certification";
-import { certificationSubmissions, creditBatches, productionRuns } from "@/db/schema";
+import { certificationSubmissions, creditBatchProductionRuns, creditBatches, productionRunFeedstocks, productionRuns } from "@/db/schema";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { feedstockTransportOwners } from "@/lib/certification/feedstock-transport-ownership";
+import { feedstockTransportOwners, type FeedstockTransportDraw } from "@/lib/certification/feedstock-transport-ownership";
+import { COMPLETED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
+import type { CountedOnBatch } from "@/lib/certification/emission-lines";
 import { requireOrgScope } from "./utils";
 
-type BatchClaim = Pick<typeof creditBatches.$inferSelect, "id" | "archivedAt" | "productionEmissionsClaimedByRemovalId">;
+type BatchClaim = Pick<typeof creditBatches.$inferSelect, "id" | "facilityId" | "archivedAt" | "productionEmissionsClaimedByRemovalId">;
+type BatchLineage = {
+  batch: BatchClaim;
+  lineageFacts: { runs: readonly { feedstocks: readonly { id: string }[] }[] };
+};
+type SentDraw = FeedstockTransportDraw & CountedOnBatch;
+type ManifestByRemoval = { removalId: string; manifest: ProductionSourceManifest };
+type Reader = typeof db | DbTransaction;
 
-/** Test the latest submitted manifest, matching the snapshot selected for replay. */
-async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], intakeIds: string[], reader: typeof db | DbTransaction) {
+/** Find sent carriers outside the batch view using the same ledger version as replay. */
+async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], intakeIds: string[], reader: Reader) {
   requireOrgScope(ctx);
   if (!intakeIds.length || !facilityIds.length) return [];
   const latestCountedIds = reader.select({
-    ids: sql`${certificationSubmissions.payloadSnapshot}->'productionSourceManifest'->'countedTransportFeedstockIds'`,
+    ids: sql`coalesce(${certificationSubmissions.payloadSnapshot}->${TRANSPORT_FEEDSTOCK_IDS_KEY},
+      ${certificationSubmissions.payloadSnapshot}->'productionSourceManifest'->'countedTransportFeedstockIds')`,
   }).from(certificationSubmissions).where(and(
     eq(certificationSubmissions.organizationId, ctx.organizationId),
     eq(certificationSubmissions.localEntityId, creditBatches.productionEmissionsClaimedByRemovalId),
@@ -33,45 +44,111 @@ async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], i
       sql`(${latestCountedIds}) ?| ARRAY[${sql.join(intakeIds.map(id => sql`${id}`), sql`, `)}]::text[]`));
 }
 
-/** The archived tab can replay only failed runs listed for this batch in its sender's snapshot. */
-export async function replayArchivedBatchContributors(
-  ctx: OrgContext, batches: readonly BatchClaim[], live: EmissionContributor[],
-  reader: typeof db | DbTransaction, siblingScope?: { facilityIds: string[]; materialIntakeIds: string[] },
+function firstTransportDraws(draws: SentDraw[]): Map<string, SentDraw> {
+  const owners = feedstockTransportOwners(draws);
+  return new Map(draws.filter(draw => owners.get(draw.feedstockId) === draw.runId)
+    .map(draw => [draw.feedstockId, draw]));
+}
+
+/** Resolve the snapshot's trips across all production batches claimed by its Removal. */
+async function resolveSentTransportOwners(
+  ctx: OrgContext, sentIntakesByRemoval: ReadonlyMap<string, ReadonlySet<string>>,
+  manifests: ManifestByRemoval[], starts: ReadonlyMap<string, Date>, reader: Reader,
 ) {
   requireOrgScope(ctx);
-  const claims = new Map(batches.flatMap(batch => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId
+  const removals = [...sentIntakesByRemoval].filter(([, ids]) => ids.size > 0);
+  const intakeIds = [...new Set(removals.flatMap(([, ids]) => [...ids]))];
+  if (!intakeIds.length) return new Map<string, Map<string, SentDraw>>();
+  const batches = await reader.select({ id: creditBatches.id, code: creditBatches.code,
+    removalId: creditBatches.productionEmissionsClaimedByRemovalId }).from(creditBatches)
+    .where(and(eq(creditBatches.organizationId, ctx.organizationId),
+      inArray(creditBatches.productionEmissionsClaimedByRemovalId, removals.map(([id]) => id))));
+  if (!batches.length) return new Map<string, Map<string, SentDraw>>();
+  const batchById = new Map(batches.map(batch => [batch.id, batch]));
+  const completed = await reader.select({
+    feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id,
+    startTime: productionRuns.startTime, creditBatchId: creditBatchProductionRuns.creditBatchId,
+  }).from(creditBatchProductionRuns)
+    .innerJoin(productionRuns, and(eq(productionRuns.organizationId, ctx.organizationId),
+      eq(productionRuns.id, creditBatchProductionRuns.productionRunId), eq(productionRuns.status, COMPLETED_PRODUCTION_RUN_STATUS)))
+    .innerJoin(productionRunFeedstocks, and(eq(productionRunFeedstocks.organizationId, ctx.organizationId),
+      eq(productionRunFeedstocks.productionRunId, productionRuns.id), inArray(productionRunFeedstocks.feedstockId, intakeIds)))
+    .where(and(eq(creditBatchProductionRuns.organizationId, ctx.organizationId),
+      inArray(creditBatchProductionRuns.creditBatchId, batches.map(batch => batch.id))));
+  const drawsByRemoval = new Map<string, SentDraw[]>(removals.map(([id]) => [id, []]));
+  for (const draw of completed) {
+    const batch = batchById.get(draw.creditBatchId);
+    if (batch?.removalId && sentIntakesByRemoval.get(batch.removalId)?.has(draw.feedstockId)) {
+      drawsByRemoval.get(batch.removalId)!.push({ ...draw, code: batch.code, status: COMPLETED_PRODUCTION_RUN_STATUS });
+    }
+  }
+  for (const { removalId, manifest } of manifests) {
+    const sentIds = sentIntakesByRemoval.get(removalId);
+    if (!sentIds?.size) continue;
+    for (const run of manifest.failedContributors) {
+      const startTime = starts.get(run.runId);
+      const batch = batchById.get(run.creditBatchId);
+      if (!startTime || batch?.removalId !== removalId) continue;
+      for (const feedstockId of run.feedstockIds) {
+        if (sentIds.has(feedstockId)) drawsByRemoval.get(removalId)!.push({
+          feedstockId, runId: run.runId, startTime, creditBatchId: batch.id, code: batch.code,
+          status: run.kind, failedEmissionAttached: true,
+        });
+      }
+    }
+  }
+  return new Map([...drawsByRemoval].map(([id, draws]) => [id, firstTransportDraws(draws)]));
+}
+
+/** Replay the archived batch's sent failed runs and resolve its transport for both views. */
+export async function replayArchivedBatchContributors(
+  ctx: OrgContext, lineages: readonly BatchLineage[], live: EmissionContributor[],
+  reader: Reader, findSiblingClaims = false,
+) {
+  requireOrgScope(ctx);
+  const requestedClaims = new Map(lineages.flatMap(({ batch }) => batch.archivedAt && batch.productionEmissionsClaimedByRemovalId
     ? [[batch.id, batch.productionEmissionsClaimedByRemovalId] as const] : []));
-  const owners = new Map<string, string>();
-  const transportOwner = (feedstockId: string, liveOwner?: string) => owners.get(feedstockId) ?? liveOwner;
+  const claims = new Map(requestedClaims);
+  const legacyFailedOwners = new Map<string, string>();
   const liveRuns = live.filter(run => !run.creditBatchId || !claims.has(run.creditBatchId));
   const ownerBatches = new Map<string, { creditBatchId: string; code: string }>();
-  const readManifests = async (removalIds: string[]) => {
-    if (!removalIds.length) return [];
-    const submissions = await getLatestSubmissionsForEntities(ctx, {
-      provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
-      localEntityIds: removalIds,
-    }, undefined, reader, { submitted: "ledger" });
-    return [...submissions].flatMap(([removalId, submission]) => {
+  const readSubmissions = (removalIds: string[]) => getLatestSubmissionsForEntities(ctx, {
+    provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
+    localEntityIds: removalIds,
+  }, undefined, reader, { submitted: "ledger" });
+  const sentIntakesByRemoval = new Map<string, ReadonlySet<string>>();
+  const readSentSources = (submissions: Awaited<ReturnType<typeof readSubmissions>>) =>
+    [...submissions].flatMap(([removalId, submission]) => {
+      const ids = readTransportFeedstockIds(submission.payloadSnapshot);
+      if (ids !== undefined) sentIntakesByRemoval.set(removalId, new Set(ids));
       const manifest = readProductionSourceManifest(submission.payloadSnapshot);
       return manifest ? [{ removalId, manifest }] : [];
     });
-  };
-  const requestedRemovals = new Set(claims.values());
-  const manifests = await readManifests([...requestedRemovals]);
+  const requestedRemovals = new Set(requestedClaims.values());
+  const submissions: Awaited<ReturnType<typeof readSubmissions>> = requestedRemovals.size
+    ? await readSubmissions([...requestedRemovals]) : new Map();
+  const manifests = readSentSources(submissions);
   const runs = manifests.flatMap(({ removalId, manifest }) =>
-    manifest.failedContributors.filter(run => claims.get(run.creditBatchId) === removalId));
-  if (siblingScope) {
-    const linkedIds = new Set([...siblingScope.materialIntakeIds, ...liveRuns.flatMap(run => run.feedstockIds), ...runs.flatMap(run => run.feedstockIds)]);
-    const siblings = await listArchivedBatchClaims(ctx, siblingScope.facilityIds, [...linkedIds], reader);
+    manifest.failedContributors.filter(run => requestedClaims.get(run.creditBatchId) === removalId));
+  const materialIntakes = ({ lineageFacts }: BatchLineage) => lineageFacts.runs.flatMap(run => run.feedstocks.map(stock => stock.id));
+  if (findSiblingClaims) {
+    const facilityIds = [...new Set(lineages.map(({ batch }) => batch.facilityId))];
+    const linkedIds = new Set([...lineages.flatMap(materialIntakes), ...liveRuns.flatMap(run => run.feedstockIds), ...runs.flatMap(run => run.feedstockIds)]);
+    const siblings = await listArchivedBatchClaims(ctx, facilityIds, [...linkedIds], reader);
     for (const sibling of siblings) {
       if (sibling.productionEmissionsClaimedByRemovalId) claims.set(sibling.id, sibling.productionEmissionsClaimedByRemovalId);
     }
     const siblingRemovals = [...new Set(claims.values())].filter(id => !requestedRemovals.has(id));
-    for (const { removalId, manifest } of await readManifests(siblingRemovals)) {
-      const countedTransportFeedstockIds = manifest.countedTransportFeedstockIds?.filter(id => linkedIds.has(id)) ?? [];
-      const counted = new Set(countedTransportFeedstockIds);
-      manifests.push({ removalId, manifest: { ...manifest, countedTransportFeedstockIds,
-        failedContributors: manifest.failedContributors.filter(run => run.feedstockIds.some(id => counted.has(id))) } });
+    const siblingManifests = siblingRemovals.length ? readSentSources(await readSubmissions(siblingRemovals)) : [];
+    for (const { removalId, manifest } of siblingManifests) {
+      if (sentIntakesByRemoval.has(removalId)) {
+        manifests.push({ removalId, manifest });
+      } else {
+        const countedTransportFeedstockIds = manifest.countedTransportFeedstockIds?.filter(id => linkedIds.has(id)) ?? [];
+        const counted = new Set(countedTransportFeedstockIds);
+        manifests.push({ removalId, manifest: { ...manifest, countedTransportFeedstockIds,
+          failedContributors: manifest.failedContributors.filter(run => run.feedstockIds.some(id => counted.has(id))) } });
+      }
     }
   }
   const ids = [...new Set(manifests.flatMap(({ manifest }) => manifest.failedContributors.map(run => run.runId)))];
@@ -79,6 +156,7 @@ export async function replayArchivedBatchContributors(
     .from(productionRuns).where(and(eq(productionRuns.organizationId, ctx.organizationId), inArray(productionRuns.id, ids))) : [];
   const starts = new Map(times.map(row => [row.id, row.startTime]));
   for (const { removalId, manifest } of manifests) {
+    if (sentIntakesByRemoval.has(removalId)) continue;
     const counted = new Set(manifest.countedTransportFeedstockIds);
     const draws = manifest.failedContributors.flatMap(run => {
       const startTime = starts.get(run.runId);
@@ -90,9 +168,17 @@ export async function replayArchivedBatchContributors(
     for (const [id, owner] of feedstockTransportOwners(draws)) {
       const run = byRun.get(owner)!;
       if (claims.get(run.creditBatchId) !== removalId) continue;
-      owners.set(id, owner);
+      legacyFailedOwners.set(id, owner);
       ownerBatches.set(id, { creditBatchId: run.creditBatchId, code: run.creditBatchCode });
     }
   }
+  const sentOwnersByRemoval = await resolveSentTransportOwners(ctx, sentIntakesByRemoval, manifests, starts, reader);
+  const sentOwners = firstTransportDraws([...sentOwnersByRemoval.values()].flatMap(owners => [...owners.values()]));
+  for (const [id, { creditBatchId, code }] of sentOwners) ownerBatches.set(id, { creditBatchId, code });
+  const transportOwner = (feedstockId: string, liveOwner?: string, batchId?: string) => {
+    const claim = batchId && requestedClaims.get(batchId);
+    if (claim && sentIntakesByRemoval.has(claim)) return sentOwnersByRemoval.get(claim)?.get(feedstockId)?.runId;
+    return sentOwners.get(feedstockId)?.runId ?? legacyFailedOwners.get(feedstockId) ?? liveOwner;
+  };
   return { runs: [...liveRuns, ...runs], liveRuns, transportOwner, ownerBatches };
 }

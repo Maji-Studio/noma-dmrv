@@ -186,7 +186,7 @@ test.describe("Production Run + Sample UI CRUD", () => {
       ).toContainText("120 kg");
       await page.keyboard.press("Escape");
       await expect(
-        page.getByText("Record the biochar wet mass to draw the flow.", { exact: true }),
+        page.getByText("Record the output wet mass to draw the flow.", { exact: true }),
       ).toBeVisible();
       await submitCreate(page);
       await waitForSideSheetClose(page);
@@ -417,7 +417,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("1.5");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the biochar output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).toBeVisible();
     await expect(
@@ -429,7 +429,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharOutputKg"]').fill("500");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the biochar output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).not.toBeVisible();
 
@@ -438,7 +438,7 @@ test.describe("Production Run lifecycle (#254)", () => {
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("0");
     await expect(
       dialog.getByText(
-        "Dry output exceeds dry input. Reduce the biochar output or correct the moisture values.",
+        "Dry output exceeds dry input. Lower the output wet mass or correct the moisture readings.",
       ),
     ).toBeVisible();
     await expect(
@@ -498,8 +498,8 @@ test.describe("Production Run lifecycle (#254)", () => {
 
     await submitCreate(page);
     await expect(feedstockRequirement).toHaveText("Enter feedstock moisture.");
-    await expect(dialog.locator("#biocharStorageLocationId-error")).toHaveText("Select a biochar output bin for a complete run.");
-    await expect(dialog.locator("#biocharMoisturePercent-error")).toHaveText("Enter biochar moisture for a complete run.");
+    await expect(dialog.locator("#biocharStorageLocationId-error")).toHaveText("Select a biochar storage bin for a complete run.");
+    await expect(dialog.locator("#biocharMoisturePercent-error")).toHaveText("Enter output moisture for a complete run.");
     await selectEntity(page, "Biochar Storage", seededData.biocharStorageLocation.id, seededData.biocharStorageLocation.name);
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("0");
     await expect(dialog.locator("#biocharStorageLocationId-error")).toBeHidden();
