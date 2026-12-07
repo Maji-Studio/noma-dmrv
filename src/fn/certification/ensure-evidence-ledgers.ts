@@ -2,7 +2,8 @@
  * Generation of every Source-mirrored evidence ledger for a removal
  * (transport + tier-specific durability), run at submit time before the
  * candidate-document walk so the current ledgers ride into `source_ids` and
- * supersede any prior ones. A plain draft retry skips it: it resends its stored snapshot.
+ * supersede any prior ones. While the latest submission is a plain draft the
+ * ledger core does nothing, because the retry resends its stored snapshot.
  *
  * Each ledger is regenerated from the live submission context and mirrored as a
  * Source. The flow owns a per-removal artifact lock for its list/create/retire
@@ -15,7 +16,6 @@ import type { OrgContext } from "@/lib/auth/server";
 import { SafeError } from "@/lib/errors";
 import type { Logger } from "@/lib/log";
 import type { RemovalSubmissionContext } from "@/lib/certification/certify-context-core";
-import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
 import { ensureDurabilityEvidenceLedgerSourceFromContext } from "./durability-evidence-ledger";
 import { ensureTransportEvidenceLedgerSourceFromContext } from "./evidence-ledger";
 
@@ -30,12 +30,6 @@ export async function ensureEvidenceLedgersFromContext(
   ctx: RemovalSubmissionContext,
   log: Logger,
 ): Promise<void> {
-  // A plain draft retry resends the ledgers its snapshot names; new ones would only
-  // add unused Sources and show beside the sent ledgers once the draft completes.
-  if (draftResendsStoredSnapshot(ctx.latestSubmission)) {
-    log.info({ removalId }, "draft retry resends its stored evidence ledgers");
-    return;
-  }
   for (const ledger of LEDGERS) {
     try {
       const result = await ledger.run(orgCtx, removalId, ctx);

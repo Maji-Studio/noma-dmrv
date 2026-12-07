@@ -51,18 +51,6 @@ describe("ensureEvidenceLedgersFromContext", () => {
     expect(log.warn).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    { metadata: {}, regenerates: false },
-    { metadata: { evidenceRefreshCandidates: [] }, regenerates: true },
-  ])("regenerates ledgers on a draft retry only for a reviewed refresh ($metadata)", async ({ metadata, regenerates }) => {
-    const draft = { ...ctx, latestSubmission: { status: "draft", metadata } } as unknown as RemovalSubmissionContext;
-
-    await ensureEvidenceLedgersFromContext(orgCtx, "removal-1", draft, log as never);
-
-    expect(vi.mocked(ensureTransportEvidenceLedgerSourceFromContext).mock.calls.length).toBe(regenerates ? 1 : 0);
-    expect(vi.mocked(ensureDurabilityEvidenceLedgerSourceFromContext).mock.calls.length).toBe(regenerates ? 1 : 0);
-  });
-
   it("fails closed when ordinary ledger generation fails", async () => {
     const failure = new Error("render failed");
     vi.mocked(

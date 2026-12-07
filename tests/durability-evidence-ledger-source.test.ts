@@ -250,7 +250,7 @@ describe("ensureDurabilityEvidenceLedgerSourceFromContext", () => {
     );
   });
 
-  it("keeps the draft-named durability ledger when the current model is empty", async () => {
+  it("leaves the durability ledger alone while the latest submission is a plain draft", async () => {
     vi.mocked(buildDurabilityLedgerModel).mockReturnValueOnce({ batches: [] } as never);
     vi.mocked(getLatestSubmission).mockResolvedValueOnce({
       status: "draft",
@@ -261,7 +261,7 @@ describe("ensureDurabilityEvidenceLedgerSourceFromContext", () => {
       makeTestOrgContext(USER), REMOVAL, context({ durabilityOption: "200_year", hasSoilReference: true }),
     );
 
-    expect(result).toEqual({ status: "skipped", reason: "no-samples" });
+    expect(result).toEqual({ status: "skipped", reason: "draft-resends-snapshot" });
     expect(renderDurabilityLedgerPdf).not.toHaveBeenCalled();
     expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
     expect(deleteDocumentRow).not.toHaveBeenCalled();
