@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateCreditBatchData } from "@/schemas/credit-batches";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { entityKeys } from "./entity-query-keys";
-import { invalidateCertificationReadiness } from "./stale-reads";
+import { invalidateCertificationReadiness, invalidateFacilityEmissions } from "./stale-reads";
 import { useUpdateCreditBatch } from "./use-credit-batches";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));
 vi.mock("@/fn/credit-batches", () => ({ updateCreditBatchFn: mocks.update }));
 vi.mock("@/lib/read-api/client", () => ({ getOnboardingStatusRead: vi.fn() }));
-vi.mock("./stale-reads", () => ({ invalidateCertificationReadiness: vi.fn() }));
+vi.mock("./stale-reads", () => ({ invalidateCertificationReadiness: vi.fn(), invalidateFacilityEmissions: vi.fn() }));
 
 const row = { id: "batch-1", facilityId: "facility-1", code: "CB-001", name: "September maize" };
 let client: QueryClient;
@@ -57,16 +57,14 @@ describe("useUpdateCreditBatch", () => {
     expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: row.facilityId }));
   });
 
-  it("refreshes both facilities' Emissions when the batch moves", async () => {
-    client.setQueryData(creditBatchKeys.detail(row.id), row);
+  it("refreshes both facilities' Emissions when the batch moves, from the saved list row not a stale detail", async () => {
+    client.setQueryData(creditBatchKeys.list({ facilityId: "facility-1" }), [row]);
+    client.setQueryData(creditBatchKeys.detail(row.id), { ...row, facilityId: "facility-3" });
     mocks.update.mockResolvedValueOnce({ success: true, data: { ...row, facilityId: "facility-2" } });
-    const invalidate = vi.spyOn(client, "invalidateQueries");
     await act(async () => {
       await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, facilityId: "facility-2" } as UpdateCreditBatchData);
     });
-    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toContainEqual(creditBatchKeys.emissionLinesForFacility("facility-1"));
-    expect(keys).toContainEqual(creditBatchKeys.emissionsOverview("facility-1"));
+    expect(invalidateFacilityEmissions).toHaveBeenCalledExactlyOnceWith(client, "facility-1");
     expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: "facility-2" }));
   });
 });

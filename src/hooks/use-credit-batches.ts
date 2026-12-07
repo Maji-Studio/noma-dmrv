@@ -30,7 +30,7 @@ import type { CreditBatchTimelineFacts } from "@/data-access/credit-batch-timeli
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batches";
 import { invalidateEntityTypeQueries } from "./entity-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { invalidateCertificationReadiness } from "./stale-reads";
+import { invalidateCertificationReadiness, invalidateFacilityEmissions } from "./stale-reads";
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { unwrap } from "@/hooks/types";
 
@@ -232,20 +232,20 @@ export function useUpdateCreditBatch() {
       if (!result.success) throwActionError(result);
       return result;
     },
-    // The facility the batch sat in before the edit, so a move refreshes both facilities' Emissions.
+    // The facility the batch sat in before the edit, from the saved list row the edit's version comes from
+    // (the detail cache can be stale), so a move refreshes both facilities' Emissions.
     onMutate: (data: UpdateCreditBatchData) => {
-      const detail = queryClient.getQueryData<{ facilityId?: string }>(creditBatchKeys.detail(data.creditBatchId));
       const listed = queryClient.getQueriesData<{ id: string; facilityId?: string }[]>({ queryKey: creditBatchKeys.lists() })
         .flatMap(([, rows]) => Array.isArray(rows) ? rows : []).find(row => row.id === data.creditBatchId);
-      return { previousFacilityId: detail?.facilityId ?? listed?.facilityId };
+      const detail = queryClient.getQueryData<{ facilityId?: string }>(creditBatchKeys.detail(data.creditBatchId));
+      return { previousFacilityId: listed?.facilityId ?? detail?.facilityId };
     },
     onSuccess: (result, _data, context) => {
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.runPreviewPrefix() });
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.recordPreviewPrefix() });
       const previous = context?.previousFacilityId;
       if (previous && result.success && previous !== result.data?.facilityId) {
-        queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLinesForFacility(previous) });
-        queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(previous) });
+        invalidateFacilityEmissions(queryClient, previous);
       }
       if (result.success) patchArrayListCachesByPrefixWithSavedRow(queryClient, creditBatchKeys.lists(), result.data);
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.lists() });

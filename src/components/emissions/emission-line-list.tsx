@@ -282,8 +282,9 @@ function LineRow({ line, showGroup, scope, actions, expanded, editingComment, un
 function RowMenu({ line, scope, actions }: { line: EmissionLine; scope: EmissionBatchScope; actions: LineActions }) {
   const records = lineRecords(line);
   const entry = actions.readOnly ? null : entryMenuItem(line, actions.form);
-  const upstream = records ? (
-    <DropdownMenu.Item key="open" render={<Link href={recordsHref(records, scope)} />}>
+  const recordsLink = records ? recordsHref(records, scope) : null;
+  const upstream = records && recordsLink ? (
+    <DropdownMenu.Item key="open" render={<Link href={recordsLink} />}>
       {openSourceLabel(records.source)}
     </DropdownMenu.Item>
   ) : null;

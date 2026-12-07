@@ -141,7 +141,7 @@ describe("records copy", () => {
   it("links the runs a line counted by id, so a failed contributor is listed", () => {
     const ids = { facilityId: "fac", creditBatchId: "cb" };
     const runIds = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
-    expect(recordsHref({ ...RUNS, count: 3, runIds }, ids)).toBe(`/production-runs?facility=fac&ids=${runIds.join(",")}`);
+    expect(recordsHref({ ...RUNS, count: 3, runIds }, ids)).toBe(`/production-runs?facility=fac&ids=${runIds.join("%2C")}`);
   });
 });
 
@@ -532,5 +532,12 @@ describe("recordsMassNote", () => {
 
   it("says nothing on other lines", () => {
     expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
+  });
+
+  it("does not link runs past the exact-id cap, since the batch filter would hide a failed contributor", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const many = Array.from({ length: 101 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    expect(recordsHref({ ...RUNS, count: 101, runIds: many }, ids)).toBeNull();
+    expect(recordsHref({ ...RUNS, count: 100, runIds: many.slice(0, 100) }, ids)).toContain("ids=");
   });
 });

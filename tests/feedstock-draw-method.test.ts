@@ -60,7 +60,7 @@ describe('feedstock draw methods in the database', () => {
     expect(owners.get(f.deliveries[0].id)).toEqual([{ creditBatchId: f.batches[0].id, code: f.batches[0].code }]);
     expect(owners.get(f.deliveries[1].id)).toEqual([{ creditBatchId: f.batches[1].id, code: f.batches[1].code }]);
     expect(owners.has(f.deliveries[2].id)).toBe(false);
-    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: f.deliveries.map(row => row.id) }, tx);
+    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: f.deliveries.map(row => row.id) }, new Map(), tx);
     expect(usage.find(row => row.id === f.deliveries[2].id)).toMatchObject({ stillInBinWetKg: 10, owningBatch: null, creditBatches: [] });
   }));
   it('a loss shifts the first touched delivery but never owns its transport', () => scenario(async (tx, f) => {
@@ -70,7 +70,7 @@ describe('feedstock draw methods in the database', () => {
     expect(await allocations(tx, f.runs[0].id)).toEqual([{ feedstockId: f.deliveries[1].id, wetKg: 10 }]);
     const owners = await getFeedstockTransportOwnerBatches(ctx, f.deliveries.map(row => row.id), tx);
     expect(owners.has(f.deliveries[0].id)).toBe(false);
-    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: [f.deliveries[0].id] }, tx);
+    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: [f.deliveries[0].id] }, new Map(), tx);
     expect(usage[0]).toMatchObject({ lostWetKg: 10, owningBatch: null, creditBatches: [] });
   }));
   it('editing an early run replans its later run', () => scenario(async (tx, f) => {
@@ -109,7 +109,7 @@ describe('feedstock draw methods in the database', () => {
     ].map(row => ({ ...row, organizationId: TEST_ORG_ID, storageLocationId: f.bin.id, lane: 'feedstock' as const,
       movementType: 'adjustment' as const, reason: 'Test count', createdBy: ctx.userId, createdAt: row.occurredAt })));
     await reallocateRunsForBins(ctx, tx, [f.bin.id]);
-    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: f.deliveries.map(row => row.id) }, tx);
+    const usage = await getFeedstockDeliveryUsage(ctx, { feedstockIds: f.deliveries.map(row => row.id) }, new Map(), tx);
     expect(usage.find(row => row.id === f.deliveries[0].id)?.countWetKg).toBe(4);
     expect(usage.find(row => row.id === f.deliveries[2].id)?.countWetKg).toBe(-2);
     for (const row of usage) expect(row.intakeWetKg).toBeCloseTo(row.creditBatches.reduce((sum, batch) => sum + batch.wetKg, 0)

@@ -11,9 +11,9 @@ import { requireOrgScope } from './utils';
 
 /** Saved run shares and the same physical replay used by the bin card. */
 export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedstockIds: readonly string[] } | { creditBatchId: string },
-  reader: Pick<typeof db, 'select' | 'selectDistinct'> = db,
-  /** Run to credit batch by the emissions contributors, so a failed run counts where its end day falls. */
-  batchByRun?: ReadonlyMap<string, string>): Promise<FeedstockDeliveryUsage[]> {
+  /** Run to credit batch by the emissions contributors, so a failed run counts where its end day falls. Pass an empty map for membership only. */
+  batchByRun: ReadonlyMap<string, string>,
+  reader: Pick<typeof db, 'select' | 'selectDistinct'> = db): Promise<FeedstockDeliveryUsage[]> {
   requireOrgScope(ctx);
   const links = 'creditBatchId' in input ? await reader.select({ feedstockId: productionRunFeedstocks.feedstockId })
     .from(productionRunFeedstocks).innerJoin(creditBatchProductionRuns, and(
@@ -36,7 +36,7 @@ export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedst
   const add = (left: number, right: number) => Math.round((left + right) * MASS_PRECISION_FACTOR) / MASS_PRECISION_FACTOR;
   const codes = new Map(shares.flatMap(share => share.creditBatchId ? [[share.creditBatchId, share.code!] as const] : []));
   const missing = [...new Set(shares.flatMap(share => {
-    const id = batchByRun?.get(share.runId);
+    const id = batchByRun.get(share.runId);
     return id && !codes.has(id) ? [id] : [];
   }))];
   if (missing.length) {
@@ -46,7 +46,7 @@ export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedst
   }
   for (const share of shares) {
     const usage = result.get(share.feedstockId)!;
-    const creditBatchId = batchByRun?.get(share.runId) ?? share.creditBatchId;
+    const creditBatchId = batchByRun.get(share.runId) ?? share.creditBatchId;
     if (!creditBatchId) usage.unbatchedRunWetKg = add(usage.unbatchedRunWetKg, share.wetKg);
     else {
       let batch = usage.creditBatches.find(row => row.creditBatchId === creditBatchId);

@@ -26,15 +26,23 @@ describe("getFeedstockDeliveryUsage", () => {
       { feedstockId: "fs-1", runId: "failed", wetKg: 500, creditBatchId: null, code: null },
     ];
     const reader = readerReturning([delivery], shares, [{ id: "cb-1", code: "CB-1" }]);
-    const [usage] = await getFeedstockDeliveryUsage(ctx, { feedstockIds: ["fs-1"] }, reader, new Map([["failed", "cb-1"]]));
+    const [usage] = await getFeedstockDeliveryUsage(ctx, { feedstockIds: ["fs-1"] }, new Map([["failed", "cb-1"]]), reader);
     expect(usage.creditBatches).toEqual([{ creditBatchId: "cb-1", code: "CB-1", wetKg: 1500 }]);
     expect(usage.unbatchedRunWetKg).toBe(0);
   });
 
   it("keeps a draw on no batch without a contributor", async () => {
     const shares = [{ feedstockId: "fs-1", runId: "failed", wetKg: 500, creditBatchId: null, code: null }];
-    const [usage] = await getFeedstockDeliveryUsage(ctx, { feedstockIds: ["fs-1"] }, readerReturning([delivery], shares));
+    const [usage] = await getFeedstockDeliveryUsage(ctx, { feedstockIds: ["fs-1"] }, new Map(), readerReturning([delivery], shares));
     expect(usage.creditBatches).toEqual([]);
     expect(usage.unbatchedRunWetKg).toBe(500);
+  });
+
+  it("counts a draw whose only share is the failed run in the batch the map names", async () => {
+    const shares = [{ feedstockId: "fs-1", runId: "failed", wetKg: 500, creditBatchId: null, code: null }];
+    const reader = readerReturning([delivery], shares, [{ id: "cb-1", code: "CB-1" }]);
+    const [usage] = await getFeedstockDeliveryUsage(ctx, { feedstockIds: ["fs-1"] }, new Map([["failed", "cb-1"]]), reader);
+    expect(usage.creditBatches).toEqual([{ creditBatchId: "cb-1", code: "CB-1", wetKg: 500 }]);
+    expect(usage.unbatchedRunWetKg).toBe(0);
   });
 });

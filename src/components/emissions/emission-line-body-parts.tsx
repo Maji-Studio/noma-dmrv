@@ -139,9 +139,19 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   const status = recordsStatusText(records, readOnly);
   const split = text.lastIndexOf(" ") + 1;
   const single = waitingRecordLink(records, scope.facilityId);
+  const href = single?.href ?? recordsHref(records, scope);
+  // Past the list's exact-id cap there is no honest link: the count reads as plain text.
+  if (!href) {
+    return (
+      <span className={cn("inline-flex min-h-24 items-baseline gap-6 body-small text-[var(--color-text-primary)]", className)}>
+        <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
+        {text}
+      </span>
+    );
+  }
   const link = (
     <Link
-      href={single?.href ?? recordsHref(records, scope)}
+      href={href}
       aria-label={`${text}. ${single?.label ?? openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",

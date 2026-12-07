@@ -122,6 +122,9 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
   if (records) {
     const SourceIcon = SOURCE_ICON[records.source];
     const gap = isRecordsGap(records);
+    const single = waitingRecordLink(records, ids.facilityId);
+    // Past the list's exact-id cap there is no honest link, so the chip is plain text.
+    const recordsLink = single?.href ?? recordsHref(records, ids);
     const look = gap
       ? cn("text-[var(--st-wait)] md:border md:border-dashed md:border-[var(--st-wait-border)]", WAITING_CHIP)
       : "text-[var(--color-text-primary)] md:border md:border-transparent md:bg-[var(--sea)]";
@@ -129,11 +132,10 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
       <>
         <SourceIcon size={ICON_SIZE} aria-hidden="true" className="shrink-0" />
         <span className="min-w-0">{recordsChipText(records, readOnly)}</span>
-        {interactive && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)]" />}
+        {interactive && recordsLink && <ArrowUpRightIcon size={ARROW_SIZE} weight="bold" aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)]" />}
       </>
     );
     // A waiting group of one record opens that record; groups keep the list.
-    const single = waitingRecordLink(records, ids.facilityId);
     chips.push(
       // A waiting record keeps the chip a link to the records: Counted on would read as handled.
       isCountedElsewhere(records) && !recordsStatusText(records, readOnly) ? (
@@ -143,10 +145,10 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
             <CountedOnLink batch={records.countedOn[0]} facilityId={ids.facilityId} interactive={interactive} />
           ) : `${COUNTED_ON_PREFIX} ${records.countedOn.length} credit batches`}
         </span>
-      ) : interactive ? (
+      ) : interactive && recordsLink ? (
         <Link
           key="records"
-          href={single?.href ?? recordsHref(records, ids)}
+          href={recordsLink}
           onClick={(event) => event.stopPropagation()}
           aria-label={`${recordsText(records, readOnly)}. ${single?.label ?? openSourceLabel(records.source)}`}
           className={cn(CHIP, look, CENTRED_HIT_AREA, PHONE_LINK, "md:hover:border-[var(--color-border-primary)]")}

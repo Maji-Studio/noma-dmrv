@@ -14,6 +14,7 @@ import { co2ePreviewKg } from "@/lib/certification/emission-co2e-preview";
 import type { QuantityKind } from "@/lib/isometric/template-observations/types";
 import { MISSING_VALUE, pluralize } from "@/lib/copy-utils";
 import { formatCo2ePreview } from "@/lib/format-utils";
+import { facilityListHref } from "@/lib/dashboard-links";
 import { EXACT_ID_FILTER_MAX } from "@/lib/exact-id-filter";
 import { recordHref } from "@/lib/record-links";
 import { entryFieldName, isDecimal } from "@/schemas/emission-entry-form";
@@ -409,15 +410,18 @@ export function countedOnHref(creditBatchId: string, facilityId: string): string
   return recordHref("creditBatch", creditBatchId, { facilityId, tab: "emissions" });
 }
 
-/** Where the records are made, filtered to the batch where the page supports it. */
-export function recordsHref(records: LineRecords, ids: { facilityId: string; creditBatchId: string }): string {
+/**
+ * Where the records are made. Runs link to the exact ones the line counted (failed contributors
+ * included); past what the list can take that is null, because the batch filter would hide them.
+ */
+export function recordsHref(records: LineRecords, ids: { facilityId: string; creditBatchId: string }): string | null {
+  if (records.source === "productionRuns" && records.runIds?.length) {
+    return records.runIds.length <= EXACT_ID_FILTER_MAX ? facilityListHref("/production-runs", ids.facilityId, records.runIds) : null;
+  }
   const params = new URLSearchParams({ facility: ids.facilityId });
-  // Runs: the exact runs the line counted (failed contributors included), when the list can take them all.
-  const runIds = records.source === "productionRuns" ? records.runIds : undefined;
-  if (runIds?.length && runIds.length <= EXACT_ID_FILTER_MAX) params.set("ids", runIds.join(","));
-  else if (records.source !== "transportLegs") params.set("creditBatch", ids.creditBatchId);
+  if (records.source !== "transportLegs") params.set("creditBatch", ids.creditBatchId);
   const path = { productionRuns: "/production-runs", transportLegs: "/feedstock-intake", deliveries: "/deliveries", applications: "/applications" }[records.source];
-  return `${path}?${params.toString().replaceAll("%2C", ",")}`;
+  return `${path}?${params.toString()}`;
 }
 
 /* ---------- entries ---------- */

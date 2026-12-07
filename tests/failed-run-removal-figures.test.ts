@@ -11,6 +11,7 @@ import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { getTransportFreezeFeedstockIds } from "@/data-access/feedstock-transport-ownership-freeze";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
+import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
 
 const ROLLBACK = new Error("rollback failed figures fixture");
@@ -35,6 +36,17 @@ it("counts full failed production and transport with no material membership or s
       { creditBatchId: fixture.batch!.id, code: fixture.batch!.code },
     ]);
     expect(await getTransportFreezeFeedstockIds(ctx, tx, { batchIds: [fixture.batch!.id] })).toContain(fixture.stock.id);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("shows a failed run's feedstock draw on the batch whose window holds its end day", async () => {
+  await expect(db.transaction(async tx => {
+    const fixture = await failedRunFixture(tx);
+    const allocation = await getEmissionAllocation(makeTestOrgContext(), { creditBatchId: fixture.batch!.id }, tx);
+    const feedstock = allocation.records.find(record => record.id === fixture.stock.id)?.feedstock;
+    expect(feedstock?.used).toMatchObject([{ creditBatchId: fixture.batch!.id, kg: 100 }]);
+    expect(feedstock?.unbatchedRunKg).toBe(0);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });
