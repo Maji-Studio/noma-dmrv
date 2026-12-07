@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { DbTransaction } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import {
   CERTIFIER_GHG_STATEMENT_REMOTE_EXTERNAL_ID_METADATA_KEY,
   certificationSubmissions as ledger,
@@ -11,11 +11,14 @@ import {
 } from "@/db/schema/certification";
 import { documents } from "@/db/schema/documentation";
 import type { OrgContext } from "@/lib/auth/server";
+import { formatCertifierMappingLockMessage } from "@/lib/certification/lineage-lock-message";
 import {
   SUBMISSION_EXTERNAL_MUTATIONS,
   SUBMISSION_METADATA_KEYS,
 } from "@/lib/certification/submission-metadata";
 import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source";
+import { DomainError } from "@/lib/domain-errors";
+import { getGhgStatement, type GhgStatement } from "@/lib/isometric/ghg-statements";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
   GHG_STATEMENT_SUBMISSION_TYPE,
@@ -23,38 +26,42 @@ import {
   ISOMETRIC_PROVIDER,
 } from "@/lib/isometric/utils/constants";
 import { recordActivity } from "./activity-events";
+import { resolveIsometricClient } from "./certifier-credentials";
 import { requireOrgScope } from "./utils";
 
 const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
+type RefreshedGhgDrafts = ReadonlyMap<string, GhgStatement>;
 
-/** Called under the facility durability lock, inside the mapping transaction.
- * The ordinary mapping guard runs afterwards. Any remaining blocker rolls back
- * the detach along with the project change. Never changes the remote statement.
- */
-export async function detachSyncedGhgDrafts(
-  ctx: OrgContext, tx: DbTransaction, facilityId: string, externalProjectId: string,
-): Promise<void> {
+async function findDetachableGhgDrafts(
+  ctx: OrgContext, facilityId: string, externalProjectId: string, tx?: DbTransaction,
+) {
   requireOrgScope(ctx);
   const org = ctx.organizationId;
-  // Report preparation locks the statement before inserting a report. Acquire
-  // that lock first so the following read includes any newly committed report.
-  const local = await tx.select({ id: statements.id }).from(statements).where(and(
+  const statementScope = and(
     eq(statements.organizationId, org), eq(statements.facilityId, facilityId),
     eq(statements.provider, ISOMETRIC_PROVIDER),
-  )).for("update");
-  if (!local.length) return;
+  );
+  // Report preparation locks the statement before inserting a report. Acquire
+  // that lock first so the following read includes any newly committed report.
+  const lockedStatements = tx
+    ? await tx.select({ id: statements.id }).from(statements).where(statementScope).for("update")
+    : undefined;
+  if (lockedStatements?.length === 0) return [];
 
+  const executor = tx ?? db;
   const history = alias(ledger, "other_version");
-  const mirrors = await tx.select({ id: ledger.id, statementId: ledger.localEntityId })
+  const query = executor.select({
+    id: ledger.id, statementId: ledger.localEntityId, externalId: sql<string>`${ledger.externalId}`,
+  })
     .from(ledger)
     .innerJoin(statements, and(
-      eq(statements.organizationId, org), eq(statements.id, ledger.localEntityId),
+      statementScope, eq(statements.id, ledger.localEntityId),
       sql`${statements.metadata}->>${CERTIFIER_GHG_STATEMENT_REMOTE_EXTERNAL_ID_METADATA_KEY} = ${ledger.externalId}`,
     ))
     .where(and(
       eq(ledger.organizationId, org), eq(ledger.provider, ISOMETRIC_PROVIDER),
       eq(ledger.localEntityType, GHG_STATEMENT_ENTITY_TYPE), eq(ledger.submissionType, GHG_STATEMENT_SUBMISSION_TYPE),
-      inArray(ledger.localEntityId, local.map(row => row.id)),
+      lockedStatements && inArray(ledger.localEntityId, lockedStatements.map(row => row.id)),
       eq(ledger.status, "submitted"), isNotNull(ledger.externalId), isNull(ledger.lockedAt),
       sql`${ledger.payloadSnapshot} #>> '{semantic,source}' = ${REGISTRY_DISCOVERY_SOURCE}`,
       sql`${ledger.payloadSnapshot} #>> '{semantic,projectId}' = ${externalProjectId}`,
@@ -63,28 +70,70 @@ export async function detachSyncedGhgDrafts(
       sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.submittedToVerifierAt} is null`,
       sql`(${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} is null
         or ${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} = ${SUBMISSION_EXTERNAL_MUTATIONS.none})`,
-      notExists(tx.select({ id: history.id }).from(history).where(and(
+      notExists(executor.select({ id: history.id }).from(history).where(and(
         eq(history.organizationId, org), eq(history.provider, ledger.provider),
         eq(history.localEntityType, ledger.localEntityType), eq(history.localEntityId, ledger.localEntityId),
         ne(history.id, ledger.id),
       ))),
-      notExists(tx.select({ id: removals.id }).from(removals).where(and(
+      notExists(executor.select({ id: removals.id }).from(removals).where(and(
         eq(removals.organizationId, org), eq(removals.ghgStatementId, ledger.localEntityId),
       ))),
-      notExists(tx.select({ id: reports.id }).from(reports).where(and(
+      notExists(executor.select({ id: reports.id }).from(reports).where(and(
         eq(reports.organizationId, org), eq(reports.ghgStatementId, ledger.localEntityId),
       ))),
       // External report URLs also create a document before the verifier request.
-      notExists(tx.select({ id: documents.id }).from(documents).where(and(
+      notExists(executor.select({ id: documents.id }).from(documents).where(and(
         eq(documents.organizationId, org), eq(documents.entityType, GHG_STATEMENT_ENTITY_TYPE),
         eq(documents.entityId, ledger.id),
       ))),
-      notExists(tx.select({ id: events.id }).from(events).where(and(
+      notExists(executor.select({ id: events.id }).from(events).where(and(
         eq(events.organizationId, org), eq(events.provider, ledger.provider),
         eq(events.entityType, GHG_STATEMENT_ENTITY_TYPE), eq(events.entityId, sql<string>`${ledger.localEntityId}::text`),
         ne(events.operation, GHG_STATEMENT_SYNC_OPERATION),
       ))),
-    )).for("update");
+    ));
+  return tx ? query.for("update") : query;
+}
+
+/** Refresh under the mapping's advisory locks, before taking row locks. */
+export async function refreshDetachableGhgDrafts(
+  ctx: OrgContext, facilityId: string, externalProjectId: string,
+): Promise<RefreshedGhgDrafts> {
+  requireOrgScope(ctx);
+  const mirrors = await findDetachableGhgDrafts(ctx, facilityId, externalProjectId);
+  const refreshed = new Map<string, GhgStatement>();
+  if (!mirrors.length) return refreshed;
+
+  try {
+    const client = await resolveIsometricClient(ctx);
+    const reads = await Promise.allSettled(mirrors.map(async ({ id, externalId }) =>
+      [id, await getGhgStatement(client, externalId)] as const,
+    ));
+    for (const read of reads) {
+      if (read.status === "rejected") throw read.reason;
+      refreshed.set(...read.value);
+    }
+  } catch {
+    throw new DomainError("certification_locked", formatCertifierMappingLockMessage("change"));
+  }
+  return refreshed;
+}
+
+/** Called inside the mapping transaction, after the registry refresh. The
+ * ordinary mapping guard rolls back the detach if a blocker remains. */
+export async function detachSyncedGhgDrafts(
+  ctx: OrgContext, tx: DbTransaction, facilityId: string, externalProjectId: string,
+  refreshed: RefreshedGhgDrafts,
+): Promise<void> {
+  requireOrgScope(ctx);
+  if (refreshed.size === 0) return;
+  const org = ctx.organizationId;
+  const candidates = await findDetachableGhgDrafts(ctx, facilityId, externalProjectId, tx);
+  const mirrors = candidates.filter(({ id, externalId }) => {
+    const remote = refreshed.get(id);
+    return remote?.id === externalId && remote.project_id === externalProjectId &&
+      remote.status === GHG_STATEMENT_DRAFT_STATUS && remote.submitted_at === null;
+  });
   if (!mirrors.length) return;
   for (const { statementId } of mirrors) {
     await recordActivity(ctx, tx, {

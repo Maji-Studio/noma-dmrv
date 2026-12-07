@@ -574,6 +574,56 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     }
   });
 
+  it.each([
+    { status: "AWAITING_VERIFICATION", submittedAt: null },
+    { status: "DRAFT", submittedAt: "2026-04-01T00:00:00.000Z" },
+  ] as const)(
+    "keeps the local statement when the registry returns $status with submitted_at $submittedAt",
+    async ({ status, submittedAt }) => {
+      const { mapping, mirror, remote, ledgerId, rebind } = await syncDraft();
+      const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
+      const cached = await getGhgStatementSubmissionForFacility(ctx, lookup);
+      expect(cached?.metadata).toMatchObject({ remoteStatus: "DRAFT" });
+      expect(cached?.metadata).not.toHaveProperty("submittedToVerifierAt");
+      registry.overrideListedGhgStatement(remote.id, { status: "DRAFT", submitted_at: null });
+      remote.status = status;
+      remote.submitted_at = submittedAt;
+
+      await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId))
+        .toEqual([expect.objectContaining({ id: mirror.id })]);
+      expect(await getGhgStatementSubmissionForFacility(ctx, lookup))
+        .toMatchObject({ id: ledgerId, localEntityId: mirror.id });
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+    },
+  );
+
+  it("keeps every local statement and ledger row when a registry refresh fails", async () => {
+    const { mapping, remote, rebind } = await syncDraft();
+    const other = registry.seedGhgStatement({
+      projectId: mapping.externalProjectId,
+      endOn: COLLIDING_REPORTING_PERIOD_END,
+    });
+    await reconcileGhgStatementsForFacility(ctx, mapping.facilityId);
+    const listLocal = () => listGhgStatementsForFacility(ctx, mapping.facilityId);
+    const listLedger = () => Promise.all([remote, other].map(({ id }) =>
+      getGhgStatementSubmissionForFacility(ctx, { facilityId: mapping.facilityId, externalId: id }),
+    ));
+    const before = await listLocal();
+    const ledgerBefore = await listLedger();
+    expect(before).toHaveLength(2);
+    expect(ledgerBefore).toEqual([
+      expect.objectContaining({ externalId: remote.id }),
+      expect.objectContaining({ externalId: other.id }),
+    ]);
+    registry.failNext(`GET /ghg_statements/${other.id}`, "reject-before-commit");
+
+    await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+    expect(await listLocal()).toEqual(before);
+    expect(await listLedger()).toEqual(ledgerBefore);
+    expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+  });
+
   it("keeps an imported draft when it has since been submitted to a verifier", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     // A verifier return changes the remote status back to DRAFT, while Noma

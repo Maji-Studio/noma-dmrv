@@ -15,7 +15,7 @@ export async function withCertifierProjectMappingLocks<T>(
     provider: CertifierProvider;
     targetExternalProjectId?: string;
   },
-  fn: () => Promise<T>,
+  fn: (currentExternalProjectId: string | null) => Promise<T>,
 ): Promise<T> {
   requireOrgScope(ctx);
   return withDedicatedSessionAdvisoryLock(
@@ -45,7 +45,7 @@ export async function withCertifierProjectMappingLocks<T>(
             : []),
           ...(current ? [current.externalProjectId] : []),
         ],
-        fn,
+        () => fn(current?.externalProjectId ?? null),
       );
     },
   );
