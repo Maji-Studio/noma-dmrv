@@ -232,9 +232,21 @@ export function useUpdateCreditBatch() {
       if (!result.success) throwActionError(result);
       return result;
     },
-    onSuccess: (result) => {
+    // The facility the batch sat in before the edit, so a move refreshes both facilities' Emissions.
+    onMutate: (data: UpdateCreditBatchData) => {
+      const detail = queryClient.getQueryData<{ facilityId?: string }>(creditBatchKeys.detail(data.creditBatchId));
+      const listed = queryClient.getQueriesData<{ id: string; facilityId?: string }[]>({ queryKey: creditBatchKeys.lists() })
+        .flatMap(([, rows]) => Array.isArray(rows) ? rows : []).find(row => row.id === data.creditBatchId);
+      return { previousFacilityId: detail?.facilityId ?? listed?.facilityId };
+    },
+    onSuccess: (result, _data, context) => {
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.runPreviewPrefix() });
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.recordPreviewPrefix() });
+      const previous = context?.previousFacilityId;
+      if (previous && result.success && previous !== result.data?.facilityId) {
+        queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLinesForFacility(previous) });
+        queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(previous) });
+      }
       if (result.success) patchArrayListCachesByPrefixWithSavedRow(queryClient, creditBatchKeys.lists(), result.data);
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.lists() });
       queryClient.invalidateQueries({

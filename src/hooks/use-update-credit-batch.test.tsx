@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateCreditBatchData } from "@/schemas/credit-batches";
+import { creditBatchKeys } from "./credit-batch-query-keys";
 import { entityKeys } from "./entity-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { useUpdateCreditBatch } from "./use-credit-batches";
@@ -54,5 +55,18 @@ describe("useUpdateCreditBatch", () => {
       await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, name: row.name } as UpdateCreditBatchData);
     });
     expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: row.facilityId }));
+  });
+
+  it("refreshes both facilities' Emissions when the batch moves", async () => {
+    client.setQueryData(creditBatchKeys.detail(row.id), row);
+    mocks.update.mockResolvedValueOnce({ success: true, data: { ...row, facilityId: "facility-2" } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await act(async () => {
+      await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, facilityId: "facility-2" } as UpdateCreditBatchData);
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toContainEqual(creditBatchKeys.emissionLinesForFacility("facility-1"));
+    expect(keys).toContainEqual(creditBatchKeys.emissionsOverview("facility-1"));
+    expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: "facility-2" }));
   });
 });

@@ -137,6 +137,12 @@ describe("records copy", () => {
     expect(recordsHref(RUNS, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
     expect(recordsHref({ source: "transportLegs", count: 2, figure: null }, ids)).toBe("/feedstock-intake?facility=fac");
   });
+
+  it("links the runs a line counted by id, so a failed contributor is listed", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const runIds = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+    expect(recordsHref({ ...RUNS, count: 3, runIds }, ids)).toBe(`/production-runs?facility=fac&ids=${runIds.join(",")}`);
+  });
 });
 
 describe("units and totals", () => {

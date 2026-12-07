@@ -23,6 +23,8 @@ export type EmissionRecordSource = "productionRuns" | "transportLegs" | "deliver
 export interface EmissionLineRecords {
   source: EmissionRecordSource;
   count: number;
+  /** The production runs counted (production run sources only), so the link lists exactly them. */
+  runIds?: readonly string[];
   figure: EmissionFigure | null;
   producedDryMass?: EmissionFigure | null;
   hasMissingReadings?: boolean;
@@ -93,6 +95,8 @@ export interface BatchEmissionAutomaticFacts {
   producedDryMass?: EmissionFigure | null;
   automaticSourcesWithMissingReadings?: readonly AutomaticSourceId[];
   automaticRecordCounts?: Partial<Record<AutomaticSourceId, number>>;
+  /** Every run the batch's emissions count: members plus failed contributors. */
+  emissionRunIds?: readonly string[];
 }
 export interface BatchEmissionLineFacts extends BatchEmissionAutomaticFacts {
   definition: TemplateDefinition; lineSources: LineSources; problems: readonly LineSourceProblem[];
@@ -156,6 +160,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       source: RECORD_SOURCES[recordSource],
       count: filteredDelivery?.count ?? (hasUnownedTrips ? 0 : facts.automaticRecordCounts?.[recordSource] ?? 0),
       figure: automaticFigure,
+      ...(RECORD_SOURCES[recordSource] === "productionRuns" && facts.emissionRunIds ? { runIds: facts.emissionRunIds } : {}),
       ...(recordSource === "safety-margin" || recordSource === "biochar-dry-mass" ? {
         producedDryMass: facts.producedDryMass ?? null,
       } : {}),
