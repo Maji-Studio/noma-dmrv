@@ -1,4 +1,5 @@
 import { REGISTRY_MISSING_CONFIRMED_AT, REGISTRY_MISSING_EXTERNAL_ID } from "@/lib/certification/registry-missing-submission";
+import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { REMOVAL_DELETION_LEASE_KEY } from "@/lib/certification/removal-deletion-lease";
 import { countQueries } from "./helpers/query-counter";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -284,12 +285,12 @@ describe("Removal allocation parity with submission (real database)", () => {
   it.each([
     { attempt: "retired draft", status: "superseded", previouslySent: false, counts: true },
     // Registry absence is confirmed before the operator reviews the new version.
-    { attempt: "registry-confirmed resend", status: "superseded", previouslySent: true, counts: true, mutation: "confirmed" },
-    { attempt: "registry-confirmed resend retaining a possible mutation", status: "superseded", previouslySent: true, counts: true, mutation: "possible" },
+    { attempt: "registry-confirmed resend", status: "superseded", previouslySent: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.confirmed },
+    { attempt: "registry-confirmed resend retaining a possible mutation", status: "superseded", previouslySent: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
+    { attempt: "superseded Removal without confirmed registry absence", status: "superseded", previouslySent: true, counts: false },
     { attempt: "live-locked draft", status: "draft", previouslySent: false, counts: true, locked: true },
     { attempt: "rejection without an external ID", status: "rejected", previouslySent: false, counts: true },
     { attempt: "submitted Removal", status: "submitted", previouslySent: true, counts: false },
-    { attempt: "draft recovering an external Removal", status: "draft", previouslySent: true, counts: true },
     { attempt: "rejection with an external ID", status: "rejected", previouslySent: true, counts: false },
   ] as const)("previews the unclaimed delivery for a $attempt", async scenario => {
     const { status, previouslySent, counts } = scenario;
@@ -309,9 +310,9 @@ describe("Removal allocation parity with submission (real database)", () => {
         const now = new Date();
         await tx.insert(certificationSubmissions).values({ organizationId, provider: "isometric", submissionType: "removal",
           localEntityType: "removal", localEntityId: fixture.removalId, status, externalId, lockedAt: "locked" in scenario ? now : null,
-          submittedAt: previouslySent && status !== "draft" ? now : null, supersededAt: retired ? now : null,
+          submittedAt: previouslySent ? now : null, supersededAt: retired ? now : null,
           metadata: "mutation" in scenario ? { [REGISTRY_MISSING_CONFIRMED_AT]: now.toISOString(),
-            [REGISTRY_MISSING_EXTERNAL_ID]: externalId, externalMutation: scenario.mutation } : {} });
+            [REGISTRY_MISSING_EXTERNAL_ID]: externalId, [SUBMISSION_METADATA_KEYS.externalMutation]: scenario.mutation } : {} });
 
         const preview = await getEmissionAllocation(ctx, { removalId: fixture.removalId }, tx);
         expect(preview.removals.find(row => row.id === fixture.removalId)?.canSendProduction).toBe(counts);
