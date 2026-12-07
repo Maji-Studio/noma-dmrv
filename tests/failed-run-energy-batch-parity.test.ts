@@ -250,6 +250,7 @@ it.each([
       ]);
       let expectedOwner = snapshot === "sent" ? batchId : NOT_YET;
       let expectedRun = snapshot === "sent" ? productionRunId : undefined;
+      let unclaimedBatchId: string | undefined;
       if (earlierBatch !== "none") {
         const earlierEnd = new Date("2026-06-12T12:00:00Z");
         const attachedAt = new Date(earlierBatch === "claimed" ? "2026-06-13" : "2026-06-18");
@@ -268,6 +269,8 @@ it.each([
         if (earlierBatch === "claimed") {
           expectedOwner = otherBatch.id;
           expectedRun = otherRun.id;
+        } else {
+          unclaimedBatchId = otherBatch.id;
         }
       }
       await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, facilityId));
@@ -280,6 +283,12 @@ it.each([
       expect(facts.automaticFigures["feedstock-transport"]).toEqual({
         magnitude: String(expectedMagnitude), unit: "km * tonne",
       });
+      if (unclaimedBatchId) {
+        const siblingFacts = (await loadBatchesEmissionAutomaticFacts(ctx, [unclaimedBatchId], { useArchivedSubmission: true }, tx))[unclaimedBatchId];
+        expect(siblingFacts.automaticRecordCounts?.["feedstock-transport"]).toBe(0);
+        expect(siblingFacts.automaticFigures["feedstock-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
+        expect(siblingFacts.feedstockTripsCountedOn).toMatchObject([{ feedstockId, creditBatchId: batchId }]);
+      }
       const allocation = await getEmissionAllocation(ctx, { creditBatchId: batchId }, tx);
       const trip = allocation.records.find(record => record.id === feedstockId);
       expect(trip?.parts.filter(part => part.fraction > 0)).toMatchObject([{ key: expectedOwner, fraction: 1 }]);

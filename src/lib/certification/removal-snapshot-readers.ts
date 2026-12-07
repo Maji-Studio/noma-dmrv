@@ -32,7 +32,7 @@ export function readTransportDeliveryIds(snapshot: unknown): string[] | undefine
 export function readTransportFeedstockIds(snapshot: unknown): string[] | undefined {
   if (snapshot == null) return undefined;
   if (typeof snapshot === "object" && !Array.isArray(snapshot) && !Object.hasOwn(snapshot, TRANSPORT_FEEDSTOCK_IDS_KEY)) return undefined;
-  const parsed = z.object({ [TRANSPORT_FEEDSTOCK_IDS_KEY]: z.array(z.string().min(1)) }).safeParse(snapshot);
+  const parsed = z.object({ [TRANSPORT_FEEDSTOCK_IDS_KEY]: z.array(z.uuid()) }).safeParse(snapshot);
   if (!parsed.success) throw new SafeError("The saved feedstock transport could not be read. Ask support to check the Removal.");
   return parsed.data[TRANSPORT_FEEDSTOCK_IDS_KEY];
 }
