@@ -266,7 +266,7 @@ export async function ensureComponentLedgerSources(
   specs: (LedgerArtifactSpec & { componentId: string })[],
 ): Promise<EnsureLedgerResult[]> {
   return withRemovalLedgerSerialization(set.removalId, set.kind, set.log, async () => {
-    if (await latestDraftResendsSnapshot(orgCtx, set.kind, set.removalId)) return specs.map(() => DRAFT_RESENDS_SNAPSHOT);
+    if (await latestDraftResendsSnapshot(orgCtx, set.kind, set.removalId)) return [DRAFT_RESENDS_SNAPSHOT];
     const priors = await listLedgerPriors(orgCtx, set.kind, set.removalId);
     const active = new Set(specs.map(spec => spec.componentId));
     const results = [];

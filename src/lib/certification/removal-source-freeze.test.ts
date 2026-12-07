@@ -149,7 +149,7 @@ it.each([
   const currentEntry = entryCandidate("current-entry-file");
   const frozen = [frozenOperatorCandidate, staleEntry];
   const row = submission({ status, payloadSnapshot: { semantic: { candidateSources: frozen } },
-    metadata: refreshed ? { evidenceRefreshCandidates: frozen } : {} });
+    metadata: refreshed ? { externalMutation: "none", evidenceRefreshCandidates: frozen } : {} });
   expect(filterCandidateSourcesForSubmissionLifecycle([currentEntry], row)).toEqual([frozenOperatorCandidate, currentEntry]);
   // Deletion, a date outside the window, or ownership by another draft all remove the candidate.
   expect(filterCandidateSourcesForSubmissionLifecycle([], row)).toEqual([frozenOperatorCandidate]);

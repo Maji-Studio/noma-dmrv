@@ -332,7 +332,7 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
   });
 
   // #1775: a draft retry resends its stored snapshot, so ledger work must not touch it.
-  it("leaves ledgers alone while the latest submission is a plain draft", async () => {
+  it.each([true, false])("leaves ledgers alone while the latest submission is a plain draft (has legs: %s)", async (hasLegs) => {
     vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
       { id: "doc-old", storageKey: "old.pdf", metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed", contentHash: "stale" } },
     ] as never);
@@ -342,9 +342,11 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
       payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("doc-old")] } },
     } as never);
 
-    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+    const context = hasLegs ? ctx() : ctx({ legs: { feedstock: [], biochar: [], sample: [] } });
+    const results = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, context);
 
-    expect(result).toEqual({ status: "skipped", reason: "draft-resends-snapshot" });
+    // One set-level result even with no legs, so the caller can see the skip.
+    expect(results).toEqual([{ status: "skipped", reason: "draft-resends-snapshot" }]);
     expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();
     expect(insertDocument).not.toHaveBeenCalled();
     expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
