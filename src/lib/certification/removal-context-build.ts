@@ -344,6 +344,7 @@ export async function buildRemovalContext(
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
+  const diagnosticLegs = { ...recordedTransportLegs, biochar: [...recordedTransportLegs.biochar, ...(recordedTransportLegs.biocharUnallocated ?? [])] };
   const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
   const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
@@ -357,8 +358,8 @@ export async function buildRemovalContext(
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
-    new Set(transportLegs.biochar.map(leg => leg.id)),
-    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
+    new Set(diagnosticLegs.biochar.map(leg => leg.id)),
+    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: diagnosticLegs.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),
@@ -385,13 +386,13 @@ export async function buildRemovalContext(
 
   const submissionAdvisories = buildSubmissionAdvisories({
     removalTemplate: templateFacts.removalTemplate, lineSources: templateFacts.lineSources,
-    transportLegs: recordedTransportLegs, runs, failedRuns: failedEmissionRuns, lineages,
+    transportLegs: diagnosticLegs, runs, failedRuns: failedEmissionRuns, lineages,
   });
   const submissionWarnings = [
     ...buildSubmissionWarnings({
       removalTemplate: templateFacts.removalTemplate,
       lineSources: templateFacts.lineSources,
-      transportLegs: recordedTransportLegs,
+      transportLegs: diagnosticLegs,
       runs,
       failedRuns: failedEmissionRuns,
       lineages,

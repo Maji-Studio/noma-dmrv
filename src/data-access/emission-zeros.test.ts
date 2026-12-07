@@ -13,7 +13,6 @@ vi.mock("./credit-batch-emission-contributors", () => ({ loadBatchEmissionContri
 vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
 vi.mock("./production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("./transport-legs", () => ({ getTransportLegsForEntities: vi.fn() }));
-vi.mock("./biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
 vi.mock("./feedstock-transport-ownership", () => ({ getFeedstockTransportOwnerBatches: vi.fn() }));
 vi.mock("./emission-automatic-masses", () => ({ getEmissionAutomaticMasses: vi.fn() }));
 vi.mock("@/lib/certification/certify-context-core", () => ({ loadRemovalSubmissionContext: mocks.context }));
@@ -31,7 +30,6 @@ import { loadBatchEmissionContributors } from "./credit-batch-emission-contribut
 import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
 import { getProductionRunsForCertification } from "./production-runs";
 import { getTransportLegsForEntities } from "./transport-legs";
-import { loadBiocharDeliveryTransportLegs } from "./biochar-delivery-transport";
 import { getFeedstockTransportOwnerBatches } from "./feedstock-transport-ownership";
 import { getEmissionAutomaticMasses } from "./emission-automatic-masses";
 import { isRemovalZeroEditable, recordEmissionZeros, undoEmissionZeros } from "./emission-zeros";
@@ -114,12 +112,12 @@ it("refuses a zero during correction when a retained component has a displaced s
   } } } as never);
   vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
     carriers: new Map([[trip.id, { removalId, creditBatchId, code: "CB-1", date: batch.startDate }]]),
-    notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set(),
+    notHeld: new Set(), awaiting: new Set(), heldElsewhere: new Map(), excluded: new Set<string>(), noEligibleRemoval: new Set(),
+    legs: [{
+      id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
+      countedComponentId: component.id, transportClaimedByRemovalId: removalId,
+    }] as never,
   });
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
-    id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
-    countedComponentId: component.id, transportClaimedByRemovalId: removalId,
-  }] as never);
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(getProductionRunsForCertification).mockResolvedValue([]);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);

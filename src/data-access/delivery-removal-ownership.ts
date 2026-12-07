@@ -1,18 +1,19 @@
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
-import { canRemovalSendProduction, canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
+import { canRemovalSendProduction } from "@/lib/certification/production-reservation-policy";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
 import { getLatestTemplateObservations } from "./removal-template-observations";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
-import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, vehicles, facilities as facilityTable } from "@/db/schema";
+import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, orders, customerLocations, vehicles, facilities as facilityTable } from "@/db/schema";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
+import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
 import { requireOrgScope, type Executor } from "./utils";
 import type { OrgContext } from "@/lib/auth/server";
-import { deliveryDisposition, type DeliveryClaim } from "@/lib/certification/delivery-transport-ownership";
+import { countsForDeliveryPerspective, deliveryClaim, deliveryDisposition, type DeliveryClaim, type HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 
 export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: string | string[], executor: typeof db | DbTransaction) {
   requireOrgScope(ctx);
@@ -65,8 +66,12 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   function ownerFor(delivery: DeliveryClaim & { id: string; facilityId: string; vehicleType: string | null }, removalId?: string | null) {
     const members = (membersByDelivery.get(delivery.id) ?? []).filter(id => facilityByRemoval.get(id) === delivery.facilityId);
     const eligibleDraftIds = new Set(members.filter(id => hasDeliveryVehicleOwner(eligibleDrafts.get(id) ?? [], delivery.vehicleType)));
-    const { ownerId, awaitingFirstSend } = deliveryDisposition(delivery, members, eligibleDraftIds, removalId);
-    return { hasMemberRemoval: members.length > 0, owner: ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined, awaitingFirstSend };
+    const { ownerId, reason } = deliveryDisposition(delivery, members, eligibleDraftIds, removalId);
+    const owner = ownerId && facilityByRemoval.get(ownerId) === delivery.facilityId ? removalById.get(ownerId) : undefined;
+    const countsForRemoval = countsForDeliveryPerspective({ ownerId, reason }, removalId);
+    const heldElsewhere: HeldDeliveryTrip | undefined = !countsForRemoval && owner && (reason === "claimed" || reason === "reserved")
+      ? { deliveryId: delivery.id, removalId: owner.id, removalCode: owner.code, reason } : undefined;
+    return { owner, ownerId, reason, countsForRemoval, heldElsewhere, hasMemberRemoval: members.length > 0 };
   }
   return { removals, ownerFor, batchById, deliveryMemberships };
 }
@@ -74,7 +79,10 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
 export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader: Executor) {
   requireOrgScope(ctx);
   if (!ids.length) return [];
-  const rows = await reader.select({ delivery: deliveries, timezone: facilityTable.timezone, vehicleType: vehicles.vehicleType, reservation: {
+  const rows = await reader.select({ delivery: deliveries, facility: { name: facilityTable.name, gpsLatitude: facilityTable.gpsLatitude, gpsLongitude: facilityTable.gpsLongitude },
+    timezone: facilityTable.timezone, location: customerLocations,
+    transportEvidenceDocumentCount: transportEvidenceDocumentCount(ctx.organizationId, "delivery", "deliveryId"),
+    vehicleType: vehicles.vehicleType, reservation: {
     provider: certificationSubmissions.provider,
     submissionType: certificationSubmissions.submissionType,
     localEntityType: certificationSubmissions.localEntityType,
@@ -84,13 +92,12 @@ export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader:
     metadata: certificationSubmissions.metadata,
   } }).from(deliveries)
     .innerJoin(facilityTable, and(eq(facilityTable.id, deliveries.facilityId), eq(facilityTable.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
+    .leftJoin(customerLocations, and(eq(customerLocations.id, orders.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
     .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
     .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
-    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids)));
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids))).orderBy(asc(deliveries.id));
   const now = Date.now();
-  return rows.map(({ delivery: row, timezone, vehicleType, reservation }) => ({ row, timezone, vehicleType, claimedBy: row.transportClaimedByRemovalId,
-    hasReservation: !!row.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
-    reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
-  }));
+  return rows.map(({ delivery: row, reservation, ...facts }) => ({ row, ...facts, ...deliveryClaim(row, reservation, now) }));
 }

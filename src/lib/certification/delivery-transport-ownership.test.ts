@@ -1,14 +1,50 @@
 import { expect, it } from "vitest";
-import { compareCarryingBatches, deliveryDisposition, deliveryTransportOwner } from "./delivery-transport-ownership";
+import { compareCarryingBatches, countsForDeliveryPerspective, deliveryDisposition } from "./delivery-transport-ownership";
+import { canTransferProductionReservation } from "./production-reservation-policy";
+import { hasFreshRemovalDeletionLease, REMOVAL_DELETION_LEASE_KEY } from "./removal-deletion-lease";
 
-it("honors the claim, live reservation or single eligible draft in order", () => {
-  const claim = { claimedBy: "claimed", reservedBy: "reserved", hasReservation: true };
-  expect(deliveryTransportOwner(claim, ["draft"])).toBe("claimed");
-  expect(deliveryTransportOwner({ ...claim, claimedBy: null }, ["draft"])).toBe("reserved");
-  const free = { ...claim, claimedBy: null, hasReservation: false };
-  expect(deliveryTransportOwner(free, ["draft", "draft"])).toBe("draft");
-  expect(deliveryTransportOwner(free, ["one", "two"])).toBeNull();
-  expect(deliveryTransportOwner(free, [])).toBeNull();
+const now = new Date("2026-06-15T10:00:00Z");
+const reservation = { localEntityId: "B", localEntityType: "removal", provider: "isometric", submissionType: "removal",
+  status: "draft", lockedAt: now, metadata: {} };
+const free = { claimedBy: null, reservedBy: null, hasReservation: false };
+const live = { ...free, reservedBy: "B", hasReservation: !canTransferProductionReservation(reservation, now.getTime()) };
+const released = { ...live, hasReservation: !canTransferProductionReservation({ ...reservation, status: "rejected" }, now.getTime()) };
+const lease = { [REMOVAL_DELETION_LEASE_KEY]: now.toISOString() };
+const undeleted = ["A", "B"].filter(id => !hasFreshRemovalDeletionLease(id === "A" ? lease : {}, now.getTime()));
+
+it.each([
+  ["claim over live reservation", { ...live, claimedBy: "C" }, ["A"], ["A"], "A", "C", "claimed"],
+  ["live reservation over perspective", live, ["A"], ["A"], "A", "B", "reserved"],
+  ["unidentified live reservation", { ...live, reservedBy: null }, ["A"], ["A"], "A", null, "reserved"],
+  ["transferable reservation", released, ["A", "B"], ["A", "B"], "A", "A", "preview"],
+  ["either member previews", free, ["A", "B"], ["A", "B"], "B", "B", "preview"],
+  ["single distinct eligible draft", free, ["A", "A", "B"], ["A"], null, "A", "soleDraft"],
+  ["fresh deletion lease", free, ["A", "B"], undeleted, "A", "B", "soleDraft"],
+  ["only member deleting", free, ["A"], undeleted, "A", null, "none"],
+  ["nonmember perspective", free, ["A", "B"], ["A", "B", "C"], "C", null, "awaitingFirstSend"],
+  ["several drafts", free, ["A", "B"], ["A", "B"], null, null, "awaitingFirstSend"],
+  ["no members", free, [], ["A"], "A", null, "none"],
+  ["no eligible members", free, ["A"], [], null, null, "none"],
+] as const)("%s", (_case, claim, members, eligible, perspective, ownerId, reason) => {
+  expect(deliveryDisposition(claim, members, new Set<string>(eligible), perspective)).toEqual({ ownerId, reason });
+});
+
+it.each([
+  [free, [], "none", true],
+  [free, ["A"], "soleDraft", true],
+  [free, ["A", "B"], "awaitingFirstSend", true],
+  [{ ...free, claimedBy: "A" }, ["A"], "claimed", false],
+  [live, ["B"], "reserved", false],
+] as const)("resolves a new Removal preview with %j and members %j", (claim, members, reason, counts) => {
+  const owner = deliveryDisposition(claim, members, new Set<string>(members), null);
+  expect(owner.reason).toBe(reason);
+  expect(countsForDeliveryPerspective(owner, null)).toBe(counts);
+});
+
+it.each(["possible", "confirmed"])("keeps a retired reservation with a %s registry write", externalMutation => {
+  const transferable = canTransferProductionReservation({ ...reservation, status: "superseded", metadata: { externalMutation } }, now.getTime());
+  expect(deliveryDisposition({ ...live, hasReservation: !transferable }, ["A"], new Set(["A"]), "A"))
+    .toEqual({ ownerId: "B", reason: "reserved" });
 });
 
 it("orders carrying batches by start date, code and id", () => {
@@ -19,26 +55,4 @@ it("orders carrying batches by start date, code and id", () => {
     { id: "c", code: "A", startDate: "2026-01-01" },
   ];
   expect(batches.sort(compareCarryingBatches).map(batch => batch.id)).toEqual(["c", "d", "b", "a"]);
-});
-
-it("waits for first send only when distinct eligible drafts compete for a free trip", () => {
-  const free = { claimedBy: null, reservedBy: null, hasReservation: false };
-  const eligible = new Set(["a", "b"]);
-  for (const members of [[], ["ineligible"], ["a", "a"]]) {
-    expect(deliveryDisposition(free, members, eligible).awaitingFirstSend).toBe(false);
-  }
-  expect(deliveryDisposition(free, ["a", "b"], eligible)).toEqual({ ownerId: null, awaitingFirstSend: true });
-  expect(deliveryDisposition({ ...free, hasReservation: true }, ["a", "b"], eligible).awaitingFirstSend).toBe(false);
-});
-
-it("projects a free trip to either reviewing member until one reserves or sends it", () => {
-  const members = ["first", "second"];
-  const eligible = new Set(members);
-  const free = { claimedBy: null, hasReservation: false, reservedBy: null };
-  for (const removalId of members) {
-    expect(deliveryDisposition(free, members, eligible, removalId)).toEqual({ ownerId: removalId, awaitingFirstSend: false });
-    expect(deliveryDisposition({ ...free, hasReservation: true, reservedBy: "second" }, members, eligible, removalId).ownerId).toBe("second");
-    expect(deliveryDisposition({ ...free, claimedBy: "first" }, members, eligible, removalId).ownerId).toBe("first");
-  }
-  expect(deliveryDisposition(free, members, eligible, "nonmember")).toEqual({ ownerId: null, awaitingFirstSend: true });
 });

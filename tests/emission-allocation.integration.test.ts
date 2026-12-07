@@ -117,14 +117,12 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         const [firstTrip] = await tx.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
         const [secondTrip] = await tx.insert(deliveries).values({ ...firstTrip, id: undefined,
           code: `E2E-DL-${crypto.randomUUID()}`, transportClaimedByRemovalId: secondRemoval.id }).returning();
-        const one = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([[firstTrip.id, fixture.removalId]]) }, tx));
-        const both = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([
-          [firstTrip.id, fixture.removalId], [secondTrip.id, secondRemoval.id],
-        ]) }, tx));
+        const one = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [secondTrip.id] }, tx));
+        const both = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [firstTrip.id, secondTrip.id] }, tx));
         expect(both.result.map(trip => trip.id).sort()).toEqual([firstTrip.id, secondTrip.id].sort());
         expect(both.queries).toBe(one.queries);
         expect(both.queries).toBeLessThanOrEqual(2);
-        expect((await loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([[secondTrip.id, fixture.removalId]]) }, tx))).toEqual([]);
+        expect((await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [secondTrip.id], removalId: fixture.removalId }, tx))).toEqual([]);
         const templateId = crypto.randomUUID();
         await tx.insert(removalTemplateObservations).values({ ...org, provider: "isometric", externalProjectId: "parity",
           externalTemplateId: templateId, semanticFingerprint: "template", fullFingerprint: "template",

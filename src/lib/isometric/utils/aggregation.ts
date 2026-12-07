@@ -1,3 +1,4 @@
+import type { HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
 import type { DeliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
@@ -361,6 +362,9 @@ export interface TransportLegsByCategory {
   /** Linked feedstock exists, but none of its trips belong to this production scope. */
   feedstockTransportOwnedElsewhere?: boolean;
   biocharTransportOwnedElsewhere?: boolean;
+  /** Recorded trips without an eligible Removal still need vehicle and template diagnostics. */
+  biocharUnallocated?: TransportLegsByCategory["biochar"];
+  biocharHeldElsewhere?: HeldDeliveryTrip[];
   biocharEarlierComponentIds?: string[];
   /** Whole loads of the deliveries counted by this Removal. */
   biochar: (TransportLeg & { countedComponentId?: string })[];

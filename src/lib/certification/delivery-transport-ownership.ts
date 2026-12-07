@@ -1,23 +1,52 @@
+import { canTransferProductionReservation, isIsometricRemovalSubmission, type ProductionReservation } from "./production-reservation-policy";
+
 export interface DeliveryClaim {
   claimedBy: string | null;
   hasReservation: boolean;
   reservedBy: string | null;
 }
 
-export function deliveryTransportOwner(claim: DeliveryClaim, eligibleDraftIds: readonly string[]) {
-  const drafts = [...new Set(eligibleDraftIds)];
-  return claim.claimedBy ?? (claim.hasReservation ? claim.reservedBy : drafts.length === 1 ? drafts[0] : null);
+export function deliveryClaim(
+  delivery: { transportClaimedByRemovalId: string | null; transportReservedBySubmissionId: string | null },
+  reservation: ProductionReservation | null | undefined, now: number,
+): DeliveryClaim {
+  return {
+    claimedBy: delivery.transportClaimedByRemovalId,
+    hasReservation: !!delivery.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
+    reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
+  };
 }
 
-export function deliveryDisposition(claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>, removalId?: string | null) {
-  // Each member previews the trip it would send first until a claim or live reservation settles it.
-  // Only a member that can send it: a sent or deleting Removal never takes an unclaimed trip.
-  if (removalId && members.includes(removalId) && eligible.has(removalId) && !claim.claimedBy && !claim.hasReservation) {
-    return { ownerId: removalId, awaitingFirstSend: false };
-  }
+export type DeliveryOwnershipReason = "claimed" | "reserved" | "preview" | "soleDraft" | "awaitingFirstSend" | "none";
+
+export interface HeldDeliveryTrip {
+  deliveryId: string;
+  removalId: string;
+  removalCode: string;
+  reason: "claimed" | "reserved";
+}
+
+export interface DeliveryOwner {
+  ownerId: string | null;
+  reason: DeliveryOwnershipReason;
+}
+
+export function deliveryDisposition(
+  claim: DeliveryClaim, members: readonly string[], eligible: ReadonlySet<string>, removalId?: string | null,
+): DeliveryOwner {
+  if (claim.claimedBy) return { ownerId: claim.claimedBy, reason: "claimed" };
+  if (claim.hasReservation) return { ownerId: claim.reservedBy, reason: "reserved" };
+  if (removalId && members.includes(removalId) && eligible.has(removalId)) return { ownerId: removalId, reason: "preview" };
   const drafts = [...new Set(members.filter(id => eligible.has(id)))];
-  return { ownerId: deliveryTransportOwner(claim, drafts),
-    awaitingFirstSend: !claim.claimedBy && !claim.hasReservation && drafts.length > 1 };
+  if (drafts.length === 1) return { ownerId: drafts[0], reason: "soleDraft" };
+  return { ownerId: null, reason: drafts.length ? "awaitingFirstSend" : "none" };
+}
+
+/** Undefined requests the physical record. Null previews a Removal before it has an ID. */
+export function countsForDeliveryPerspective(owner: DeliveryOwner, removalId: string | null | undefined) {
+  if (removalId === undefined) return true;
+  if (removalId === null) return owner.reason !== "claimed" && owner.reason !== "reserved";
+  return owner.ownerId === removalId;
 }
 
 export function compareCarryingBatches(a: { startDate: string; code: string; id: string }, b: typeof a) {
