@@ -6,7 +6,6 @@ import type { FeedstockDeliveryUsage } from '@/types/feedstock-delivery-usage';
 import { CANCELLED_PRODUCTION_RUN_STATUS } from '@/lib/production-runs/lifecycle';
 import { MASS_PRECISION_FACTOR } from '@/lib/feedstock-draw-replay';
 import { replayFeedstockBinStock } from './feedstock-bin-ledger';
-import { getFeedstockTransportOwnerBatches } from './feedstock-transport-ownership';
 import { requireOrgScope } from './utils';
 
 /** Saved run shares and the same physical replay used by the bin card. */
@@ -26,10 +25,9 @@ export async function getFeedstockDeliveryUsage(ctx: OrgContext, input: { feedst
     .leftJoin(creditBatchProductionRuns, and(eq(creditBatchProductionRuns.organizationId, ctx.organizationId), eq(creditBatchProductionRuns.productionRunId, productionRuns.id)))
     .leftJoin(creditBatches, and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchProductionRuns.creditBatchId)))
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.feedstockId, ids)));
-  const owners = await getFeedstockTransportOwnerBatches(ctx, ids, reader);
   const result = new Map(deliveries.map((delivery): [string, FeedstockDeliveryUsage] => [delivery.id, {
     id: delivery.id, code: delivery.code, intakeWetKg: Number(delivery.massWetKg), stillInBinWetKg: 0, lostWetKg: 0, countWetKg: 0, ingredientWetKg: 0,
-    creditBatches: [], unbatchedRunWetKg: 0, owningBatch: owners.get(delivery.id)?.[0] ?? null,
+    creditBatches: [], unbatchedRunWetKg: 0,
   }]));
   const add = (left: number, right: number) => Math.round((left + right) * MASS_PRECISION_FACTOR) / MASS_PRECISION_FACTOR;
   for (const share of shares) {

@@ -109,10 +109,10 @@ it.each([
       distanceKm: 10, loadMassKg: 1000, transportMethodType: "road" });
     const before = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
     const [reservation] = await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
-      localEntityType: "removal", localEntityId: claim.id, version: 1, status,
+      localEntityType: "removal", localEntityId: claim.id, version: 1, status, lockedAt: status === "draft" ? new Date() : null,
       payloadSnapshot: { transportFeedstockIds: own ? [f.stock.id] : [] } }).returning();
     if (!own) await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
-      localEntityType: "removal", localEntityId: other.id, version: 1, status,
+      localEntityType: "removal", localEntityId: other.id, version: 1, status, lockedAt: status === "draft" ? new Date() : null,
       payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
     if (reserved) await tx.update(creditBatches).set({ productionEmissionsClaimReservedBySubmissionId: reservation.id })
       .where(eq(creditBatches.id, batchId));
@@ -147,7 +147,7 @@ it("loads counted snapshots once for batches with distinct claiming Removals", a
         .where(eq(creditBatches.id, f.batch!.id));
       await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric",
         submissionType: "removal", localEntityType: "removal", localEntityId: removal.id,
-        version: 1, status: "draft", payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
+        version: 1, status: "draft", lockedAt: new Date(), payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
     }
     const contributors = await loadRunEmissionContributors(ctx, fixtures.map(f => f.run.id), tx);
     const single = await countQueries(() => loadCountedFailedTransportOwners(ctx, contributors.slice(0, 1), tx, claims));
