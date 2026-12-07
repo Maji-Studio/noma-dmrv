@@ -22,6 +22,7 @@ import type { RemovalCompilationView } from "@/fn/certification";
 import type { MemberCreditBatch } from "@/fn/certification/certify-context";
 import type { RemovalLedgerPreview } from "@/lib/certification/removal-ledger-preview";
 import type { BatchEmissionLine } from "@/lib/certification/emission-lines";
+import type { HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 import {
   OPEN_REMOVAL_TEMPLATES_LINK_LABEL,
   removalTemplatesSettingsHref,
@@ -188,6 +189,19 @@ function figureGap(
 /** Shown beside a 0 t·km figure (never a positive one) when an earlier Removal already sent the biochar delivery's trips. */
 export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
 
+/**
+ * Names the Removals that hold this component's delivery trips: "Sent with" once
+ * their send claimed the trip, "Being sent with" while their send holds it.
+ */
+export function heldTripsNote(trips: readonly HeldDeliveryTrip[]): string | null {
+  const codes = (reason: HeldDeliveryTrip["reason"]) =>
+    [...new Set(trips.filter((trip) => trip.reason === reason).map((trip) => trip.removalCode))].sort().join(", ");
+  const sent = codes("claimed");
+  const sending = codes("reserved");
+  const parts = [sent && `Sent with ${sent}`, sending && `Being sent with ${sending}`].filter(Boolean);
+  return parts.length ? parts.join(". ") : null;
+}
+
 /** Biochar delivery transport only: feedstock transport belongs to a batch, never to "a Removal sent it". */
 function transportSentEarlier(
   componentId: string,
@@ -318,14 +332,17 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
     // A manual entry on top of trips an earlier Removal sent still sends a figure: show it, not the label.
     const positiveFigure = shown.some((binding) => Number(binding.wireMagnitude) > 0);
     const gap = figures.length === 0 ? figureGap(first.componentId, lines, input.ledger.inputs) : null;
+    const sentNote = positiveFigure ? null
+      : heldTripsNote(lines.flatMap((line) => line.records?.heldDeliveryTrips ?? []))
+        ?? (transportSentEarlier(first.componentId, lines, input.ledger.inputs) ? TRANSPORT_SENT_EARLIER : null);
     return {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: !positiveFigure && transportSentEarlier(first.componentId, lines, input.ledger.inputs)
+      figure: sentNote
         ? figures.length
-          ? { text: figures.join(", "), quiet: false, note: TRANSPORT_SENT_EARLIER }
-          : { text: TRANSPORT_SENT_EARLIER, quiet: true }
+          ? { text: figures.join(", "), quiet: false, note: sentNote }
+          : { text: sentNote, quiet: true }
         : figures.length
         ? { text: figures.join(", "), quiet: false }
         : gap

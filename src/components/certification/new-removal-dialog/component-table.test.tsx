@@ -221,6 +221,29 @@ describe("componentRows", () => {
       expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note: "Sent with an earlier Removal" });
     });
 
+    it.each([
+      [[{ removalCode: "RM-26-002", reason: "reserved" }], "Being sent with RM-26-002"],
+      [[{ removalCode: "RM-26-002", reason: "claimed" }], "Sent with RM-26-002"],
+      [[{ removalCode: "RM-26-003", reason: "claimed" }, { removalCode: "RM-26-002", reason: "claimed" }, { removalCode: "RM-26-004", reason: "reserved" }],
+        "Sent with RM-26-002, RM-26-003. Being sent with RM-26-004"],
+    ] as const)("a delivery-transport component names the Removal holding its trips (%j)", (held, note) => {
+      const heldDeliveryTrips = held.map((trip, index) => ({ ...trip, deliveryId: `d${index}`, removalId: trip.removalCode }));
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" },
+        records: { count: 0, figure: null, heldDeliveryTrips } as never })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note });
+    });
+
+    it("a delivery-transport component with its own positive figure keeps no holder note", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" },
+        records: { count: 1, figure: null, heldDeliveryTrips: [{ deliveryId: "d", removalId: "r", removalCode: "RM-26-002", reason: "reserved" }] } as never })]], {
+        review: review([binding("t", 4, "km * tonne")]),
+      }));
+      expect(row.figure).toEqual({ text: "4 t·km", quiet: false });
+    });
+
     it("a feedstock-transport component never gets the sent-earlier label, whatever the ledger says", () => {
       const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "feedstock-transport" } })]], {
         review: review([binding("t", 0, "km * tonne")]),
