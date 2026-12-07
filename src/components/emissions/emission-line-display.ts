@@ -412,16 +412,23 @@ export function countedOnHref(creditBatchId: string, facilityId: string): string
 
 /**
  * Where the records are made. Runs link to the exact ones the line counted (failed contributors
- * included); past what the list can take that is null, because the batch filter would hide them.
+ * included); past what the list can take, the batch's members, with a note when failed runs are left out.
  */
-export function recordsHref(records: LineRecords, ids: { facilityId: string; creditBatchId: string }): string | null {
-  if (records.source === "productionRuns" && records.runIds?.length) {
-    return records.runIds.length <= EXACT_ID_FILTER_MAX ? facilityListHref("/production-runs", ids.facilityId, records.runIds) : null;
+export function recordsHref(records: LineRecords, ids: { facilityId: string; creditBatchId: string }): string {
+  if (records.source === "productionRuns" && records.runIds?.length && records.runIds.length <= EXACT_ID_FILTER_MAX) {
+    return facilityListHref("/production-runs", ids.facilityId, records.runIds);
   }
   const params = new URLSearchParams({ facility: ids.facilityId });
   if (records.source !== "transportLegs") params.set("creditBatch", ids.creditBatchId);
   const path = { productionRuns: "/production-runs", transportLegs: "/feedstock-intake", deliveries: "/deliveries", applications: "/applications" }[records.source];
   return `${path}?${params.toString()}`;
+}
+
+/** "2 failed runs are counted but not listed.": the run list opens the batch's members when the count is past the exact-id cap. */
+export function runsNotListedNote(records: LineRecords): string | null {
+  const failed = records.failedRunCount ?? 0;
+  if (records.source !== "productionRuns" || failed === 0 || (records.runIds?.length ?? 0) <= EXACT_ID_FILTER_MAX) return null;
+  return `${countWords(failed, "failed run is", "failed runs are")} counted but not listed.`;
 }
 
 /* ---------- entries ---------- */

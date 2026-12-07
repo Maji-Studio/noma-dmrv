@@ -174,6 +174,7 @@ it("adds failed production inputs without adding failed output to material figur
   expect(facts.a.producedDryMass?.magnitude).toBe("3");
   expect(facts.a.automaticRecordCounts?.["run-electricity"]).toBe(2);
   expect(facts.a.emissionRunIds).toEqual(["a", "failed"]);
+  expect(facts.a.failedRunCount).toBe(1);
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "failed-feedstock"], expect.anything());
 });
 

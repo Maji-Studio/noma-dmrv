@@ -227,23 +227,17 @@ export function useUpdateCreditBatch() {
 
   return useMutation({
     meta: recordLockMeta(RECORD_LOCK_TOUCHES.creditBatch),
-    mutationFn: async (data: UpdateCreditBatchData): Promise<Awaited<ReturnType<typeof updateCreditBatchFn>>> => {
+    // `savedFacilityId` is the facility of the saved snapshot the edit's expectedVersion comes from:
+    // a move refreshes that facility's Emissions as well as the new one.
+    mutationFn: async ({ savedFacilityId, ...data }: UpdateCreditBatchData & { savedFacilityId?: string }): Promise<Awaited<ReturnType<typeof updateCreditBatchFn>>> => {
+      void savedFacilityId;
       const result = await updateCreditBatchFn(data);
       if (!result.success) throwActionError(result);
       return result;
     },
-    // The facility the batch sat in before the edit, from the saved list row the edit's version comes from
-    // (the detail cache can be stale), so a move refreshes both facilities' Emissions.
-    onMutate: (data: UpdateCreditBatchData) => {
-      const listed = queryClient.getQueriesData<{ id: string; facilityId?: string }[]>({ queryKey: creditBatchKeys.lists() })
-        .flatMap(([, rows]) => Array.isArray(rows) ? rows : []).find(row => row.id === data.creditBatchId);
-      const detail = queryClient.getQueryData<{ facilityId?: string }>(creditBatchKeys.detail(data.creditBatchId));
-      return { previousFacilityId: listed?.facilityId ?? detail?.facilityId };
-    },
-    onSuccess: (result, _data, context) => {
+    onSuccess: (result, { savedFacilityId: previous }) => {
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.runPreviewPrefix() });
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.recordPreviewPrefix() });
-      const previous = context?.previousFacilityId;
       if (previous && result.success && previous !== result.data?.facilityId) {
         invalidateFacilityEmissions(queryClient, previous);
       }

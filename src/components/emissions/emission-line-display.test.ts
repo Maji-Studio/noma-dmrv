@@ -25,6 +25,7 @@ import {
   countedOnHref,
   isRecordsGap,
   recordsHref,
+  runsNotListedNote,
   recordsText,
   recordsFigureText,
   recordsMassNote,
@@ -534,10 +535,17 @@ describe("recordsMassNote", () => {
     expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
   });
 
-  it("does not link runs past the exact-id cap, since the batch filter would hide a failed contributor", () => {
+  it("opens the batch members past the exact-id cap, and says when failed runs are not listed", () => {
     const ids = { facilityId: "fac", creditBatchId: "cb" };
     const many = Array.from({ length: 101 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
-    expect(recordsHref({ ...RUNS, count: 101, runIds: many }, ids)).toBeNull();
-    expect(recordsHref({ ...RUNS, count: 100, runIds: many.slice(0, 100) }, ids)).toContain("ids=");
+    const members = { ...RUNS, count: 101, runIds: many, failedRunCount: 0 };
+    const withFailed = { ...members, failedRunCount: 1 };
+    expect(recordsHref(members, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
+    expect(recordsHref(withFailed, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
+    expect(runsNotListedNote(members)).toBeNull();
+    expect(runsNotListedNote(withFailed)).toBe("1 failed run is counted but not listed.");
+    expect(runsNotListedNote({ ...withFailed, failedRunCount: 2 })).toBe("2 failed runs are counted but not listed.");
+    expect(runsNotListedNote({ ...withFailed, runIds: many.slice(0, 100) })).toBeNull();
+    expect(recordsHref({ ...withFailed, runIds: many.slice(0, 100) }, ids)).toContain("ids=");
   });
 });

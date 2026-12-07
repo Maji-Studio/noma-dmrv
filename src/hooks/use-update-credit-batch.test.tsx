@@ -57,14 +57,14 @@ describe("useUpdateCreditBatch", () => {
     expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: row.facilityId }));
   });
 
-  it("refreshes both facilities' Emissions when the batch moves, from the saved list row not a stale detail", async () => {
-    client.setQueryData(creditBatchKeys.list({ facilityId: "facility-1" }), [row]);
-    client.setQueryData(creditBatchKeys.detail(row.id), { ...row, facilityId: "facility-3" });
-    mocks.update.mockResolvedValueOnce({ success: true, data: { ...row, facilityId: "facility-2" } });
+  it("refreshes the saved snapshot's facility and the new one when the batch moves, whatever the caches say", async () => {
+    client.setQueryData(creditBatchKeys.list({ facilityId: "facility-a" }), [{ ...row, facilityId: "facility-a" }]);
+    mocks.update.mockResolvedValueOnce({ success: true, data: { ...row, facilityId: "facility-c" } });
     await act(async () => {
-      await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, facilityId: "facility-2" } as UpdateCreditBatchData);
+      await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, facilityId: "facility-c", savedFacilityId: "facility-b" } as UpdateCreditBatchData & { savedFacilityId: string });
     });
-    expect(invalidateFacilityEmissions).toHaveBeenCalledExactlyOnceWith(client, "facility-1");
-    expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: "facility-2" }));
+    expect(invalidateFacilityEmissions).toHaveBeenCalledExactlyOnceWith(client, "facility-b");
+    expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: "facility-c" }));
+    expect(mocks.update).toHaveBeenCalledWith(expect.not.objectContaining({ savedFacilityId: expect.anything() }));
   });
 });
