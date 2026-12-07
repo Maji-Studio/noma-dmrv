@@ -10,6 +10,14 @@ import { creditBatchKeys } from "./credit-batch-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { energyKeys } from "./energy-query-keys";
 
+/** One facility's Emissions reads: every batch's lines and the overview totals. */
+export function invalidateFacilityEmissions(queryClient: QueryClient, facilityId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLinesForFacility(facilityId) }),
+    queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(facilityId) }),
+  ]).then(() => undefined);
+}
+
 /** Refresh cached readiness and activity and, when relevant, derived CO₂e previews. */
 export function invalidateCertificationReadiness(
   queryClient: QueryClient,
@@ -27,10 +35,7 @@ export function invalidateCertificationReadiness(
     queryClient.invalidateQueries({ queryKey: dashboardOverviewKeys.all }),
   ];
   if (options?.removalFacilityId) {
-    invalidations.push(
-      queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionLinesForFacility(options.removalFacilityId) }),
-      queryClient.invalidateQueries({ queryKey: creditBatchKeys.emissionsOverview(options.removalFacilityId) }),
-    );
+    invalidations.push(invalidateFacilityEmissions(queryClient, options.removalFacilityId));
   }
   if (options?.creditBatchPreviews) {
     invalidations.push(

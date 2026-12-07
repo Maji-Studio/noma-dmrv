@@ -29,10 +29,11 @@ import {
   isRecordsGap,
   lineRecords,
   lineTotalText,
-  openSourceLabel,
+  openRecordsLabel,
   recordsHref,
   recordsText,
   recordsSourceText,
+  runsNotListedNote,
   recordsStatusText,
   waitingRecordLink,
   stoppedEntries,
@@ -139,15 +140,16 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   const status = recordsStatusText(records, readOnly);
   const split = text.lastIndexOf(" ") + 1;
   const single = waitingRecordLink(records, scope.facilityId);
+  const note = runsNotListedNote(records);
   const link = (
     <Link
       href={single?.href ?? recordsHref(records, scope)}
-      aria-label={`${text}. ${single?.label ?? openSourceLabel(records.source)}`}
+      aria-label={`${text}. ${note ? `${note} ` : ""}${single?.label ?? openRecordsLabel(records)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
-        status && INLINE_HIT_AREA,
+        (status || note) && INLINE_HIT_AREA,
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",
-        !status && className,
+        !status && !note && className,
       )}
     >
       <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
@@ -161,11 +163,12 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
       </span>
     </Link>
   );
-  if (!status) return link;
+  if (!status && !note) return link;
   return (
     <span className={cn("flex flex-wrap items-baseline gap-x-12", className)}>
       {link}
-      <WaitStatus text={status} />
+      {status && <WaitStatus text={status} />}
+      {note && <span className="body-caption text-[var(--color-text-tertiary)]">{note}</span>}
     </span>
   );
 }

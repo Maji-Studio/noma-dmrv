@@ -32,7 +32,7 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
   if (!ids.length) return [];
   const [countedRemovals, usage, legs, uses] = await Promise.all([
     getTransportFeedstockSnapshotOwners(ctx, ids, reader),
-    getFeedstockDeliveryUsage(ctx, { feedstockIds: ids }, reader),
+    getFeedstockDeliveryUsage(ctx, { feedstockIds: ids }, batchByRun, reader),
     getTransportLegsForEntities(ctx, "feedstock", ids, reader),
     reader.select({ feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id, runCode: productionRuns.code,
       startTime: productionRuns.startTime, creditBatchId: creditBatches.id }).from(productionRunFeedstocks)

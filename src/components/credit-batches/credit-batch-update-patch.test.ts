@@ -97,7 +97,7 @@ describe("saveCreditBatchEdit", () => {
   it("sends the snapshot's version without sampling, so a concurrent save conflicts", async () => {
     const update = vi.fn(async () => ({ success: true }));
     await expect(saveCreditBatchEdit({ data, saved: snapshot, lock: lock("open", []), update })).resolves.toEqual({ status: "saved" });
-    expect(update).toHaveBeenCalledWith({ creditBatchId: "batch-1", expectedVersion: 3, ...FORM });
+    expect(update).toHaveBeenCalledWith({ creditBatchId: "batch-1", expectedVersion: 3, savedFacilityId: expect.any(String), ...FORM });
   });
 
   it("passes held additions through the save boundary when given the lock view", async () => {
@@ -106,7 +106,7 @@ describe("saveCreditBatchEdit", () => {
       data: { ...data, productionRunIds: ["run-1", "run-2", "missed"] },
       saved: snapshot, lock: lock("inUse", ["removal"]), update,
     })).resolves.toEqual({ status: "saved" });
-    expect(update).toHaveBeenCalledWith({ creditBatchId: "batch-1", expectedVersion: 3,
+    expect(update).toHaveBeenCalledWith({ creditBatchId: "batch-1", expectedVersion: 3, savedFacilityId: expect.any(String),
       productionRunIds: ["run-1", "run-2", "missed"], siteManagementNotes: "Wet season" });
   });
 

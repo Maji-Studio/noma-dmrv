@@ -70,6 +70,7 @@ beforeEach(() => {
 it("counts unique records and assigns the whole trip to its carrying batch", async () => {
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
   expect(facts.a.automaticRecordCounts).toMatchObject({ "run-electricity": 1, "feedstock-transport": 1, "delivery-transport": 1, sequestration: 2, "safety-margin": 2, "biochar-dry-mass": 2 });
+  expect(facts.a.emissionRunIds).toEqual(["a"]);
   expect(facts.a.automaticFigures["safety-margin"]).toEqual({ magnitude: "6.6", unit: "kg" });
   expect(facts.a.automaticFigures["run-electricity"]).toEqual({ magnitude: "12", unit: "kWh" });
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
@@ -172,6 +173,8 @@ it("adds failed production inputs without adding failed output to material figur
   expect(facts.a.automaticFigures["biochar-dry-mass"]?.magnitude).toBe("6.6");
   expect(facts.a.producedDryMass?.magnitude).toBe("3");
   expect(facts.a.automaticRecordCounts?.["run-electricity"]).toBe(2);
+  expect(facts.a.emissionRunIds).toEqual(["a", "failed"]);
+  expect(facts.a.failedRunCount).toBe(1);
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock", "failed-feedstock"], expect.anything());
 });
 

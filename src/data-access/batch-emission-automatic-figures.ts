@@ -175,6 +175,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       ...automatic, applicationNotHeld: unique((lineage.applications ?? []).filter(app => app.removalId == null).map(app => app.id)),
       deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
       deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
+      emissionRunIds: emissionRuns.map(run => run.id), failedRunCount: failed.length,
       deliveryComponentById,
       sentDeliveryTrips: sentDeliveryTrips.map(({ code, componentId }) => ({ code, componentId })),
       unownedDeliveryCounts,

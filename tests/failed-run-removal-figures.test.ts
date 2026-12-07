@@ -63,6 +63,17 @@ it("counts full failed production and transport with no material membership or s
   })).rejects.toBe(ROLLBACK);
 });
 
+it("shows a failed run's feedstock draw on the batch whose window holds its end day", async () => {
+  await expect(db.transaction(async tx => {
+    const fixture = await failedRunFixture(tx);
+    const allocation = await getEmissionAllocation(makeTestOrgContext(), { creditBatchId: fixture.batch!.id }, tx);
+    const feedstock = allocation.records.find(record => record.id === fixture.stock.id)?.feedstock;
+    expect(feedstock?.used).toMatchObject([{ creditBatchId: fixture.batch!.id, kg: 100 }]);
+    expect(feedstock?.unbatchedRunKg).toBe(0);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
 it("leaves every material rollup and figure unchanged by stale positive failed output", async () => {
   await expect(db.transaction(async tx => {
     const fixture = await failedRunFixture(tx);
