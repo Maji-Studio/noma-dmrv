@@ -17,6 +17,8 @@ import {
 } from "@/lib/certification/submission-metadata";
 import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source";
 import { DomainError } from "@/lib/domain-errors";
+import { IsometricApiError, isRetryableIsometricReadError } from "@/lib/isometric/client";
+import { isMissingIsometricResource, loggableErrorName } from "@/lib/isometric/error-utils";
 import { getGhgStatement, type GhgStatement } from "@/lib/isometric/ghg-statements";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
@@ -31,7 +33,9 @@ import { applyGhgRemoteState } from "./certifier-ghg-remote-state";
 import { requireOrgScope } from "./utils";
 
 const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
-type RefreshedGhgDrafts = ReadonlyMap<string, GhgStatement>;
+// A null remote confirms the registry returned 404 for this external ID.
+type RefreshedGhgDraft = { externalId: string; remote: GhgStatement | null };
+type RefreshedGhgDrafts = ReadonlyMap<string, RefreshedGhgDraft>;
 
 async function findDetachableGhgDrafts(
   ctx: OrgContext, facilityId: string, externalProjectId: string, tx?: DbTransaction,
@@ -96,17 +100,30 @@ async function findDetachableGhgDrafts(
   return tx ? query.for("update") : query;
 }
 
+function isRetryableRegistryRefreshFailure(error: unknown): boolean {
+  return error instanceof IsometricApiError && isRetryableIsometricReadError(error);
+}
+
 function registryRefreshFailure(ctx: OrgContext, facilityId: string, error: unknown): DomainError {
   logger.warn({
     organizationId: ctx.organizationId,
     facilityId,
-    errorName: error instanceof Error && ["Error", "TypeError", "IsometricApiError"].includes(error.name)
-      ? error.name : "UnknownError",
+    errorName: loggableErrorName(error),
   }, "GHG Statement mapping refresh failed");
+  if (isRetryableRegistryRefreshFailure(error)) {
+    return new DomainError(
+      "registry_unavailable",
+      "Could not confirm the GHG Statement status with Isometric. The project mapping did not change. Try again.",
+      { retryable: true, cause: error },
+    );
+  }
+  if (error instanceof IsometricApiError && error.code === "not_configured") {
+    return new DomainError("registry_not_configured", error.message, { cause: error });
+  }
   return new DomainError(
-    "registry_unavailable",
-    "Could not confirm the GHG Statement status with Isometric. The project mapping did not change. Try again.",
-    { retryable: true },
+    "registry_read_refused",
+    "Could not confirm the GHG Statement status with Isometric. Check the GHG Statement in Isometric or the registry connection.",
+    { cause: error },
   );
 }
 
@@ -116,26 +133,35 @@ export async function refreshDetachableGhgDrafts(
 ): Promise<RefreshedGhgDrafts> {
   requireOrgScope(ctx);
   const mirrors = await findDetachableGhgDrafts(ctx, facilityId, externalProjectId);
-  const refreshed = new Map<string, GhgStatement>();
+  const refreshed = new Map<string, RefreshedGhgDraft>();
   if (!mirrors.length) return refreshed;
 
   const client = await resolveIsometricClient(ctx).catch((error: unknown) => {
     throw registryRefreshFailure(ctx, facilityId, error);
   });
-  const reads = await Promise.allSettled(mirrors.map(async (mirror) =>
-    [mirror, await getGhgStatement(client, mirror.externalId)] as const,
-  ));
+  const reads = await Promise.allSettled(mirrors.map(async (mirror) => {
+    try {
+      const remote = await getGhgStatement(client, mirror.externalId);
+      if (remote.id !== mirror.externalId || remote.project_id !== externalProjectId) {
+        throw new Error("Isometric returned an unexpected GHG Statement or project ID");
+      }
+      return [mirror, remote] as const;
+    } catch (error) {
+      if (!isMissingIsometricResource(error, null, mirror.externalId)) throw error;
+      return [mirror, null] as const;
+    }
+  }));
   for (const read of reads) {
     if (read.status !== "fulfilled") continue;
     const [mirror, remote] = read.value;
-    if (remote.id !== mirror.externalId || remote.project_id !== externalProjectId) continue;
-    if (remote.status !== GHG_STATEMENT_DRAFT_STATUS || remote.submitted_at !== null) {
+    if (remote && (remote.status !== GHG_STATEMENT_DRAFT_STATUS || remote.submitted_at !== null)) {
       // Keep verifier evidence even if the mapping change is refused.
       await applyGhgRemoteState(ctx, mirror, remote);
     }
-    refreshed.set(mirror.id, remote);
+    refreshed.set(mirror.id, { externalId: mirror.externalId, remote });
   }
-  const failedRead = reads.find((read) => read.status === "rejected");
+  const failedReads = reads.filter((read) => read.status === "rejected");
+  const failedRead = failedReads.find(({ reason }) => !isRetryableRegistryRefreshFailure(reason)) ?? failedReads[0];
   if (failedRead) throw registryRefreshFailure(ctx, facilityId, failedRead.reason);
   return refreshed;
 }
@@ -151,9 +177,11 @@ export async function detachSyncedGhgDrafts(
   const org = ctx.organizationId;
   const candidates = await findDetachableGhgDrafts(ctx, facilityId, externalProjectId, tx);
   const mirrors = candidates.filter(({ id, externalId }) => {
-    const remote = refreshed.get(id);
-    return remote?.id === externalId && remote.project_id === externalProjectId &&
-      remote.status === GHG_STATEMENT_DRAFT_STATUS && remote.submitted_at === null;
+    const draft = refreshed.get(id);
+    if (draft?.externalId !== externalId) return false;
+    const { remote } = draft;
+    return remote === null || (remote.id === externalId && remote.project_id === externalProjectId &&
+      remote.status === GHG_STATEMENT_DRAFT_STATUS && remote.submitted_at === null);
   });
   if (!mirrors.length) return;
   for (const { statementId } of mirrors) {

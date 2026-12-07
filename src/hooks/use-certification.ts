@@ -77,7 +77,7 @@ import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { deliveryKeys } from "./use-deliveries";
 import { dashboardOverviewKeys } from "./use-dashboard-overview";
-import { invalidateCertificationReadiness } from "./stale-reads";
+import { invalidateCertificationReadiness, invalidateGhgStatementRefreshReads } from "./stale-reads";
 import { unwrap } from "@/hooks/types";
 
 // Stale-time policy for certification queries. `LOCKED_REFETCH_INTERVAL_MS`
@@ -334,6 +334,8 @@ export function useSaveFacilityCertifierMapping() {
       queryClient.invalidateQueries({ queryKey: activityKeys.all });
       invalidateOnboardingProgress(queryClient, variables.facilityId);
     },
+    // A refused switch can still save verifier evidence it read from Isometric.
+    onSettled: () => invalidateGhgStatementRefreshReads(queryClient),
   });
 }
 

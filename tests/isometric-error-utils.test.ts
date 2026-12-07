@@ -2,10 +2,19 @@ import { describe, expect, it } from "vitest";
 import { IsometricApiError } from "@/lib/isometric";
 import {
   describeIsometricApiError,
+  loggableErrorName,
   sanitizeIsometricErrorBody,
 } from "@/lib/isometric/error-utils";
 
 describe("Isometric error utilities", () => {
+  it("logs only allowlisted error names", () => {
+    expect(loggableErrorName(new Error())).toBe("Error");
+    expect(loggableErrorName(new TypeError())).toBe("TypeError");
+    expect(loggableErrorName(new IsometricApiError("error"))).toBe("IsometricApiError");
+    expect(loggableErrorName(new RangeError())).toBe("UnknownError");
+    expect(loggableErrorName({ name: "Error" })).toBe("UnknownError");
+  });
+
   it("redacts secret and PII-like keys before persistence", () => {
     const sanitized = sanitizeIsometricErrorBody({
       detail: "report URL is not allowed",

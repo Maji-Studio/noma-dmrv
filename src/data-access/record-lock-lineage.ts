@@ -4,6 +4,7 @@ import { certificationSubmissions, certifierGhgStatements, certifierRemovals } f
 import type { OrgContext } from "@/lib/auth/server";
 import { getMetadataValue } from "@/lib/certification/submission-metadata";
 import { getTransactionDeadline } from "@/lib/db/transaction-deadline";
+import { loggableErrorName } from "@/lib/isometric/error-utils";
 import { getGhgStatement, type GhgStatement } from "@/lib/isometric/ghg-statements";
 import { decideSubmissionClaim, REMOVAL_SUBMISSION_CLAIM_POLICY } from "@/lib/isometric/utils/submission-claim";
 import { LOCK_TTL_MS, isLockedInFlight } from "@/lib/isometric/utils/lock";
@@ -120,7 +121,7 @@ async function readStatement(ctx: OrgContext, tx: Pick<DbTransaction, "select">,
   } catch (error) {
     const { logger } = await import("@/lib/log");
     logger.warn({ organizationId: ctx.organizationId, statementId: row.localEntityId,
-      errorName: error instanceof Error && ["Error", "TypeError", "IsometricApiError"].includes(error.name) ? error.name : "UnknownError",
+      errorName: loggableErrorName(error),
     }, "Record lock statement refresh failed");
     // A failed registry read cannot authorize an edit of previously sent data.
     return fact;

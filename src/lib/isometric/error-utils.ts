@@ -6,6 +6,11 @@ const MAX_SUMMARY_LENGTH = 240;
 const MAX_ARRAY_ITEMS = 20;
 const MAX_DEPTH = 6;
 const REDACTED = "[REDACTED]";
+const LOGGABLE_ERROR_NAMES = new Set(["Error", "TypeError", "IsometricApiError"]);
+
+export function loggableErrorName(error: unknown): string {
+  return error instanceof Error && LOGGABLE_ERROR_NAMES.has(error.name) ? error.name : "UnknownError";
+}
 
 /**
  * Exact provider absence evidence; transport and unrelated request errors
