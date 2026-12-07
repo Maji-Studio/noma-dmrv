@@ -1,11 +1,41 @@
 import { describe, expect, it } from "vitest";
+import { SafeError } from "@/lib/errors";
 import {
   assertRemovalSnapshotConfigurationCurrent,
   readRemovalEntrySnapshot,
   readRemovalBiocharApplicationIntents,
   readRemovalSourceBindingPlan,
   readRemovalSupersedePreviousId,
+  readTransportFeedstockIds,
 } from "./removal-snapshot-readers";
+
+describe("readTransportFeedstockIds", () => {
+  const feedstockId = "3b247741-8d22-4a59-a061-4fe15dafed5b";
+
+  it("distinguishes legacy snapshots from a sent empty list", () => {
+    expect(readTransportFeedstockIds(null)).toBeUndefined();
+    expect(readTransportFeedstockIds(undefined)).toBeUndefined();
+    expect(readTransportFeedstockIds({})).toBeUndefined();
+    expect(readTransportFeedstockIds({ transportFeedstockIds: [] })).toEqual([]);
+  });
+
+  it("reads a saved feedstock UUID", () => {
+    expect(readTransportFeedstockIds({ transportFeedstockIds: [feedstockId] })).toEqual([feedstockId]);
+  });
+
+  it.each([{ snapshot: [] }, { snapshot: "invalid" }])("rejects a malformed snapshot envelope: %j", ({ snapshot }) => {
+    expect(() => readTransportFeedstockIds(snapshot)).toThrow(SafeError);
+  });
+
+  it.each([
+    { transportFeedstockIds: [feedstockId, null] },
+    { transportFeedstockIds: [feedstockId, "intake"] },
+    { transportFeedstockIds: null },
+    { transportFeedstockIds: undefined },
+  ])("rejects malformed transport IDs: %j", ({ transportFeedstockIds }) => {
+    expect(() => readTransportFeedstockIds({ transportFeedstockIds })).toThrow(SafeError);
+  });
+});
 
 describe("assertRemovalSnapshotConfigurationCurrent", () => {
   const row = {

@@ -138,6 +138,8 @@ export async function getLinkedCreditBatchMembers(ctx: OrgContext, creditBatchId
   ));
 }
 
+/** The failed-run read needs no material intakes: those only drive archived transport ownership. */
+const NO_MATERIAL_RUNS = { runs: [] } as const;
 const FAILED_CONTRIBUTOR_SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 
 /**
@@ -159,13 +161,13 @@ export async function getCreditBatchFailedContributorRuns(
     return db.transaction((tx) => getCreditBatchFailedContributorRuns(ctx, creditBatchId, tx), FAILED_CONTRIBUTOR_SNAPSHOT);
   }
   const [batch] = await executor.select({
-    id: creditBatches.id, archivedAt: creditBatches.archivedAt, productionEmissionsClaimedByRemovalId: creditBatches.productionEmissionsClaimedByRemovalId,
+    id: creditBatches.id, facilityId: creditBatches.facilityId, archivedAt: creditBatches.archivedAt, productionEmissionsClaimedByRemovalId: creditBatches.productionEmissionsClaimedByRemovalId,
   }).from(creditBatches)
     .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchId)));
   if (!batch) return [];
   // An archived batch replays the failed runs its sent manifest names, as its Emissions tab does; an active one matches live.
   const contributors = batch.archivedAt != null
-    ? (await replayArchivedBatchContributors(ctx, [batch], [], executor)).runs
+    ? (await replayArchivedBatchContributors(ctx, [{ batch, lineageFacts: NO_MATERIAL_RUNS }], [], executor)).runs
     : (await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true }))[creditBatchId]?.failedContributors ?? [];
   const runIds = contributors.filter((run) => run.creditBatchId === creditBatchId).map((run) => run.runId);
   if (runIds.length === 0) return [];

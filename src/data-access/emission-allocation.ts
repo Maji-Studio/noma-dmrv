@@ -51,7 +51,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   ]);
   const live = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
-  const replay = await replayArchivedBatchContributors(ctx, batchRows, live, executor);
+  const replay = await replayArchivedBatchContributors(ctx, Object.values(rollups), live, executor);
   const relativeRemovals = await loadBatchProductionRelativeRemovals(ctx, batchRows, executor);
   // Call loadCountedFailedTransportOwners directly so Allocation can reuse the relative-Removal map for snapshot resolution.
   const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns.filter(run => run.kind === "failed"), executor, relativeRemovals);

@@ -23,6 +23,7 @@ import {
   type CertificationLineageLockEntityType,
   type CertificationLineageMutation,
 } from "@/lib/certification/lineage-lock-message";
+import { TRANSPORT_FEEDSTOCK_IDS_KEY } from "@/lib/certification/removal-snapshot-readers";
 import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { recordLocks, type RecordLockRemoval } from "@/lib/record-lock";
 import { DomainError } from "@/lib/domain-errors";
@@ -74,9 +75,6 @@ function targetCondition(target: CertifiedLineageTarget): SQL {
       return eq(feedstocks.id, target.entityId);
   }
 }
-
-/** Snapshot key written by removal-submission-build.ts (materializeRemovalSubmissionSnapshot). */
-const TRANSPORT_FEEDSTOCK_IDS_KEY = "transportFeedstockIds";
 
 /**
  * Unlike canTransferProductionReservation and isLiveEntryReservation, transport counting

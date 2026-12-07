@@ -19,11 +19,22 @@ import type { BiocharApplicationIntent } from "./biochar-application-intents";
 import type { CandidateSourceDocument } from "./source-candidates";
 import { z } from "zod";
 
+export const TRANSPORT_FEEDSTOCK_IDS_KEY = "transportFeedstockIds";
+
 /** Identities are frozen inside the hashed semantic payload, including the empty set. */
 export function readTransportDeliveryIds(snapshot: unknown): string[] | undefined {
   const parsed = z.object({ semantic: z.object({ transportDeliveryIds: z.array(z.string().min(1)).optional() }).optional() }).safeParse(snapshot ?? {});
   if (!parsed.success) throw new SafeError("The saved delivery transport could not be read. Refresh the Removal review.");
   return parsed.data.semantic?.transportDeliveryIds;
+}
+
+/** Older snapshots may omit the feedstock trip identities. */
+export function readTransportFeedstockIds(snapshot: unknown): string[] | undefined {
+  if (snapshot == null) return undefined;
+  if (typeof snapshot === "object" && !Array.isArray(snapshot) && !Object.hasOwn(snapshot, TRANSPORT_FEEDSTOCK_IDS_KEY)) return undefined;
+  const parsed = z.object({ [TRANSPORT_FEEDSTOCK_IDS_KEY]: z.array(z.uuid()) }).safeParse(snapshot);
+  if (!parsed.success) throw new SafeError("The saved feedstock transport could not be read. Ask support to check the Removal.");
+  return parsed.data[TRANSPORT_FEEDSTOCK_IDS_KEY];
 }
 
 export interface ResolvedFixedInput {
