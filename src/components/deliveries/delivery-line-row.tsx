@@ -1,0 +1,152 @@
+"use client";
+
+/**
+ * One order on a delivery, as a row of the Orders list. Closed, it is one line:
+ * code, product, bin and wet mass. Open, a tinted well holds its fields. Both
+ * are Base UI Collapsible panels, so opening one order and closing another
+ * animates the height instead of jumping. Trash and chevron form a fixed action
+ * column, pinned to the top right of every row, open or closed.
+ */
+import type { ReactNode } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
+import { CaretDownIcon, TrashIcon } from "@phosphor-icons/react/dist/ssr";
+import { Button } from "@/components/ui/button";
+import { ICON_BUTTON_TOUCH_PROPS } from "@/components/ui/touch-target";
+import { formatMassKg } from "@/lib/format-utils";
+import { cn } from "@/lib/utils";
+
+export interface DeliveryLineSummary {
+  /** The order's code, or null while the row is still a blank order. */
+  orderCode: string | null;
+  productName: string | null;
+  binName: string | null;
+  wetMassKg: number | null;
+}
+
+/** The same hairline between rows as the Removal sheet's Records list. */
+export const ROW_DIVIDER = "[border-top:var(--row-divider)] first:[border-top:none]";
+/**
+ * Order and product take the rest; bin and wet mass keep their own columns so
+ * closed rows and the trip load line up. The last track stays empty under the
+ * action column on the first line; on a phone the second line (product and
+ * bin) runs under it at full width.
+ */
+export const ROW_COLUMNS =
+  "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_76px] items-baseline gap-x-16 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_5.5rem_76px]";
+/** The action column: trash and chevron, two 32px slots 12px apart (76px, the last ROW_COLUMNS track). */
+const ACTION_COLUMN = "absolute right-16 top-12 z-[1] flex items-center gap-12";
+/** Height animation as the shared Accordion panel does it (200ms ease-out), on Base UI's measured panel height. */
+const PANEL_MOTION =
+  "h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-out data-[starting-style]:h-0 data-[ending-style]:h-0 motion-reduce:transition-none";
+
+function RowActions({ name, open, panelId, disabled, onToggle, onRemove }: {
+  name: string;
+  open: boolean;
+  panelId: string;
+  disabled: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className={ACTION_COLUMN}>
+      <Button
+        type="button"
+        variant="destructive"
+        {...ICON_BUTTON_TOUCH_PROPS}
+        disabled={disabled}
+        onClick={(event) => {
+          event.stopPropagation();
+          onRemove();
+        }}
+        aria-label={`Remove ${name}`}
+      >
+        <TrashIcon size={16} weight="bold" />
+      </Button>
+      <Button
+        type="button"
+        variant="noOutline"
+        {...ICON_BUTTON_TOUCH_PROPS}
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggle();
+        }}
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={`${open ? "Close" : "Open"} ${name}`}
+      >
+        <CaretDownIcon size={16} weight="bold" className={cn("transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />
+      </Button>
+    </div>
+  );
+}
+
+/** A closed order's summary. The whole row opens it. */
+function RowSummary({ index, summary, hasError, onOpen }: {
+  index: number;
+  summary: DeliveryLineSummary;
+  hasError: boolean;
+  onOpen: () => void;
+}) {
+  const { orderCode, productName, binName, wetMassKg } = summary;
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      onClick={onOpen}
+      className="flex w-full min-h-56 items-start px-16 py-16 text-left transition-colors hover:bg-[var(--row-hover-bg)] focus:outline-none"
+    >
+      <span className="sr-only">Order {index + 1}: </span>
+      <span className={ROW_COLUMNS}>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-8">
+          <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>
+          {orderCode && productName && <span className="hidden body-small text-[var(--color-text-secondary)] sm:inline">{productName}</span>}
+        </span>
+        {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass. */}
+        <span className="col-span-full row-start-2 body-small text-[var(--color-text-secondary)] sm:col-span-1 sm:col-start-2 sm:row-start-1">
+          {orderCode && productName && <span className="sm:hidden">{productName}{binName ? ", " : ""}</span>}
+          {binName ?? (orderCode ? "No bin yet" : null)}
+        </span>
+        <span className="col-start-2 row-start-1 whitespace-nowrap text-right body-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
+          {wetMassKg != null ? formatMassKg(wetMassKg) : null}
+        </span>
+        {hasError && (
+          <span className="col-span-full body-caption text-[var(--color-signal-red)]">Open this order to fix it.</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The fields stay mounted while the row is closed, so a refusal the server files
+ * on a closed order still finds its control, and an entered value is not lost.
+ */
+export function DeliveryLineRow({ index, summary, open, hasError, panelId, removeDisabled = false, onToggle, onRemove, children }: {
+  index: number;
+  summary: DeliveryLineSummary;
+  open: boolean;
+  hasError: boolean;
+  panelId: string;
+  removeDisabled?: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+  children: ReactNode;
+}) {
+  const name = summary.orderCode ?? `order ${index + 1}`;
+  return (
+    <li className={cn("relative", ROW_DIVIDER)} data-testid={`delivery-order-${index}`}>
+      <RowActions name={name} open={open} panelId={panelId} disabled={removeDisabled} onToggle={onToggle} onRemove={onRemove} />
+      <Collapsible.Root open={!open}>
+        <Collapsible.Panel className={PANEL_MOTION}>
+          <RowSummary index={index} summary={summary} hasError={hasError} onOpen={onToggle} />
+        </Collapsible.Panel>
+      </Collapsible.Root>
+      <Collapsible.Root open={open}>
+        <Collapsible.Panel id={panelId} keepMounted className={PANEL_MOTION}>
+          {/* The well's first label row centres on the same line as a closed row and the action column. */}
+          <div className="flex flex-col gap-20 bg-[var(--color-surface-light)] px-16 pt-16 pb-20">{children}</div>
+        </Collapsible.Panel>
+      </Collapsible.Root>
+    </li>
+  );
+}

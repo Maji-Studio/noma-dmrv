@@ -49,8 +49,10 @@ export const orderKeys = {
   detailWithRelations: (id: string) =>
     [...orderKeys.details(), id, "relations"] as const,
   selects: () => [...orderKeys.all, "select"] as const,
-  select: (facilityId?: string) =>
-    [...orderKeys.selects(), facilityId] as const,
+  select: (facilityId?: string, excludeDeliveryId?: string) =>
+    excludeDeliveryId
+      ? ([...orderKeys.selects(), facilityId, excludeDeliveryId] as const)
+      : ([...orderKeys.selects(), facilityId] as const),
   codeCheck: (code: string, excludeId?: string) =>
     [...orderKeys.all, "codeCheck", code, excludeId] as const,
 };
@@ -102,11 +104,11 @@ export function useOrderWithRelations(orderId: string, enabled = true) {
  */
 export function useOrdersForSelect(
   facilityId?: string,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; excludeDeliveryId?: string },
 ) {
   return useQuery({
-    queryKey: orderKeys.select(facilityId),
-    queryFn: async () => unwrap(await getOrdersForSelectFn(facilityId)),
+    queryKey: orderKeys.select(facilityId, options?.excludeDeliveryId),
+    queryFn: async () => unwrap(await getOrdersForSelectFn(facilityId, options?.excludeDeliveryId)),
     staleTime: 30000,
     enabled: options?.enabled,
   });

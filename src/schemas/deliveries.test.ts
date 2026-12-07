@@ -3,7 +3,6 @@ import { DELIVERY_CODE_MAX_LENGTH, DELIVERY_DISTANCE_MESSAGE, DELIVERY_DISTANCE_
 import {
   createDeliverySchema,
   deliveryOperationInput,
-  deliveryFormLines,
   deliveryFormSchema,
   updateDeliverySchema,
   resolveDeliveryDistanceSource,
@@ -159,23 +158,6 @@ it("accepts an omitted vehicle on an in-app edit and refuses clearing it", () =>
   const patch = { deliveryId: ORDER_ID, expectedVersion: 1 };
   expect(updateDeliverySchema.parse(patch)).toEqual(patch);
   expect(updateDeliverySchema.safeParse({ ...patch, vehicleId: null }).success).toBe(false);
-});
-
-describe("deliveryFormLines", () => {
-  const first = { id: ORDER_ID, orderId: ORDER_ID, storageLocationId: ORDER_ID, deliveredWetMassKg: 40, moistureContentPercent: 20 };
-  const second = { ...first, id: "00000000-0000-4000-8000-000000000002", orderId: "00000000-0000-4000-8000-000000000003", moistureContentPercent: null };
-  const draft = { ...first, deliveredWetMassKg: 80, moisturePercent: 30 };
-
-  it.each([true, false])("preserves retained IDs and unknown moisture with changed=%s", changed => {
-    const lines = deliveryFormLines(draft, [first, second], { changed, basisFingerprint: "fresh", correctsMovementId: ORDER_ID });
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatchObject({ id: first.id, deliveredWetMassKg: changed ? 80 : 40, moisturePercent: changed ? 30 : 20 });
-    expect(lines[1]).toEqual({ id: second.id, orderId: second.orderId, storageLocationId: second.storageLocationId,
-      deliveredWetMassKg: 40, moisturePercent: undefined });
-    expect(updateDeliverySchema.safeParse({ deliveryId: ORDER_ID, expectedVersion: 1, lines }).success).toBe(true);
-    expect(updateDeliveryApiInput.safeParse({ expectedVersion: 1, lines }).success).toBe(false);
-    expect(updateDeliverySchema.safeParse({ deliveryId: ORDER_ID, expectedVersion: 1, lines: [{ ...lines[1], id: undefined }] }).success).toBe(false);
-  });
 });
 
 it("publishes every create line and leaves facility resolution to the orders", () => {

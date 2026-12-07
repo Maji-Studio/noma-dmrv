@@ -3,14 +3,14 @@ import { ActionError } from "@/lib/action-error";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Delivery as Trip, DeliveryLine } from "@/db/schema";
-type Delivery = Trip & { lines: DeliveryLine[] };
 import { DeliveryForm } from "./delivery-form";
+
+type FormDelivery = NonNullable<React.ComponentProps<typeof DeliveryForm>["delivery"]>;
 
 const ids = vi.hoisted(() => ({
   delivery: "00000000-0000-4000-8000-000000000001", bin: "00000000-0000-4000-8000-000000000002",
   facility: "00000000-0000-4000-8000-000000000003", order: "00000000-0000-4000-8000-000000000004",
-  vehicle: "00000000-0000-4000-8000-000000000006", movement: "00000000-0000-4000-8000-000000000005", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
+  vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000006", movement: "00000000-0000-4000-8000-000000000005", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
 const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
@@ -20,7 +20,7 @@ vi.mock("@/fn/transport-distance-refresh", () => ({
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/fn/output-stock", () => ({
-  getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryLineId: "00000000-0000-4000-8000-000000000008", deliveryId: ids.delivery,
+  getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
     editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] }] }),
   getOutputSubBinsFn: async () => ({ success: true, data: { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
     layerId, code: index === 0 ? "P1" : "P2", placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: 1000, solidsKg: 1000,
@@ -46,10 +46,9 @@ vi.mock("@/components/storage-locations/output-stock-preview", () => ({ OutputSt
 const drift = { entityType: "delivery", entityId: ids.delivery, expectedVersion: 3, distanceKmOverride: null,
   recordedDistanceKm: 42, recordedDistanceSource: "manual", currentDistanceKm: 55, currentDistanceSource: "manual",
   locationId: "location", facilityId: ids.facility, isOverridden: false, hasDrift: true, hasSubmittedRemoval: false };
-const delivery = { id: ids.delivery, facilityId: ids.facility, vehicleId: ids.vehicle,
-  deliveryDate: new Date("2026-10-01T12:00:00Z"), customerLocationId: "00000000-0000-4000-8000-000000000007",
-  lines: [{ id: "00000000-0000-4000-8000-000000000008", orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moistureContentPercent: 20 }] as DeliveryLine[],
-  distanceKmOverride: null, distanceSource: null } as Delivery;
+const delivery = { id: ids.delivery, facilityId: ids.facility, orderId: ids.order, vehicleId: ids.vehicle, storageLocationId: ids.bin,
+  deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100, moistureContentPercent: 20,
+  lines: [{ id: ids.line, orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moistureContentPercent: 20, orderCode: "OR-26-001", formulationName: "Pure biochar", binName: "Bin" }], customerLocationId: "00000000-0000-4000-8000-000000000007", distanceKmOverride: null, distanceSource: null } as unknown as FormDelivery;
 let client: QueryClient;
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -108,7 +107,11 @@ it("waits for the changed reading's preview before saving the correction", async
 it("allows a metadata-only save without requesting a stock correction preview", async () => {
   const { save, form } = await open();
   await act(async () => { fireEvent.submit(form); });
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ id: delivery.lines[0].id, orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moisturePercent: 20, sources: undefined }] }), expect.any(Function), undefined);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [expect.objectContaining({ id: ids.line, deliveredWetMassKg: 100, moisturePercent: 20, sources: undefined })] }), expect.any(Function), undefined);
+  // An unchanged line carries no stock correction at all.
+  const [line] = save.mock.calls[0][0].lines;
+  expect(line).not.toHaveProperty("correctsMovementId");
+  expect(line).not.toHaveProperty("basisFingerprint");
   expect(state.preview).not.toHaveBeenCalled();
 });
 
@@ -122,10 +125,10 @@ it("clears a legacy zero distance override when saving a metadata edit", async (
 const distanceInput = () => screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement;
 const OVERRIDE = "Override the one-way distance";
 const RESET = "Reset to the location default";
-const overridden = { ...delivery, distanceKmOverride: 60, distanceSource: "document", distanceNote: "Detour" } as Delivery;
+const overridden = { ...delivery, distanceKmOverride: 60, distanceSource: "document", distanceNote: "Detour" } as unknown as FormDelivery;
 
 it("shows the derived distance read-only and omits it on save", async () => {
-  const { save, form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery);
+  const { save, form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery);
   expect(distanceInput().readOnly).toBe(true);
   expect(distanceInput().value).toBe("42");
   // Provenance reads behind the label's ⓘ, not as a visible state label.
@@ -138,7 +141,7 @@ it("shows the derived distance read-only and omits it on save", async () => {
 });
 
 it("sets an override with its source and note", async () => {
-  const { save, form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery);
+  const { save, form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery);
   fireEvent.click(screen.getByRole("button", { name: OVERRIDE }));
   expect(distanceInput().readOnly).toBe(false);
   expect(document.activeElement).toBe(distanceInput());
@@ -171,7 +174,7 @@ it("preserves a saved override by omitting it", async () => {
 });
 
 it("clears a saved override with null and returns to the derived distance", async () => {
-  const { save, form } = await open({ ...overridden, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery);
+  const { save, form } = await open({ ...overridden, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery);
   fireEvent.click(screen.getByRole("button", { name: RESET }));
   expect(distanceInput().readOnly).toBe(true);
   expect(distanceInput().value).toBe("42");
@@ -190,7 +193,7 @@ const sentRefusal = () => vi.fn((_data, onRefusal) => onRefusal(new ActionError(
 }), "Delivery was not saved."));
 
 it("closes a newly opened override after a Sent refusal restores the saved distance", async () => {
-  const { form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery, undefined, sentRefusal());
+  const { form } = await open({ ...delivery, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery, undefined, sentRefusal());
   fireEvent.click(screen.getByRole("button", { name: OVERRIDE }));
   fireEvent.change(distanceInput(), { target: { value: "60" } });
   await act(async () => { fireEvent.submit(form); });
@@ -201,7 +204,7 @@ it("closes a newly opened override after a Sent refusal restores the saved dista
 });
 
 it("restores a saved override the operator cleared before a Sent refusal", async () => {
-  const { form } = await open({ ...overridden, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery, undefined, sentRefusal());
+  const { form } = await open({ ...overridden, recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery, undefined, sentRefusal());
   fireEvent.click(screen.getByRole("button", { name: RESET }));
   expect(distanceInput().value).toBe("42");
   await act(async () => { fireEvent.submit(form); });
@@ -212,7 +215,7 @@ it("restores a saved override the operator cleared before a Sent refusal", async
 });
 
 // Edit mode: a compact refresh from location under the derived distance.
-const recorded = { ...delivery, code: "DL-26-001", recordedDistanceKm: 42, recordedDistanceSource: "manual" } as Delivery;
+const recorded = { ...delivery, code: "DL-26-001", recordedDistanceKm: 42, recordedDistanceSource: "manual" } as unknown as FormDelivery;
 
 it("offers a compact refresh from location only when the location distance changed", async () => {
   state.drift.mockResolvedValue({ success: true, data: drift });
@@ -228,7 +231,7 @@ it("shows no refresh action without drift or with an override", async () => {
   expect(screen.queryByTestId("transport-distance-drift-action")).toBeNull();
   cleanup();
   state.drift.mockClear().mockResolvedValue({ success: true, data: { ...drift, isOverridden: true, distanceKmOverride: 60 } });
-  await open({ ...overridden, recordedDistanceKm: 42 } as Delivery);
+  await open({ ...overridden, recordedDistanceKm: 42 } as unknown as FormDelivery);
   expect(screen.queryByTestId("transport-distance-drift-action")).toBeNull();
   expect(state.drift).not.toHaveBeenCalled();
 });
@@ -237,7 +240,7 @@ it("asks to save or discard unsaved edits before refreshing", async () => {
   state.drift.mockResolvedValue({ success: true, data: drift });
   await open(recorded);
   await screen.findByTestId("transport-distance-drift-action");
-  fireEvent.change(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }), { target: { value: "120" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: /^Wet mass/ }), { target: { value: "120" } });
   await waitFor(() => expect(screen.getByTestId("transport-distance-drift-action").textContent).toContain("Save or discard"));
   expect(screen.getByTestId("transport-distance-drift-action").textContent).toContain("Save or discard your changes first.");
   expect((screen.getByRole("button", { name: "Refresh from location" }) as HTMLButtonElement).disabled).toBe(true);
@@ -289,7 +292,7 @@ it("locks the date with the mass and explains why once", async () => {
   render(<QueryClientProvider client={client}><DeliveryForm delivery={delivery} onSubmit={vi.fn()} /></QueryClientProvider>);
   expect(await screen.findAllByText(LOCKED_REASON)).toHaveLength(1);
   expect(dateInput().disabled).toBe(true);
-  expect((screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("spinbutton", { name: /^Wet mass/ }) as HTMLInputElement).disabled).toBe(true);
 });
 
 it("restores the saved delivery mass after a lineage refusal", async () => {
@@ -298,7 +301,7 @@ it("restores the saved delivery mass after a lineage refusal", async () => {
     error: "Sent to a Removal.", code: "certification_locked",
     issues: [{ path: ["lines", 0, "sources"], code: "certification_locked", message: "Sent to a Removal." }],
   }), "Delivery was not saved."));
-  const mass = screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }) as HTMLInputElement;
+  const mass = screen.getByRole("spinbutton", { name: /^Wet mass/ }) as HTMLInputElement;
   fireEvent.change(mass, { target: { value: "120" } });
   await waitFor(() => expect(state.preview).toHaveBeenCalled());
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
@@ -306,6 +309,7 @@ it("restores the saved delivery mass after a lineage refusal", async () => {
   await waitFor(() => expect(mass.value).toBe("100"));
   expect(screen.getByText("Locked. Your change was not saved.")).toBeTruthy();
 });
+
 
 it("restores a changed sub-bin reading when only sources are refused", async () => {
   const { save, reading, form, button } = await open();

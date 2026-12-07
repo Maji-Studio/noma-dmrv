@@ -14,7 +14,9 @@ import {
   type DeliveryLine,
   drivers,
   facilities,
+  formulations,
   orders,
+  storageLocations,
   vehicles,
   type Delivery
 } from "@/db/schema";
@@ -23,8 +25,15 @@ import type { DeliveryFilterData, DeliveryStatus } from "@/schemas/deliveries";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, sql, SQL } from "drizzle-orm";
 import { effectiveDeliveryDistance } from "./delivery-distance-projections";
 import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
+/** A saved line with the names an operator reads it by: its order, the product and the source bin. */
+export type DeliveryLineWithNames = DeliveryLine & {
+  orderCode: string;
+  formulationName: string | null;
+  binName: string | null;
+};
+
 export interface DeliveryWithRelations extends Delivery {
-  lines: DeliveryLine[];
+  lines: DeliveryLineWithNames[];
   status: DeliveryStatus;
   orderCode: string | null;
   facilityName: string | null;
@@ -53,7 +62,7 @@ export interface PaginatedDeliveries {
 }
 
 export interface DeliveryDetail extends Delivery {
-  lines: DeliveryLine[];
+  lines: DeliveryLineWithNames[];
   orderCode: string | null;
   effectiveDistanceKm: number | null;
   effectiveDistanceSource: "map_estimate" | "manual" | "document" | null;
@@ -171,15 +180,17 @@ export function activeDeliveriesCondition(columns: DeliveryColumnAvailability): 
 
 async function readDeliveryContents(ctx: OrgContext, tx: DbTransaction, ids: string[]) {
   requireOrgScope(ctx);
-  const contents = new Map<string, { lines: DeliveryLine[]; codes: string[] }>();
+  const contents = new Map<string, { lines: DeliveryLineWithNames[]; codes: string[] }>();
   if (!ids.length) return contents;
-  const rows = await tx.select({ line: deliveryLines, code: orders.code }).from(deliveryLines)
+  const rows = await tx.select({ line: deliveryLines, code: orders.code, formulationName: formulations.name, binName: storageLocations.name }).from(deliveryLines)
     .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
+    .leftJoin(formulations, and(eq(formulations.id, orders.formulationId), eq(formulations.organizationId, ctx.organizationId)))
+    .leftJoin(storageLocations, and(eq(storageLocations.id, deliveryLines.storageLocationId), eq(storageLocations.organizationId, ctx.organizationId)))
     .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.deliveryId, ids)))
     .orderBy(deliveryLines.position);
-  for (const { line, code } of rows) {
+  for (const { line, code, formulationName, binName } of rows) {
     const group = contents.get(line.deliveryId) ?? { lines: [], codes: [] };
-    group.lines.push(line);
+    group.lines.push({ ...line, orderCode: code, formulationName, binName });
     group.codes.push(code);
     contents.set(line.deliveryId, group);
   }

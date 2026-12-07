@@ -3,22 +3,26 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Delivery as Trip, DeliveryLine } from "@/db/schema";
-type Delivery = Trip & { lines: DeliveryLine[] };
 import type { RecordLockView } from "@/lib/record-lock-view";
 import { ActionError } from "@/lib/action-error";
 import { DeliveryForm } from "./delivery-form";
+
+type FormDelivery = NonNullable<React.ComponentProps<typeof DeliveryForm>["delivery"]>;
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
 import { orderKeys } from "@/hooks/use-orders";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
 
-const BOTH_ORDERS = [{ id: "order-one", code: "ORD-1", name: "Order one" }, { id: "order-two", code: "ORD-2", name: "Order two" }];
-const state = vi.hoisted(() => ({ refreshed: undefined as Delivery | undefined, locked: false, distance: 12, save: vi.fn(), read: vi.fn(), options: [] as { id: string; code: string; name: string }[] }));
+const LOCATION = "00000000-0000-4000-8000-000000000007";
+const orderRow = (id: string, code: string, distanceKm: number) => ({
+  id, code, name: `Order ${code}`, formulationId: "mix", formulationName: "Pure biochar", quantityKg: 1000, totalDeliveredKg: 0,
+  customerLocationId: LOCATION, customerName: "Customer", destinationName: "Site", destinationDistanceKm: distanceKm, destinationDistanceSource: "manual",
+});
+const state = vi.hoisted(() => ({ refreshed: undefined as unknown as FormDelivery | undefined, locked: false, distance: 12, save: vi.fn(), read: vi.fn(), options: [] as { id: string; code: string; name: string }[] }));
 vi.mock("@/fn/deliveries", () => ({ getDeliveryWithRelationsFn: async () => ({ success: true, data: state.refreshed }) }));
 vi.mock("@/fn/orders", () => ({
   getOrdersForSelectFn: () => {
     state.read();
-    return Promise.resolve({ success: true, data: [{ id: "order-one", name: "Order one", formulationId: "mix", customerLocationId: "00000000-0000-4000-8000-000000000007", destinationDistanceKm: state.distance, destinationDistanceSource: "manual" }] });
+    return Promise.resolve({ success: true, data: [orderRow("order-one", "ORD-1", state.distance), orderRow("order-two", "ORD-2", state.distance)] });
   },
 }));
 vi.mock("@/fn/customers", () => ({
@@ -35,7 +39,7 @@ vi.mock("@/hooks/use-facilities", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/use-output-stock", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/hooks/use-output-stock")>(),
-  useOutputStockHistory: () => ({ data: [{ id: "movement-one", kind: "delivery", deliveryLineId: "00000000-0000-4000-8000-000000000008", deliveryId: "delivery-one", editLockedReason: state.locked ? "Locked because newer stock entries were recorded on this bin after it." : null }] }),
+  useOutputStockHistory: () => ({ data: [{ id: "movement-one", kind: "delivery", deliveryId: "delivery-one", deliveryLineId: "00000000-0000-4000-8000-0000000000a6", editLockedReason: state.locked ? "Locked because newer stock entries were recorded on this bin after it." : null }] }),
   useMatchingOutputBins: () => ({ data: [] }),
 }));
 vi.mock("@/hooks/use-sub-bin-draw", () => ({ useSubBinDraw: () => ({ active: false, usesSingleMoisture: true, query: {} }) }));
@@ -54,10 +58,16 @@ vi.mock("@/hooks/use-entities", () => ({
 
 const delivery = {
   vehicleId: "00000000-0000-4000-8000-000000000003",
-  id: "delivery-one", facilityId: "facility-one",
-  deliveryDate: new Date("2026-10-01T12:00:00Z"), customerLocationId: "00000000-0000-4000-8000-000000000007",
-  lines: [{ id: "00000000-0000-4000-8000-000000000008", orderId: "order-one", storageLocationId: "bin-one", deliveredWetMassKg: 100, moistureContentPercent: 20 }] as DeliveryLine[], recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,
-} as Delivery;
+  id: "delivery-one", facilityId: "facility-one", orderId: "order-one", storageLocationId: "bin-one",
+  deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100,
+  lines: [{ id: "00000000-0000-4000-8000-0000000000a6", orderId: "order-one", storageLocationId: "bin-one", deliveredWetMassKg: 100, moistureContentPercent: 20, orderCode: "OR-26-001", formulationName: "Pure biochar", binName: "Bin" }], customerLocationId: LOCATION,
+  moistureContentPercent: 20, recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,
+} as unknown as FormDelivery;
+/** The saved delivery with real UUIDs on its line, so the form's own validation passes. */
+const validated = (saved: typeof delivery) => ({
+  ...saved,
+  lines: saved.lines.map((line) => ({ ...line, orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" })),
+});
 let client: QueryClient;
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -67,8 +77,7 @@ beforeEach(() => {
   state.refreshed = undefined;
   state.distance = 12;
   state.locked = false;
-  state.options = BOTH_ORDERS;
-  vi.clearAllMocks();
+    vi.clearAllMocks();
   state.save.mockImplementation(async () => {
     state.distance = 34;
     return { success: true, data: { id: "location-one", customerId: "customer-one", version: 2 } };
@@ -78,35 +87,37 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); client.clear(); });
 
-it("opens the existing delivery's order picker with only Edit and preserves the selected order", async () => {
+it("keeps the existing delivery's order picker read-only and shows the saved order", () => {
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
-  const trigger = screen.getByRole("combobox", { name: /Order/ });
-  fireEvent.click(trigger);
-  expect(await screen.findByTestId("entity-select-edit")).toHaveProperty("textContent", "Edit Order one");
-  const menu = screen.getByTestId("entity-select-listbox");
-  expect(menu.children).toHaveLength(1);
-  expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  const trigger = screen.getByRole("combobox", { name: /^Order/ });
+  // A saved order cannot be swapped: the trigger is locked, offers no options and no clear button.
+  expect(trigger.hasAttribute("disabled")).toBe(true);
+  expect(trigger.getAttribute("aria-readonly")).toBe("true");
+  expect(trigger.textContent).toContain("OR-26-001");
   expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
-  fireEvent.keyDown(trigger, { key: "Escape" });
-  expect(trigger.textContent).toContain("Order one");
+  fireEvent.click(trigger);
+  expect(screen.queryByTestId("entity-select-listbox")).toBeNull();
+  expect(screen.queryAllByRole("option")).toHaveLength(0);
 });
 
-it("opens the existing delivery's source bin picker with only Edit and preserves its selection", async () => {
+it("keeps the existing delivery's source bin picker read-only and shows the saved bin", () => {
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
-  const trigger = screen.getByRole("combobox", { name: /Actual source bin/ });
-  expect(trigger.hasAttribute("disabled")).toBe(false);
+  const trigger = screen.getByRole("combobox", { name: /^Source bin/ });
+  expect(trigger.hasAttribute("disabled")).toBe(true);
   expect(trigger.getAttribute("aria-readonly")).toBe("true");
-  fireEvent.click(trigger);
-  const menu = await screen.findByTestId("entity-select-listbox");
-  expect(within(menu).getByTestId("entity-select-edit").textContent).toBe("Edit Source bin");
-  expect(menu.children).toHaveLength(1);
-  expect(within(menu).queryAllByRole("option")).toHaveLength(0);
-  // The Vehicle picker is editable and shows its own clear button, so look only at this field.
+  expect(trigger.textContent).toBe("Bin");
   expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
+  fireEvent.click(trigger);
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  fireEvent.keyDown(trigger, { key: "Escape" });
-  expect(trigger.textContent).toBe("Source bin");
+  expect(screen.queryByTestId("entity-select-listbox")).toBeNull();
+  expect(trigger.textContent).toBe("Bin");
+});
+
+it("keeps the existing delivery's customer location read-only", () => {
+  render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
+  const trigger = screen.getByRole("combobox", { name: /^Customer location/ });
+  expect(trigger.hasAttribute("disabled")).toBe(true);
+  expect(trigger.getAttribute("aria-readonly")).toBe("true");
 });
 
 it.each(["create", "update", "delete"] as const)("preserves the open delivery's recorded distance after a nested location %s without saving its parents", async (operation) => {
@@ -122,7 +133,7 @@ it.each(["create", "update", "delete"] as const)("preserves the open delivery's 
     else if (operation === "update") await result.current.update.mutateAsync({ locationId: "location-one", expectedVersion: 1, facilityDistances: [{ facilityId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", distanceKm: 34, distanceSource: "manual" }] });
     else await result.current.delete.mutateAsync({ locationId: "location-one", expectedVersion: 1 });
   });
-  await waitFor(() => expect(client.getQueryData<{ destinationDistanceKm: number }[]>(orderKeys.select("facility-one"))?.[0]?.destinationDistanceKm).toBe(34));
+  await waitFor(() => expect(client.getQueryData<{ destinationDistanceKm: number }[]>(orderKeys.select("facility-one", "delivery-one"))?.[0]?.destinationDistanceKm).toBe(34));
   expect((screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement).value).toBe("12");
   expect(client.getQueryState(orderKeys.select("other-facility"))?.isInvalidated).toBe(true);
   expect(state.read).toHaveBeenCalledTimes(2);
@@ -132,38 +143,44 @@ it.each(["create", "update", "delete"] as const)("preserves the open delivery's 
 it("shows the recorded distance even when the order already has a different live pair", async () => {
   state.distance = 80;
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
-  await waitFor(() => expect(client.getQueryData<{ destinationDistanceKm: number }[]>(orderKeys.select("facility-one"))?.[0]?.destinationDistanceKm).toBe(80));
+  await waitFor(() => expect(client.getQueryData<{ destinationDistanceKm: number }[]>(orderKeys.select("facility-one", "delivery-one"))?.[0]?.destinationDistanceKm).toBe(80));
   expect((screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement).value).toBe("12");
 });
 
 it("allows an Open delivery's mass, moisture and event time to be edited", () => {
   state.locked = false;
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
-  expect(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }).hasAttribute("disabled")).toBe(false);
-  expect(screen.getByRole("spinbutton", { name: /^Biochar product moisture/ }).hasAttribute("disabled")).toBe(false);
+  expect(screen.getByRole("spinbutton", { name: /^Wet mass/ }).hasAttribute("disabled")).toBe(false);
+  expect(screen.getByRole("spinbutton", { name: /^Moisture/ }).hasAttribute("disabled")).toBe(false);
   expect(screen.getByLabelText(/Delivery date and time/).hasAttribute("disabled")).toBe(false);
 });
 
-it("locks delivery date, mass and moisture with the newer-stock reason", () => {
+it("locks the order's mass and moisture when newer stock entries follow it", () => {
   state.locked = true;
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
-  expect(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }).hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("spinbutton", { name: /^Biochar product moisture/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /^Wet mass/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /^Moisture/ }).hasAttribute("disabled")).toBe(true);
+});
+
+// Date, mass and moisture post one correction, so a locked order locks the date too and says why.
+it("locks the delivery date with the newer-stock reason", () => {
+  state.locked = true;
+  render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
   expect(screen.getByLabelText(/Delivery date and time/).hasAttribute("disabled")).toBe(true);
   expect(screen.getByText("Locked because newer stock entries were recorded on this bin after it.")).toBeTruthy();
 });
 
 it.each([
-  ["deliveredAt", "Enter a time at or before now."],
-  ["moisturePercent", "Enter a valid moisture reading."],
-  ["sources", "Refresh the source stock."],
+  [["deliveredAt"], "Enter a time at or before now."],
+  [["lines", 0, "moisturePercent"], "Enter a valid moisture reading."],
+  [["lines", 0, "sources"], "Refresh the source stock."],
   // Stock posting names on a delivery edit: a future posting date and a cleared load mass.
-  ["occurredAt", "Date and time cannot be in the future. Enter a time at or before now."],
-  ["deliveredWetMassKg", "Enter the wet mass."],
-])("shows the operation's %s refusal beside the delivery field", async (path, message) => {
-  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
+  [["occurredAt"], "Date and time cannot be in the future. Enter a time at or before now."],
+  [["lines", 0, "deliveredWetMassKg"], "Enter the wet mass."],
+] as const)("shows the operation's %j refusal beside the delivery field", async (path, message) => {
+  const validDelivery = validated(delivery);
   const onSubmit = vi.fn((_data, onRefusal) => {
-    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["deliveredWetMassKg", "sources", "moisturePercent"].includes(path) ? ["lines", 0, path] : [path], code: path === "deliveredWetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
+    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: [...path], code: path.at(-1) === "deliveredWetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
@@ -171,7 +188,7 @@ it.each([
 });
 
 it("splits a partly shown refusal: the date at its field, the driver in the footer text", async () => {
-  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
+  const validDelivery = validated(delivery);
   let footer: string | null | undefined;
   const onSubmit = vi.fn((_data, onRefusal) => {
     footer = onRefusal(new ActionError({ error: "Refused", issues: [
@@ -195,22 +212,22 @@ it("refuses a typed zero override with the server's message", async () => {
 });
 
 it("reports a handled mass refusal and focuses its field", async () => {
-  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
+  const validDelivery = validated(delivery);
   const onSubmit = vi.fn((_data, onRefusal) => {
     expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["lines", 0, "deliveredWetMassKg"], code: "conflict", message: "Only 100 kg remains on this order." }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
   await screen.findByText("Only 100 kg remains on this order.");
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ })));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: /^Wet mass/ })));
 });
 
 it("refreshes a missing snapshot after a nested repair without discarding the delivery draft", async () => {
-  const opened = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }], version: 3, recordedDistanceKm: null, recordedDistanceSource: null };
+  const opened = { ...validated(delivery), version: 3, recordedDistanceKm: null, recordedDistanceSource: null };
   state.refreshed = opened;
   const parentSave = vi.fn();
   const { container } = render(<DeliveryForm delivery={opened} onSubmit={parentSave} />, { wrapper });
-  fireEvent.change(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }), { target: { value: "125" } });
+  fireEvent.change(screen.getByRole("spinbutton", { name: /^Wet mass/ }), { target: { value: "125" } });
   const { result } = renderHook(() => useUpdateCustomerLocation(), { wrapper });
   state.save.mockImplementation(async () => {
     state.refreshed = { ...opened, version: 4, recordedDistanceKm: 34, recordedDistanceSource: "manual" };
@@ -221,7 +238,7 @@ it("refreshes a missing snapshot after a nested repair without discarding the de
       facilityDistances: [{ facilityId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", distanceKm: 34, distanceSource: "manual" }] });
   });
   await waitFor(() => expect((screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement).value).toBe("34"));
-  expect((screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }) as HTMLInputElement).value).toBe("125");
+  expect((screen.getByRole("spinbutton", { name: /^Wet mass/ }) as HTMLInputElement).value).toBe("125");
   expect(parentSave).not.toHaveBeenCalled();
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(parentSave).toHaveBeenCalledWith(
@@ -230,29 +247,42 @@ it("refreshes a missing snapshot after a nested repair without discarding the de
 });
 
 const dirtyStates = () => renderReportingDirty(<DeliveryForm onSubmit={vi.fn()} onCancel={vi.fn()} />, { wrapper }).states;
+/** A new delivery starts at its customer location: the Orders list offers only that location's open orders. */
+async function pickLocation() {
+  const trigger = screen.getByRole("combobox", { name: /^Customer location/ });
+  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByTestId(`entity-option-${LOCATION}`));
+}
 
-it("stays clean when the facility's only order is picked for the operator", async () => {
-  state.options = [BOTH_ORDERS[0]];
+it("stays clean while the facility's orders load and nothing is picked", async () => {
   const states = dirtyStates();
-  await waitFor(() => expect(screen.getByRole("combobox", { name: /Order/ }).textContent).toContain("Order one"));
+  const trigger = screen.getByRole("combobox", { name: /^Customer location/ });
+  await waitFor(() => expect(state.read).toHaveBeenCalled());
+  await waitFor(() => expect(trigger.textContent).toContain("Select customer location"));
+  expect(screen.getByText("Select a customer location first")).toBeTruthy();
   expectStayedClean(states);
 });
 
-it("turns dirty once the operator picks an order", async () => {
+it("turns dirty once the operator picks a location and then an order", async () => {
   const states = dirtyStates();
-  fireEvent.click(screen.getByRole("combobox", { name: /Order/ }));
+  await pickLocation();
+  // The location opens one blank order whose Order picker offers only that location's open orders.
+  const order = await screen.findByRole("combobox", { name: /^Order/ });
+  fireEvent.click(order);
+  expect(await screen.findByTestId("entity-option-order-one")).toBeTruthy();
   fireEvent.click(await screen.findByTestId("entity-option-order-two"));
+  await waitFor(() => expect(order.textContent).toContain("ORD-2"));
   await waitFor(() => expect(states.at(-1)).toBe(true));
 });
 
 it("asks for the vehicle on a new delivery, with the required marker and the CERT chip, and refuses a save without one", async () => {
   const onSubmit = vi.fn();
   render(<DeliveryForm onSubmit={onSubmit} />, { wrapper });
-  fireEvent.click(screen.getByRole("combobox", { name: /^Order/ }));
-  fireEvent.click(await screen.findByTestId("entity-option-order-one"));
   const label = screen.getByText("Vehicle", { selector: "label" });
   expect(within(label).getByText("Required")).toBeTruthy();
   expect(screen.getAllByText(/Required for certification/).length).toBeGreaterThan(0);
+  await pickLocation();
   fireEvent.click(screen.getByRole("button", { name: /Create delivery/ }));
   expect(await screen.findAllByText("Select a vehicle.")).not.toHaveLength(0);
   expect(onSubmit).not.toHaveBeenCalled();
@@ -268,8 +298,8 @@ it("keeps only the Vehicle picker open on a sent delivery that can still get its
   const isDisabled = (name: RegExp) => screen.getByRole("combobox", { name }).hasAttribute("disabled");
   expect(isDisabled(/Vehicle/)).toBe(false);
   expect(isDisabled(/^Order/)).toBe(true);
-  expect(isDisabled(/Actual source bin/)).toBe(true);
-  expect(screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }).hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("spinbutton", { name: /Biochar product moisture/ }).hasAttribute("disabled")).toBe(true);
+  expect(isDisabled(/^Source bin/)).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /^Wet mass/ }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("spinbutton", { name: /^Moisture/ }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: /Override the one-way distance/i }).hasAttribute("disabled")).toBe(true);
 });

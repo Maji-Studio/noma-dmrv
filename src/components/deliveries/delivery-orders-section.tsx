@@ -1,0 +1,101 @@
+"use client";
+
+/**
+ * The delivery form's Orders section: one framed list of the orders on this
+ * trip, the trip load as the list's footer row, and the empty states for a
+ * delivery without a location or without orders. The rows come from the form
+ * (`children`), because each row owns its own stock hooks.
+ */
+import type { ReactNode } from "react";
+import { MapPinIcon, PackageIcon, PlusIcon } from "@phosphor-icons/react/dist/ssr";
+import { FieldErrorRow } from "@/components/forms/form-error";
+import { FormSection } from "@/components/forms/form-section";
+import { SPINE_SECTION_TAG, type SpineMeta } from "@/components/forms/form-spine";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InfoHint } from "@/components/ui/tooltip";
+import { formatMassKg } from "@/lib/format-utils";
+import { ROW_COLUMNS } from "./delivery-line-row";
+
+/** Below this the trip load is the one order's own wet mass, so no footer row repeats it. */
+const MIN_ORDERS_FOR_TRIP_LOAD = 2;
+
+interface DeliveryOrdersSectionProps {
+  /** The picked customer location; the list stays empty until there is one. */
+  location: { id: string; name: string } | undefined;
+  orderCount: number;
+  /** Open orders at the location that are not on this delivery yet. */
+  openOrderCount: number;
+  /** Sum of the orders' wet mass: the trip load the route and transport emissions use. */
+  tripLoadKg: number;
+  /** Set when a save was tried without an order. */
+  error?: string;
+  onAdd: () => void;
+  children: ReactNode;
+  __spine?: SpineMeta;
+}
+
+function AddOrderButton({ onAdd, disabled }: { onAdd: () => void; disabled?: boolean }) {
+  return (
+    <Button type="button" variant="default" size="small" disabled={disabled} onClick={onAdd}>
+      <PlusIcon size={16} weight="bold" />
+      Add order
+    </Button>
+  );
+}
+
+function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadKg: number }) {
+  return (
+    <div className="flex min-h-48 items-center px-16 py-8 [border-top:var(--hair-2)]" data-testid="delivery-trip-load">
+      <span className={ROW_COLUMNS}>
+        <span className="flex items-center gap-4 body-small font-medium text-[var(--color-text-secondary)]">
+          Trip load
+          <InfoHint label="More about trip load">
+            {`The wet mass of the ${orderCount} orders. The route and transport emissions use it.`}
+          </InfoHint>
+        </span>
+        <span className="col-start-2 whitespace-nowrap text-right body-medium font-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
+          {formatMassKg(tripLoadKg)}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tripLoadKg, error, onAdd, children, __spine }: DeliveryOrdersSectionProps) {
+  const listEmpty = orderCount === 0;
+  const empty = !location ? (
+    <EmptyState padding="sm" icon={<MapPinIcon size={32} />} title="Select a customer location first" description="The orders list then offers only that location's open orders." />
+  ) : listEmpty ? (
+    <EmptyState
+      padding="sm"
+      icon={<PackageIcon size={32} />}
+      title="No orders on this delivery"
+      description={openOrderCount > 0
+        ? `${location.name} has ${openOrderCount} open ${openOrderCount === 1 ? "order" : "orders"} to choose from.`
+        : `${location.name} has no open orders. Record the customer's order first.`}
+      action={openOrderCount > 0 ? <AddOrderButton onAdd={onAdd} /> : undefined}
+    />
+  ) : null;
+  return (
+    <FormSection
+      title="Orders"
+      icon={<PackageIcon size={14} weight="bold" />}
+      fields={["lines"]}
+      __spine={__spine}
+      // The empty list carries its own Add order, so the header holds it only beside a list.
+      actions={location && openOrderCount > 0 && !listEmpty ? <AddOrderButton onAdd={onAdd} /> : undefined}
+    >
+      {empty ?? (
+        <div className="[border:var(--hair-2)] bg-[var(--color-background-white)]">
+          <ul className="flex flex-col">{children}</ul>
+          {orderCount >= MIN_ORDERS_FOR_TRIP_LOAD && <TripLoadRow orderCount={orderCount} tripLoadKg={tripLoadKg} />}
+        </div>
+      )}
+      <FieldErrorRow id="lines-error" message={error} />
+    </FormSection>
+  );
+}
+
+// Joins the FormSpine rail like FormSection does.
+(DeliveryOrdersSection as unknown as Record<string, boolean>)[SPINE_SECTION_TAG] = true;

@@ -29,7 +29,7 @@ it("refreshes formulation and destination data in every order-select scope after
     await result.current.update.mutateAsync({ orderId: "order", expectedVersion: 1, formulationId: "new-formulation", customerLocationId: "new-location" });
   });
   await waitFor(() => expect(result.current.orders.data).toEqual([saved]));
-  expect(mocks.select).toHaveBeenCalledWith("facility");
+  expect(mocks.select).toHaveBeenCalledWith("facility", undefined);
   for (const scope of [undefined, "other-facility"]) {
     expect(client.getQueryState(orderKeys.select(scope))?.isInvalidated).toBe(true);
   }

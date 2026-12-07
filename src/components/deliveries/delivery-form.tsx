@@ -1,6 +1,7 @@
 /**
  * DeliveryForm component
- * Reusable delivery form with React Hook Form integration
+ * One trip to one customer location, carrying one or more orders. Each order
+ * takes one source bin, a wet mass and a moisture (see DeliveryLineItem).
  * Dry biochar is allocated server-side from the linked product.
  */
 "use client";
@@ -9,27 +10,23 @@ import { GRAMS_PER_KG } from "@/lib/calculations/gram-allocation";
 import { totalDeliveryWetKg } from "@/lib/delivery-wet-mass";
 import { useLatchedSubmit } from "@/hooks/use-latched-submit";
 import { useSaveRefusal, type SaveRefusalHandler } from "@/components/forms/use-save-refusal";
-import { Notice } from "@/components/ui/notice";
 import { deliveryAfterDistanceFill } from "@/lib/delivery-distance-refresh";
 import { useDeliveryWithRelations } from "@/hooks/use-deliveries";
-import { useDeliveryStockEdit } from "@/hooks/use-delivery-stock-edit";
-import { DeliveryStockDetails } from "./delivery-stock-details";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 import { nullableNumericValue } from "@/lib/form-utils";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
-import { outputDrawCreditBatchPreview } from "@/components/credit-batches/record-credit-batch-preview-input";
-import { FormActions, FormEntitySelect, FormField, FormSection, FormSpine, makeCertFieldStatus, resolveCertFieldStatus, MoistureField, FieldErrorRow, ResolvedErrorRevalidator, WetMassField } from "@/components/forms";
+import { EntitySelect, FormActions, FormEntitySelect, FormField, FormSection, FormSpine, makeCertFieldStatus, resolveCertFieldStatus, ResolvedErrorRevalidator } from "@/components/forms";
 import { EventTimeInput } from "@/components/forms/event-time-input";
 import { VehicleQuickAddDialog } from "@/components/forms/entity-select/vehicle-quick-add-dialog";
 import { useQuickAddDialog } from "@/components/forms/entity-select";
-import { OutputStockPreview } from "@/components/storage-locations/output-stock-preview";
-import { focusMoistureField, moistureFieldSelectors } from "@/components/storage-locations/reestimate-notice";
-import { showsReestimate } from "@/components/storage-locations/reestimate-flow";
+import type { EntityOption } from "@/components/forms/entity-select/types";
+import { Notice } from "@/components/ui/notice";
 import { ActionableFocusTarget } from "@/components/ui/actionable-focus-target";
 import { TransportRoutePreview } from "@/components/transport-legs";
-import type { Delivery, DeliveryLine } from "@/db/schema";
+import type { Delivery } from "@/db/schema";
+import type { DeliveryLineWithNames } from "@/data-access/deliveries";
 import { useClearOnDependencyChange } from "@/hooks/use-clear-on-dependency-change";
 import { DistanceOverrideField } from "@/components/transport-legs/distance-override-field";
 import { DistanceDriftAction, SAVE_BEFORE_REFRESH_REASON } from "@/components/transport-legs/transport-distance-drift";
@@ -40,23 +37,19 @@ import type { UseDeferredAttachmentsResult } from "@/hooks/use-deferred-attachme
 import { useFacility } from "@/hooks/use-facilities";
 import { useFacilityClock, useFacilityContext } from "@/hooks/use-facility-context";
 import { useOrdersForSelect, useOrderWithRelations } from "@/hooks/use-orders";
-import { useOutputDrawDraft } from "@/hooks/use-output-draw-draft";
-import { useSubBinDraw } from "@/hooks/use-sub-bin-draw";
-import { SubBinDrawField } from "@/components/storage-locations/sub-bin-draw-field";
 import type { EntityFocusTarget } from "@/lib/entity-deep-link";
 import { isRecordFieldLocked, type RecordLockView } from "@/lib/record-lock-view";
-import { STRICT_FORMULATION_MATCH } from "@/schemas/biochar-products";
-import { DELIVERY_REFUSAL_ALIASES, deliveryFormLines, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
+import { DELIVERY_REFUSAL_ALIASES, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
 import type { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CalendarIcon, MapPinIcon, ScalesIcon } from "@phosphor-icons/react/dist/ssr";
-import { useForm, useWatch } from "react-hook-form";
+import { CalendarIcon, MapPinIcon } from "@phosphor-icons/react/dist/ssr";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DeliveryEvidenceSection } from "./delivery-trailing-sections";
-
-// ============================================
-// Constants for select options
-// ============================================
+import { DeliveryLineItem, type DeliveryOrder } from "./delivery-line-item";
+import { DeliveryOrdersSection } from "./delivery-orders-section";
+import type { DeliveryLineData } from "./delivery-form-types";
+import { useDeliveryLineRegistry } from "./use-delivery-line-registry";
 
 const SET_VALUE_OPTS = {
   shouldDirty: true,
@@ -66,26 +59,43 @@ const SET_VALUE_OPTS = {
 
 /** The override fields: reset together on a refusal, cleared together with the override. */
 const OVERRIDE_FIELDS = ["distanceKmOverride", "distanceSource", "distanceNote"] as const;
-// Lock reverts of these fields restore the saved sub-bin draw.
-const DRAW_RESTORE_FIELDS = [
-  "lines.0.deliveredWetMassKg", "lines.0.sources", "lines.0.storageLocationId", "deliveryDate", "lines.0.moisturePercent",
-];
-const ROUTE_EMPTY = "Select an order and enter the delivered wet mass to see the route.";
+/** The fields of one order a refusal or a failed check can name; the row holding the first one opens. */
+const LINE_FIELDS = ["orderId", "storageLocationId", "deliveredWetMassKg", "moisturePercent", "sources"] as const;
+const ROUTE_EMPTY = "Select a customer location and an order to see the route.";
+const FIRST_ORDER = 0;
 
 const isDeliveryCertifyField = (field: string) =>
   isCertifyFormField("delivery", field);
 
-// ============================================
-// Formatting helpers
-// ============================================
+const BLANK_LINE = {
+  orderId: "",
+  storageLocationId: "",
+  deliveredWetMassKg: null,
+  moisturePercent: "" as number | string | undefined,
+  sources: undefined as DeliveryLineData["sources"],
+};
 
-// ============================================
-// Component
-// ============================================
+/** "Customer · Location": the location alone on a phone, so the picker never truncates. */
+function LocationLabel({ option, parts }: { option: EntityOption; parts: ReadonlyMap<string, { customer: string | null; location: string }> }) {
+  const known = parts.get(option.id);
+  if (!known) return <span className="truncate">{option.name}</span>;
+  return (
+    <span className="min-w-0 truncate">
+      {known.customer && <span className="hidden sm:inline">{known.customer} · </span>}
+      {known.location}
+    </span>
+  );
+}
 
 interface DeliveryFormProps {
   /** Existing delivery data for editing (undefined for create mode) */
-  delivery?: Delivery & { lines: DeliveryLine[] };
+  delivery?: Delivery & {
+    lines: DeliveryLineWithNames[];
+    customerName?: string | null;
+    destinationName?: string | null;
+    destinationGpsLatitude?: number | null;
+    destinationGpsLongitude?: number | null;
+  };
   /** Form submission handler */
   onSubmit: (data: DeliveryFormData, onRefusal: SaveRefusalHandler, expectedVersion?: number) => Promise<void> | void;
   /** Cancel button handler */
@@ -112,12 +122,6 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   // Update-input names, as the server's record lock knows them.
   const vehicleOnly = isEditMode && lock?.level === "sent" && lock.canAssignDeliveryVehicle === true;
   const locked = (field: string) => vehicleOnly && isRecordFieldLocked(lock, field);
-  const firstLine = delivery?.lines[0];
-  const stockEdit = useDeliveryStockEdit(firstLine);
-  const [openedMovement, setOpenedMovement] = useState(stockEdit.movement);
-  if (!openedMovement && stockEdit.movement) setOpenedMovement(stockEdit.movement);
-  // Date, mass and moisture post one stock correction, so one dependency check locks all three.
-  const stockLocked = isEditMode && (!stockEdit.editable || (!!openedMovement && openedMovement.id !== stockEdit.movement?.id));
   const formId = useId();
   const vehicleDialog = useQuickAddDialog();
   const { facilityId: contextFacilityId } = useFacilityContext();
@@ -125,12 +129,13 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const deliveryClock = useFacilityClock(formFacilityId);
   const { data: formFacility } = useFacility(formFacilityId ?? "");
 
-  // The order picker fetches its own options (FormEntitySelect); this query
-  // only backs the stored-distance prefill for the selected order below.
+  // The orders the picker offers, with what each has delivered on other deliveries. It also backs the
+  // location picker and the stored-distance prefill below.
   const { data: ordersData } = useOrdersForSelect(formFacilityId ?? undefined, {
     enabled: !!formFacilityId,
+    excludeDeliveryId: delivery?.id,
   });
-  const orders = ordersData ?? [];
+  const orders: readonly DeliveryOrder[] = ordersData ?? [];
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const savedOverride = delivery
     ? { distanceKm: delivery.distanceKmOverride, source: delivery.distanceSource, note: delivery.distanceNote }
@@ -143,14 +148,14 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     customerLocationId: delivery?.customerLocationId ?? "",
     deliveryDate: (delivery?.deliveryDate ? new Date(delivery.deliveryDate) : new Date()).toISOString(),
     status: "delivered" as const,
-    lines: [{
-      ...(firstLine ? { id: firstLine.id } : {}),
-      orderId: firstLine?.orderId ?? "",
-      storageLocationId: firstLine?.storageLocationId ?? "",
-      deliveredWetMassKg: firstLine?.deliveredWetMassKg ?? null,
-      moisturePercent: (firstLine?.moistureContentPercent ?? "") as number | string | undefined,
-      sources: undefined as DeliveryFormData["lines"][number]["sources"],
-    }],
+    lines: delivery?.lines.map((saved) => ({
+      id: saved.id,
+      orderId: saved.orderId,
+      storageLocationId: saved.storageLocationId,
+      deliveredWetMassKg: saved.deliveredWetMassKg,
+      moisturePercent: (saved.moistureContentPercent ?? "") as number | string | undefined,
+      sources: undefined as DeliveryLineData["sources"],
+    })) ?? [],
     driverId: delivery?.driverId ?? undefined,
     vehicleId: delivery?.vehicleId ?? "",
     // Only an override is a form value; the derived distance is the recorded pair.
@@ -159,6 +164,12 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     distanceNote: delivery?.distanceNote ?? "",
   };
 
+  const form = useForm<z.input<typeof deliveryFormSchema>, unknown, DeliveryFormData>({
+    resolver: zodResolver(deliveryFormSchema),
+    // onTouched so spine markers can flag errors on blur, not only on submit.
+    mode: "onTouched",
+    defaultValues,
+  });
   const {
     register,
     control,
@@ -168,23 +179,20 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     setError,
     resetField,
     clearErrors,
+    getFieldState,
+    getValues,
     formState: { errors, isDirty },
-  } = useForm<z.input<typeof deliveryFormSchema>, unknown, DeliveryFormData>({
-    resolver: zodResolver(deliveryFormSchema),
-    // onTouched so spine markers can flag errors on blur, not only on submit.
-    mode: "onTouched",
-    defaultValues,
-  });
+  } = form;
+  const { fields, append, remove, replace } = useFieldArray({ control, name: "lines" });
+  const keys = fields.map((field) => field.id);
+  const registry = useDeliveryLineRegistry();
 
   // CERT chips reflect the saved record (frozen), neutral while creating.
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
   const savedDistanceKm = distanceRecord ? savedDeliveryDistanceKm(distanceRecord) : null;
 
-  const watchWetMass = useWatch({ control, name: "lines.0.deliveredWetMassKg" });
-  const watchSources = useWatch({ control, name: "lines.0.sources" });
-  const watchMoisture = useWatch({ control, name: "lines.0.moisturePercent" });
-  const watchOrderId = useWatch({ control, name: "lines.0.orderId" });
-  const watchBinId = useWatch({ control, name: "lines.0.storageLocationId" });
+  const lines = useWatch({ control, name: "lines" }) ?? [];
+  const locationId = useWatch({ control, name: "customerLocationId" }) ?? "";
   const watchDate = useWatch({ control, name: "deliveryDate" });
   const distanceKmOverride = useWatch({
     control,
@@ -192,12 +200,31 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   }) as number | null | undefined;
   const draftDistanceSource = useWatch({ control, name: "distanceSource" });
 
-  const selectedOrder = orders.find((o) => o.id === watchOrderId);
-  const locationId = delivery?.customerLocationId ?? selectedOrder?.customerLocationId ?? "";
-  useEffect(() => { setValue("customerLocationId", locationId); }, [locationId, setValue]);
+  // ---- The picked location and what it offers ----
+  const openKgOf = (order: DeliveryOrder) => Math.max(0, order.quantityKg - order.totalDeliveredKg);
+  const locationOrders = orders.filter((order) => order.customerLocationId === locationId);
+  const firstLocationOrder = locationOrders[0];
+  const locationParts = new Map<string, { customer: string | null; location: string }>();
+  for (const order of orders) {
+    if (openKgOf(order) <= 0 && order.customerLocationId !== delivery?.customerLocationId) continue;
+    if (!locationParts.has(order.customerLocationId)) {
+      locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? "Unnamed location" });
+    }
+  }
+  if (delivery && !locationParts.has(delivery.customerLocationId)) {
+    locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? "Unnamed location" });
+  }
+  const locationOptions: EntityOption[] = [...locationParts].map(([id, parts]) => ({
+    id, code: "", name: [parts.customer, parts.location].filter(Boolean).join(" · "),
+  }));
+  const locationName = locationParts.get(locationId)?.location;
+  const onListIds = new Set(lines.map((line) => line.orderId));
+  const openOrderCount = locationOrders.filter((order) => openKgOf(order) > 0 && !onListIds.has(order.id)).length;
+
+  const destinationName = delivery?.destinationName ?? firstLocationOrder?.destinationName ?? null;
   // Clearing an override restores the recorded pair snapshot (GLOSSARY).
-  const storedDistanceKm = distanceRecord ? distanceRecord.recordedDistanceKm ?? null : selectedOrder?.destinationDistanceKm ?? null;
-  const storedDistanceSource = distanceRecord ? distanceRecord.recordedDistanceSource ?? null : selectedOrder?.destinationDistanceSource ?? null;
+  const storedDistanceKm = distanceRecord ? distanceRecord.recordedDistanceKm ?? null : firstLocationOrder?.destinationDistanceKm ?? null;
+  const storedDistanceSource = distanceRecord ? distanceRecord.recordedDistanceSource ?? null : firstLocationOrder?.destinationDistanceSource ?? null;
 
   // The trip's effective distance, resolved like the saved route: a delivery
   // can document the stored route without overriding its distance.
@@ -206,7 +233,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     ? (draftDistanceSource ?? "manual")
     : delivery?.distanceSource === "document" ? "document" : storedDistanceSource;
   // The repair link needs the order's customer; load it only when the pair is missing.
-  const { data: orderRelations } = useOrderWithRelations(watchOrderId ?? "", !!watchOrderId && storedDistanceKm == null);
+  const { data: orderRelations } = useOrderWithRelations(firstLocationOrder?.id ?? "", !!firstLocationOrder && storedDistanceKm == null);
   const customerLocationRepairHref = orderRelations && formFacilityId
     ? customerLocationDistanceLink({ facilityId: formFacilityId, partyId: orderRelations.customerId, locationId: orderRelations.customerLocationId })
     : null;
@@ -224,52 +251,59 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     setValue("distanceNote", "", { shouldDirty: true });
   };
 
-  // Switching orders invalidates a trip-specific override and its note.
-  useClearOnDependencyChange(watchOrderId, () => {
+  // Another location invalidates a trip-specific override and its note.
+  useClearOnDependencyChange(locationId, () => {
     if (overriding) clearOverride();
   });
 
-  const wetMass = Number(watchWetMass);
-  const routeLoadKg = Number.isFinite(wetMass) && wetMass > 0 && wetMass <= Number.MAX_SAFE_INTEGER / GRAMS_PER_KG
-    ? totalDeliveryWetKg([{ deliveredWetMassKg: wetMass }, ...(delivery?.lines.slice(1) ?? [])]) : null;
-  const moisture = watchMoisture === "" || watchMoisture == null ? NaN : Number(watchMoisture);
-  // A split product bin takes one reading per sub-bin the load reaches.
-  const draw = useSubBinDraw({
-    bin: !stockLocked && watchBinId && formFacilityId ? { storageLocationId: watchBinId, facilityId: formFacilityId } : null,
-    occurredAt: watchDate ? String(watchDate) : null, wetKg: wetMass,
-    correction: openedMovement ? { movementId: openedMovement.id, kind: "delivery", sources: openedMovement.sources } : undefined,
-  });
+  // ---- The Orders list: one order open at a time ----
+  // A lone order starts open, so its fields are in view; a list of several starts closed.
+  const [openIndex, setOpenIndex] = useState<number | null>(() => (defaultValues.lines.length === 1 ? FIRST_ORDER : null));
   const [attempted, setAttempted] = useState(false);
+
+  const addOrder = () => {
+    setOpenIndex(getValues("lines").length);
+    append({ ...BLANK_LINE });
+  };
+  const removeOrder = (index: number) => {
+    // The open order stays open; an order left alone opens, so its fields stay in view.
+    const remaining = lines.length - 1;
+    setOpenIndex((current) => remaining === 1 ? FIRST_ORDER
+      : current == null || current === index ? null
+        : current > index ? current - 1 : current);
+    remove(index);
+  };
+  // A delivery goes to one location: a new location drops the orders of the old one, and opens an empty order.
+  const changeLocation = (nextId: string) => {
+    setValue("customerLocationId", nextId, SET_VALUE_OPTS);
+    const hasOpenOrders = orders.some((order) => order.customerLocationId === nextId && openKgOf(order) > 0);
+    replace(nextId && hasOpenOrders ? [{ ...BLANK_LINE }] : []);
+    setOpenIndex(nextId && hasOpenOrders ? FIRST_ORDER : null);
+    clearErrors("lines");
+  };
+
+  /** Opens the first order that holds an error, so a refusal or a failed check is in view. */
+  const openFirstOrderWithError = () => {
+    const count = getValues("lines").length;
+    for (let index = 0; index < count; index++) {
+      if (LINE_FIELDS.some((field) => getFieldState(`lines.${index}.${field}`).error)) {
+        setOpenIndex(index);
+        return;
+      }
+    }
+  };
+
   const dateChanged = isEditMode && !!watchDate && new Date(String(watchDate)).getTime() !== new Date(delivery.deliveryDate).getTime();
-  const massChanged = isEditMode && (draw.changed || wetMass !== firstLine?.deliveredWetMassKg || (!draw.active && moisture !== firstLine?.moistureContentPercent) ||
-    ((draw.sources ?? watchSources) != null && JSON.stringify(draw.sources ?? watchSources) !== JSON.stringify(openedMovement?.sources)));
-  const stockChanged = !isEditMode || (!stockLocked && (massChanged || dateChanged));
-  const { preview: stockPreview, input: drawInput, estimate: moistureEstimate, gate, beginSubmit } = useOutputDrawDraft({
-    draw, bypass: !stockChanged,
-    singleMoistureReady: Number.isFinite(moisture) && moisture >= 0 && moisture < 100,
-    moisturePercent: moisture,
-    entry: watchBinId && watchDate && wetMass > 0 && Number.isFinite(wetMass)
-      ? { storageLocationId: watchBinId, facilityId: formFacilityId ?? "", kind: "delivery", correctsMovementId: openedMovement?.id, occurredAt: String(watchDate), wetMassKg: wetMass }
-      : null,
-    estimateFor: { storageLocationId: watchBinId, facilityId: formFacilityId, occurredAt: watchDate ? String(watchDate) : null },
-    // A split load saves its sub-bins and readings; its overall moisture is derived on save.
-    writeReadings: (sources, split) => {
-      if (!stockChanged) return;
-      setValue("lines.0.sources", sources);
-      if (split) setValue("lines.0.moisturePercent", undefined);
-    },
-  });
-  const { canSave, submitDisabled: draftSubmitDisabled, basisFingerprint } = gate();
-  // A saved delivery keeps its source bin, so only a new one previews its batches.
-  const creditBatchPreview = isEditMode ? undefined
-    : outputDrawCreditBatchPreview("delivery", { storageLocationId: watchBinId, facilityId: formFacilityId, occurredAt: watchDate }, drawInput);
-  const submitDisabled = !locationId || draftSubmitDisabled || (stockLocked && (massChanged || dateChanged));
-  useClearOnDependencyChange(watchOrderId, () => setValue("lines.0.storageLocationId", ""));
-  // A refusal caused by the new time alone belongs under the date, not the mass.
-  const blockingMessage = stockPreview.data?.blockingMessage ?? undefined;
-  const blockedByDate = dateChanged && !massChanged;
-  const deliveryDateError = errors.deliveryDate?.message ?? (blockedByDate ? blockingMessage : undefined);
-  const deliveredWetMassError = errors.lines?.[0]?.deliveredWetMassKg?.message ?? errors.lines?.[0]?.sources?.message ?? (blockedByDate ? undefined : blockingMessage);
+  const gate = registry.gateFor(keys);
+  const submitDisabled = !locationId || gate.submitDisabled;
+  const tripLoadKg = totalDeliveryWetKg(lines.map((line) => {
+    const kg = Number(line.deliveredWetMassKg);
+    return { deliveredWetMassKg: Number.isFinite(kg) && kg > 0 && kg <= Number.MAX_SAFE_INTEGER / GRAMS_PER_KG ? kg : 0 };
+  }));
+  // A refusal caused by the new time alone belongs under the date, not a mass.
+  const notes = registry.notesFor(keys);
+  const stockLocked = isEditMode && !!notes.lockedReason;
+  const deliveryDateError = errors.deliveryDate?.message ?? notes.dateBlockingMessage;
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
 
@@ -278,169 +312,128 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     setOverriding(hasSavedOverride(savedOverride));
     for (const name of OVERRIDE_FIELDS) resetField(name);
   };
-  register("lines.0.sources");
   const refuseWithFields = useSaveRefusal({
     control, setError, formId, aliases: DELIVERY_REFUSAL_ALIASES,
     resetField: (field) => {
       if ((OVERRIDE_FIELDS as readonly string[]).includes(field)) restoreSavedOverride();
       else {
         resetField(field);
-        if (DRAW_RESTORE_FIELDS.includes(field)) {
-          draw.restoreSaved();
-          resetField("lines.0.sources");
+        // A refused mass, moisture, bin or sources puts that order's saved sub-bin readings back.
+        const line = /^lines\.(\d+)\.(deliveredWetMassKg|moisturePercent|sources|storageLocationId)$/.exec(field);
+        if (line) {
+          registry.submitFor(keys[Number(line[1])])?.restoreDraw();
+          resetField(`lines.${line[1]}.sources` as never);
         }
       }
     },
-    isChanged: (field) => field === "lines.0.deliveredWetMassKg" && draw.changed,
-    // The single moisture field is only on screen for a load with one reading.
-    isEnabled: (field) => field !== "lines.0.moisturePercent" || stockLocked || draw.usesSingleMoisture,
+    isChanged: (field) => {
+      const line = /^lines\.(\d+)\.deliveredWetMassKg$/.exec(field);
+      return !!line && !!registry.statusOf(keys[Number(line[1])])?.drawChanged;
+    },
   });
   const refuseSave: SaveRefusalHandler = (error, fallback) => {
     if (isOverrideLockRefusal(error, OVERRIDE_FIELDS)) restoreSavedOverride();
-    return refuseWithFields(error, fallback);
+    const footer = refuseWithFields(error, fallback);
+    openFirstOrderWithError();
+    return footer;
   };
   const submitDelivery = latched(handleSubmit(async (data) => {
-    if (!canSave || (stockLocked && (massChanged || dateChanged))) return;
+    if (!gate.canSave) return;
     const submitted = { overriding, distanceKm: data.distanceKmOverride, source: data.distanceSource, note: data.distanceNote };
     const overrideError = overrideDistanceError(submitted);
     if (overrideError) {
       setError("distanceKmOverride", { type: "manual", message: overrideError }, { shouldFocus: true });
       return;
     }
-    // The order is locked once saved; guard the baseline anyway, as the feedstock form does.
-    const patch = distanceOverridePatch(savedOverride, submitted, { routeChanged: isEditMode && data.lines[0].orderId !== firstLine?.orderId });
+    const patch = distanceOverridePatch(savedOverride, submitted, { routeChanged: false });
     const distanceFields = { distanceKmOverride: patch.distanceKm, distanceSource: patch.source, distanceNote: patch.note };
     // A failed save needs no refetch here: the host reports the error and the
-    // mutation hooks invalidate `outputStockKeys.all`, which refreshes this preview.
-    const lines = deliveryFormLines(data.lines[0], delivery?.lines ?? [], {
-      changed: stockChanged, basisFingerprint, correctsMovementId: openedMovement?.id,
-    });
-    await onSubmit({ ...data, ...distanceFields, basisFingerprint: undefined, lines, idempotencyKey }, refuseSave, distanceRecord?.version);
-  }));
+    // mutation hooks invalidate `outputStockKeys.all`, which refreshes each order's preview.
+    const savedLines = data.lines.map((draft, index) => registry.submitFor(keys[index])?.payload(draft) ?? draft);
+    await onSubmit({ ...data, ...distanceFields, basisFingerprint: undefined, lines: savedLines, idempotencyKey }, refuseSave, distanceRecord?.version);
+  }, openFirstOrderWithError));
 
   return (
     <div className="space-y-20">
       <FormSpine control={control}>
       <form id={formId} onSubmit={(event) => {
         setAttempted(true);
-        beginSubmit();
+        for (const key of keys) registry.submitFor(key)?.beginSubmit();
         return submitDelivery(event);
       }} className="space-y-20">
       <ResolvedErrorRevalidator control={control} trigger={trigger} />
-      {isEditMode && stockLocked && <Notice tone="info">{stockEdit.movement?.editLockedReason ?? (stockEdit.history.error ? "Stock edit availability could not be loaded. Reload this delivery." : stockEdit.movement ? "This delivery was corrected. Reload it before editing its date, mass or moisture." : "Loading stock edit availability...")}</Notice>}
-      {/* Delivery Information Section */}
+      {stockLocked && <Notice tone="info">{notes.lockedReason}</Notice>}
       <FormSection
         title="Delivery information"
         icon={<CalendarIcon size={14} weight="bold" />}
-        fields={["deliveryDate", "lines.0.orderId", "lines.0.storageLocationId"]}
+        fields={["customerLocationId", "deliveryDate"]}
       >
+        {/* The destination comes first: the Orders list offers only this location's open orders.
+            A saved delivery keeps its location, so it reads as fixed. */}
+        <FormField id="customerLocationId" label="Customer location" required error={errors.customerLocationId?.message}>
+          <EntitySelect
+            id="customerLocationId"
+            fieldName="customerLocationId"
+            optionLabel="customer location"
+            placeholder="Select customer location..."
+            alwaysShowSearch
+            disabled={isSubmitting || !formFacilityId}
+            selectionLocked={isEditMode}
+            options={locationOptions}
+            isLoading={ordersData === undefined}
+            formatSelectedLabel={(option) => <LocationLabel option={option} parts={locationParts} />}
+            emptyHint={{
+              message: "A delivery fulfils an order. Record the customer order first.",
+              href: formFacilityId ? `/orders?facility=${encodeURIComponent(formFacilityId)}` : "/orders",
+              linkLabel: "Open orders",
+            }}
+            value={locationId}
+            error={!!errors.customerLocationId}
+            onChange={(id) => changeLocation(id ?? "")}
+          />
+        </FormField>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           <FormField id="deliveryDate" label="Delivery date and time" error={deliveryDateError} required cue={deliveryClock.hint}>
             <EventTimeInput control={control} name="deliveryDate" id="deliveryDate" timeZone={deliveryClock.timeZone} disabled={isSubmitting || stockLocked || locked("deliveryDate")} />
           </FormField>
-
         </div>
-
-        {/* Disabled until facility context resolves — an unscoped fetch would
-            list other facilities' orders, and the stored-distance prefill
-            below only covers the context facility's orders. */}
-        <FormEntitySelect
-          control={control}
-          name="lines.0.orderId"
-          label="Order"
-          entityType="order"
-          allowEdit
-          placeholder="Select order..."
-          required
-          showRemainingDryMass={false}
-          disabled={isSubmitting || !formFacilityId || locked("orderId")}
-          selectionLocked={isEditMode}
-          filterBy={formFacilityId ? { facilityId: formFacilityId } : undefined}
-          emptyHint={{
-            message:
-              "A delivery fulfils an order. Record the customer order first.",
-            href: formFacilityId
-              ? `/orders?facility=${encodeURIComponent(formFacilityId)}`
-              : "/orders",
-            linkLabel: "Open orders",
-          }}
-        />
-        <FormEntitySelect
-          id="storageLocationId"
-          control={control}
-          name="lines.0.storageLocationId"
-          label="Actual source bin"
-          entityType="storageLocation"
-          allowEdit
-          placeholder="Select matching source bin..."
-          required
-          autoSelectSingle={false}
-          disabled={isSubmitting || locked("storageLocationId")}
-          selectionLocked={isEditMode}
-          filterBy={formFacilityId && selectedOrder?.formulationId ? {
-            facilityId: formFacilityId,
-            type: "product_bin",
-            formulationId: selectedOrder.formulationId,
-            formulationMatch: STRICT_FORMULATION_MATCH,
-          } : { formulationMatch: STRICT_FORMULATION_MATCH }}
-        />
       </FormSection>
 
-      {/* Mass & Moisture Section */}
-      <FormSection
-        title="Mass and moisture"
-        icon={<ScalesIcon size={14} weight="bold" />}
-        fields={["lines.0.deliveredWetMassKg", "lines.0.moisturePercent"]}
+      <DeliveryOrdersSection
+        location={locationId ? { id: locationId, name: locationName ?? destinationName ?? "this location" } : undefined}
+        orderCount={fields.length}
+        openOrderCount={openOrderCount}
+        tripLoadKg={tripLoadKg}
+        error={attempted ? errors.lines?.message ?? errors.lines?.root?.message : undefined}
+        onAdd={addOrder}
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
-          {/* The message can be long, so it takes its own full-width row under both columns. */}
-          <div className="md:col-start-1 md:row-start-1">
-            <WetMassField
-              id="deliveredWetMassKg"
-              label="Biochar product wet mass"
-              unit="kg"
-              error={deliveredWetMassError}
-              errorOutside
-              hint="Measured wet mass at departure, water included."
-              required
-              disabled={isSubmitting || stockLocked || locked("deliveredWetMassKg")}
-              placeholder="e.g. 1000"
-              certifyRequired={isDeliveryCertifyField("deliveredWetMassKg")}
-              certifyStatus={resolveCertFieldStatus(isEditMode, firstLine?.deliveredWetMassKg != null)}
-              registration={register("lines.0.deliveredWetMassKg", {
-                setValueAs: nullableNumericValue,
-              })}
-            />
-          </div>
-          <FieldErrorRow id="deliveredWetMassKg-error" message={deliveredWetMassError} className="md:col-span-2 md:row-start-2" />
-          {(stockLocked || draw.usesSingleMoisture) && <div className="md:col-start-2 md:row-start-1"><MoistureField
-            id="moistureContentPercent"
-            label="Biochar product moisture"
-            unit="%"
-            error={errors.lines?.[0]?.moisturePercent?.message}
-            required
-            disabled={isSubmitting || stockLocked || locked("moistureContentPercent")}
-            placeholder="e.g. 20"
-            estimate={isEditMode ? undefined : moistureEstimate}
-            reading={watchMoisture}
-            hideDeviationWarning={showsReestimate(stockPreview.data)}
-            registration={register("lines.0.moisturePercent")}
-          /></div>}
-          {/* The composition cards belong to the same grid as the two inputs
-              above them, so they align to the field columns and inherit the
-              row rhythm instead of stacking on a second spacing scale. The
-              wrapper drops out while every child is hidden (before a bin and
-              mass give a preview), so it adds no empty grid row under the inputs. */}
-          <div className="md:col-span-2 space-y-16 [&:not(:has(>:not([hidden])))]:hidden">
-            {draw.active && <SubBinDrawField draw={draw} timeZone={deliveryClock.timeZone} idPrefix="delivery" disabled={isSubmitting || stockLocked || locked("sources")} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />}
-            {draw.query.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{draw.query.error.message}</p>}
-            {firstLine && <DeliveryStockDetails deliveryLineId={firstLine.id} storageLocationId={firstLine.storageLocationId} wetMassKg={firstLine.deliveredWetMassKg} dryMassKg={firstLine.massDryKg} />}
-            {stockPreview.isFetching && <p role="status" className="body-caption text-[var(--color-text-tertiary)]">Refreshing stock preview...</p>}
-            {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
-            {stockPreview.data && <OutputStockPreview variant="movement" hideBlockingMessage={deliveredWetMassError === blockingMessage || deliveryDateError === blockingMessage} preview={stockPreview.data} entry={{ kind: "delivery", wetMassKg: wetMass }} onMeasureAgain={(layerId) => focusMoistureField(moistureFieldSelectors("delivery", "moistureContentPercent", layerId))} />}
-          </div>
-        </div>
-      </FormSection>
+        {fields.map((field, index) => (
+          <DeliveryLineItem
+            key={field.id}
+            index={index}
+            fieldId={field.id}
+            form={form}
+            orders={orders}
+            facilityId={formFacilityId}
+            locationId={locationId}
+            deliveryDate={watchDate}
+            timeZone={deliveryClock.timeZone}
+            isEditMode={isEditMode}
+            savedLine={delivery?.lines.find((saved) => saved.id === lines[index]?.id)}
+            dateChanged={dateChanged}
+            lines={lines}
+            open={openIndex === index}
+            hasError={!!errors.lines?.[index]}
+            panelId={`${formId}-order-${index}`}
+            isSubmitting={isSubmitting}
+            linesLocked={vehicleOnly}
+            attempted={attempted}
+            onToggle={() => setOpenIndex(openIndex === index ? null : index)}
+            onRemove={() => removeOrder(index)}
+            report={registry.report}
+          />
+        ))}
+      </DeliveryOrdersSection>
 
       {/* Transport Section */}
       <FormSection
@@ -482,15 +475,15 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             certifyStatus={resolveCertFieldStatus(isEditMode && distanceRecord ? true : undefined, savedDistanceKm != null)}
             sourceId="distanceSource"
             noteId="distanceNote"
-            hint="The one-way distance from this facility to the order's customer location. Override it when this trip took a different route."
+            hint="The one-way distance from this facility to the delivery's customer location. Override it when this trip took a different route."
             overriding={overriding}
             onOverride={startOverride}
             onClear={clearOverride}
             derived={{ distanceKm: storedDistanceKm, source: storedDistanceSource }}
             // A new delivery reads the pair from the order list; claim nothing until it loads.
-            pending={!distanceRecord && !!watchOrderId && ordersData === undefined}
-            locationName={selectedOrder?.destinationName ?? null}
-            awaitingMessage={watchOrderId ? null : "Select an order to load the destination's distance."}
+            pending={!distanceRecord && !!locationId && ordersData === undefined}
+            locationName={destinationName}
+            awaitingMessage={locationId ? null : "Select a customer location to load its distance."}
             repairHref={customerLocationRepairHref}
             footer={delivery && !vehicleOnly && !hasSavedOverride(savedOverride) ? (
               <DistanceDriftAction
@@ -516,12 +509,15 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         <TransportRoutePreview
           entityType="biochar"
           originName={formFacility?.name}
-          destinationName={selectedOrder?.destinationName}
+          destinationName={destinationName}
           originPoint={{ lat: formFacility?.gpsLatitude ?? null, lng: formFacility?.gpsLongitude ?? null }}
-          destinationPoint={{ lat: selectedOrder?.destinationGpsLatitude ?? null, lng: selectedOrder?.destinationGpsLongitude ?? null }}
+          destinationPoint={{
+            lat: delivery?.destinationGpsLatitude ?? firstLocationOrder?.destinationGpsLatitude ?? null,
+            lng: delivery?.destinationGpsLongitude ?? firstLocationOrder?.destinationGpsLongitude ?? null,
+          }}
           distanceKm={effectiveDistanceKm}
           distanceSource={effectiveDraftDistanceSource}
-          loadMassKg={routeLoadKg}
+          loadMassKg={tripLoadKg > 0 ? tripLoadKg : null}
           emptyMessage={ROUTE_EMPTY}
         />
       </FormSection>
@@ -546,7 +542,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         submitDisabled={submitDisabled}
         submitLabel={submitLabel}
         defaultSubmitLabel={defaultSubmitLabel}
-        preview={<RecordCreditBatchLine kind="delivery" id={delivery?.id} preview={creditBatchPreview} facilityId={formFacilityId} />}
+        preview={<RecordCreditBatchLine kind="delivery" id={delivery?.id} preview={isEditMode ? undefined : null} facilityId={formFacilityId} />}
       />
 
       <VehicleQuickAddDialog

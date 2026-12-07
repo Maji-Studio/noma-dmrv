@@ -262,7 +262,9 @@ export async function getOrderWithRelationsById(ctx: OrgContext, id: string): Pr
  */
 export async function getOrdersForSelect(
   ctx: OrgContext,
-  facilityId?: string
+  facilityId?: string,
+  /** A delivery being edited: its own lines are not counted as delivered, so its orders show what they had open before it. */
+  options: { excludeDeliveryId?: string } = {},
 ): Promise<
   Array<{
     id: string;
@@ -272,6 +274,8 @@ export async function getOrdersForSelect(
     formulationName: string | null;
     formulationId: string;
     quantityKg: number;
+    /** Wet mass already delivered on this order, from the other deliveries. */
+    totalDeliveredKg: number;
     customerLocationId: string;
     /** Destination (order's customer location) name and GPS. */
     destinationName: string | null;
@@ -303,6 +307,11 @@ export async function getOrdersForSelect(
       formulationName: formulations.name,
       formulationId: orders.formulationId,
       quantityKg: orders.quantityKg,
+      totalDeliveredKg: sql<number>`coalesce((select sum(delivered_line.delivered_wet_mass_kg) from delivery_lines delivered_line
+        join deliveries delivered_trip on delivered_trip.id = delivered_line.delivery_id and delivered_trip.organization_id = ${ctx.organizationId}
+        where delivered_line.organization_id = ${ctx.organizationId} and delivered_line.order_id = orders.id
+          and delivered_trip.status = 'delivered' and delivered_trip.archived_at is null
+          ${options.excludeDeliveryId ? sql`and delivered_trip.id <> ${options.excludeDeliveryId}` : sql``}), 0)`.mapWith(Number),
       customerLocationId: orders.customerLocationId,
       destinationName: customerLocations.name,
       destinationGpsLatitude: customerLocations.gpsLatitude,

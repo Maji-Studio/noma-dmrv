@@ -9,7 +9,6 @@ import { dateOrStringSchema, expectedVersionSchema } from "./helpers";
  * Delivery dry biochar is derived server-side from the linked product.
  */
 
-import type { FieldPath } from "react-hook-form";
 import { z } from "zod";
 import {
   DISTANCE_NOTE_MAX_MESSAGE,
@@ -207,31 +206,10 @@ export const DELIVERY_REFUSAL_ALIASES = {
   occurredAt: "deliveryDate",
   wetMassKg: "lines.0.deliveredWetMassKg",
   deliveredWetMassKg: "lines.0.deliveredWetMassKg",
-  "lines.0.sources": "lines.0.deliveredWetMassKg",
-  "lines.0.sources.*.moisturePercent": "lines.0.deliveredWetMassKg",
-} as const satisfies Readonly<Record<string, FieldPath<z.output<typeof createDeliverySchema>>>>;
-
-/** The one-order editor changes the first line and carries the rest through unchanged. */
-export function deliveryFormLines(
-  draft: DeliveryFormData["lines"][number],
-  savedLines: readonly Pick<DeliveryLine, "id" | "orderId" | "storageLocationId" | "deliveredWetMassKg" | "moistureContentPercent">[],
-  stock: { changed: boolean; basisFingerprint?: string; correctsMovementId?: string },
-): DeliveryFormData["lines"] {
-  const [first, ...otherLines] = savedLines;
-  return [{
-    ...(first ? { id: first.id } : {}),
-    orderId: draft.orderId,
-    storageLocationId: draft.storageLocationId,
-    deliveredWetMassKg: !stock.changed && first ? first.deliveredWetMassKg : draft.deliveredWetMassKg,
-    moisturePercent: !stock.changed && first ? first.moistureContentPercent ?? undefined : draft.moisturePercent,
-    sources: stock.changed ? draft.sources : undefined,
-    ...(stock.changed && stock.basisFingerprint ? { basisFingerprint: stock.basisFingerprint } : {}),
-    ...(first && stock.changed && stock.correctsMovementId ? { correctsMovementId: stock.correctsMovementId } : {}),
-  }, ...otherLines.map(line => ({
-    id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId,
-    deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined,
-  }))];
-}
+  // `*` is the order's position: every order's sources refusal shows at its own wet mass.
+  "lines.*.sources": "lines.*.deliveredWetMassKg",
+  "lines.*.sources.*.moisturePercent": "lines.*.deliveredWetMassKg",
+} as const satisfies Readonly<Record<string, string>>;
 
 /** The form's facility mirror is ignored; the order supplies the authoritative facility. */
 export function deliveryOperationInput(data: z.output<typeof createDeliverySchema>): z.input<typeof recordDeliveryInput> & { code?: string; idempotencyKey: string } {
