@@ -38,7 +38,7 @@ import {
   type DocumentRow,
 } from "@/data-access/documents";
 import { withDedicatedLockConnection } from "@/db";
-import { readRemovalCandidateSources } from "@/lib/certification/removal-snapshot-readers";
+import { filterCandidateSourcesForSubmissionLifecycle } from "@/lib/certification/removal-source-freeze";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { SafeError } from "@/lib/errors";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
@@ -208,7 +208,9 @@ async function listLedgerPriors(
     if (latest?.status === "draft") {
       let protectedPriors = priors;
       try {
-        const ids = new Set(readRemovalCandidateSources(latest).map(source => source.documentId));
+        // Ask the lifecycle rule which frozen documents this draft still sends. A plain
+        // retry resends its snapshot ledgers; a reviewed refresh takes current ledgers.
+        const ids = new Set(filterCandidateSourcesForSubmissionLifecycle([], latest).map(source => source.documentId));
         protectedPriors = priors.filter(doc => ids.has(doc.id));
       } catch (err) {
         if (!(err instanceof SafeError)) throw err;
@@ -246,8 +248,8 @@ async function getLedgerUpload(
 
 /**
  * Generate (or reuse) one ledger artifact and mirror it to an Isometric Source.
- * Idempotent on `spec.contentHash`; supersedes any prior ledger of the same kind
- * for the removal. Throws on render/storage/mirror failure. The submit
+ * Idempotent on `spec.contentHash`; supersedes prior ledgers of the same kind
+ * for the removal, except those the live draft snapshot still sends. Throws on render/storage/mirror failure. The submit
  * orchestrator treats that as a blocking evidence-preparation failure.
  */
 export async function ensureLedgerSource(
@@ -426,7 +428,8 @@ async function ensureLedgerWithPriors(
 }
 
 /**
- * Retire every current ledger of one kind when the artifact no longer applies.
+ * Retire every current ledger of one kind when the artifact no longer applies,
+ * except those the live draft snapshot still sends.
  * Kept as a first-class operation because some applicability checks (for
  * example durability tier and soil-reference presence) happen before a model
  * can be built and therefore cannot use `LedgerArtifactSpec.isEmpty`.

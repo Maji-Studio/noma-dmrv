@@ -382,6 +382,22 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     expect(deleteObject).not.toHaveBeenCalled();
   });
 
+  it("retires the frozen ledger when a reviewed refresh takes current ledgers", async () => {
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { id: "doc-old", storageKey: "old.pdf", metadata: { componentId: "feed", contentHash: "stale" } },
+    ] as never);
+    vi.mocked(getLatestSubmission).mockResolvedValue({
+      status: "draft",
+      metadata: { evidenceRefreshCandidates: [frozenLedgerCandidate("doc-old")] },
+      payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("doc-old")] } },
+    } as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+
+    expect(result).toMatchObject({ status: "created", documentId: "doc-new" });
+    expect(vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id)).toEqual(["doc-old"]);
+  });
+
   it("keeps all priors when the live draft candidate list cannot be read", async () => {
     vi.mocked(getLatestSubmission).mockResolvedValue({ status: "draft", payloadSnapshot: {} } as never);
     vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
