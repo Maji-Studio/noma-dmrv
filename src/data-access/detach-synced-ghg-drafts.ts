@@ -20,6 +20,7 @@ import { DomainError } from "@/lib/domain-errors";
 import { IsometricApiError, isRetryableIsometricReadError } from "@/lib/isometric/client";
 import { isMissingIsometricResource, loggableErrorName } from "@/lib/isometric/error-utils";
 import { getGhgStatement, listGhgStatementsForProject, type GhgStatement } from "@/lib/isometric/ghg-statements";
+import { listProjects } from "@/lib/isometric/projects";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
   GHG_STATEMENT_SUBMISSION_TYPE,
@@ -33,7 +34,7 @@ import { applyGhgRemoteState } from "./certifier-ghg-remote-state";
 import { requireOrgScope } from "./utils";
 
 const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
-// A null remote means a detail 404 was corroborated by the project listing.
+// A null remote means the statement was absent from a project visible to the client.
 type RefreshedGhgDraft = { externalId: string; remote: GhgStatement | null };
 type RefreshedGhgDrafts = ReadonlyMap<string, RefreshedGhgDraft>;
 
@@ -139,7 +140,7 @@ export async function refreshDetachableGhgDrafts(
   const client = await resolveIsometricClient(ctx).catch((error: unknown) => {
     throw registryRefreshFailure(ctx, facilityId, error);
   });
-  let listedStatementIds: Promise<Set<string>> | undefined;
+  let registryListings: Promise<{ projectVisible: boolean; statementIds: Set<string> }> | undefined;
   const reads = await Promise.allSettled(mirrors.map(async (mirror) => {
     try {
       const remote = await getGhgStatement(client, mirror.externalId);
@@ -149,9 +150,16 @@ export async function refreshDetachableGhgDrafts(
       return [mirror, remote] as const;
     } catch (error) {
       if (!isMissingIsometricResource(error, null, mirror.externalId)) throw error;
-      listedStatementIds ??= listGhgStatementsForProject(client, externalProjectId)
-        .then((statements) => new Set(statements.map(({ id }) => id)));
-      if ((await listedStatementIds).has(mirror.externalId)) throw error;
+      // The statement listing is account-wide, so absence is only meaningful for a visible project.
+      registryListings ??= Promise.all([
+        listProjects(client),
+        listGhgStatementsForProject(client, externalProjectId),
+      ]).then(([projects, statements]) => ({
+        projectVisible: projects.some(({ id }) => id === externalProjectId),
+        statementIds: new Set(statements.map(({ id }) => id)),
+      }));
+      const { projectVisible, statementIds } = await registryListings;
+      if (!projectVisible || statementIds.has(mirror.externalId)) throw error;
       return [mirror, null] as const;
     }
   }));

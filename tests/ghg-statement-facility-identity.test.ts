@@ -540,9 +540,11 @@ describe("switching projects after syncing a draft GHG Statement", () => {
   it("detaches the imported draft and saves the new mapping without a registry write", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
     try {
       await rebind();
       expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch);
+      expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch);
       expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
         externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
       });
@@ -558,17 +560,19 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     }
   });
 
-  it("switches projects and removes the local draft when the project listing confirms the detail 404", async () => {
+  it("switches projects after a detail 404 for an absent statement in a visible project", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     registry.ghgStatements.splice(registry.ghgStatements.indexOf(remote), 1);
     const firstSwitchRequest = registry.requests.length;
     const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
     try {
       await expect(rebind()).resolves.toMatchObject({ externalProjectId: `prj_real_${mapping.facilityId}` });
       expect(registry.requests.slice(firstSwitchRequest)).toContainEqual(expect.objectContaining({
         method: "GET", path: `/ghg_statements/${remote.id}`,
       }));
       expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
+      expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch + 1);
       expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
       expect(await getGhgStatementSubmissionForFacility(ctx, {
         facilityId: mapping.facilityId, externalId: remote.id,
@@ -579,17 +583,26 @@ describe("switching projects after syncing a draft GHG Statement", () => {
   });
 
   it.each([
-    { listing: "fails", listStatus: HTTP_SERVICE_UNAVAILABLE, code: "registry_unavailable", retryable: true },
-    { listing: "still contains the statement", listStatus: null, code: "registry_read_refused", retryable: false },
-  ])("refuses a switch after a detail 404 when the project listing $listing", async ({ listStatus, code, retryable }) => {
+    { listing: "the statement listing fails", listStatus: HTTP_SERVICE_UNAVAILABLE, projectVisible: true,
+      code: "registry_unavailable", retryable: true },
+    { listing: "the statement listing still contains it", listStatus: null, projectVisible: true,
+      code: "registry_read_refused", retryable: false },
+    { listing: "the old project and its statement are both hidden", listStatus: null, projectVisible: false,
+      code: "registry_read_refused", retryable: false },
+  ])("refuses a switch after a detail 404 when $listing", async ({ listStatus, projectVisible, code, retryable }) => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
     const ledgerBefore = await getGhgStatementSubmissionForFacility(ctx, lookup);
     const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
-    registry.failNext(`GET /ghg_statements/${remote.id}`, "reject-before-commit", { status: HTTP_NOT_FOUND });
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
+    if (projectVisible) {
+      registry.failNext(`GET /ghg_statements/${remote.id}`, "reject-before-commit", { status: HTTP_NOT_FOUND });
+    } else {
+      registry.hideProject(mapping.externalProjectId);
+    }
     if (listStatus !== null) {
       registry.failNext("GET /ghg_statements", "reject-before-commit", { status: listStatus });
-    } else {
+    } else if (projectVisible) {
       registry.overrideListedGhgStatement(remote.id, {
         status: "AWAITING_VERIFICATION", submitted_at: VERIFIER_SUBMITTED_AT,
       });
@@ -599,9 +612,11 @@ describe("switching projects after syncing a draft GHG Statement", () => {
       code, retryable, cause: expect.objectContaining({ status: listStatus ?? HTTP_NOT_FOUND }),
     });
     expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
+    expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch + 1);
     expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
     expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([mirror]);
     expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toEqual(ledgerBefore);
+    expect(registry.ghgStatements).toContainEqual(remote);
   });
 
   it("detaches the imported draft when the ledger records no external mutation", async () => {
