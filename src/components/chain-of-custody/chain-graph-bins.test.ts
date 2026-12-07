@@ -4,6 +4,7 @@ import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import {
   BIN_NODE,
   BINS,
+  binDeliveryLine,
   binLineage,
   binRollForward,
   binSource,
@@ -44,6 +45,8 @@ describe("storage bins on the Flow graph", () => {
       "delivery:delivery-2->application:application-2",
       "feedstock:feedstock-1->storage-bin:fb-1",
       "feedstock:feedstock-2->storage-bin:fb-1",
+      "order:order-1->delivery:delivery-1",
+      "order:order-2->delivery:delivery-2",
       "production-run:run-1->storage-bin:bb-1",
       "production-run:run-2->storage-bin:bb-1",
       "storage-bin:bb-1->biochar-product:product-1",
@@ -93,8 +96,31 @@ describe("storage bins on the Flow graph", () => {
     expect(fromField.has(RUN_1)).toBe(false);
   });
 
+  it("keeps two withdrawals from one bin distinct when only one line has applied mass", () => {
+    const sibling = { ...binDeliveryLine(2), dryKg: 75, wetKg: 100 };
+    const lineage = binLineage(1, undefined, { recorded: true, additionalLines: [sibling] });
+    const onlyFirst = useBatchChainGraph([lineage], [], options);
+    expect(ids(onlyFirst.edges)).not.toContain(`${BIN_NODE.product}->${DELIVERY_1}:line-2`);
+    expect(edgeData(onlyFirst.edges, `order:order-2->${DELIVERY_1}`)).toMatchObject({ wetKg: null, dryKg: null, mass: null });
+    expect(nodeData(onlyFirst.nodes, BIN_NODE.product).details).toContainEqual(
+      { label: "Shipped from this bin", value: "Wet: 200 kg · Dry: 180 kg" });
+    const forward = binRollForward();
+    const shipment = forward.products[0].deliveries[0];
+    shipment.delivery.lines = lineage.delivery.lines;
+    shipment.lineShares = [{ lineId: sibling.id, wetKg: 100, dryKg: 75 }];
+    shipment.wetMassKg = 100;
+    shipment.dryMassKg = 75;
+    const graph = useBatchChainGraph([lineage], [forward], options);
+    const route = `${BIN_NODE.product}->${DELIVERY_1}`;
+    expect(edgeData(graph.edges, `${route}:line-1`)).toMatchObject({
+      wetKg: 120, dryKg: 90, recordedWetKg: 200, recordedDryKg: 180, massBasis: "applied",
+    });
+    expect(edgeData(graph.edges, `${route}:line-2`)).toMatchObject({ wetKg: 100, dryKg: 75, massBasis: "recorded" });
+    expect(ids(graph.edges)).not.toContain(route);
+  });
+
   it("lights everything that passed through a bin when the bin itself is focused", () => {
-    expect(reachableNodeIds(BIN_NODE.biochar, batch.edges)!.size).toBe(batch.nodes.length);
+    expect(reachableNodeIds(BIN_NODE.biochar, batch.edges)).toEqual(new Set(batch.nodes.filter(node => node.data.kind !== "order").map(node => node.id)));
   });
 
   it("joins a roll-forward's hops through a bin the rollback already drew", () => {
@@ -135,6 +161,7 @@ describe("storage bins on the Flow graph", () => {
       `${PRODUCT_1}->${DELIVERY_1}`,
       `${DELIVERY_1}->application:application-1`,
       `feedstock:feedstock-1->${RUN_1}`,
+      `order:order-1->${DELIVERY_1}`,
       `${RUN_1}->${PRODUCT_1}`,
     ].sort());
   });

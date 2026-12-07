@@ -112,7 +112,7 @@ describe("Removal delivery transport", () => {
         await db.insert(applicationOutputAllocations).values({
           organizationId: TEST_ORG_ID,
           applicationId: fixture.applicationId,
-          deliveryId: fixture.deliveryId,
+          deliveryLineId: fixture.deliveryLineId,
           biocharProductId: product.id,
           productionRunId: fixture.productionRunId,
           wetMassKg: String(HALF_WET_KG),
@@ -183,17 +183,12 @@ describe("Removal delivery transport", () => {
           occurredAt: deliveredAt.toISOString(), wetMassKg: HALF_WET_KG,
           moisturePercent: MOISTURE_PERCENT,
         });
-        const laterDelivery = await createDelivery(ctx, { vehicleId: fixture.vehicleId,
-          orderId: fixture.orderId, facilityId: fixture.facilityId, storageLocationId,
-          code: `DL-FROZEN-${idempotencyKey.toUpperCase()}`, deliveryDate: deliveredAt,
-          deliveredWetMassKg: HALF_WET_KG, moistureContentPercent: MOISTURE_PERCENT,
-          distanceKmOverride: LATER_DISTANCE_KM, basisFingerprint: preview.basisFingerprint,
-          idempotencyKey,
-        });
+        const [order] = await db.select().from(orders).where(eq(orders.id, fixture.orderId));
+        const laterDelivery = await createDelivery(ctx, { vehicleId: fixture.vehicleId, facilityId: fixture.facilityId, code: `DL-FROZEN-${idempotencyKey.toUpperCase()}`, deliveryDate: deliveredAt, distanceKmOverride: LATER_DISTANCE_KM, basisFingerprint: preview.basisFingerprint, idempotencyKey, customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId, wetMassKg: HALF_WET_KG, moisturePercent: MOISTURE_PERCENT }] });
         let laterApplicationId: string | null = null;
         try {
           const laterApplication = await createTestApplication(ctx, {
-            code: `AP-FROZEN-${crypto.randomUUID().toUpperCase()}`, deliveryId: laterDelivery.id,
+            code: `AP-FROZEN-${crypto.randomUUID().toUpperCase()}`, deliveryLineId: laterDelivery.lines[0].id,
             applicationDate: new Date("2026-06-19T12:00:00Z"),
             appliedWetMassKg: 100, fieldSizeHa: 1,
           });
@@ -214,7 +209,7 @@ describe("Removal delivery transport", () => {
             await db.delete(creditBatchApplications)
               .where(eq(creditBatchApplications.applicationId, laterApplicationId));
           }
-          await deleteOutputApplicationFixtures(db, eq(applications.deliveryId, laterDelivery.id));
+          await deleteOutputApplicationFixtures(db, eq(applications.deliveryLineId, laterDelivery.lines[0].id));
           await deleteOutputDeliveryFixtures(db, eq(deliveries.id, laterDelivery.id));
         }
       } finally {

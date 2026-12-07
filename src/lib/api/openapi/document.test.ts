@@ -449,14 +449,14 @@ it("publishes delivery write bodies, allocations, preconditions and complete pro
   expect(sharedPreview.properties).not.toHaveProperty("allocations");
   expect(post.responses["409"]).toMatchObject({ content: { "application/problem+json": { schema: {
     properties: { preview: { properties: { allocations: { items: {
-      required: ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"],
+      required: ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy", "position", "orderId"],
     } } } } },
   } } } });
   expect(document.paths["/deliveries/{idOrCode}"].patch.responses["409"]).toEqual({ $ref: "#/components/responses/Problem409" });
   for (const status of ["200", "201"]) {
     expect(post.responses[status]).toMatchObject({ content: { "application/json": { schema: {
       required: ["data", "warnings", "allocations"], properties: {
-        allocations: { items: { required: ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"] } },
+        allocations: { items: { required: status === "200" ? ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy", "position", "orderId"] : ["deliveryLineId", "layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"] } },
         stockEffects: expect.any(Object), basisFingerprint: expect.any(Object),
       },
     } } } });

@@ -3,12 +3,15 @@
  * CRUD operations for deliveries with auth guards, pagination, and filtering
  */
 
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { getDeliveryProofCounts } from "./delivery-proof";
 import { db } from "@/db";
 import {
   customerLocations,
   customers,
   deliveries,
+  deliveryLines,
+  type DeliveryLine,
   drivers,
   facilities,
   orders,
@@ -21,6 +24,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, sql, SQL }
 import { effectiveDeliveryDistance } from "./delivery-distance-projections";
 import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
 export interface DeliveryWithRelations extends Delivery {
+  lines: DeliveryLine[];
   status: DeliveryStatus;
   orderCode: string | null;
   facilityName: string | null;
@@ -49,6 +53,8 @@ export interface PaginatedDeliveries {
 }
 
 export interface DeliveryDetail extends Delivery {
+  lines: DeliveryLine[];
+  orderCode: string | null;
   effectiveDistanceKm: number | null;
   effectiveDistanceSource: "map_estimate" | "manual" | "document" | null;
   transportEvidenceDocumentCount: number;
@@ -59,12 +65,6 @@ export interface DeliveryDetail extends Delivery {
   facilityGpsLongitude: number | null;
   destinationGpsLatitude: number | null;
   destinationGpsLongitude: number | null;
-  order: {
-    id: string;
-    code: string;
-    orderDate: Date;
-    quantityKg: number;
-  } | null;
   facility: {
     id: string;
     code: string;
@@ -135,16 +135,11 @@ function getDeliveryBaseSelection(columns: DeliveryColumnAvailability) {
     organizationId: deliveries.organizationId,
     code: deliveries.code,
     facilityId: deliveries.facilityId,
-    orderId: deliveries.orderId,
-    storageLocationId: deliveries.storageLocationId,
-    biocharStorageInventoryId: deliveries.biocharStorageInventoryId,
+    customerLocationId: deliveries.customerLocationId,
     deliveryDate: deliveries.deliveryDate,
     status: deliveries.status,
     transportClaimedByRemovalId: deliveries.transportClaimedByRemovalId,
     transportReservedBySubmissionId: deliveries.transportReservedBySubmissionId,
-    deliveredWetMassKg: deliveries.deliveredWetMassKg,
-    massDryKg: deliveries.massDryKg,
-    moistureContentPercent: deliveries.moistureContentPercent,
     distanceKmOverride: columns.distanceKmOverride
       ? deliveries.distanceKmOverride
       : sql<number | null>`null`.as("distance_km_override"),
@@ -172,6 +167,23 @@ function getDeliveryBaseSelection(columns: DeliveryColumnAvailability) {
 /** Archived-row filter, skipped while the column has not been migrated yet. */
 export function activeDeliveriesCondition(columns: DeliveryColumnAvailability): SQL[] {
   return columns.archivedAt ? [isNull(deliveries.archivedAt)] : [];
+}
+
+async function readDeliveryContents(ctx: OrgContext, ids: string[]) {
+  requireOrgScope(ctx);
+  const contents = new Map<string, { lines: DeliveryLine[]; codes: string[] }>();
+  if (!ids.length) return contents;
+  const rows = await db.select({ line: deliveryLines, code: orders.code }).from(deliveryLines)
+    .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
+    .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.deliveryId, ids)))
+    .orderBy(deliveryLines.position);
+  for (const { line, code } of rows) {
+    const group = contents.get(line.deliveryId) ?? { lines: [], codes: [] };
+    group.lines.push(line);
+    group.codes.push(code);
+    contents.set(line.deliveryId, group);
+  }
+  return contents;
 }
 
 /**
@@ -215,7 +227,8 @@ export async function getDeliveries(
   }
 
   if (orderId) {
-    conditions.push(eq(deliveries.orderId, orderId));
+    conditions.push(inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines)
+      .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.orderId, orderId)))));
   }
 
   if (facilityId) {
@@ -247,11 +260,12 @@ export async function getDeliveries(
   const whereClause = and(...conditions);
 
   // Build sort clause
+  const load = deliveryTripLoad(ctx);
   const sortColumn = {
     code: deliveries.code,
     deliveryDate: deliveries.deliveryDate,
-    deliveredWetMassKg: deliveries.deliveredWetMassKg,
-    massDryKg: deliveries.massDryKg,
+    deliveredWetMassKg: load.deliveredWetMassKg,
+    massDryKg: load.massDryKg,
     status: deliveries.status,
     createdAt: deliveries.createdAt,
     updatedAt: deliveries.updatedAt,
@@ -264,7 +278,6 @@ export async function getDeliveries(
   const [{ totalCount }] = await db
     .select({ totalCount: count() })
     .from(deliveries)
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .where(whereClause);
 
   const total = Number(totalCount);
@@ -275,7 +288,6 @@ export async function getDeliveries(
   const deliveryList = await db
     .select({
       ...getDeliveryBaseSelection(deliveryColumns),
-      orderCode: orders.code,
       facilityName: facilities.name,
       customerName: customers.name,
       destinationName: customerLocations.name,
@@ -292,19 +304,9 @@ export async function getDeliveries(
       ),
     })
     .from(deliveries)
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
-    .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
-    .leftJoin(
-      customerLocations,
-      and(
-        eq(
-          customerLocations.id,
-          orders.customerLocationId,
-        ),
-        eq(customerLocations.organizationId, ctx.organizationId),
-      ),
-    )
+    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
     .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
     .where(whereClause)
@@ -312,9 +314,10 @@ export async function getDeliveries(
     .limit(pageSize)
     .offset(offset);
 
-  const proofCounts = await getDeliveryProofCounts(ctx, deliveryList.map((delivery) => delivery.id));
+  const deliveryIds = deliveryList.map(delivery => delivery.id);
+  const [contents, proofCounts] = await Promise.all([readDeliveryContents(ctx, deliveryIds), getDeliveryProofCounts(ctx, deliveryIds)]);
   return {
-    items: deliveryList.map((delivery) => ({ ...delivery, ...effectiveDeliveryDistance(delivery), proofOfDeliveryCount: proofCounts.get(delivery.id) ?? 0 })),
+    items: deliveryList.map((delivery) => ({ ...delivery, lines: contents.get(delivery.id)?.lines ?? [], orderCode: contents.get(delivery.id)?.codes.join(", ") ?? null, ...effectiveDeliveryDistance(delivery), proofOfDeliveryCount: proofCounts.get(delivery.id) ?? 0 })),
     total,
     page,
     pageSize,
@@ -336,9 +339,6 @@ export async function getDeliveryWithRelations(
   const [deliveryRow] = await db
     .select({
       ...getDeliveryBaseSelection(deliveryColumns),
-      orderCode: orders.code,
-      orderDate: orders.orderDate,
-      orderQuantityKg: orders.quantityKg,
       customerName: customers.name,
       destinationName: customerLocations.name,
       facilityGpsLatitude: facilities.gpsLatitude,
@@ -357,18 +357,8 @@ export async function getDeliveryWithRelations(
       ),
     })
     .from(deliveries)
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
-    .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
-    .leftJoin(
-      customerLocations,
-      and(
-        eq(
-          customerLocations.id,
-          orders.customerLocationId,
-        ),
-        eq(customerLocations.organizationId, ctx.organizationId),
-      ),
-    )
+    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
     .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
     .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
@@ -378,49 +368,12 @@ export async function getDeliveryWithRelations(
     throw new SafeError("Delivery not found");
   }
 
+  const contents = (await readDeliveryContents(ctx, [deliveryId])).get(deliveryId);
   return {
-    id: deliveryRow.id,
-    organizationId: deliveryRow.organizationId,
-    code: deliveryRow.code,
-    facilityId: deliveryRow.facilityId,
-    orderId: deliveryRow.orderId,
-    storageLocationId: deliveryRow.storageLocationId,
-    biocharStorageInventoryId: deliveryRow.biocharStorageInventoryId,
-    deliveryDate: deliveryRow.deliveryDate,
-    status: deliveryRow.status,
-    transportClaimedByRemovalId: deliveryRow.transportClaimedByRemovalId,
-    transportReservedBySubmissionId: deliveryRow.transportReservedBySubmissionId,
-    deliveredWetMassKg: deliveryRow.deliveredWetMassKg,
-    massDryKg: deliveryRow.massDryKg,
-    moistureContentPercent: deliveryRow.moistureContentPercent,
-    distanceKmOverride: deliveryRow.distanceKmOverride,
-    distanceSource: deliveryRow.distanceSource,
-    recordedDistanceKm: deliveryRow.recordedDistanceKm,
-    recordedDistanceSource: deliveryRow.recordedDistanceSource,
-    distanceNote: deliveryRow.distanceNote,
-    driverId: deliveryRow.driverId,
-    vehicleId: deliveryRow.vehicleId,
-    archivedAt: deliveryRow.archivedAt,
-    createdAt: deliveryRow.createdAt,
-    updatedAt: deliveryRow.updatedAt,
-    version: deliveryRow.version,
+    ...deliveryRow,
     ...effectiveDeliveryDistance(deliveryRow),
-    transportEvidenceDocumentCount:
-      deliveryRow.transportEvidenceDocumentCount,
-    customerName: deliveryRow.customerName,
-    destinationName: deliveryRow.destinationName,
-    facilityGpsLatitude: deliveryRow.facilityGpsLatitude,
-    facilityGpsLongitude: deliveryRow.facilityGpsLongitude,
-    destinationGpsLatitude: deliveryRow.destinationGpsLatitude,
-    destinationGpsLongitude: deliveryRow.destinationGpsLongitude,
-    order: deliveryRow.orderId
-      ? {
-          id: deliveryRow.orderId,
-          code: deliveryRow.orderCode ?? "",
-          orderDate: deliveryRow.orderDate ?? new Date(0),
-          quantityKg: deliveryRow.orderQuantityKg ?? 0,
-        }
-      : null,
+    lines: contents?.lines ?? [],
+    orderCode: contents?.codes.join(", ") ?? null,
     facility: deliveryRow.facilityId
       ? {
           id: deliveryRow.facilityId,

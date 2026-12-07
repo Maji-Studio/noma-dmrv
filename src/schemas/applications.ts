@@ -139,7 +139,7 @@ export const applicationEvidenceStateSchema = z
 const applicationFormBaseSchema = z.object({
   // === Section 1: Application Details ===
   applicationDate: calendarDateSchema("Application date is required"),
-  deliveryId: z.string().min(1, "Select a delivery.").uuid("Choose a valid delivery."),
+  deliveryLineId: z.string().min(1, "Select a delivery.").uuid("Choose a valid delivery."),
   // The form and operation take kg. Only the transaction writer stores tonnes.
   biocharAppliedKg: z
     .number({ error: "Biochar product applied (kg) is required" })

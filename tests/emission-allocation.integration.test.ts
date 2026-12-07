@@ -3,10 +3,10 @@ import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/c
 import { REMOVAL_DELETION_LEASE_KEY } from "@/lib/certification/removal-deletion-lease";
 import { countQueries } from "./helpers/query-counter";
 import { beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  applicationOutputAllocations, biocharProductSourceAllocations, certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries,
+  applicationOutputAllocations, biocharProductSourceAllocations, binMovements, certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, deliveryLines, orders,
   emissionEntries, emissionEntryValues, removalTemplateObservations,
   outputStockAllocations, outputStockRunAllocations, productionRunFeedstockDraws,
   productionRunFeedstocks, productionRuns, transportLegs,
@@ -29,7 +29,7 @@ import { aggregateProductionRuns, enrichWithTransportLegs, aggregateBiocharTrans
 import { kgToTonnes, tonnesToKg } from "@/lib/calculations/unit-conversions";
 import { NOT_YET } from "@/types/emission-allocation";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
-import { insertOutputApplicationFixture } from "./helpers/output-contract-fixtures";
+import { insertOutputApplicationFixture, persistFixtureProvenance } from "./helpers/output-contract-fixtures";
 import { withLineageFixture } from "./helpers/certification-lineage-fixture";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 
@@ -39,6 +39,8 @@ const FIRST_DRAW_KG = 600;
 const SECOND_DRAW_KG = 400;
 const HALF_LOAD_WET_KG = 150;
 const DRAFT_DELIVERY_KG = 300;
+const APPLIED_LINE = { wetKg: 200, dryKg: 190 };
+const SIBLING_LINE = { wetKg: 100, dryKg: 95 };
 const HALF_LOAD_DRY_KG = 142.5;
 const EXPECTED_FEEDSTOCK_TONNE_KM = 10;
 const ROLLBACK = new Error("rollback allocation parity fixture");
@@ -93,7 +95,7 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         }))).onConflictDoUpdate({ target: [biocharProductSourceAllocations.biocharProductId, biocharProductSourceAllocations.productionRunId],
           set: { allocatedWetMassKg: HALF_LOAD_WET_KG, allocatedDryMassKg: HALF_LOAD_DRY_KG } });
         const [layer] = await tx.select().from(outputStockAllocations).where(and(
-          eq(outputStockAllocations.organizationId, ctx.organizationId), eq(outputStockAllocations.deliveryId, fixture.deliveryId)));
+          eq(outputStockAllocations.organizationId, ctx.organizationId), eq(outputStockAllocations.deliveryLineId, fixture.deliveryLineId)));
         await tx.update(outputStockRunAllocations).set({ dryMassKg: String(HALF_LOAD_DRY_KG) }).where(and(
           eq(outputStockRunAllocations.organizationId, ctx.organizationId), eq(outputStockRunAllocations.allocationId, layer.id)));
         await tx.insert(outputStockRunAllocations).values({ ...org, allocationId: layer.id, productionRunId: laterRun.id, dryMassKg: String(HALF_LOAD_DRY_KG) });
@@ -117,10 +119,30 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         const [firstTrip] = await tx.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
         const [secondTrip] = await tx.insert(deliveries).values({ ...firstTrip, id: undefined,
           code: `E2E-DL-${crypto.randomUUID()}`, transportClaimedByRemovalId: secondRemoval.id }).returning();
+        const [savedLine] = await tx.select().from(deliveryLines).where(eq(deliveryLines.id, fixture.deliveryLineId));
+        const [originalOrder] = await tx.select().from(orders).where(eq(orders.id, savedLine.orderId));
+        const [otherOrder] = await tx.insert(orders).values({ ...originalOrder, id: undefined, code: `OR-${crypto.randomUUID()}` }).returning();
+        // Split the load across orders while retaining its 300 kg trip total.
+        await tx.update(deliveryLines).set({ deliveredWetMassKg: APPLIED_LINE.wetKg, massDryKg: APPLIED_LINE.dryKg })
+          .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, savedLine.id)));
+        const [sibling] = await tx.insert(deliveryLines).values(
+          { ...savedLine, id: undefined, position: 1, orderId: otherOrder.id, deliveredWetMassKg: SIBLING_LINE.wetKg, massDryKg: SIBLING_LINE.dryKg },
+        ).returning();
+        await tx.insert(deliveryLines).values({ ...savedLine, id: undefined, deliveryId: secondTrip.id });
+        const [movement] = await tx.select().from(binMovements).where(and(eq(binMovements.organizationId, ctx.organizationId), eq(binMovements.id, layer.movementId)));
+        await tx.update(binMovements).set({ massDeltaKg: -APPLIED_LINE.wetKg, outputDryDeltaKg: String(-APPLIED_LINE.dryKg), balanceAfterDryKg: String(SIBLING_LINE.dryKg),
+          inputSnapshot: { ...movement.inputSnapshot, wetMassKg: APPLIED_LINE.wetKg } }).where(and(eq(binMovements.organizationId, ctx.organizationId), eq(binMovements.id, movement.id)));
+        await tx.update(outputStockAllocations).set({ wetMassKg: String(APPLIED_LINE.wetKg), dryMassKg: String(APPLIED_LINE.dryKg),
+          basisSnapshot: { ...layer.basisSnapshot, solidsKg: { numerator: String(APPLIED_LINE.dryKg), denominator: "1" } } })
+          .where(and(eq(outputStockAllocations.organizationId, ctx.organizationId), eq(outputStockAllocations.id, layer.id)));
+        await tx.update(outputStockRunAllocations).set({ dryMassKg: String(APPLIED_LINE.dryKg / batchIds.length) }).where(and(
+          eq(outputStockRunAllocations.organizationId, ctx.organizationId), eq(outputStockRunAllocations.allocationId, layer.id)));
+        await persistFixtureProvenance(tx, { ...sibling, deliveryDate: firstTrip.deliveryDate }, fixture.productId, true);
         const one = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([[firstTrip.id, fixture.removalId]]) }, tx));
         const both = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([
           [firstTrip.id, fixture.removalId], [secondTrip.id, secondRemoval.id],
         ]) }, tx));
+        expect(one.result).toMatchObject([{ id: firstTrip.id, loadMassKg: DRAFT_DELIVERY_KG }]);
         expect(both.result.map(trip => trip.id).sort()).toEqual([firstTrip.id, secondTrip.id].sort());
         expect(both.queries).toBe(one.queries);
         expect(both.queries).toBeLessThanOrEqual(2);
@@ -133,7 +155,7 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         const slice = { allocatedWetMassKg: 100, allocatedDryMassKg: 95 };
         await tx.update(applicationOutputAllocations).set({ wetMassKg: "100", dryMassKg: "95" })
           .where(eq(applicationOutputAllocations.applicationId, fixture.applicationId));
-        await tx.insert(applicationOutputAllocations).values({ ...org, applicationId: fixture.applicationId, deliveryId: fixture.deliveryId,
+        await tx.insert(applicationOutputAllocations).values({ ...org, applicationId: fixture.applicationId, deliveryLineId: fixture.deliveryLineId,
           biocharProductId: fixture.productId, productionRunId: laterRun.id, wetMassKg: "100", dryMassKg: "95" });
         await tx.update(creditBatchApplications).set({ ...slice, removalId: null }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
         await tx.insert(creditBatchApplications).values({ ...org, ...slice, creditBatchId: laterBatch.id, applicationId: fixture.applicationId });
@@ -207,10 +229,14 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         }
         // Both runs reach this product. Its earlier batch has zero grams on this shipment.
         await tx.update(creditBatchApplications).set({ removalId: secondRemoval.id }).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
-        await tx.update(outputStockRunAllocations).set({ dryMassKg: "0" }).where(and(
-          eq(outputStockRunAllocations.allocationId, layer.id), eq(outputStockRunAllocations.productionRunId, fixture.productionRunId)));
-        await tx.update(outputStockRunAllocations).set({ dryMassKg: String(layer.dryMassKg) }).where(and(
-          eq(outputStockRunAllocations.allocationId, layer.id), eq(outputStockRunAllocations.productionRunId, laterRun.id)));
+        const tripLayers = await tx.select().from(outputStockAllocations).where(and(eq(outputStockAllocations.organizationId, ctx.organizationId),
+          inArray(outputStockAllocations.deliveryLineId, [savedLine.id, sibling.id])));
+        for (const allocation of tripLayers) {
+          await tx.update(outputStockRunAllocations).set({ dryMassKg: "0" }).where(and(eq(outputStockRunAllocations.organizationId, ctx.organizationId),
+            eq(outputStockRunAllocations.allocationId, allocation.id), eq(outputStockRunAllocations.productionRunId, fixture.productionRunId)));
+          await tx.update(outputStockRunAllocations).set({ dryMassKg: allocation.dryMassKg }).where(and(eq(outputStockRunAllocations.organizationId, ctx.organizationId),
+            eq(outputStockRunAllocations.allocationId, allocation.id), eq(outputStockRunAllocations.productionRunId, laterRun.id)));
+        }
         const zeroShare = await getEmissionAllocation(ctx, { creditBatchId: fixture.batchId }, tx);
         expect(batchTransport(zeroShare, fixture.batchId, "deliveryTransport")).toBe(0);
         expect(batchTransport(zeroShare, laterBatch.id, "deliveryTransport")).toBe(3);

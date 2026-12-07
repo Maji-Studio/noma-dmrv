@@ -662,10 +662,11 @@ test.describe("Full E2E Workflow - Database Operations", () => {
         .limit(1);
 
       expect(delivery).toBeDefined();
-      expect(delivery.orderId).toBe(workflowData.order.id);
+      const [line] = await db.select().from(schema.deliveryLines).where(eq(schema.deliveryLines.deliveryId, delivery.id));
+      expect(line.orderId).toBe(workflowData.order.id);
       const allocations = await db.select({ productId: schema.outputStockAllocations.biocharProductId })
         .from(schema.outputStockAllocations)
-        .where(eq(schema.outputStockAllocations.deliveryId, delivery.id));
+        .where(eq(schema.outputStockAllocations.deliveryLineId, line.id));
       expect(allocations).toEqual([{ productId: workflowData.biocharProduct.id }]);
     } finally {
       await pool.end();
@@ -683,7 +684,8 @@ test.describe("Full E2E Workflow - Database Operations", () => {
         .limit(1);
 
       expect(application).toBeDefined();
-      expect(application.deliveryId).toBe(workflowData.delivery.id);
+      const [source] = await db.select().from(schema.deliveryLines).where(eq(schema.deliveryLines.id, application.deliveryLineId));
+      expect(source.deliveryId).toBe(workflowData.delivery.id);
     } finally {
       await pool.end();
     }

@@ -1,3 +1,4 @@
+import { insertOutputDeliveryFixture } from "./helpers/output-contract-fixtures";
 /** Real handlers and credentials. Run only by explicit path on the worktree test database. */
 import { createOrderDestination } from "./helpers/order-operation-fixture";
 import { randomUUID } from "node:crypto";
@@ -29,7 +30,7 @@ const STORED_DISTANCE_KM = 123.45679;
 type Fixture = ApiOrderReadFixture & { deliveryKey: string; deliveryWriteKey: string };
 let a: Fixture;
 let b: Fixture;
-let first: typeof deliveries.$inferSelect;
+let first: Awaited<ReturnType<typeof insert>>;
 let second: typeof first;
 let other: typeof first;
 async function fixture(): Promise<Fixture> {
@@ -39,11 +40,11 @@ async function fixture(): Promise<Fixture> {
   })).key;
   return { ...f, deliveryKey: await makeKey("deliveries:read"), deliveryWriteKey: await makeKey("deliveries:write") };
 }
-async function insert(f: Fixture, orderId: string, values: Partial<typeof deliveries.$inferInsert> = {}) {
-  const [row] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
+async function insert(f: Fixture, orderId: string, values: Partial<typeof deliveries.$inferInsert> & { storageLocationId?: string } = {}) {
+  const [row] = await insertOutputDeliveryFixture(db, { organizationId: f.ctx.organizationId, facilityId: f.facility.id,
     orderId, storageLocationId: f.bin.id, code: `DL-READ-${randomUUID()}`, deliveryDate: new Date(AT),
     deliveredWetMassKg: WET_KG, massDryKg: DRY_KG, moistureContentPercent: MOISTURE,
-    createdAt: new Date(AT), ...values }).returning();
+    createdAt: new Date(AT), ...values }, row => row);
   return row;
 }
 const list = (query = "", key = a.deliveryKey) => LIST(readRequest(`/deliveries${query}`, key));
@@ -68,12 +69,12 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     for (const identifier of [first.id, first.code, first.id.toUpperCase()]) {
       const response = await get(identifier);
       expect(response.status).toBe(200);
-      expect(response.headers.get("etag")).toBe('"1.2"');
+      expect(response.headers.get("etag")).toBe('"1.3"');
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       const { data } = await response.json();
-      expect(data).toEqual(representDelivery({ ...first, orderCustomerLocationId: a.location.id }));
+      expect(data).toEqual(representDelivery({ ...first, lines: first.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));
       expect(Object.keys(data).sort()).toEqual(Object.keys(deliveryRepresentationSchema.shape).sort());
-      expect(data).toMatchObject({ deliveredAt: AT, deliveredWetMassKg: WET_KG, dryBiocharKg: DRY_KG, moisturePercent: MOISTURE,
+      expect(data).toMatchObject({ deliveredAt: AT, lines: [{ deliveredWetMassKg: WET_KG, massDryKg: DRY_KG, moisturePercent: MOISTURE }],
         driverId: null, vehicleId: null, distanceKmOverride: null, distanceSource: null, distanceNote: null,
         destinationCustomerLocationId: a.location.id, archivedAt: null });
     }
@@ -85,7 +86,7 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
         code: `DR-READ-${a.tag}`, name: `E2E Driver ${a.tag}` }).returning();
       const [vehicle] = await db.insert(vehicles).values({ organizationId: a.ctx.organizationId,
         code: `VH-READ-${a.tag}`, name: `E2E Vehicle ${a.tag}`, vehicleType: "truck" }).returning();
-      const row = await insert(a, first.orderId, { driverId: driver.id, vehicleId: vehicle.id,
+      const row = await insert(a, first.lines[0].orderId, { driverId: driver.id, vehicleId: vehicle.id,
         distanceKmOverride: REQUESTED_DISTANCE_KM, distanceSource: "document", distanceNote: "Route evidence" });
       const response = await get(row.id);
       expect(response.status).toBe(200);
@@ -123,7 +124,7 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     expect(await ids(await list())).toEqual(expected);
     const firstPage = await (await list(`?limit=${PAGE_LIMIT}`)).json();
     expect(firstPage).not.toHaveProperty("total");
-    await lookupProblem(await list(`?orderId=${first.orderId}&cursor=${firstPage.nextCursor}`), 400, "invalid_cursor");
+    await lookupProblem(await list(`?orderId=${first.lines[0].orderId}&cursor=${firstPage.nextCursor}`), 400, "invalid_cursor");
     await lookupProblem(await list(`?cursor=${firstPage.nextCursor}`, b.deliveryKey), 400, "invalid_cursor");
     const seen: string[] = [];
     let cursor: string | null = null;
@@ -136,7 +137,7 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
 
   it("filters every published field with inclusive from and exclusive before instants", async () => {
     const expected = [first.id, second.id].sort().reverse();
-    for (const [name, value] of [["facilityId", a.facility.id], ["orderId", first.orderId], ["storageLocationId", a.bin.id]]) {
+    for (const [name, value] of [["facilityId", a.facility.id], ["orderId", first.lines[0].orderId], ["storageLocationId", a.bin.id]]) {
       expect(await ids(await list(`?${name}=${value.toUpperCase()}`))).toEqual(expected);
     }
     expect(await ids(await list(`?code=${first.code}`))).toEqual([first.id]);
@@ -147,8 +148,8 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     expect(await ids(await list(`?deliveredBefore=${AT}`))).toEqual([other.id]);
     expect(await ids(await list("?deliveredFrom=2026-09-14T15:00:00%2B03:00&deliveredBefore=2026-09-15T15:00:00%2B03:00"))).toEqual([first.id]);
     expect(await ids(await list(`?deliveredFrom=${AT}&deliveredBefore=${AT}`))).toEqual([]);
-    const page = await (await list(`?orderId=${first.orderId}&limit=${PAGE_LIMIT}`)).json();
-    expect(await ids(await list(`?orderId=${first.orderId.toUpperCase()}&cursor=${page.nextCursor}`))).toEqual(expected.slice(PAGE_LIMIT));
+    const page = await (await list(`?orderId=${first.lines[0].orderId}&limit=${PAGE_LIMIT}`)).json();
+    expect(await ids(await list(`?orderId=${first.lines[0].orderId.toUpperCase()}&cursor=${page.nextCursor}`))).toEqual(expected.slice(PAGE_LIMIT));
     for (const query of ["?unknown=1", "?deliveredFrom=2026-09-14", "?deliveredBefore=2026-09-14T12:00:00", "?orderId=bad", "?limit=1&limit=2"]) {
       await lookupProblem(await list(query), 400, "invalid_query");
     }
@@ -166,7 +167,7 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     for (const id of [first.id, first.id.toUpperCase(), first.code, UNKNOWN_READ_ID, "missing"]) {
       await lookupProblem(await get(id, b.deliveryKey), 404, "not_found");
     }
-    for (const [field, foreign] of [["facilityId", a.facility.id], ["orderId", first.orderId], ["storageLocationId", a.bin.id]]) {
+    for (const [field, foreign] of [["facilityId", a.facility.id], ["orderId", first.lines[0].orderId], ["storageLocationId", a.bin.id]]) {
       for (const id of [foreign, foreign.toUpperCase(), UNKNOWN_READ_ID]) await lookupProblem(await list(`?${field}=${id}`, b.deliveryKey), 404, "not_found");
     }
     expect(await ids(await list(`?code=${first.code}`, b.deliveryKey))).toEqual([]);
@@ -184,9 +185,9 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     const after = await get(first.id);
     expect(after.status).toBe(200);
     expect(after.headers.get("etag")).not.toBe(before.headers.get("etag"));
-    expect((await after.json()).data).toEqual(representDelivery({ ...updated, orderCustomerLocationId: a.location.id }));
+    expect((await after.json()).data).toEqual(representDelivery({ ...updated, lines: first.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));
     const unchanged = await (await get(first.id)).text();
-    await db.update(orders).set({ quantityKg: 200, version: 2 }).where(and(eq(orders.organizationId, a.ctx.organizationId), eq(orders.id, first.orderId)));
+    await db.update(orders).set({ quantityKg: 200, version: 2 }).where(and(eq(orders.organizationId, a.ctx.organizationId), eq(orders.id, first.lines[0].orderId)));
     const afterOrder = await get(first.id);
     expect(afterOrder.headers.get("etag")).toBe(after.headers.get("etag"));
     expect(await afterOrder.text()).toBe(unchanged);
@@ -199,16 +200,14 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
       massKg: 1000, moistureContentPercent: 10, waterAddedKg: 0, idempotencyKey: randomUUID(),
       composition: { ingredients: [{ formulationIngredientId: a.ingredient.id, feedstockTypeId: a.ingredientType.id, massKg: 200, moistureContentPercent: 60 }] },
     });
-    const posted = await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, orderId: first.orderId,
-      storageLocationId: a.bin.id, deliveredAt: AT, deliveredWetMassKg: WET_KG, moisturePercent: 20 });
+    const posted = await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: AT, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, wetMassKg: WET_KG, moisturePercent: 20 }] });
     const response = await get(posted.delivery.id);
     expect(response.status).toBe(200);
-    expect((await response.json()).data).toEqual(representDelivery({ ...posted.delivery, orderCustomerLocationId: a.location.id }));
+    expect((await response.json()).data).toEqual(representDelivery({ ...posted.delivery, lines: posted.delivery.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));
     expect(posted.allocations.length).toBeGreaterThan(0);
-    await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, orderId: first.orderId,
-      storageLocationId: a.bin.id, deliveredAt: LATER, deliveredWetMassKg: WET_KG, moisturePercent: 20 });
+    await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: LATER, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, wetMassKg: WET_KG, moisturePercent: 20 }] });
     const afterPosting = await get(posted.delivery.id);
     expect(afterPosting.headers.get("etag")).toBe(response.headers.get("etag"));
-    expect((await afterPosting.json()).data).toEqual(representDelivery({ ...posted.delivery, orderCustomerLocationId: a.location.id }));
+    expect((await afterPosting.json()).data).toEqual(representDelivery({ ...posted.delivery, lines: posted.delivery.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));
   });
 });

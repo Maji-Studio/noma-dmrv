@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 /**
  * The form's credit batch preview (#1350) agrees with what saving does: each
  * record is previewed, saved through the real writer, and read back with the
@@ -8,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, feedstockTypes, productionProcesses, storageLocations,
+  creditBatchApplications, creditBatchProductionRuns, creditBatches, feedstockTypes, productionProcesses, storageLocations,
 } from "@/db/schema";
 import { createBiocharProduct } from "@/data-access/biochar-product-create";
 import { deriveCompositionSourceBiocharMassKg } from "@/data-access/biochar-product-composition";
@@ -115,21 +116,16 @@ async function previewThenSaveDelivery(f: Fixture) {
   const binOnly = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw: null });
   const preview = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw });
   const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", ...draw });
-  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
-    code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, orderId: order.id, facilityId: f.facility.id,
-    deliveryDate: new Date(DELIVERED_AT), storageLocationId: f.bin.id,
-    deliveredWetMassKg: DELIVERY_WET_KG, moistureContentPercent: DELIVERY_MOISTURE,
-    idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint,
-  });
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }] });
   const saved = await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id });
   return { binOnly, preview, saved, delivery };
 }
 
 /** Previews an application, saves it, and reads the saved line back. */
-async function previewThenSaveApplication(f: Fixture, deliveryId: string) {
-  const preview = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId, appliedWetMassKg: APPLIED_KG, applicationId: null });
+async function previewThenSaveApplication(f: Fixture, deliveryLineId: string) {
+  const preview = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId, appliedWetMassKg: APPLIED_KG, applicationId: null });
   const application = await createTestApplication(f.ctx, {
-    code: `E2E-PREVIEW-A-${randomUUID().slice(0, 6).toUpperCase()}`, deliveryId, applicationDate: new Date(DELIVERED_AT),
+    code: `E2E-PREVIEW-A-${randomUUID().slice(0, 6).toUpperCase()}`, deliveryLineId, applicationDate: new Date(DELIVERED_AT),
     appliedWetMassKg: APPLIED_KG, fieldSizeHa: 1,
   });
   const saved = await getRecordCreditBatches(f.ctx, { kind: "application", id: application.id });
@@ -167,16 +163,16 @@ describe("credit batch preview agrees with the save (real database)", () => {
     expect(delivery.saved).toEqual({ batches: delivery.preview.batches, heldOut: false });
 
     // An application takes proportional shares of the saved truck.
-    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.delivery.id, appliedWetMassKg: null, applicationId: null });
+    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.delivery.lines[0].id, appliedWetMassKg: null, applicationId: null });
     expect(before).toMatchObject({ basis: "source", heldOut: false });
     expect(ids(before.batches)).toEqual([f.early.id]);
-    const application = await previewThenSaveApplication(f, delivery.delivery.id);
+    const application = await previewThenSaveApplication(f, delivery.delivery.lines[0].id);
     expect(application.preview.basis).toBe("planned");
     expect(application.saved).toEqual({ batches: application.preview.batches, heldOut: false });
 
     // An amount the save would refuse names no batch.
     const tooMuch = await previewRecordCreditBatches(f.ctx, {
-      kind: "application", deliveryId: delivery.delivery.id, appliedWetMassKg: DELIVERY_WET_KG * 2, applicationId: null,
+      kind: "application", deliveryLineId: delivery.delivery.lines[0].id, appliedWetMassKg: DELIVERY_WET_KG * 2, applicationId: null,
     });
     expect(tooMuch).toEqual({ batches: [], heldOut: false, basis: "refused", sourceRunCount: 0, unbatchedRunCount: 0 });
   }, TEST_TIMEOUT_MS);
@@ -198,9 +194,9 @@ describe("credit batch preview agrees with the save (real database)", () => {
       eq(storageLocations.organizationId, f.ctx.organizationId), eq(storageLocations.id, f.bin.id)));
     await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
     const { delivery } = await previewThenSaveDelivery(f);
-    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null });
+    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null });
     expect(before).toMatchObject({ batches: [], heldOut: true, basis: "source" });
-    const application = await previewThenSaveApplication(f, delivery.id);
+    const application = await previewThenSaveApplication(f, delivery.lines[0].id);
     expect(application.preview).toMatchObject({ batches: [], heldOut: true, basis: "planned" });
     expect(application.saved).toEqual({ batches: [], heldOut: true });
   }, TEST_TIMEOUT_MS);
@@ -241,9 +237,9 @@ describe("credit batch preview agrees with the save (real database)", () => {
     const f = await fixture();
     await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
     const { delivery } = await previewThenSaveDelivery(f);
-    await db.update(deliveries).set({ massDryKg: Number(delivery.massDryKg) + 1 }).where(eq(deliveries.id, delivery.id));
+    await db.update(deliveryLines).set({ massDryKg: Number(delivery.lines[0].massDryKg) + 1 }).where(eq(deliveryLines.id, delivery.lines[0].id));
     for (const appliedWetMassKg of [null, APPLIED_KG]) {
-      expect(await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.id, appliedWetMassKg, applicationId: null }))
+      expect(await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg, applicationId: null }))
         .toEqual({ batches: [], heldOut: false, basis: "untraceable", sourceRunCount: 0, unbatchedRunCount: 0 });
     }
   }, TEST_TIMEOUT_MS);
@@ -257,10 +253,10 @@ describe("credit batch preview agrees with the save (real database)", () => {
       kind: "delivery", bin: { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: DELIVERED_AT }, draw: null,
     })).rejects.toThrow(/not found/i);
     await expect(previewRecordCreditBatches(other, {
-      kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null,
+      kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null,
     })).rejects.toThrow(/not found/i);
     await expect(previewRecordCreditBatches({ ...f.ctx, organizationId: "" }, {
-      kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null,
+      kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null,
     })).rejects.toThrow("Unauthorized");
   }, TEST_TIMEOUT_MS);
 });

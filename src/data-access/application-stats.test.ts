@@ -1,6 +1,7 @@
+import { insertOutputDeliveryFixture } from "../../tests/helpers/output-contract-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { applications, deliveries, orders } from "@/db/schema";
+import { applications, orders } from "@/db/schema";
 import { cleanupOutputStockFixture } from "../../tests/helpers/output-stock-cleanup";
 import { seedOutputStockParents } from "../../tests/helpers/output-stock-fixture";
 import { getApplications } from "./applications";
@@ -45,7 +46,7 @@ describe("getApplicationStats whole-facility totals", () => {
         quantityKg: DELIVERY_WET_KG,
         packaging: "loose",
       }).returning();
-      const [delivery] = await db.insert(deliveries).values({
+      const [delivery] = await insertOutputDeliveryFixture(db, {
         organizationId: owner.ctx.organizationId,
         facilityId: owner.facility.id,
         orderId: order.id,
@@ -54,7 +55,7 @@ describe("getApplicationStats whole-facility totals", () => {
         storageLocationId: owner.bin.id,
         deliveredWetMassKg: DELIVERY_WET_KG,
         archivedAt: archived ? FIXTURE_DATE : null,
-      }).returning();
+      }, row => row);
       return delivery;
     };
     const activeDelivery = await insertDelivery(fixture);
@@ -62,9 +63,9 @@ describe("getApplicationStats whole-facility totals", () => {
     const otherDelivery = await insertDelivery(other);
     const foreignDelivery = await insertDelivery(foreign);
 
-    const applicationValues = (delivery: typeof deliveries.$inferSelect, code: string) => ({
+    const applicationValues = (delivery: typeof activeDelivery, code: string) => ({
       organizationId: delivery.organizationId,
-      deliveryId: delivery.id,
+      deliveryLineId: delivery.lines[0].id,
       code,
       applicationDate: FIXTURE_DATE,
       biocharAppliedTons: APPLIED_TONS,
@@ -139,7 +140,7 @@ describe("getApplicationStats whole-facility totals", () => {
       quantityKg: DELIVERY_WET_KG,
       packaging: "loose",
     }).returning();
-    const [delivery] = await db.insert(deliveries).values({
+    const [delivery] = await insertOutputDeliveryFixture(db, {
       organizationId: fixture.ctx.organizationId,
       facilityId: fixture.facility.id,
       orderId: order.id,
@@ -147,10 +148,10 @@ describe("getApplicationStats whole-facility totals", () => {
       deliveryDate: FIXTURE_DATE,
       storageLocationId: fixture.bin.id,
       deliveredWetMassKg: DELIVERY_WET_KG,
-    }).returning();
+    }, row => row);
     const row = (status: "applied" | "delivered") => ({
       organizationId: delivery.organizationId,
-      deliveryId: delivery.id,
+      deliveryLineId: delivery.lines[0].id,
       code: `E2E-APPLICATION-STATUS-${status}-${fixture.tag}`,
       applicationDate: FIXTURE_DATE,
       biocharAppliedTons: APPLIED_TONS,

@@ -26,7 +26,7 @@ const OTHER_ORG = "other-org";
 const org = { organizationId: ctx.organizationId };
 const ids = Object.fromEntries([
   "facility", "foreignFacility", "feedstockType", "formulation", "feedstockBin", "biocharBin", "productBin", "foreignBin",
-  "intake", "foreignIntake", "run", "product", "delivery", "order", "badBin", "badRunA", "badRunB",
+  "intake", "foreignIntake", "run", "product", "delivery", "deliveryLine", "destination", "order", "badBin", "badRunA", "badRunB",
 ].map((key) => [key, randomUUID()]));
 
 const INTAKE_WET_KG = 5_000;
@@ -101,9 +101,11 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     ]);
     await executor.execute(sql`insert into orders (organization_id, id, facility_id, formulation_id, code, order_date, quantity_kg) values (${ctx.organizationId}, ${ids.order}, ${ids.facility}, ${ids.formulation}, 'O', '2026-01-02', 400)`);
     await executor.insert(schema.deliveries).values({
-      ...org, id: ids.delivery, facilityId: ids.facility, code: "D", orderId: ids.order, deliveryDate: new Date("2026-01-03"),
-      status: "delivered", storageLocationId: ids.productBin, deliveredWetMassKg: 400, massDryKg: 380,
+      ...org, id: ids.delivery, facilityId: ids.facility, code: "D", customerLocationId: ids.destination, deliveryDate: new Date("2026-01-03"),
+      status: "delivered",
     });
+    await executor.insert(schema.deliveryLines).values({ ...org, id: ids.deliveryLine, deliveryId: ids.delivery, customerLocationId: ids.destination,
+      orderId: ids.order, position: 0, storageLocationId: ids.productBin, deliveredWetMassKg: 400, massDryKg: 380 });
   });
 
   afterEach(async () => {
@@ -129,7 +131,7 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     expect(facts.productSourceBinIds).toEqual({ [`${ids.product}:${ids.run}`]: ids.biocharBin });
     expect(facts.productPlacements[ids.product]).toMatchObject({ binId: ids.productBin, wetMassKg: PRODUCT_WET_KG + WATER_ADDED_KG });
     expect(facts.productPlacements[ids.product].dryBiocharKg).toBeCloseTo(PRODUCT_WET_KG * (1 - PRODUCT_MOISTURE_PERCENT / 100));
-    expect(facts.deliveryBinIds).toEqual({ [ids.delivery]: ids.productBin });
+    expect(facts.deliveryLines[ids.delivery]).toMatchObject([{ id: ids.deliveryLine, binId: ids.productBin }]);
     // The product's recorded draw from the run, as the roll-forward reads it (our tenant's row only).
     expect(facts.productRunDraws).toEqual({ [`${ids.product}:${ids.run}`]: { wetKg: PRODUCT_WET_KG, dryKg: 540 } });
     // No saved shipment allocations: the recorded share is left out, the trace still reads.
@@ -154,14 +156,14 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
   it("reads each run's share of the delivery from saved provenance, as the roll-forward does", async () => {
     const [allocation] = await executor.insert(schema.outputStockAllocations).values({
       ...org, movementId: randomUUID(), sourceStorageLocationId: ids.productBin, biocharProductId: ids.product,
-      deliveryId: ids.delivery, dryMassKg: "380", wetMassKg: "400", basisSnapshot: {},
+      deliveryLineId: ids.deliveryLine, dryMassKg: "380", wetMassKg: "400", basisSnapshot: {},
     }).returning();
     await executor.insert(schema.outputStockRunAllocations).values({
       ...org, allocationId: allocation!.id, productionRunId: ids.run, dryMassKg: "380",
     });
     const facts = await loadLineageBinFactsWithExecutor(ctx, keys(), executor);
     expect(facts.deliveryRunShipments).toEqual({
-      [`${ids.delivery}:${ids.product}:${ids.run}`]: { wetKg: 400, dryKg: 380 },
+      [`${ids.deliveryLine}:${ids.product}:${ids.run}`]: { wetKg: 400, dryKg: 380 },
     });
   });
 
@@ -218,6 +220,6 @@ describe.skipIf(!available)("lineage bin PostgreSQL reads", () => {
     expect(theirs.feedstockBinIds).toEqual({});
     expect(theirs.runFeedstockDraws).toEqual({ [ids.run]: [{ binId: ids.foreignBin, wetMassKg: 7 }] });
     expect(theirs.runOutputBinIds).toEqual({});
-    expect(theirs.deliveryBinIds).toEqual({});
+    expect(theirs.deliveryLines).toEqual({});
   });
 });

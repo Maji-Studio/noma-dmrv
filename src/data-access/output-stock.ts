@@ -1,14 +1,14 @@
 import type { StockModeChange } from '@/lib/output-stock/stock-mode';
 import { deletedProductIds } from './output-stock-active-movements';
 import { db, type DbTransaction } from '@/db';
-import { binMovements, biocharProducts, biocharProductSourceAllocations, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, storageLocations } from '@/db/schema';
+import { deliveryLines, binMovements, biocharProducts, biocharProductSourceAllocations, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, storageLocations } from '@/db/schema';
 import type { OrgContext } from '@/lib/auth/server';
 import { SafeError } from '@/lib/errors';
 import type { OutputStockLayer } from '@/lib/output-stock';
 import { outputStockBalance, projectBiocharLayers, projectMoistureBases, projectProductLayers, preLedgerWetRemovals, UnresolvedOutputStockError, type MoistureReadingRow, type WetRemovalRow } from '@/lib/output-stock/layer-projection';
 import { estimateStock, type LayerMoistureBasis } from '@/lib/output-stock/moisture-estimate';
 import { productionRunAddsStockSql } from './production-run-output-stock';
-import { and, asc, eq, inArray, isNotNull, isNull, sql, notInArray } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, sql, notInArray } from 'drizzle-orm';
 import { isCountMovementSql } from './output-stock-count';
 import { requireOrgScope } from './utils';
 
@@ -23,18 +23,20 @@ export interface OutputBinRef { id: string; type: OutputBinType; facilityId: str
 const isOutputBinType = (type: string): type is OutputBinType => type === 'biochar_bin' || type === 'product_bin';
 
 /** Saved history, including linked reversals. Never rerun FIFO for provenance consumers. */
-export async function getOutputStockAllocationProjection(ctx: OrgContext, filter: { sourceStorageLocationId?: string; sourceStorageLocationIds?: readonly string[]; deliveryId?: string }, reader: Reader = db) {
+export async function getOutputStockAllocationProjection(ctx: OrgContext, filter: { sourceStorageLocationId?: string; sourceStorageLocationIds?: readonly string[]; deliveryId?: string; deliveryLineId?: string }, reader: Reader = db) {
   requireOrgScope(ctx);
   const sourceIds = filter.sourceStorageLocationIds ?? (filter.sourceStorageLocationId ? [filter.sourceStorageLocationId] : undefined);
-  if (!sourceIds && !filter.deliveryId) throw new SafeError('A bin or delivery is required');
+  if (!sourceIds && !filter.deliveryId && !filter.deliveryLineId) throw new SafeError('A bin or delivery is required');
   if (sourceIds && !sourceIds.length) return [];
-  return reader.select({ allocation: outputStockAllocations, run: outputStockRunAllocations, movement: binMovements })
+  return reader.select({ allocation: { ...getTableColumns(outputStockAllocations), deliveryId: deliveryLines.deliveryId }, run: outputStockRunAllocations, movement: binMovements })
     .from(outputStockAllocations)
+    .leftJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(binMovements, and(eq(binMovements.id, outputStockAllocations.movementId), eq(binMovements.organizationId, ctx.organizationId)))
     .leftJoin(outputStockRunAllocations, and(eq(outputStockRunAllocations.allocationId, outputStockAllocations.id), eq(outputStockRunAllocations.organizationId, ctx.organizationId)))
     .where(and(eq(outputStockAllocations.organizationId, ctx.organizationId),
       sourceIds ? inArray(outputStockAllocations.sourceStorageLocationId, [...sourceIds]) : undefined,
-      filter.deliveryId ? eq(outputStockAllocations.deliveryId, filter.deliveryId) : undefined))
+      filter.deliveryLineId ? eq(outputStockAllocations.deliveryLineId, filter.deliveryLineId) : undefined,
+      filter.deliveryId ? eq(deliveryLines.deliveryId, filter.deliveryId) : undefined))
     .orderBy(asc(binMovements.postingSequence), asc(outputStockAllocations.id), asc(outputStockRunAllocations.productionRunId));
 }
 

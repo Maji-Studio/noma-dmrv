@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { customerLocationFacilityDistances } from "@/db/schema";
 import { updateOrder } from "@/lib/operations/orders";
 import { runOperationInProcess } from "@/lib/operations/runner";
@@ -184,20 +185,8 @@ describe(
     ) {
       const source = await preparePureOutputProductFixture(db, productId);
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: fixture.facilityId, storageLocationId: source.storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: massKg, moisturePercent: 0 });
-      const delivery = await createDelivery(ctx, { vehicleId,
-        code: `DL-${codeSuffix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        orderId: fixture.orderId,
-        facilityId: fixture.facilityId,
-        deliveryDate: new Date("2026-07-19T12:00:00.000Z"),
-        storageLocationId: source.storageLocationId,
-        idempotencyKey: crypto.randomUUID(),
-        basisFingerprint: preview.basisFingerprint,
-        moistureContentPercent: 0,
-        status: "delivered",
-        deliveredWetMassKg: massKg,
-        distanceKmOverride,
-        distanceSource: distanceKmOverride === undefined ? null : "manual",
-      });
+      const [order] = await db.select().from(orders).where(eq(orders.id, fixture.orderId));
+      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-${codeSuffix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, facilityId: fixture.facilityId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), idempotencyKey: crypto.randomUUID(), basisFingerprint: preview.basisFingerprint, status: "delivered", distanceKmOverride, distanceSource: distanceKmOverride === undefined ? null : "manual", customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId: source.storageLocationId, moisturePercent: 0, wetMassKg: massKg }] });
       created.deliveryIds.push(delivery.id);
       return delivery;
     }
@@ -541,7 +530,8 @@ describe(
       const deliveryLocations = await db
         .select({ id: deliveries.id, customerLocationId: orders.customerLocationId })
         .from(deliveries)
-        .innerJoin(orders, eq(deliveries.orderId, orders.id))
+        .innerJoin(deliveryLines, eq(deliveryLines.deliveryId, deliveries.id))
+        .innerJoin(orders, eq(deliveryLines.orderId, orders.id))
         .where(inArray(deliveries.id, [inherited.id, otherDestination.id]));
       expect(deliveryLocations).toHaveLength(2);
       expect(deliveryLocations).toEqual(expect.arrayContaining([

@@ -67,7 +67,7 @@ describe("location facility distances", () => {
       orderDate: new Date("2026-09-12"), quantityKg: 100, packaging: "loose",
     }).returning();
     expect(await db.transaction(tx => deliveryDistanceSnapshot(f.ctx, tx, {
-      orderId: secondOrder.id, facilityId: second.id, distanceKmOverride: null, distanceSource: null,
+      customerLocationId: secondOrder.customerLocationId, facilityId: second.id, distanceKmOverride: null, distanceSource: null,
     }))).toEqual({ recordedDistanceKm: 80, recordedDistanceSource: "document" });
     const rows = await getLocationFacilityDistances(f.ctx, "customer", f.location.id);
     expect(rows).toEqual(expect.arrayContaining([

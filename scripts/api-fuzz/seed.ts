@@ -199,9 +199,9 @@ async function main(): Promise<void> {
   const deleteOrder = (await runOperation(recordOrder, ctx, orderInput)).data;
   // Leave almost all of the product's 5 wet kg for repeated small dry runs.
   const delivery = (await runOperation(recordDelivery, ctx, {
-    vehicleId: vehicle.id, orderId: order.id, storageLocationId: productBin.id,
+    vehicleId: vehicle.id, customerLocationId: customerLocation.id,
     deliveredAt: new Date(now - DELIVERY_HOURS_AGO * MS_PER_HOUR).toISOString(),
-    deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT,
+    lines: [{ orderId: order.id, storageLocationId: productBin.id, wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
   })).data.delivery;
   // Delivery posting bumps the product version; PATCH must use its current ETag.
   const currentProduct = await readApiBiocharProduct(ctx, { id: product.id });

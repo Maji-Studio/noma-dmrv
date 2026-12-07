@@ -14,6 +14,8 @@ import { DeliveryStockDetails } from "./delivery-stock-details";
 import type { DetailPanelSection } from "@/components/ui/detail-panel";
 import type { DeliveryWithRelations } from "@/data-access/deliveries";
 
+import { deliveryLoad } from "@/lib/delivery-wet-mass";
+
 const ROUTE_EMPTY =
   "No route to draw yet. Record the delivered wet mass and a distance to the destination.";
 
@@ -27,6 +29,7 @@ export function deliverySheetSections(
   /** Read only (a link into an archived facility): no write actions. */
   options: { readOnly?: boolean } = {},
 ): DetailPanelSection[] {
+  const load = deliveryLoad(delivery.lines);
   return [
     {
       title: "Delivery information",
@@ -45,19 +48,19 @@ export function deliverySheetSections(
             "Biochar product",
           ),
           ...certificationDetailField("delivery", "deliveredWetMassKg"),
-          value: formatMassKg(delivery.deliveredWetMassKg),
+          value: formatMassKg(load.wetKg),
         },
         {
           label: qualifyMassLabel(
             MOISTURE_FIELD_LABEL,
             "Biochar product",
           ),
-          value: formatMoisturePercent(delivery.moistureContentPercent),
+          value: formatMoisturePercent(load.moisturePercent),
         },
       ],
-      content: (
-        <DeliveryStockDetails deliveryId={delivery.id} storageLocationId={delivery.storageLocationId} wetMassKg={delivery.deliveredWetMassKg} dryMassKg={delivery.massDryKg} />
-      ),
+      content: delivery.lines.map(line => (
+        <DeliveryStockDetails key={line.id} deliveryLineId={line.id} storageLocationId={line.storageLocationId} wetMassKg={line.deliveredWetMassKg} dryMassKg={line.massDryKg} />
+      )),
     },
     {
       title: "Transport",
@@ -81,7 +84,7 @@ export function deliverySheetSections(
           destinationName={delivery.destinationName}
           distanceKm={delivery.effectiveDistanceKm}
           distanceSource={delivery.effectiveDistanceSource}
-          loadMassKg={delivery.deliveredWetMassKg}
+          loadMassKg={load.wetKg}
           evidenceAttached={hasAcceptedTransportEvidence(delivery.transportEvidenceDocumentCount)}
           emptyMessage={ROUTE_EMPTY}
           originPoint={{ lat: delivery.facilityGpsLatitude, lng: delivery.facilityGpsLongitude }}

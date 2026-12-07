@@ -12,7 +12,7 @@ function delivery(
   overrides: Partial<ApplicationDeliveryOption> = {},
 ): ApplicationDeliveryOption {
   return {
-    id: "delivery-id",
+    id: "line-id", deliveryId: "delivery-id",
     code: "DL-26-004",
     status: "delivered",
     deliveryDate: "2026-05-17",

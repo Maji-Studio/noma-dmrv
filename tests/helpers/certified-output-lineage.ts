@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   applicationOutputAllocations, applications, certificationSubmissions, creditBatchApplications, creditBatchProductionRuns,
-  creditBatches, deliveries, feedstocks, productionProcesses,
+  creditBatches, deliveries, deliveryLines, feedstocks, productionProcesses,
 } from "@/db/schema";
 import { createOrderInTransaction } from "@/data-access/orders";
 import type { seedOutputStockParents } from "./output-stock-fixture";
@@ -30,6 +30,7 @@ export interface CertifiedOutputLineage {
   productId?: string;
   /** The bin the delivery left from; the fixture's product bin by default. */
   deliveryBinId?: string;
+  additionalLines?: Pick<typeof deliveryLines.$inferInsert, "orderId" | "storageLocationId" | "deliveredWetMassKg" | "massDryKg">[];
 }
 
 /**
@@ -44,9 +45,14 @@ export async function certifyOutputLineage(f: Parents, lineage: CertifiedOutputL
   const [intake] = await db.select({ feedstockTypeId: feedstocks.feedstockTypeId }).from(feedstocks).where(eq(feedstocks.organizationId, organizationId));
   const order = await db.transaction(tx => createOrderInTransaction(f.ctx, tx, { code: `E2E-OSL-O-${suffix}`, facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id,
     formulationId: f.pure.id, orderDate: new Date(LINEAGE_TIME), quantityKg: DELIVERED_KG, packaging: "loose" }));
-  const [delivery] = await db.insert(deliveries).values({ organizationId, code: `E2E-OSL-D-${suffix}`, facilityId: f.facility.id, orderId: order.id,
-    vehicleId: f.vehicle.id, storageLocationId: lineage.deliveryBinId ?? f.bin.id, deliveryDate: new Date(LINEAGE_TIME), status: "delivered", deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
-  const [application] = await db.insert(applications).values({ organizationId, code: `E2E-OSL-A-${suffix}`, deliveryId: delivery.id,
+  const [delivery] = await db.insert(deliveries).values({ organizationId, code: `E2E-OSL-D-${suffix}`, facilityId: f.facility.id, customerLocationId: order.customerLocationId,
+    vehicleId: f.vehicle.id, deliveryDate: new Date(LINEAGE_TIME), status: "delivered" }).returning();
+  const [line] = await db.insert(deliveryLines).values({ organizationId, deliveryId: delivery.id, customerLocationId: order.customerLocationId,
+    position: 0, orderId: order.id, storageLocationId: lineage.deliveryBinId ?? f.bin.id, deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
+  if (lineage.additionalLines?.length) await db.insert(deliveryLines).values(lineage.additionalLines.map((extra, index) => ({
+    ...extra, organizationId, deliveryId: delivery.id, customerLocationId: order.customerLocationId, position: index + 1,
+  })));
+  const [application] = await db.insert(applications).values({ organizationId, code: `E2E-OSL-A-${suffix}`, deliveryLineId: line.id,
     applicationDate: new Date(LINEAGE_TIME), biocharAppliedTons: APPLIED_TONNES, biocharAppliedDryTons: APPLIED_TONNES,
     fieldSizeHa: FIELD_SIZE_HA, gpsLatitude: FIELD_LATITUDE, gpsLongitude: FIELD_LONGITUDE }).returning();
   const [process] = await db.insert(productionProcesses).values({ organizationId, facilityId: f.facility.id, feedstockTypeId: intake.feedstockTypeId }).returning();
@@ -57,7 +63,7 @@ export async function certifyOutputLineage(f: Parents, lineage: CertifiedOutputL
   await db.insert(creditBatchApplications).values({ organizationId, creditBatchId: batch.id, applicationId: application.id,
     allocatedWetMassKg: DELIVERED_KG, allocatedDryMassKg: DELIVERED_KG, removalId: removal.id });
   if (lineage.productId) {
-    await db.insert(applicationOutputAllocations).values({ organizationId, applicationId: application.id, deliveryId: delivery.id,
+    await db.insert(applicationOutputAllocations).values({ organizationId, applicationId: application.id, deliveryLineId: line.id,
       biocharProductId: lineage.productId, productionRunId: lineage.runId, wetMassKg: String(DELIVERED_KG), dryMassKg: String(DELIVERED_KG) });
   }
   if (lineage.submitted) {

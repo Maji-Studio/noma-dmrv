@@ -132,7 +132,7 @@ describe("delivery map positions", () => {
       const [{ text }, params] = call! as [{ text: string }, unknown[]];
       expect(text).toContain('"customer_locations"."gps_latitude"');
       expect(text).toContain('"customer_locations"."gps_longitude"');
-      for (const table of ["deliveries", "orders", "customer_locations"]) {
+      for (const table of ["deliveries", "customer_locations"]) {
         const binding = text.match(new RegExp(`"${table}"\\."organization_id" = \\$(\\d+)`));
         expect(binding).not.toBeNull();
         expect(params[Number(binding![1]) - 1]).toBe(ctx.organizationId);

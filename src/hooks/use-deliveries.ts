@@ -13,7 +13,7 @@ import type {
   DeliveryWithRelations,
   PaginatedDeliveries,
 } from "@/data-access/deliveries";
-import type { Delivery } from "@/db/schema";
+import type { Delivery, DeliveryLine } from "@/db/schema";
 import {
   createDeliveryFn,
   deleteDeliveryFn,
@@ -222,48 +222,33 @@ export function useUpdateDelivery(
       });
 
       // Snapshot previous values for rollback
-      const previousDelivery = queryClient.getQueryData<Delivery>(
+      const previousDelivery = queryClient.getQueryData<Delivery & { lines: DeliveryLine[] }>(
         deliveryKeys.detail(variables.deliveryId)
       );
       const previousLists = queryClient.getQueriesData<PaginatedDeliveries>({
         queryKey: deliveryKeys.lists(),
       });
 
-      // Optimistically update the delivery detail cache
-      if (previousDelivery) {
-        queryClient.setQueryData<Delivery>(
-          deliveryKeys.detail(variables.deliveryId),
-          (old) =>
-            old
-              ? {
-                  ...old,
-                  ...variables,
-                  deliveredWetMassKg: variables.deliveredWetMassKg ?? old.deliveredWetMassKg,
-                  updatedAt: new Date(),
-                }
-              : old
-        );
-      }
-
-      // Optimistically update delivery in all list caches
-      previousLists.forEach(([queryKey]) => {
-        queryClient.setQueryData<PaginatedDeliveries>(queryKey, (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            items: old.items.map((item) =>
-              item.id === variables.deliveryId
-                ? ({
-                    ...item,
-                    ...variables,
-                    updatedAt: new Date(),
-                  } as DeliveryWithRelations)
-                : item
-            ),
-          };
-        });
+      // Keep saved line IDs, stock-derived dry mass and relation labels until the write returns.
+      const { lines: requested, ...trip } = variables;
+      const optimisticRow = <T extends Delivery & { lines: DeliveryLine[] }>(saved: T): T => ({
+        ...saved,
+        ...trip,
+        lines: saved.lines.map(line => {
+          const change = requested?.find(input => input.id === line.id);
+          return change ? { ...line, deliveredWetMassKg: change.wetMassKg, moistureContentPercent: change.moisturePercent ?? line.moistureContentPercent } : line;
+        }),
+        updatedAt: new Date(),
       });
-
+      if (previousDelivery) {
+        queryClient.setQueryData(deliveryKeys.detail(variables.deliveryId), optimisticRow(previousDelivery));
+      }
+      previousLists.forEach(([queryKey]) => {
+        queryClient.setQueryData<PaginatedDeliveries>(queryKey, old => old && ({
+          ...old,
+          items: old.items.map(item => item.id === variables.deliveryId ? optimisticRow(item) : item),
+        }));
+      });
       await callbacks?.onMutate?.(variables);
 
       return { previousDelivery, previousLists };

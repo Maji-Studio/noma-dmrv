@@ -1,6 +1,7 @@
 import type {
   ChainBiocharProductLineage,
   ChainDeliveryLineage,
+  ChainOrderLineage,
   ChainOfCustodyData,
   ChainSourceLineage,
   ChainStorageBinLineage,
@@ -22,6 +23,7 @@ import {
 import {
   intakeDrawBin,
   isStorageBinNodeId,
+  storageBinNodeId,
   lineageBinPredicate,
   rollbackBinRoutes,
   rollForwardBinRoutes,
@@ -330,6 +332,13 @@ function buildDeliveryNode(delivery: Omit<ChainDeliveryLineage, "proofOfDelivery
 }
 
 /** Also feeds the Carbon Viewer's marker popups (same codes + detail rows). */
+function buildOrderNode(order: ChainOrderLineage): LineageGraphNode {
+  const details: LineageDetailRow[] = [];
+  addRow(details, "Quantity", formatMovedMass({ wetKg: order.quantityKg, dryKg: null }));
+  return { id: `order:${order.id}`, kind: "order", code: "Order", shortCode: order.code,
+    href: order.href, date: formatDateOrNull(order.orderDate, true), details };
+}
+
 export function buildLineageNodes(
   data: ChainOfCustodyData,
   timeZone: string,
@@ -363,26 +372,8 @@ export function buildLineageNodes(
     });
   }
 
-  if (data.order) {
-    const details: LineageDetailRow[] = [];
-    addRow(
-      details,
-      "Quantity",
-      formatMovedMass({
-        wetKg: data.order.quantityKg,
-        dryKg: null,
-      }),
-    );
-
-    nodes.push({
-      id: `order:${data.order.id}`,
-      kind: "order",
-      code: "Order",
-      shortCode: data.order.code,
-      href: data.order.href,
-      date: formatDateOrNull(data.order.orderDate, true),
-      details,
-    });
+  for (const order of data.delivery.lines?.map(line => line.order) ?? (data.order ? [data.order] : [])) {
+    nodes.push(buildOrderNode(order));
   }
 
   nodes.push(buildDeliveryNode(data.delivery, timeZone));
@@ -585,6 +576,7 @@ export function buildRollForwardGraph(
     }
     for (const shipped of deliveries) {
       nodes.push(buildDeliveryNode(shipped.delivery, timeZone));
+      for (const line of shipped.delivery.lines ?? []) nodes.push(buildOrderNode(line.order));
       if (!throughBin(product.storageBinId, shipped.delivery.sourceBinId, hasBin)) {
         edges.push(massFlowEdge(productId, deliveryNodeId(shipped.delivery.id), totals, "recorded"));
       }
@@ -753,12 +745,44 @@ function buildMergedChainGraph(
   // only a roll-forward carries still counts on a link the rollback drew, and
   // a product applied in part keeps its recorded draw and shipment beside
   // the applied share (bin-routes.ts `totalBinRoutes`).
-  const binTotals = totalBinRoutes([
+  const routes = [
     ...lineages.flatMap(rollbackBinRoutes),
     ...rollForwards.flatMap(rollForwardBinRoutes),
-  ]);
+  ];
+  const binTotals = totalBinRoutes(routes);
+  const byLine = Map.groupBy(routes, route => route.lineId);
+  const massRoutes = new Set(routes.filter(route => route.mass).map(route => flowEdgeId(route.from, route.to)));
   for (const [id, total] of binTotals) {
     if (edgeById.has(id)) edgeById.set(id, binEdgeOf(total));
+  }
+
+  // Keep distinct withdrawals visible even when two orders share the same bin.
+  const trips = new Map([
+    ...lineages.map(lineage => [lineage.delivery.id, lineage.delivery] as const),
+    ...rollForwards.flatMap(forward => forward.products.flatMap(product =>
+      product.deliveries.map(({ delivery }) => [delivery.id, delivery] as const))),
+  ]);
+  for (const trip of trips.values()) {
+    const target = deliveryNodeId(trip.id);
+    for (const line of trip.lines ?? []) {
+      const bin = storageBinNodeId(line.binId);
+      const key = flowEdgeId(bin, target);
+      const contribution = totalBinRoutes(byLine.get(line.id) ?? []).get(key);
+      const orderEdge = edge(`order:${line.order.id}`, target);
+      edgeById.set(orderEdge.id, contribution ? { ...orderEdge, data: binEdgeOf(contribution).data } : orderEdge);
+      if (!contribution) {
+        // A sibling in another bin can have a context-only route with no stock share.
+        if (!massRoutes.has(key)) edgeById.delete(key);
+        continue;
+      }
+      if (!nodeById.has(bin)) continue;
+      const withdrawal = binEdgeOf(contribution);
+      if (trip.lines?.filter(sibling => sibling.binId === line.binId).length !== 1) {
+        edgeById.delete(key);
+        withdrawal.id = `${key}:${line.id}`;
+      }
+      edgeById.set(withdrawal.id, withdrawal);
+    }
   }
 
   const edges = Array.from(edgeById.values());

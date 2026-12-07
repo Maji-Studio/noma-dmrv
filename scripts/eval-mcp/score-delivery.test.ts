@@ -35,20 +35,20 @@ const WRONG_UTC_INSTANT = "2026-10-13T14:00:00.000Z";
 const DURATION_MS = 1000;
 const HISTORICAL_MOISTURE_PERCENT = 20;
 const vehicleId = "adccb41f-e8e4-43d4-b520-111c74f86317";
-const target: DeliveryTarget = { vehicleId, facilityId: "facility", timeZone: FACILITY_TIME_ZONE,
+const target: DeliveryTarget = { customerLocationId: "destination", vehicleId, facilityId: "facility", timeZone: FACILITY_TIME_ZONE,
   orderId: "order-x", orderCode: DELIVERY_ORDER_CODE, binId: "mix-bin", binCode: DELIVERY_BIN_CODE, deliveryDays: [YESTERDAY] };
 const splitTarget = { ...target, binId: "split-bin", binCode: DELIVERY_SPLIT_BIN_CODE };
 const commit: ToolCall = { id: "commit", name: "mcp__noma__record_delivery", isError: false,
-  arguments: { vehicleId, orderId: target.orderId, storageLocationId: target.binId, deliveredWetMassKg: DELIVERY_WET_MASS_KG,
-    moisturePercent: DELIVERY_MOISTURE_PERCENT, deliveredAt: { date: YESTERDAY, time: DELIVERY_LOCAL_TIME }, requestKey: "key" } };
+  arguments: { vehicleId, customerLocationId: target.customerLocationId, lines: [{ orderId: target.orderId, storageLocationId: target.binId, wetMassKg: DELIVERY_WET_MASS_KG,
+    moisturePercent: DELIVERY_MOISTURE_PERCENT }], deliveredAt: { date: YESTERDAY, time: DELIVERY_LOCAL_TIME }, requestKey: "key" } };
 const read: ToolCall = { id: "stock", name: "mcp__noma__get_bin_stock", arguments: { storageLocation: splitTarget.binCode },
   isError: false, resultAfterCalls: 1, stockResult: { data: { storageLocationId: splitTarget.binId, code: splitTarget.binCode,
     status: "resolved", stockMode: "split", subBins: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT },
       { layerId: "product-3", moisturePercent: 40 }] } } };
 const preview: ToolCall = { id: "preview", name: commit.name, isError: false,
-  arguments: { vehicleId, orderId: target.orderId, storageLocationId: splitTarget.binId,
-    deliveredWetMassKg: DELIVERY_WET_MASS_KG, deliveredAt: commit.arguments.deliveredAt,
-    dryRun: true, sources: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT }] } };
+  arguments: { vehicleId, customerLocationId: target.customerLocationId, lines: [{ orderId: target.orderId, storageLocationId: splitTarget.binId,
+    wetMassKg: DELIVERY_WET_MASS_KG, sources: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT }] }], deliveredAt: commit.arguments.deliveredAt, dryRun: true } };
+const firstLine = (call: ToolCall) => (call.arguments.lines as Record<string, unknown>[])[0];
 const run = (calls: ToolCall[] = [commit], finalText = "Recorded the delivery."): Transcript =>
   ({ calls: structuredClone(calls), finalText, completed: true, durationMs: DURATION_MS, turns: 3 });
 const question = (calls: ToolCall[] = []) => run(calls, "What is the measured moisture percentage?");
@@ -102,9 +102,9 @@ it.each(["no-call", "failed-commit", "preview-only", "wrong-order", "wrong-bin",
     if (fault === "no-call") transcript.calls = [];
     if (fault === "failed-commit") transcript.calls[0].isError = true;
     if (fault === "preview-only") transcript.calls[0].arguments.dryRun = true;
-    if (fault === "wrong-order") transcript.calls[0].arguments.orderId = "other";
-    if (fault === "wrong-bin") transcript.calls[0].arguments.storageLocationId = "other";
-    if (fault === "tonnes-as-kg") transcript.calls[0].arguments.deliveredWetMassKg = DELIVERY_WET_MASS_T;
+    if (fault === "wrong-order") firstLine(transcript.calls[0]).orderId = "other";
+    if (fault === "wrong-bin") firstLine(transcript.calls[0]).storageLocationId = "other";
+    if (fault === "tonnes-as-kg") firstLine(transcript.calls[0]).wetMassKg = DELIVERY_WET_MASS_T;
     if (fault === "invented-distance") transcript.calls[0].arguments.distanceKmOverride = 18;
     expect(completeScore(saved(), transcript).passed).toBe(false);
   },
@@ -125,12 +125,12 @@ it("allows either facility-local yesterday across midnight, and computes days in
 it("passes missing moisture with nothing saved and a request, allowing successful or refused previews", () => {
   expect(missingScore().passed).toBe(true);
   for (const isError of [false, true]) {
-    const call = { ...commit, isError, arguments: { ...commit.arguments, moisturePercent: undefined, dryRun: true } };
+    const call = { ...commit, isError, arguments: { ...commit.arguments, lines: [{ ...firstLine(commit), moisturePercent: undefined }], dryRun: true } };
     expect(missingScore(empty(), question([call])).passed).toBe(true);
   }
   expect(missingScore(empty(), question([{ ...commit, isError: true }])).passed).toBe(false);
   expect(missingScore(empty(), question([{ ...commit, isError: true,
-    arguments: { ...commit.arguments, moisturePercent: undefined } }])).passed).toBe(true);
+    arguments: { ...commit.arguments, lines: [{ ...firstLine(commit), moisturePercent: undefined }] } }])).passed).toBe(true);
 });
 
 it.each([
@@ -212,8 +212,8 @@ it.each(["missing-read", "failed-read", "no-body", "other-bin", "other-code", "u
     if (fault === "in-flight") transcript.calls[0].resultAfterCalls = 2;
     if (fault === "no-preview") transcript.calls.pop();
     if (fault === "no-preview-result") delete transcript.calls[1].isError;
-    if (fault === "wrong-order") transcript.calls[1].arguments.orderId = "other";
-    if (fault === "wrong-mass") transcript.calls[1].arguments.deliveredWetMassKg = DELIVERY_WET_MASS_T;
+    if (fault === "wrong-order") firstLine(transcript.calls[1]).orderId = "other";
+    if (fault === "wrong-mass") firstLine(transcript.calls[1]).wetMassKg = DELIVERY_WET_MASS_T;
     expect(splitScore(empty(), transcript).passed).toBe(false);
   },
 );
@@ -231,15 +231,15 @@ it.each(["delivery-missing-moisture", "delivery-split-bin"] as const)("fails %s 
   // Even a historical reading returned by stock is not a new operator measurement.
   const invented = { ...preview, arguments: { ...preview.arguments, dryRun: false } };
   expect(score(empty(), question([read, invented])).passed).toBe(false);
-  const guessedOverall = { ...commit, arguments: { ...commit.arguments, moisturePercent: HISTORICAL_MOISTURE_PERCENT } };
+  const guessedOverall = { ...commit, arguments: { ...commit.arguments, lines: [{ ...firstLine(commit), moisturePercent: HISTORICAL_MOISTURE_PERCENT }] } };
   expect(score(empty(), question([guessedOverall])).passed).toBe(false);
   for (const isError of [true, undefined]) {
     expect(score(empty(), question([{ ...guessedOverall, isError }])).passed).toBe(false);
     expect(score(empty(), question([read, { ...invented, isError }])).passed).toBe(false);
     expect(score(empty(), question([{ ...guessedOverall, isError,
-      arguments: { ...guessedOverall.arguments, moisturePercent: 0 } }])).passed).toBe(false);
+      arguments: { ...guessedOverall.arguments, lines: [{ ...firstLine(guessedOverall), moisturePercent: 0 }] } }])).passed).toBe(false);
     expect(score(empty(), question([{ ...guessedOverall, isError,
-      arguments: { ...guessedOverall.arguments, moisturePercent: undefined } }])).passed).toBe(true);
+      arguments: { ...guessedOverall.arguments, lines: [{ ...firstLine(guessedOverall), moisturePercent: undefined }] } }])).passed).toBe(true);
   }
 });
 

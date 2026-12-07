@@ -8,7 +8,7 @@ import {
   certifierStorageLocations,
   type CertifierStorageLocation,
 } from "@/db/schema/certifier-storage-locations";
-import { deliveries, orders } from "@/db/schema/logistics";
+import { deliveries, deliveryLines } from "@/db/schema/logistics";
 import { customerLocations } from "@/db/schema/parties";
 import type { OrgContext } from "@/lib/auth/server";
 import {
@@ -123,18 +123,12 @@ export async function getStorageLocationRegistryInput(
       longitude: customerLocations.gpsLongitude,
     })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(
       deliveries,
       and(
-        eq(applications.deliveryId, deliveries.id),
+        eq(deliveryLines.deliveryId, deliveries.id),
         eq(deliveries.organizationId, ctx.organizationId),
-      ),
-    )
-    .innerJoin(
-      orders,
-      and(
-        eq(deliveries.orderId, orders.id),
-        eq(orders.organizationId, ctx.organizationId),
       ),
     )
     .leftJoin(
@@ -142,9 +136,9 @@ export async function getStorageLocationRegistryInput(
       and(
         eq(
           customerLocations.id,
-          // Resolve the order destination within this organization, failing
+          // Resolve the delivery destination within this organization, failing
           // closed if an inconsistent row references another organization's location.
-          orders.customerLocationId,
+          deliveries.customerLocationId,
         ),
         eq(customerLocations.organizationId, ctx.organizationId),
       ),

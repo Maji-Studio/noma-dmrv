@@ -12,7 +12,7 @@ const DRAW_KG = 80;
 const REMAINING_KG = 20;
 function entry(overrides: Partial<OutputStockHistoryEntry>): OutputStockHistoryEntry {
   return { id: "intake", kind: "intake", occurredAt: START, recordedAt: START, actorName: null, reason: "", wetMassKg: 100,
-    moisturePercent: 20, dryMassKg: -80, beforeDryKg: 0, afterDryKg: 80, correctsMovementId: null, deliveryId: null,
+    moisturePercent: 20, dryMassKg: -80, beforeDryKg: 0, afterDryKg: 80, correctsMovementId: null, deliveryId: null, deliveryLineId: null,
     allocations: [], wetDeltaKg: 100, solidsDeltaKg: 80, ...overrides };
 }
 

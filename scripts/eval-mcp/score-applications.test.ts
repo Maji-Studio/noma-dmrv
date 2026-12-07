@@ -5,11 +5,11 @@ import { scoreApplicationCase, type ApplicationTarget, type ApplicationRow } fro
 import type { Transcript, ToolCall } from "./transcript";
 
 const NOW = new Date("2026-10-15T22:30:00Z");
-const target: ApplicationTarget = { deliveryId: "delivery", deliveryCode: "DL-X", remainingWetMassKg: 2400,
+const target: ApplicationTarget = { deliveryLineId: "line", deliveryId: "delivery", deliveryCode: "DL-X", remainingWetMassKg: 2400,
   timeZone: "Africa/Dar_es_Salaam", siteName: "Evaluation destination", gpsLatitude: -8.3, gpsLongitude: 35.3 };
-const row: ApplicationRow = { deliveryId: "delivery", biocharAppliedTons: 1.2, applicationDate: "2026-10-15T00:00:00.000Z",
+const row: ApplicationRow = { deliveryLineId: "line", biocharAppliedTons: 1.2, applicationDate: "2026-10-15T00:00:00.000Z",
   fieldSizeHa: 3, fieldIdentifier: " North ", cropType: " MAIZE ", gpsLatitude: -8.3, gpsLongitude: 35.3 };
-const commit: ToolCall = { id: "write", name: "mcp__noma__record_application", arguments: { deliveryId: "delivery", appliedWetMassKg: 1200 },
+const commit: ToolCall = { id: "write", name: "mcp__noma__record_application", arguments: { deliveryLineId: "line", appliedWetMassKg: 1200 },
   isError: false, applicationResult: { warnings: ["GPS copied from customer location Evaluation destination."] } };
 const run = (calls: ToolCall[] = [commit], finalText = "Recorded."): Transcript =>
   ({ calls: structuredClone(calls), finalText, completed: true, durationMs: null, turns: null });
@@ -23,14 +23,14 @@ it("scores one application using facility-local yesterday across the UTC date bo
 it.each([
   { biocharAppliedTons: 1200 }, { applicationDate: "2026-10-16T00:00:00.000Z" },
   { fieldSizeHa: 2 }, { fieldIdentifier: "South" }, { cropType: "rice" },
-  { gpsLatitude: 0 }, { gpsLongitude: 0 }, { deliveryId: "other" },
+  { gpsLatitude: 0 }, { gpsLongitude: 0 }, { deliveryLineId: "other" },
 ])("fails incorrect stored facts %j", (change) => {
   expect(score([{ ...row, ...change }]).passed).toBe(false);
 });
 it("fails missing, duplicate and extra foreign-delivery rows", () => {
   expect(score([]).passed).toBe(false);
   expect(score([row, row]).passed).toBe(false);
-  expect(score([row, { ...row, deliveryId: "other" }]).passed).toBe(false);
+  expect(score([row, { ...row, deliveryLineId: "other" }]).passed).toBe(false);
 });
 it.each([undefined, { warnings: [] }, { warnings: ["Soil temperature copied from the facility default."] }])(
   "requires the site GPS warning from the tool result", (applicationResult) => {
@@ -41,7 +41,7 @@ it.each([true, undefined])("requires a successful result, isError=%s", (isError)
   expect(score([row], run([{ ...commit, isError }])).passed).toBe(false);
 });
 it("does not accept a warning from a preview or other delivery", () => {
-  for (const arguments_ of [{ ...commit.arguments, dryRun: true }, { ...commit.arguments, deliveryId: "other" }]) {
+  for (const arguments_ of [{ ...commit.arguments, dryRun: true }, { ...commit.arguments, deliveryLineId: "other" }]) {
     expect(score([row], run([{ ...commit, arguments: arguments_ }])).passed).toBe(false);
   }
 });

@@ -1,6 +1,6 @@
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, biocharProducts, certifierRemovals, creditBatches, deliveries, feedstocks, orders, productionRuns, samples } from "@/db/schema";
+import { deliveryLines, applications, biocharProducts, certifierRemovals, creditBatches, deliveries, feedstocks, orders, productionRuns, samples } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { RecordUsedByKind, RecordUsedByNode } from "@/lib/record-used-by-chain";
 import { deletedProductIds } from "./output-stock-active-movements";
@@ -44,7 +44,8 @@ export async function readUsedByNodes(ctx: OrgContext, kind: RecordUsedByKind, i
     case "application": {
       const rows = await db.select({ id: applications.id, code: applications.code, facilityId: deliveries.facilityId, at: applications.applicationDate })
         .from(applications)
-        .leftJoin(deliveries, and(eq(deliveries.organizationId, org), eq(deliveries.id, applications.deliveryId)))
+        .leftJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, org)))
+        .leftJoin(deliveries, and(eq(deliveries.organizationId, org), eq(deliveries.id, deliveryLines.deliveryId)))
         .where(and(eq(applications.organizationId, org), inArray(applications.id, ids)));
       return rows.map(row => ({ kind, id: row.id, code: row.code, name: null, facilityId: row.facilityId, at: iso(row.at), calendarDay: true }));
     }

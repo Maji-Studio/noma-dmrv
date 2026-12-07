@@ -91,7 +91,7 @@ it("hides foreign applications and deliveries for reads, filters and writes", as
     await failure("get_application", { idOrCode: row.id }, "not_found");
     await failure("get_delivery_application_balance", { idOrCode: other.chain.deliveryIds[0] }, "not_found");
     await failure("find_applications", { deliveryId: other.chain.deliveryIds[0] }, "not_found");
-    await failure("record_application", applicationInput(f, { deliveryId: other.chain.deliveryIds[0] }), "not_found", "/deliveryId");
+    await failure("record_application", applicationInput(f, { deliveryLineId: other.chain.deliveryLineIds[0] }), "not_found", "/deliveryLineId");
     expect(await applicationRows(f)).toEqual([]);
   } finally { await cleanupApiApplicationWriteFixture(other); }
 }, TIMEOUT);

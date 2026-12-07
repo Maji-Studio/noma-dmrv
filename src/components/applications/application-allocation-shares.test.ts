@@ -9,8 +9,8 @@ afterEach(cleanup);
 describe("application allocation display", () => {
   it("totals each batch in the ledger and keeps the shared run, both behind the (i)", async () => {
     const { container } = render(createElement(ApplicationAllocationShares, { shares: [
-      { applicationId: "app", deliveryId: "delivery", biocharProductId: "A", productCode: "A", productionRunId: "shared", productionRunCode: "RUN", wetMassKg: 785.714, dryMassKg: 450 },
-      { applicationId: "app", deliveryId: "delivery", biocharProductId: "B", productCode: "B", productionRunId: "shared", productionRunCode: "RUN", wetMassKg: 214.286, dryMassKg: 125 },
+      { applicationId: "app", deliveryLineId: "delivery", biocharProductId: "A", productCode: "A", productionRunId: "shared", productionRunCode: "RUN", wetMassKg: 785.714, dryMassKg: 450 },
+      { applicationId: "app", deliveryLineId: "delivery", biocharProductId: "B", productCode: "B", productionRunId: "shared", productionRunCode: "RUN", wetMassKg: 214.286, dryMassKg: 125 },
     ] }));
     // The key line carries each batch's mass; the shares wait in the panel.
     expect(container.textContent).toContain("450 kg");

@@ -10,7 +10,7 @@ import { createApiDeliveryWriteFixture, removeApiDeliveryWriteFixture, postDeliv
   deliveryInput, deliveryProblem as problem, deliveryRows as rows, deliveryRecords as records, deliveryAudits as audits,
   DELIVERY_TEST_TIMEOUT_MS, type ApiDeliveryWriteFixture } from "./helpers/api-delivery-write-fixture";
 import { uppercaseUuids } from "./helpers/uppercase-uuids";
-import { archiveReadOrder, READ_ARCHIVE_AT } from "./helpers/api-order-read-fixture";
+import { archiveReadOrder, insertReadOrder, READ_ARCHIVE_AT } from "./helpers/api-order-read-fixture";
 
 let a: ApiDeliveryWriteFixture;
 let b: ApiDeliveryWriteFixture;
@@ -39,8 +39,28 @@ it("creates a delivery with allocations, an upload warning, Location and the GET
   expect(await audits(a)).toMatchObject([{ operationId: "record_delivery", action: "created", source: "rest" }]);
 }, DELIVERY_TEST_TIMEOUT_MS);
 
+it("creates and reads two orders on one trip, then removes the second using If-Match", async () => {
+  const second = await insertReadOrder(a, `OR-SECOND-${a.tag}`);
+  const [first] = deliveryInput(a).lines;
+  const trip = await saved(a, { lines: [first, { ...first, orderId: second.id, wetMassKg: 25 }] });
+  expect(trip.data.lines).toMatchObject([
+    { orderId: a.order.id, position: 0, deliveredWetMassKg: first.wetMassKg, massDryKg: 72 },
+    { orderId: second.id, position: 1, deliveredWetMassKg: 25, massDryKg: 18 },
+  ]);
+  expect(await read(a, trip.data.id)).toEqual(trip);
+  const changes = { lines: [{ ...first, id: trip.data.lines[0].id }] };
+  const response = await patch(a, trip.data.id, changes, trip.etag);
+  expect(response.status).toBe(200);
+  const updated = await read(a, trip.data.id);
+  expect(updated.data.lines).toEqual([trip.data.lines[0]]);
+  expect(updated.data).toEqual((await response.json()).data);
+  expect(updated.etag).toBe(response.headers.get("etag"));
+  expect(updated.etag).not.toBe(trip.etag);
+  await problem(await patch(a, trip.data.id, changes, trip.etag), 412, "stale_version");
+}, DELIVERY_TEST_TIMEOUT_MS);
+
 describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
-  it.each(["code", "idempotencyKey", "facilityId", "status", "customerLocationId", "correctsMovementId"])("refuses POST unknown key %s without saving or claiming its key", async field => {
+  it.each(["code", "idempotencyKey", "facilityId", "status", "orderId", "correctsMovementId"])("refuses POST unknown key %s without saving or claiming its key", async field => {
     const key = randomUUID();
     const refusal = await problem(await post(a, deliveryInput(a, { [field]: "unexpected" }), key), 422, "validation_failed", `/${field}`);
     expect(refusal.errors).toContainEqual(expect.objectContaining({ pointer: `/${field}`, code: "unknown_field" }));
@@ -65,7 +85,12 @@ describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, (
     expect(await audits(a)).toEqual([]);
     const committed = await post(a, deliveryInput(a, { basisFingerprint: body.basisFingerprint }), key);
     expect(committed.status).toBe(201);
-    expect((await committed.json()).allocations).toEqual(body.allocations);
+    const result = await committed.json();
+    expect(body.allocations).toEqual([expect.objectContaining({ position: 0, orderId: a.order.id })]);
+    expect(result.allocations.map(({ deliveryLineId, ...facts }: Record<string, unknown>) => {
+      expect(deliveryLineId).toBe(result.data.lines[0].id);
+      return { ...facts, position: 0, orderId: a.order.id };
+    })).toEqual(body.allocations);
     await problem(await post(a, deliveryInput(a), key, "?dryRun=true"), 409, "key_already_used");
   });
   it("replays reordered input byte for byte, refuses changes and isolates keys per credential and organization", async () => {
@@ -80,7 +105,7 @@ describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, (
     expect(replay.headers.get("etag")).toBe(first.headers.get("etag"));
     expect(replay.headers.get("location")).toBe(first.headers.get("location"));
     expect(await replay.text()).toBe(original);
-    await problem(await post(a, deliveryInput(a, { deliveredWetMassKg: 101 }), key), 422, "idempotency_key_reused");
+    await problem(await post(a, deliveryInput(a, { lines: [{ ...input.lines[0], wetMassKg: 101 }] }), key), 422, "idempotency_key_reused");
     expect((await post(a, input, key, "", a.secondWriteKey)).status).toBe(201);
     expect((await post(b, deliveryInput(b), key)).status).toBe(201);
     expect(await rows(a)).toHaveLength(2);
@@ -97,7 +122,7 @@ describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, (
     const replay = await post(a, deliveryInput(a), key);
     expect(replay.headers.get("idempotent-replayed")).toBe("true");
     expect(await replay.text()).toBe(text);
-    await problem(await post(a), 404, "not_found", "/orderId");
+    await problem(await post(a), 404, "not_found", "/lines/0/orderId");
     expect(await rows(a)).toHaveLength(1);
   });
 });
@@ -219,12 +244,13 @@ describe("delivery write tenant boundaries", { timeout: DELIVERY_TEST_TIMEOUT_MS
     const first = await saved();
     for (const [field, foreign] of Object.entries({ orderId: b.order.id, storageLocationId: b.bin.id, driverId: b.driver.id, vehicleId: b.vehicle.id })) {
       for (const id of [foreign, randomUUID()]) {
-        await problem(await post(a, deliveryInput(a, { [field]: id })), 404, "not_found", `/${field}`);
+        const onLine = field === "orderId" || field === "storageLocationId";
+        await problem(await post(a, deliveryInput(a, onLine ? { lines: [{ ...deliveryInput(a).lines[0], [field]: id }] } : { [field]: id })), 404, "not_found", onLine ? `/lines/0/${field}` : `/${field}`);
         if (field === "driverId" || field === "vehicleId") await problem(await patch(a, first.data.id, { [field]: id }, first.etag), 404, "not_found", `/${field}`);
       }
     }
     for (const layerId of [b.product.id, randomUUID()]) {
-      await problem(await post(a, deliveryInput(a, { sources: [{ layerId, moisturePercent: 20 }] })), 404, "not_found", "/sources/0/layerId");
+      await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], sources: [{ layerId, moisturePercent: 20 }] }] })), 404, "not_found", "/lines/0/sources/0/layerId");
     }
     expect(await read(a, first.data.id)).toEqual(first);
     expect(await rows(a)).toHaveLength(1);
@@ -250,7 +276,7 @@ describe("delivery write tenant boundaries", { timeout: DELIVERY_TEST_TIMEOUT_MS
     const response = await post(a, uppercaseUuids(input), key);
     expect(response.status).toBe(201);
     const data = (await response.json()).data;
-    expect(data).toMatchObject({ orderId: a.order.id, storageLocationId: a.bin.id, driverId: a.driver.id, vehicleId: a.vehicle.id });
+    expect(data).toMatchObject({ lines: [{ orderId: a.order.id, storageLocationId: a.bin.id }], driverId: a.driver.id, vehicleId: a.vehicle.id });
     expect((await post(a, input, key)).headers.get("idempotent-replayed")).toBe("true");
     const patchKey = randomUUID();
     const tag = response.headers.get("etag")!;

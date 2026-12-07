@@ -1,7 +1,7 @@
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
 import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { binMovements, creditBatchApplications, creditBatchProductionRuns, creditBatches, outputStockAllocations, outputStockRunAllocations, samples } from "@/db/schema";
+import { deliveryLines, binMovements, creditBatchApplications, creditBatchProductionRuns, creditBatches, outputStockAllocations, outputStockRunAllocations, samples } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { RecordUsedByBatch, RecordUsedByNode } from "@/lib/record-used-by-chain";
 import { liveOutputDraw } from "./output-stock-active-movements";
@@ -24,8 +24,9 @@ export async function readUsedByBatches(ctx: OrgContext, self: RecordUsedByNode,
   if (deliveryIds.length) {
     const rows = await db.select({ id: outputStockRunAllocations.productionRunId }).from(outputStockRunAllocations)
       .innerJoin(outputStockAllocations, and(eq(outputStockAllocations.organizationId, org), eq(outputStockAllocations.id, outputStockRunAllocations.allocationId)))
-      .innerJoin(binMovements, and(eq(binMovements.organizationId, org), eq(binMovements.id, outputStockAllocations.movementId)))
-      .where(and(eq(outputStockRunAllocations.organizationId, org), inArray(outputStockAllocations.deliveryId, deliveryIds), liveOutputDraw(ctx, db)))
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, org)))
+    .innerJoin(binMovements, and(eq(binMovements.organizationId, org), eq(binMovements.id, outputStockAllocations.movementId)))
+      .where(and(eq(outputStockRunAllocations.organizationId, org), inArray(deliveryLines.deliveryId, deliveryIds), self.kind === "order" ? eq(deliveryLines.orderId, self.id) : undefined, liveOutputDraw(ctx, db)))
       .groupBy(outputStockRunAllocations.productionRunId)
       .having(gt(sql`sum(${outputStockRunAllocations.dryMassKg})`, 0));
     for (const row of rows) runIds.add(row.id);

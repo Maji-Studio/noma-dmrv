@@ -1,3 +1,4 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
@@ -31,7 +32,7 @@ import {
   deliveries,
   facilities,
   feedstocks,
-  orders,
+  deliveryLines,
   outputStockAllocations,
   outputStockRunAllocations,
   productionRuns,
@@ -207,28 +208,17 @@ export async function getRecordedEnergyInputs(
         recordedDistanceSource: deliveries.recordedDistanceSource,
         distanceSource: deliveries.distanceSource,
         distanceKmOverride: deliveries.distanceKmOverride,
-        deliveredWetMassKg: deliveries.deliveredWetMassKg,
-        massDryKg: deliveries.massDryKg,
+        ...deliveryTripLoad(ctx),
       })
       .from(deliveries)
-      .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, orgId)))
-      .leftJoin(customers, and(eq(customers.id, orders.customerId), eq(customers.organizationId, orgId)))
-      .leftJoin(
-        customerLocations,
-        and(
-          eq(
-            customerLocations.id,
-            orders.customerLocationId,
-          ),
-          eq(customerLocations.organizationId, orgId),
-        ),
-      )
+      .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, orgId)))
+      .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, orgId)))
       .where(facilityDeliveries),
     // Net dry mass per delivery and source run. Reversal rows are negative,
     // so the sum is what the truck actually carried from each run.
     reader
       .select({
-        ownerId: outputStockAllocations.deliveryId,
+        ownerId: deliveryLines.deliveryId,
         runId: outputStockRunAllocations.productionRunId,
         dryMassKg: sql<number>`sum(${outputStockRunAllocations.dryMassKg})`.mapWith(Number),
       })
@@ -240,23 +230,25 @@ export async function getRecordedEnergyInputs(
           eq(outputStockAllocations.organizationId, orgId),
         ),
       )
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
       .innerJoin(
         deliveries,
-        and(eq(deliveries.id, outputStockAllocations.deliveryId), facilityDeliveries),
+        and(eq(deliveries.id, deliveryLines.deliveryId), facilityDeliveries),
       )
       .where(eq(outputStockRunAllocations.organizationId, orgId))
-      .groupBy(outputStockAllocations.deliveryId, outputStockRunAllocations.productionRunId),
+      .groupBy(deliveryLines.deliveryId, outputStockRunAllocations.productionRunId),
     reader
       .select({
         id: applications.id,
         code: applications.code,
         applicationDate: applications.applicationDate,
-        deliveryId: applications.deliveryId,
+        deliveryId: deliveryLines.deliveryId,
         dryTons: applications.biocharAppliedDryTons,
         fieldName: applications.fieldIdentifier,
       })
       .from(applications)
-      .innerJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), facilityDeliveries))
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
+      .innerJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), facilityDeliveries))
       .where(eq(applications.organizationId, orgId)),
     reader
       .select({
@@ -265,9 +257,10 @@ export async function getRecordedEnergyInputs(
         dryMassKg: sql<number>`sum(${applicationOutputAllocations.dryMassKg})`.mapWith(Number),
       })
       .from(applicationOutputAllocations)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applicationOutputAllocations.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
       .innerJoin(
         deliveries,
-        and(eq(deliveries.id, applicationOutputAllocations.deliveryId), facilityDeliveries),
+        and(eq(deliveries.id, deliveryLines.deliveryId), facilityDeliveries),
       )
       .where(eq(applicationOutputAllocations.organizationId, orgId))
       .groupBy(applicationOutputAllocations.applicationId, applicationOutputAllocations.productionRunId),

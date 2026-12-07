@@ -19,7 +19,7 @@ const input = { vehicleId: ID, deliveryId: ID, expectedVersion: VERSION };
 beforeEach(() => vi.resetAllMocks());
 
 it("returns only delivery facts from registered PATCH, leaving native UI rows available", async () => {
-  const delivery = { id: ID, code: "DL-001", version: VERSION + 1 } as Delivery;
+  const delivery = { ...({ id: ID, code: "DL-001", version: VERSION + 1 } as Delivery), lines: [] };
   mocks.update.mockResolvedValue({ ...delivery, savedProducts: [] });
   expect(await updateDeliveryOperation.execute(scope, input)).toEqual(delivery);
   expect(mocks.update).toHaveBeenCalledWith(ctx, scope.tx, ID, { vehicleId: ID, expectedVersion: VERSION }, scope.activity.capture);
@@ -33,10 +33,7 @@ it("returns only delivery facts from registered PATCH, leaving native UI rows av
 it("does not describe an already-posted UI delivery as a new write", async () => {
   const output = { delivery: { id: ID, version: VERSION }, basisFingerprint: "basis", allocations: [] };
   mocks.create.mockImplementationOnce(async (_ctx, _tx, _input, options) => { options.onReplay(); return output; });
-  const input = recordDeliveryForUi.input.parse({
-    vehicleId: ID, orderId: ID, storageLocationId: ID, deliveredAt: "2026-09-14T12:00:00Z",
-    deliveredWetMassKg: 10, moisturePercent: 20, idempotencyKey: "form-key",
-  });
+  const input = recordDeliveryForUi.input.parse({ vehicleId: ID, deliveredAt: "2026-09-14T12:00:00Z", idempotencyKey: "form-key", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: 10, moisturePercent: 20 }] });
   const saved = await recordDeliveryForUi.execute(scope, input);
   expect(saved).toBe(output);
   expect(scope.activity.skipped).toBe(true);

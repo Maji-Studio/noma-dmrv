@@ -1,3 +1,4 @@
+import { savedLineInput } from "./helpers/delivery-line-input";
 import { createTestApplication, deleteTestApplication, updateTestApplication } from "./helpers/application-writers";
 import { updateOrder } from "@/lib/operations/orders";
 import { runOperationInProcess } from "@/lib/operations/runner";
@@ -38,6 +39,7 @@ import { db } from "@/db";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import {
   applications,
+  deliveryLines,
   biocharProductSourceAllocations,
   biocharProducts,
   certificationSubmissions,
@@ -219,7 +221,7 @@ describe("certification lineage guards", () => {
     await withLineageFixture(async (fixture) => {
       await expect(
         updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
-          deliveredWetMassKg: 301,
+          lines: [{ ...savedLineInput((await db.select().from(deliveryLines).where(eq(deliveryLines.id, fixture.deliveryLineId)))[0]), wetMassKg: 301 }],
         }),
       ).rejects.toThrow(LOCKED_COPY);
     }, "ghgStatement");
@@ -447,7 +449,7 @@ describe("certification lineage guards", () => {
     await withLineageFixture(async (fixture) => {
       await expect(createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-LOCKED-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        deliveryId: fixture.deliveryId,
+        deliveryLineId: fixture.deliveryLineId,
         applicationDate: new Date("2026-06-17T00:00:00Z"),
         appliedWetMassKg: 10,
         fieldSizeHa: 1,

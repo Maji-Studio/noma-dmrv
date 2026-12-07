@@ -10,7 +10,7 @@ const DAY_TWO = "2026-10-15";
 
 function entry(values: Partial<OutputStockHistoryEntry> & Pick<OutputStockHistoryEntry, "id" | "kind">): OutputStockHistoryEntry {
   return { occurredAt: `${DAY_ONE}T09:00:00.000Z`, recordedAt: `${DAY_ONE}T09:00:00.000Z`, actorName: "Asha", reason: "", wetMassKg: null,
-    moisturePercent: 20, dryMassKg: 0, beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, allocations: [], ...values };
+    moisturePercent: 20, dryMassKg: 0, beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], ...values };
 }
 
 /** A product placed in the bin: 500 kg wet, 240 kg dry biochar, 150 kg compost solids. */

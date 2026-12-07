@@ -14,7 +14,7 @@ import { useDeliveryStockEdit } from "@/hooks/use-delivery-stock-edit";
 import { DeliveryStockDetails } from "./delivery-stock-details";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 import { nullableNumericValue } from "@/lib/form-utils";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
 import { outputDrawCreditBatchPreview } from "@/components/credit-batches/record-credit-batch-preview-input";
@@ -27,7 +27,7 @@ import { focusMoistureField, moistureFieldSelectors } from "@/components/storage
 import { showsReestimate } from "@/components/storage-locations/reestimate-flow";
 import { ActionableFocusTarget } from "@/components/ui/actionable-focus-target";
 import { TransportRoutePreview } from "@/components/transport-legs";
-import type { Delivery } from "@/db/schema";
+import type { Delivery, DeliveryLine } from "@/db/schema";
 import { useClearOnDependencyChange } from "@/hooks/use-clear-on-dependency-change";
 import { DistanceOverrideField } from "@/components/transport-legs/distance-override-field";
 import { DistanceDriftAction, SAVE_BEFORE_REFRESH_REASON } from "@/components/transport-legs/transport-distance-drift";
@@ -44,8 +44,9 @@ import { SubBinDrawField } from "@/components/storage-locations/sub-bin-draw-fie
 import type { EntityFocusTarget } from "@/lib/entity-deep-link";
 import { isRecordFieldLocked, type RecordLockView } from "@/lib/record-lock-view";
 import { STRICT_FORMULATION_MATCH } from "@/schemas/biochar-products";
-import { DELIVERY_REFUSAL_ALIASES, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
+import { DELIVERY_REFUSAL_ALIASES, deliveryFormLines, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
+import type { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, MapPinIcon, ScalesIcon } from "@phosphor-icons/react/dist/ssr";
 import { useForm, useWatch } from "react-hook-form";
@@ -65,7 +66,7 @@ const SET_VALUE_OPTS = {
 const OVERRIDE_FIELDS = ["distanceKmOverride", "distanceSource", "distanceNote"] as const;
 // Lock reverts of these fields restore the saved sub-bin draw.
 const DRAW_RESTORE_FIELDS = [
-  "deliveredWetMassKg", "sources", "storageLocationId", "deliveryDate", "moistureContentPercent",
+  "lines.0.wetMassKg", "lines.0.sources", "lines.0.storageLocationId", "deliveryDate", "lines.0.moisturePercent",
 ];
 const ROUTE_EMPTY = "Select an order and enter the delivered wet mass to see the route.";
 
@@ -82,7 +83,7 @@ const isDeliveryCertifyField = (field: string) =>
 
 interface DeliveryFormProps {
   /** Existing delivery data for editing (undefined for create mode) */
-  delivery?: Delivery;
+  delivery?: Delivery & { lines: DeliveryLine[] };
   /** Form submission handler */
   onSubmit: (data: DeliveryFormData, onRefusal: SaveRefusalHandler, expectedVersion?: number) => Promise<void> | void;
   /** Cancel button handler */
@@ -109,7 +110,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   // Update-input names, as the server's record lock knows them.
   const vehicleOnly = isEditMode && lock?.level === "sent" && lock.canAssignDeliveryVehicle === true;
   const locked = (field: string) => vehicleOnly && isRecordFieldLocked(lock, field);
-  const stockEdit = useDeliveryStockEdit(delivery);
+  const firstLine = delivery?.lines[0];
+  const stockEdit = useDeliveryStockEdit(firstLine);
   const [openedMovement, setOpenedMovement] = useState(stockEdit.movement);
   if (!openedMovement && stockEdit.movement) setOpenedMovement(stockEdit.movement);
   // Date, mass and moisture post one stock correction, so one dependency check locks all three.
@@ -135,17 +137,18 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
 
   const defaultValues = {
     idempotencyKey,
-    correctsMovementId: undefined as string | undefined,
     basisFingerprint: "pending-preview",
-    orderId: delivery?.orderId ?? "",
+    customerLocationId: delivery?.customerLocationId ?? "",
     deliveryDate: (delivery?.deliveryDate ? new Date(delivery.deliveryDate) : new Date()).toISOString(),
     status: "delivered" as const,
-    // Match the registered empty values so focusing the header is not an edit.
-    deliveredWetMassKg: delivery?.deliveredWetMassKg ?? null,
-    moistureContentPercent: (delivery?.moistureContentPercent ?? "") as number | string | undefined,
-    // Set on save for a split-bin load, from the sub-bin reading rows.
-    sources: undefined as DeliveryFormData["sources"],
-    storageLocationId: delivery?.storageLocationId ?? "",
+    lines: [{
+      ...(firstLine ? { id: firstLine.id } : {}),
+      orderId: firstLine?.orderId ?? "",
+      storageLocationId: firstLine?.storageLocationId ?? "",
+      wetMassKg: firstLine?.deliveredWetMassKg ?? null,
+      moisturePercent: (firstLine?.moistureContentPercent ?? "") as number | string | undefined,
+      sources: undefined as DeliveryFormData["lines"][number]["sources"],
+    }],
     driverId: delivery?.driverId ?? undefined,
     vehicleId: delivery?.vehicleId ?? "",
     // Only an override is a form value; the derived distance is the recorded pair.
@@ -164,7 +167,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     resetField,
     clearErrors,
     formState: { errors, isDirty },
-  } = useForm({
+  } = useForm<z.input<typeof deliveryFormSchema>, unknown, DeliveryFormData>({
     resolver: zodResolver(deliveryFormSchema),
     // onTouched so spine markers can flag errors on blur, not only on submit.
     mode: "onTouched",
@@ -175,11 +178,11 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
   const savedDistanceKm = distanceRecord ? savedDeliveryDistanceKm(distanceRecord) : null;
 
-  const watchWetMass = useWatch({ control, name: "deliveredWetMassKg" });
-  const watchSources = useWatch({ control, name: "sources" });
-  const watchMoisture = useWatch({ control, name: "moistureContentPercent" });
-  const watchOrderId = useWatch({ control, name: "orderId" });
-  const watchBinId = useWatch({ control, name: "storageLocationId" });
+  const watchWetMass = useWatch({ control, name: "lines.0.wetMassKg" });
+  const watchSources = useWatch({ control, name: "lines.0.sources" });
+  const watchMoisture = useWatch({ control, name: "lines.0.moisturePercent" });
+  const watchOrderId = useWatch({ control, name: "lines.0.orderId" });
+  const watchBinId = useWatch({ control, name: "lines.0.storageLocationId" });
   const watchDate = useWatch({ control, name: "deliveryDate" });
   const distanceKmOverride = useWatch({
     control,
@@ -188,6 +191,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const draftDistanceSource = useWatch({ control, name: "distanceSource" });
 
   const selectedOrder = orders.find((o) => o.id === watchOrderId);
+  const locationId = delivery?.customerLocationId ?? selectedOrder?.customerLocationId ?? "";
+  useEffect(() => { setValue("customerLocationId", locationId); }, [locationId, setValue]);
   // Clearing an override restores the recorded pair snapshot (GLOSSARY).
   const storedDistanceKm = distanceRecord ? distanceRecord.recordedDistanceKm ?? null : selectedOrder?.destinationDistanceKm ?? null;
   const storedDistanceSource = distanceRecord ? distanceRecord.recordedDistanceSource ?? null : selectedOrder?.destinationDistanceSource ?? null;
@@ -223,6 +228,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   });
 
   const wetMass = Number(watchWetMass);
+  const otherWetMassKg = delivery?.lines.slice(1).reduce((total, line) => total + line.deliveredWetMassKg, 0) ?? 0;
   const moisture = watchMoisture === "" || watchMoisture == null ? NaN : Number(watchMoisture);
   // A split product bin takes one reading per sub-bin the load reaches.
   const draw = useSubBinDraw({
@@ -232,7 +238,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   });
   const [attempted, setAttempted] = useState(false);
   const dateChanged = isEditMode && !!watchDate && new Date(String(watchDate)).getTime() !== new Date(delivery.deliveryDate).getTime();
-  const massChanged = isEditMode && (draw.changed || wetMass !== delivery.deliveredWetMassKg || (!draw.active && moisture !== delivery.moistureContentPercent) ||
+  const massChanged = isEditMode && (draw.changed || wetMass !== firstLine?.deliveredWetMassKg || (!draw.active && moisture !== firstLine?.moistureContentPercent) ||
     ((draw.sources ?? watchSources) != null && JSON.stringify(draw.sources ?? watchSources) !== JSON.stringify(openedMovement?.sources)));
   const stockChanged = !isEditMode || (!stockLocked && (massChanged || dateChanged));
   const { preview: stockPreview, input: drawInput, estimate: moistureEstimate, gate, beginSubmit } = useOutputDrawDraft({
@@ -246,21 +252,21 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     // A split load saves its sub-bins and readings; its overall moisture is derived on save.
     writeReadings: (sources, split) => {
       if (!stockChanged) return;
-      setValue("sources", sources);
-      if (split) setValue("moistureContentPercent", undefined);
+      setValue("lines.0.sources", sources);
+      if (split) setValue("lines.0.moisturePercent", undefined);
     },
   });
   const { canSave, submitDisabled: draftSubmitDisabled, basisFingerprint } = gate();
   // A saved delivery keeps its source bin, so only a new one previews its batches.
   const creditBatchPreview = isEditMode ? undefined
     : outputDrawCreditBatchPreview("delivery", { storageLocationId: watchBinId, facilityId: formFacilityId, occurredAt: watchDate }, drawInput);
-  const submitDisabled = draftSubmitDisabled || (stockLocked && (massChanged || dateChanged));
-  useClearOnDependencyChange(watchOrderId, () => setValue("storageLocationId", ""));
+  const submitDisabled = !locationId || draftSubmitDisabled || (stockLocked && (massChanged || dateChanged));
+  useClearOnDependencyChange(watchOrderId, () => setValue("lines.0.storageLocationId", ""));
   // A refusal caused by the new time alone belongs under the date, not the mass.
   const blockingMessage = stockPreview.data?.blockingMessage ?? undefined;
   const blockedByDate = dateChanged && !massChanged;
   const deliveryDateError = errors.deliveryDate?.message ?? (blockedByDate ? blockingMessage : undefined);
-  const deliveredWetMassError = errors.deliveredWetMassKg?.message ?? errors.sources?.message ?? (blockedByDate ? undefined : blockingMessage);
+  const deliveredWetMassError = errors.lines?.[0]?.wetMassKg?.message ?? errors.lines?.[0]?.sources?.message ?? (blockedByDate ? undefined : blockingMessage);
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
 
@@ -269,7 +275,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     setOverriding(hasSavedOverride(savedOverride));
     for (const name of OVERRIDE_FIELDS) resetField(name);
   };
-  register("sources");
+  register("lines.0.sources");
   const refuseWithFields = useSaveRefusal({
     control, setError, formId, aliases: DELIVERY_REFUSAL_ALIASES,
     resetField: (field) => {
@@ -278,13 +284,13 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         resetField(field);
         if (DRAW_RESTORE_FIELDS.includes(field)) {
           draw.restoreSaved();
-          resetField("sources");
+          resetField("lines.0.sources");
         }
       }
     },
-    isChanged: (field) => field === "deliveredWetMassKg" && draw.changed,
+    isChanged: (field) => field === "lines.0.wetMassKg" && draw.changed,
     // The single moisture field is only on screen for a load with one reading.
-    isEnabled: (field) => field !== "moistureContentPercent" || stockLocked || draw.usesSingleMoisture,
+    isEnabled: (field) => field !== "lines.0.moisturePercent" || stockLocked || draw.usesSingleMoisture,
   });
   const refuseSave: SaveRefusalHandler = (error, fallback) => {
     if (isOverrideLockRefusal(error, OVERRIDE_FIELDS)) restoreSavedOverride();
@@ -299,12 +305,14 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       return;
     }
     // The order is locked once saved; guard the baseline anyway, as the feedstock form does.
-    const patch = distanceOverridePatch(savedOverride, submitted, { routeChanged: isEditMode && data.orderId !== delivery.orderId });
+    const patch = distanceOverridePatch(savedOverride, submitted, { routeChanged: isEditMode && data.lines[0].orderId !== firstLine?.orderId });
     const distanceFields = { distanceKmOverride: patch.distanceKm, distanceSource: patch.source, distanceNote: patch.note };
     // A failed save needs no refetch here: the host reports the error and the
     // mutation hooks invalidate `outputStockKeys.all`, which refreshes this preview.
-    await onSubmit({ ...data, ...distanceFields, status: "delivered", idempotencyKey, basisFingerprint: basisFingerprint ?? "pending-preview", correctsMovementId: stockChanged ? openedMovement?.id : undefined,
-      ...(isEditMode && !stockChanged ? { sources: undefined, deliveredWetMassKg: delivery.deliveredWetMassKg, moistureContentPercent: delivery.moistureContentPercent ?? undefined } : {}) } as DeliveryFormData, refuseSave, distanceRecord?.version);
+    const lines = deliveryFormLines(data.lines[0], delivery?.lines ?? [], {
+      changed: stockChanged, basisFingerprint, correctsMovementId: openedMovement?.id,
+    });
+    await onSubmit({ ...data, ...distanceFields, basisFingerprint: undefined, lines, idempotencyKey }, refuseSave, distanceRecord?.version);
   }));
 
   return (
@@ -321,7 +329,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       <FormSection
         title="Delivery information"
         icon={<CalendarIcon size={14} weight="bold" />}
-        fields={["deliveryDate", "orderId", "storageLocationId"]}
+        fields={["deliveryDate", "lines.0.orderId", "lines.0.storageLocationId"]}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           <FormField id="deliveryDate" label="Delivery date and time" error={deliveryDateError} required cue={deliveryClock.hint}>
@@ -335,7 +343,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             below only covers the context facility's orders. */}
         <FormEntitySelect
           control={control}
-          name="orderId"
+          name="lines.0.orderId"
           label="Order"
           entityType="order"
           allowEdit
@@ -357,7 +365,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         <FormEntitySelect
           id="storageLocationId"
           control={control}
-          name="storageLocationId"
+          name="lines.0.storageLocationId"
           label="Actual source bin"
           entityType="storageLocation"
           allowEdit
@@ -379,7 +387,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       <FormSection
         title="Mass and moisture"
         icon={<ScalesIcon size={14} weight="bold" />}
-        fields={["deliveredWetMassKg", "moistureContentPercent"]}
+        fields={["lines.0.wetMassKg", "lines.0.moisturePercent"]}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           {/* The message can be long, so it takes its own full-width row under both columns. */}
@@ -395,8 +403,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
               disabled={isSubmitting || stockLocked || locked("deliveredWetMassKg")}
               placeholder="e.g. 1000"
               certifyRequired={isDeliveryCertifyField("deliveredWetMassKg")}
-              certifyStatus={certStatus("deliveredWetMassKg")}
-              registration={register("deliveredWetMassKg", {
+              certifyStatus={resolveCertFieldStatus(isEditMode, firstLine?.deliveredWetMassKg != null)}
+              registration={register("lines.0.wetMassKg", {
                 setValueAs: nullableNumericValue,
               })}
             />
@@ -406,14 +414,14 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             id="moistureContentPercent"
             label="Biochar product moisture"
             unit="%"
-            error={errors.moistureContentPercent?.message}
+            error={errors.lines?.[0]?.moisturePercent?.message}
             required
             disabled={isSubmitting || stockLocked || locked("moistureContentPercent")}
             placeholder="e.g. 20"
             estimate={isEditMode ? undefined : moistureEstimate}
             reading={watchMoisture}
             hideDeviationWarning={showsReestimate(stockPreview.data)}
-            registration={register("moistureContentPercent")}
+            registration={register("lines.0.moisturePercent")}
           /></div>}
           {/* The composition cards belong to the same grid as the two inputs
               above them, so they align to the field columns and inherit the
@@ -423,7 +431,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           <div className="md:col-span-2 space-y-16 [&:not(:has(>:not([hidden])))]:hidden">
             {draw.active && <SubBinDrawField draw={draw} timeZone={deliveryClock.timeZone} idPrefix="delivery" disabled={isSubmitting || stockLocked || locked("sources")} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />}
             {draw.query.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{draw.query.error.message}</p>}
-            {delivery && <DeliveryStockDetails deliveryId={delivery.id} storageLocationId={delivery.storageLocationId} wetMassKg={delivery.deliveredWetMassKg} dryMassKg={delivery.massDryKg} />}
+            {firstLine && <DeliveryStockDetails deliveryLineId={firstLine.id} storageLocationId={firstLine.storageLocationId} wetMassKg={firstLine.deliveredWetMassKg} dryMassKg={firstLine.massDryKg} />}
             {stockPreview.isFetching && <p role="status" className="body-caption text-[var(--color-text-tertiary)]">Refreshing stock preview...</p>}
             {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
             {stockPreview.data && <OutputStockPreview variant="movement" hideBlockingMessage={deliveredWetMassError === blockingMessage || deliveryDateError === blockingMessage} preview={stockPreview.data} entry={{ kind: "delivery", wetMassKg: wetMass }} onMeasureAgain={(layerId) => focusMoistureField(moistureFieldSelectors("delivery", "moistureContentPercent", layerId))} />}
@@ -510,7 +518,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           destinationPoint={{ lat: selectedOrder?.destinationGpsLatitude ?? null, lng: selectedOrder?.destinationGpsLongitude ?? null }}
           distanceKm={effectiveDistanceKm}
           distanceSource={effectiveDraftDistanceSource}
-          loadMassKg={typeof watchWetMass === "number" ? watchWetMass : null}
+          loadMassKg={Number.isFinite(wetMass) && wetMass > 0 ? wetMass + otherWetMassKg : null}
           emptyMessage={ROUTE_EMPTY}
         />
       </FormSection>

@@ -20,9 +20,9 @@ afterEach(async () => { for (const f of fixtures.splice(0)) await cleanupPostedS
 describe("stock-reducing update guards", () => {
   it("prevents a used order from changing formulation without reassigning saved product sources", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 500);
-    const before = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
+    const before = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
     await expect(runOperationInProcess(updateOrder, f.ctx, { orderId: f.order.id, expectedVersion: await labLogisticsVersion(f.ctx, "orders", f.order.id), formulationId: f.recipe.id })).rejects.toThrow(delivery.code);
-    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id))).toEqual(before);
+    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id))).toEqual(before);
     expect(await getOutputBinAllLayersDryKg(f.ctx, f.bin.id)).toBe(500);
   });
   it("prevents moving a posted product to another depleted bin", async () => {

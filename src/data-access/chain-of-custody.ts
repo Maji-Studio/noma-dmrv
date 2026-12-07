@@ -1,3 +1,5 @@
+import { readDeliveryTraceLines } from "./delivery-trace-lines";
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 /**
  * Chain of custody data access
@@ -5,7 +7,7 @@ import { ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transp
  */
 import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { db } from "@/db";
-import {
+import { deliveryLines,
   applicationOutputAllocations,
   applications,
   biocharProducts,
@@ -88,13 +90,22 @@ export interface ChainDeliveryLineage {
   deliveredWetMassKg?: number | null;
   distanceKmOverride?: number | null;
   recordedDistanceKm?: number | null;
-  /** Resolved from the delivery's order. */
+  /** Shared destination of every order on this delivery. */
   customerLocationId?: string | null;
   proofOfDeliveryCount: number;
   massDryKg: number | null;
-  /** The product bin the shipment was drawn from (`deliveries.storage_location_id`). */
+  lines?: ChainDeliveryLine[];
+  /** Source bin of the line traced by this branch. */
   sourceBinId?: string | null;
   href: string;
+}
+
+export interface ChainDeliveryLine {
+  id: string;
+  binId: string;
+  wetKg: number;
+  dryKg: number | null;
+  order: ChainOrderLineage;
 }
 
 export interface ChainOrderLineage {
@@ -332,8 +343,8 @@ export async function getChainOfCustodyRecords(
       deliveryCode: deliveries.code,
       deliveryStatus: deliveries.status,
       deliveryDate: deliveries.deliveryDate,
-      deliveryWetMassKg: deliveries.deliveredWetMassKg,
-      deliveryMassDryKg: deliveries.massDryKg,
+      deliveryWetMassKg: deliveryTripLoad(ctx).deliveredWetMassKg,
+      deliveryMassDryKg: deliveryTripLoad(ctx).massDryKg,
       orderId: orders.id,
       orderCode: orders.code,
       orderDate: orders.orderDate,
@@ -343,8 +354,9 @@ export async function getChainOfCustodyRecords(
       facilityName: facilities.name,
     })
     .from(applications)
-    .innerJoin(deliveries, and(eq(applications.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .innerJoin(deliveries, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(deliveryLines.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .innerJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
     .where(and(eq(applications.id, applicationId), eq(applications.organizationId, ctx.organizationId)))
     .limit(1);
@@ -375,7 +387,7 @@ export async function getChainOfCustodyRecords(
       allocatedWetMassKg: shares.reduce((n, a) => n + Number(a.wetMassKg), 0),
       allocatedDryMassKg: shares.reduce((n, a) => n + Number(a.dryMassKg), 0) });
   }
-  const proofCounts = await getDeliveryProofCounts(ctx, [applicationRow.deliveryId]);
+  const [proofCounts, tripLines] = await Promise.all([getDeliveryProofCounts(ctx, [applicationRow.deliveryId]), readDeliveryTraceLines(ctx, [applicationRow.deliveryId])]);
   const biocharProduct = products.length === 1 ? products[0].product : null;
   const sources = products.flatMap(p => p.sources);
   const singleSource = sources.length === 1 ? sources[0] : null;
@@ -419,6 +431,7 @@ export async function getChainOfCustodyRecords(
       href: "/applications",
     },
     delivery: {
+      lines: tripLines.map(({ order, ...line }) => ({ ...line, order: { ...order, href: CHAIN_HREFS.order } })),
       proofOfDeliveryCount: proofCounts.get(applicationRow.deliveryId) ?? 0,
       id: applicationRow.deliveryId,
       code: applicationRow.deliveryCode,

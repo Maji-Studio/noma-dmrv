@@ -266,11 +266,11 @@ describe("saved record credit batches (real database)", () => {
 
   async function reverseDelivery(f: Fixture, policy?: string) {
     const [original] = await db.select().from(outputStockAllocations)
-      .where(eq(outputStockAllocations.deliveryId, f.delivery.id));
+      .where(eq(outputStockAllocations.deliveryLineId, f.delivery.lines[0].id));
     if (policy) await db.update(outputStockAllocations).set({ basisSnapshot: { policy } })
       .where(eq(outputStockAllocations.id, original.id));
     const [movement] = await db.insert(binMovements).values({
-      ...org, storageLocationId: f.delivery.storageLocationId, lane: "product",
+      ...org, storageLocationId: f.delivery.lines[0].storageLocationId, lane: "product",
       movementType: "adjustment", massDeltaKg: MASS_KG, reason: "E2E correction",
       outputKind: "reversal", occurredAt: RECORD_DATE, idempotencyKey: randomUUID(),
       basisFingerprint: "fixture-reversal", inputSnapshot: {}, outputDryDeltaKg: String(MASS_KG),
@@ -278,7 +278,7 @@ describe("saved record credit batches (real database)", () => {
     }).returning();
     const [reversal] = await db.insert(outputStockAllocations).values({
       ...org, movementId: movement.id, sourceStorageLocationId: original.sourceStorageLocationId,
-      biocharProductId: original.biocharProductId, deliveryId: f.delivery.id,
+      biocharProductId: original.biocharProductId, deliveryLineId: f.delivery.lines[0].id,
       reversesAllocationId: original.id, dryMassKg: String(-MASS_KG), wetMassKg: String(-MASS_KG),
       basisSnapshot: policy ? { policy } : original.basisSnapshot,
     }).returning();
@@ -298,7 +298,7 @@ describe("saved record credit batches (real database)", () => {
 
     // A replacement draws only the first run; the other runs still net to zero.
     const [movement] = await db.insert(binMovements).values({
-      ...org, storageLocationId: f.delivery.storageLocationId, lane: "product",
+      ...org, storageLocationId: f.delivery.lines[0].storageLocationId, lane: "product",
       movementType: "adjustment", massDeltaKg: -MASS_KG, reason: "E2E replacement",
       outputKind: "replacement", occurredAt: RECORD_DATE, idempotencyKey: randomUUID(),
       basisFingerprint: "fixture-replacement", inputSnapshot: {}, outputDryDeltaKg: String(-MASS_KG),
@@ -306,7 +306,7 @@ describe("saved record credit batches (real database)", () => {
     }).returning();
     const [replacement] = await db.insert(outputStockAllocations).values({
       ...org, movementId: movement.id, sourceStorageLocationId: original.sourceStorageLocationId,
-      biocharProductId: original.biocharProductId, deliveryId: f.delivery.id,
+      biocharProductId: original.biocharProductId, deliveryLineId: f.delivery.lines[0].id,
       dryMassKg: String(MASS_KG), wetMassKg: String(MASS_KG), basisSnapshot: {},
     }).returning();
     await db.insert(outputStockRunAllocations).values({
@@ -327,14 +327,14 @@ describe("saved record credit batches (real database)", () => {
     const f = await fixture();
     await db.update(outputStockAllocations).set({
       sourceStorageLocationId: f.product.sourceBiocharStorageLocationId,
-    }).where(eq(outputStockAllocations.deliveryId, f.delivery.id));
+    }).where(eq(outputStockAllocations.deliveryLineId, f.delivery.lines[0].id));
     expect(await getRecordCreditBatches(ctx, { kind: "delivery", id: f.delivery.id })).toEqual({ batches: [], heldOut: false });
   });
 
   it("holds out a mix-bin application with only unowned slices, and releases a reversed mix draw", async () => {
     const f = await fixture();
     await db.update(outputStockAllocations).set({ basisSnapshot: { policy: PRO_RATA_POLICY } })
-      .where(eq(outputStockAllocations.deliveryId, f.delivery.id));
+      .where(eq(outputStockAllocations.deliveryLineId, f.delivery.lines[0].id));
     expect(await getRecordCreditBatches(ctx, { kind: "application", id: f.application.id })).toEqual({ batches: [], heldOut: true });
     await db.insert(creditBatchApplications).values({
       ...org, applicationId: f.application.id, creditBatchId: f.early.id,
@@ -351,7 +351,7 @@ describe("saved record credit batches (real database)", () => {
     await db.update(outputStockAllocations).set({ basisSnapshot: { policy: PRO_RATA_POLICY } })
       .where(and(
         eq(outputStockAllocations.organizationId, organizationId),
-        eq(outputStockAllocations.deliveryId, f.delivery.id),
+        eq(outputStockAllocations.deliveryLineId, f.delivery.lines[0].id),
       ));
     const [removal] = await insertRemovalFixture(db, {
       ...org, facilityId: f.early.facilityId,

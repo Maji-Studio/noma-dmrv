@@ -1,8 +1,9 @@
+import { deliveryLines } from "@/db/schema";
 import { insertRemovalFixture } from "../../tests/helpers/removal-fixture";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { activityEvents, certificationSubmissions, creditBatches, creditBatchProductionRuns, facilities, organizations, productionRuns, samples, documents, users, binMovements, outputStockAllocations, applications, creditBatchApplications, certifierRemovals, certifierGhgStatements, transportLegs, productionSamples, deliveries } from "@/db/schema";
+import { activityEvents, certificationSubmissions, creditBatches, creditBatchProductionRuns, facilities, organizations, productionRuns, samples, documents, users, binMovements, outputStockAllocations, applications, creditBatchApplications, certifierRemovals, certifierGhgStatements, transportLegs, productionSamples } from "@/db/schema";
 import { TEST_SITE_POSITION } from "../../tests/helpers/test-org";
 import { readCreditBatchActivity, readCreditBatchActivitySummary } from "@/lib/read-models/credit-batch-activity";
 import { runOperationInProcess } from "@/lib/operations/runner";
@@ -58,8 +59,8 @@ it("finds unlinked member records and runs, without duplicating multiple matches
   expect((await listCreditBatchActivity(ctx, fixture.batch.id)).items.map(row => row.id)).toEqual([product.id, run.id, feedstock.id]);
 });
 it("lists and summarizes linked events and resolvable members despite invalid downstream delivery provenance", async () => {
-  await db.update(deliveries).set({ massDryKg: null }).where(and(
-    eq(deliveries.id, fixture.delivery.id), eq(deliveries.organizationId, ctx.organizationId),
+  await db.update(deliveryLines).set({ massDryKg: null }).where(and(
+    eq(deliveryLines.id, fixture.delivery.lines[0].id), eq(deliveryLines.organizationId, ctx.organizationId),
   ));
   const linked = await event();
   const feedstock = await event({ entityType: "feedstock", entityId: fixture.feedstock.id, creditBatchId: null });
@@ -164,7 +165,7 @@ it("finds aggregate Removal and GHG Statement events through the batch slices", 
   const organizationId = ctx.organizationId;
   const [statement] = await db.insert(certifierGhgStatements).values({ organizationId, facilityId: fixture.facility.id, reportingPeriodEndOn: "2026-01-31" }).returning();
   const [removal] = await insertRemovalFixture(db, { organizationId, facilityId: fixture.facility.id, ghgStatementId: statement.id });
-  const [application] = await db.insert(applications).values({ organizationId, deliveryId: fixture.delivery.id,
+  const [application] = await db.insert(applications).values({ organizationId, deliveryLineId: fixture.delivery.lines[0].id,
     code: "ACT-APP", applicationDate: TIME, biocharAppliedTons: 0.01, biocharAppliedDryTons: 0.008, fieldSizeHa: 1 }).returning();
   await db.insert(creditBatchApplications).values({ organizationId, creditBatchId: fixture.batch.id,
     applicationId: application.id, removalId: removal.id, allocatedWetMassKg: 10, allocatedDryMassKg: 8 });
@@ -231,7 +232,7 @@ async function secondBatch() {
 it("lists one application event per batch when the writer fans out", async () => {
   const batch = await secondBatch();
   const [application] = await db.insert(applications).values({ organizationId: ctx.organizationId,
-    deliveryId: fixture.delivery.id, code: "ACT-SPLIT", applicationDate: TIME,
+    deliveryLineId: fixture.delivery.lines[0].id, code: "ACT-SPLIT", applicationDate: TIME,
     biocharAppliedTons: 0.01, biocharAppliedDryTons: 0.008, fieldSizeHa: 1 }).returning();
   await db.insert(creditBatchApplications).values([fixture.batch.id, batch.id].map(creditBatchId => ({
     organizationId: ctx.organizationId, creditBatchId, applicationId: application.id,

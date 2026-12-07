@@ -35,7 +35,7 @@ afterEach(async () => {
   if (f) await removeApiOrderReadFixture(f);
 }, TIMEOUT);
 const rows = () => db.select().from(applications).where(eq(applications.organizationId, f.ctx.organizationId));
-const input = (extra: object = {}) => ({ deliveryId: chain.deliveryIds[0], applicationDate: "2025-07-08", appliedWetMassKg: 4001, fieldSizeHa: 3, ...extra });
+const input = (extra: object = {}) => ({ deliveryLineId: chain.deliveryLineIds[0], applicationDate: "2025-07-08", appliedWetMassKg: 4001, fieldSizeHa: 3, ...extra });
 function request(method: string, path: string, body: unknown, headers: Record<string, string> = {}, credential = key) {
   return new Request(`http://localhost:3100/api/v1/applications${path}`, { method, headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 }
@@ -90,10 +90,10 @@ it("preserves typed capacity, date, reference, archive and unavailable method re
   const capacity = await problem(await post(input({ appliedWetMassKg: 5000.001 })), 409, "conflict", "/appliedWetMassKg");
   expect(capacity.errors).toContainEqual(expect.objectContaining({ meta: { measure: "delivery_remaining_wet", availableWetKg: 5000, requestedWetKg: 5000.001, unit: "kg" } }));
   for (const applicationDate of ["2025-07-04", "2099-01-01"]) await problem(await post(input({ applicationDate })), 422, "validation_failed", "/applicationDate");
-  await problem(await post(input({ deliveryId: randomUUID() })), 404, "not_found", "/deliveryId");
+  await problem(await post(input({ deliveryLineId: randomUUID() })), 404, "not_found", "/deliveryLineId");
   await problem(await post(input({ evidenceMethod: "visual" })), 422, "validation_failed", "/evidenceMethod");
   await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, chain.deliveryIds[0]));
-  await problem(await post(), 404, "not_found", "/deliveryId");
+  await problem(await post(), 404, "not_found", "/deliveryLineId");
 }, TIMEOUT);
 const polygon = { type: "Polygon", coordinates: [[[37.42, -3.25], [37.43, -3.25], [37.43, -3.24], [37.42, -3.25]]] };
 const feature = { type: "Feature", properties: {}, geometry: polygon };
@@ -136,7 +136,7 @@ it("refreshes shares and balances for a mass edit and a delivery repoint without
   const mass = await patch(current.data.id, { appliedWetMassKg: 1500 }, current.tag); expect(mass.status).toBe(200);
   current = { ...(await mass.json()), tag: mass.headers.get("etag")! };
   expect(current.allocations).toMatchObject([{ wetMassKg: 1500, dryBiocharKg: 1200 }]);
-  const moved = await patch(current.data.id, { deliveryId: chain.deliveryIds[1], soilTemperatureC: null, soilTemperatureSource: null }, current.tag);
+  const moved = await patch(current.data.id, { deliveryLineId: chain.deliveryLineIds[1], soilTemperatureC: null, soilTemperatureSource: null }, current.tag);
   expect(moved.status).toBe(200); const body = await moved.json();
   expect(body.allocations).toMatchObject([{ wetMassKg: 1500, dryBiocharKg: 1350 }]);
   expect(body.deliveryBalance).toEqual({ remainingWetMassKgBefore: 3000, remainingWetMassKgAfter: 1500 });
@@ -144,7 +144,7 @@ it("refreshes shares and balances for a mass edit and a delivery repoint without
   expect(body.warnings ?? []).not.toContainEqual(expect.stringContaining("copied"));
   await problem(await patch(body.data.id, { gpsLatitude: null, gpsLongitude: null }, moved.headers.get("etag")!), 422, "validation_failed", "/gpsLatitude");
   await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, chain.deliveryIds[1]));
-  await problem(await patch(body.data.id, {}, moved.headers.get("etag")!), 404, "not_found", "/deliveryId");
+  await problem(await patch(body.data.id, {}, moved.headers.get("etag")!), 404, "not_found", "/deliveryLineId");
 }, TIMEOUT);
 it("binds PATCH keys to the target and If-Match and replays before stale checks", async () => {
   const first = await saved({ appliedWetMassKg: 100 }); const second = await saved({ appliedWetMassKg: 100 });
@@ -176,7 +176,7 @@ it("requires delete scope and If-Match, previews without deletion, retires docum
 }, TIMEOUT);
 it("checks authorization before target existence and keeps boundary writes read only", async () => {
   const id = randomUUID();
-  await problem(await collection.POST(request("POST", "", input({ deliveryId: id }), { "idempotency-key": randomUUID() }, f.missingScopeKey)), 403, "missing_scope");
+  await problem(await collection.POST(request("POST", "", input({ deliveryLineId: id }), { "idempotency-key": randomUUID() }, f.missingScopeKey)), 403, "missing_scope");
   await problem(await detail.PATCH(request("PATCH", `/${id}`, {}, { "if-match": '"1.1"' }, f.missingScopeKey), readParams(id)), 403, "missing_scope");
   for (const method of ["POST", "PATCH", "DELETE"]) {
     const response = await guardApiMethod(request(method, `/${id}/boundary`, {})); expect(response?.status).toBe(405); expect(response?.headers.get("allow")).toBe("GET, HEAD, OPTIONS");
@@ -187,7 +187,7 @@ it("hides a foreign delivery UUID with the delivery pointer", async () => {
   const other = await createApiOrderReadFixture();
   const foreign = await createMutationFixture(randomUUID(), other.ctx.organizationId);
   try {
-    await problem(await post(input({ deliveryId: foreign.deliveryIds[0] })), 404, "not_found", "/deliveryId");
+    await problem(await post(input({ deliveryLineId: foreign.deliveryLineIds[0] })), 404, "not_found", "/deliveryLineId");
     expect(await rows()).toEqual([]);
   } finally { await cleanupMutationFixture(foreign); await removeApiOrderReadFixture(other); }
 }, TIMEOUT);
@@ -281,7 +281,7 @@ it("refuses switching to visual but allows crop edits on legacy visual rows", as
 
 it("allows crop edits on a stored future application date but validates supplied dates", async () => {
   const [legacy] = await db.insert(applications).values({
-    organizationId: f.ctx.organizationId, deliveryId: chain.deliveryIds[0], code: `AP-${randomUUID()}`,
+    organizationId: f.ctx.organizationId, deliveryLineId: chain.deliveryLineIds[0], code: `AP-${randomUUID()}`,
     applicationDate: new Date("2099-01-01"), biocharAppliedTons: 0.1, biocharAppliedDryTons: 0.08,
     fieldSizeHa: 3, evidenceMethod: "location", gpsLatitude: 1, gpsLongitude: 2,
   }).returning();

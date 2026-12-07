@@ -72,8 +72,9 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
   it.each(["commit", "dryRun", "validation", "replay"])("charges write buckets exactly once per POST: %s", async mode => {
     const key = randomUUID();
     if (mode === "replay") expect((await post(a, deliveryInput(a), key)).status).toBe(201);
-    const response = await chargedOnce(() => post(a,
-      deliveryInput(a, mode === "validation" ? { moisturePercent: undefined } : {}), key, mode === "dryRun" ? "?dryRun=true" : ""));
+    const input = deliveryInput(a);
+    const body = mode === "validation" ? { ...input, lines: [{ ...input.lines[0], moisturePercent: undefined }] } : input;
+    const response = await chargedOnce(() => post(a, body, key, mode === "dryRun" ? "?dryRun=true" : ""));
     expect(response.status).toBe(mode === "validation" ? 422 : mode === "dryRun" ? 200 : 201);
     if (mode === "replay") expect(response.headers.get("idempotent-replayed")).toBe("true");
   });
@@ -98,32 +99,32 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
   });
   it("rejects an order balance one gram over with wet metadata and accepts the exact remainder", async () => {
     await setOrder(100);
-    const refusal = await problem(await post(a, deliveryInput(a, { deliveredWetMassKg: 100.001 })), 409, "conflict", "/deliveredWetMassKg");
-    expect(refusal.errors).toContainEqual(expect.objectContaining({ pointer: "/deliveredWetMassKg", meta: { measure: "order_remaining_wet", availableWetKg: 100, requestedWetKg: 100.001, unit: "kg" } }));
+    const refusal = await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 100.001 }] })), 409, "conflict", "/lines/0/wetMassKg");
+    expect(refusal.errors).toContainEqual(expect.objectContaining({ pointer: "/lines/0/wetMassKg", meta: { measure: "order_remaining_wet", availableWetKg: 100, requestedWetKg: 100.001, unit: "kg" } }));
     await noWrites();
     expect((await post(a)).status).toBe(201);
-    const exhausted = await problem(await post(a, deliveryInput(a, { deliveredWetMassKg: 0.001 })), 409, "conflict");
+    const exhausted = await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 0.001 }] })), 409, "conflict");
     expect(exhausted.errors).toContainEqual(expect.objectContaining({ meta: { measure: "order_remaining_wet", availableWetKg: 0, requestedWetKg: 0.001, unit: "kg" } }));
   });
   it("refuses overdraw with total-solids shortage metadata and no posting", async () => {
     await setOrder(LARGE_ORDER_WET_KG);
-    const refusal = await problem(await post(a, deliveryInput(a, { deliveredWetMassKg: OVERDRAW_WET_KG })), 409, "insufficient_stock", "/deliveredWetMassKg");
+    const refusal = await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: OVERDRAW_WET_KG }] })), 409, "insufficient_stock", "/lines/0/wetMassKg");
     expect(refusal.errors).toContainEqual(expect.objectContaining({ meta: { storageLocationId: a.bin.id, measure: "total_solids", availableSolidsKg: 800, requestedSolidsKg: 800.0008, unit: "kg" } }));
     await noWrites();
   });
   it("publishes a fractional order remainder without float noise and accepts that remainder", async () => {
     await setOrder(100);
-    expect((await post(a, deliveryInput(a, { deliveredWetMassKg: 66.6 }))).status).toBe(201);
-    const refusal = await problem(await post(a, deliveryInput(a, { deliveredWetMassKg: 33.401 })), 409, "conflict", "/deliveredWetMassKg");
+    expect((await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 66.6 }] }))).status).toBe(201);
+    const refusal = await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 33.401 }] })), 409, "conflict", "/lines/0/wetMassKg");
     expect(refusal.errors).toContainEqual(expect.objectContaining({
       detail: "Only 33.4 kg remains on this order. Reduce the delivered mass.",
       meta: { measure: "order_remaining_wet", availableWetKg: 33.4, requestedWetKg: 33.401, unit: "kg" },
     }));
-    expect((await post(a, deliveryInput(a, { deliveredWetMassKg: 33.4 }))).status).toBe(201);
+    expect((await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 33.4 }] }))).status).toBe(201);
   });
   it("refuses sources on a mix bin and missing moisture without sources", async () => {
-    await problem(await post(a, deliveryInput(a, { sources: [{ layerId: a.product.id, moisturePercent: 20 }] })), 422, "validation_failed", "/sources");
-    await problem(await post(a, deliveryInput(a, { moisturePercent: undefined })), 422, "validation_failed", "/moisturePercent");
+    await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], sources: [{ layerId: a.product.id, moisturePercent: 20 }] }] })), 422, "validation_failed", "/lines/0/sources");
+    await problem(await post(a, deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], moisturePercent: undefined }] })), 422, "validation_failed", "/lines/0/moisturePercent");
     await noWrites();
   });
   it("refuses future instants, DST gaps and folds, and resolves local time in the order facility zone", async () => {
@@ -141,20 +142,20 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
   it.each(["formulation", "facility", "type"] as const)("refuses an ineligible bin with a storageLocationId pointer: %s", async kind => {
     await setBin(kind === "formulation" ? { formulationId: a.pure.id }
       : kind === "facility" ? { facilityId: a.otherFacility.id } : { type: "biochar_bin", formulationId: null });
-    await problem(await post(a), 422, "validation_failed", "/storageLocationId");
+    await problem(await post(a), 422, "validation_failed", "/lines/0/storageLocationId");
     await noWrites();
   });
   it("refuses an archived order or facility with an order pointer", async () => {
     await archiveReadOrder(a, a.order.id);
-    await problem(await post(a), 404, "not_found", "/orderId");
+    await problem(await post(a), 404, "not_found", "/lines/0/orderId");
     await db.update(orders).set({ archivedAt: null }).where(eq(orders.id, a.order.id));
     await db.update(facilities).set({ archivedAt: new Date() }).where(eq(facilities.id, a.facility.id));
-    await problem(await post(a), 404, "not_found", "/orderId");
+    await problem(await post(a), 404, "not_found", "/lines/0/orderId");
     await noWrites();
   });
   it("refuses an archived bin with a storageLocationId pointer and no row", async () => {
     await setBin({ archivedAt: new Date() });
-    await problem(await post(a), 404, "not_found", "/storageLocationId");
+    await problem(await post(a), 404, "not_found", "/lines/0/storageLocationId");
     await noWrites();
   });
   it("keeps an active delivery readable but refuses REST and app updates on its archived facility", async () => {
@@ -185,9 +186,9 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
     expect((await updated.json()).data).toMatchObject({ distanceNote: "Confirmed route" });
     const afterPatch = await read(a, data.id);
     auth.requireOrgContext.mockResolvedValue(a.ctx);
-    for (const changes of [{ deliveredWetMassKg: 90 }, { moistureContentPercent: 25 }, { sources: [{ layerId: a.product.id, moisturePercent: 20 }] }]) {
-      const result = await updateDeliveryFn({ vehicleId: a.vehicle.id, deliveryId: data.id, expectedVersion: afterPatch.data.version, ...changes });
-      expect(result).toMatchObject({ success: false, code: "validation_failed", issues: [{ path: ["storageLocationId"], code: "validation_failed" }] });
+    for (const changes of [{ wetMassKg: 90 }, { moisturePercent: 25 }, { sources: [{ layerId: a.product.id, moisturePercent: 20 }] }]) {
+      const result = await updateDeliveryFn({ vehicleId: a.vehicle.id, deliveryId: data.id, expectedVersion: afterPatch.data.version, lines: [{ ...deliveryInput(a).lines[0], id: afterPatch.data.lines[0].id, ...changes }] });
+      expect(result).toMatchObject({ success: false, code: "validation_failed", issues: [{ path: ["lines", 0, "storageLocationId"], code: "validation_failed" }] });
     }
     expect(await read(a, data.id)).toEqual(afterPatch);
     expect(await records(a)).toHaveLength(1);
@@ -195,9 +196,10 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
   });
   it("rejects create and PATCH on submitted lineage with the correct pointer", async () => {
     await certifyOutputLineage(a, { runId: a.runs[0].id, productId: a.product.id, submitted: true });
-    const [existing] = await rows(a);
-    await db.update(orders).set({ formulationId: a.recipe.id, quantityKg: LARGE_ORDER_WET_KG }).where(eq(orders.id, existing.orderId));
-    await problem(await post(a, deliveryInput(a, { orderId: existing.orderId })), 409, "certification_locked", "/orderId");
+    const [header] = await rows(a);
+    const { data: existing } = await read(a, header.id);
+    await db.update(orders).set({ formulationId: a.recipe.id, quantityKg: LARGE_ORDER_WET_KG }).where(eq(orders.id, existing.lines[0].orderId));
+    await problem(await post(a, deliveryInput(a, { customerLocationId: existing.customerLocationId, lines: [{ ...deliveryInput(a).lines[0], orderId: existing.lines[0].orderId }] })), 409, "certification_locked", "/lines/0/orderId");
     const current = await read(a, existing.id);
     await problem(await patch(a, existing.id, { distanceNote: "Refused" }, current.etag), 409, "certification_locked", "/deliveryId");
     expect(await read(a, existing.id)).toEqual(current);
@@ -209,18 +211,23 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
 describe("delivery allocation results", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
   it("draws a mix pro rata, including ingredient solids, and keeps preview and committed allocations equal", async () => {
     const second = await twoProducts("mix");
-    const input = deliveryInput(a, { deliveredWetMassKg: 300 });
+    const input = deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], wetMassKg: 300 }] });
     const preview = await post(a, input, randomUUID(), "?dryRun=true");
     expect(preview.status).toBe(200);
     const body = await preview.json();
     expect(body.allocations).toEqual([
-      { layerId: a.product.id, code: a.product.code, dryBiocharKg: 144, solidsKg: 160, wetKg: 200, moisturePercent: 20, policy: "pro_rata" },
-      { layerId: second.id, code: second.code, dryBiocharKg: 72, solidsKg: 80, wetKg: 100, moisturePercent: 20, policy: "pro_rata" },
+      { position: 0, orderId: input.lines[0].orderId, layerId: a.product.id, code: a.product.code, dryBiocharKg: 144, solidsKg: 160, wetKg: 200, moisturePercent: 20, policy: "pro_rata" },
+      { position: 0, orderId: input.lines[0].orderId, layerId: second.id, code: second.code, dryBiocharKg: 72, solidsKg: 80, wetKg: 100, moisturePercent: 20, policy: "pro_rata" },
     ]);
     await noWrites();
     const committed = await post(a, { ...input, basisFingerprint: body.basisFingerprint });
     expect(committed.status).toBe(201);
-    expect(await committed.json()).toMatchObject({ allocations: body.allocations, data: { dryBiocharKg: 216, moisturePercent: 20 } });
+    const result = await committed.json();
+    expect(result.data.lines).toMatchObject([{ massDryKg: 216, moisturePercent: 20 }]);
+    expect(result.allocations.map(({ deliveryLineId, ...facts }: Record<string, unknown>) => {
+      expect(deliveryLineId).toBe(result.data.lines[0].id);
+      return { ...facts, position: 0, orderId: input.lines[0].orderId };
+    })).toEqual(body.allocations);
   });
   it.each(["oldest_first", "newest_first"] as const)("draws a split bin without sources in %s order", async drawOrder => {
     const second = await twoProducts("split", drawOrder);
@@ -231,23 +238,27 @@ describe("delivery allocation results", { timeout: DELIVERY_TEST_TIMEOUT_MS }, (
   });
   it("keeps explicit source order, measured source moisture and the server-derived overall moisture", async () => {
     const second = await twoProducts("split");
-    const input = deliveryInput(a, { moisturePercent: undefined, deliveredWetMassKg: 900,
-      sources: [{ layerId: second.id.toUpperCase(), moisturePercent: 50 }, { layerId: a.product.id, moisturePercent: 20 }] });
+    const input = deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], moisturePercent: undefined, wetMassKg: 900, sources: [{ layerId: second.id.toUpperCase(), moisturePercent: 50 }, { layerId: a.product.id, moisturePercent: 20 }] }] });
     const preview = await post(a, input, randomUUID(), "?dryRun=true");
     expect(preview.status).toBe(200);
     const body = await preview.json();
     expect(body.allocations).toEqual([
-      { layerId: second.id, code: second.code, dryBiocharKg: 360, solidsKg: 400, wetKg: 800, moisturePercent: 50, policy: "operator_order" },
-      { layerId: a.product.id, code: a.product.code, dryBiocharKg: 72, solidsKg: 80, wetKg: 100, moisturePercent: 20, policy: "operator_order" },
+      { position: 0, orderId: input.lines[0].orderId, layerId: second.id, code: second.code, dryBiocharKg: 360, solidsKg: 400, wetKg: 800, moisturePercent: 50, policy: "operator_order" },
+      { position: 0, orderId: input.lines[0].orderId, layerId: a.product.id, code: a.product.code, dryBiocharKg: 72, solidsKg: 80, wetKg: 100, moisturePercent: 20, policy: "operator_order" },
     ]);
     await noWrites();
     const committed = await post(a, { ...input, basisFingerprint: body.basisFingerprint });
     expect(committed.status).toBe(201);
-    expect(await committed.json()).toMatchObject({ allocations: body.allocations, data: { dryBiocharKg: 432, moisturePercent: 46.666667 } });
+    const result = await committed.json();
+    expect(result.data.lines).toMatchObject([{ massDryKg: 432, moisturePercent: 46.666667 }]);
+    expect(result.allocations.map(({ deliveryLineId, ...facts }: Record<string, unknown>) => {
+      expect(deliveryLineId).toBe(result.data.lines[0].id);
+      return { ...facts, position: 0, orderId: input.lines[0].orderId };
+    })).toEqual(body.allocations);
   });
   it("refuses a source placed after the delivery at its source pointer", async () => {
     await setBin({ stockMode: "split" });
-    await problem(await post(a, deliveryInput(a, { deliveredAt: "2026-09-11T12:00:00Z", sources: [{ layerId: a.product.id, moisturePercent: 20 }] })), 422, "validation_failed", "/sources/0/layerId");
+    await problem(await post(a, deliveryInput(a, { deliveredAt: "2026-09-11T12:00:00Z", lines: [{ ...deliveryInput(a).lines[0], sources: [{ layerId: a.product.id, moisturePercent: 20 }] }] })), 422, "validation_failed", "/lines/0/sources/0/layerId");
     await noWrites();
   });
 });

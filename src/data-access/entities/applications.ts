@@ -4,7 +4,7 @@
 
 import { ilike, or, eq, and, isNull, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, deliveries } from "@/db/schema";
+import { applications, deliveryLines, deliveries } from "@/db/schema";
 import type { EntityOption } from "@/components/forms/entity-select/types";
 import type { OrgContext } from "@/lib/auth/server";
 import { formatDate } from "@/lib/format-utils";
@@ -85,10 +85,11 @@ export async function getApplicationsEntity(ctx: OrgContext, params: {
       fieldIdentifier: applications.fieldIdentifier,
     })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(
       deliveries,
       and(
-        eq(applications.deliveryId, deliveries.id),
+        eq(deliveryLines.deliveryId, deliveries.id),
         eq(deliveries.organizationId, ctx.organizationId),
       ),
     )
@@ -109,10 +110,11 @@ export async function getApplicationEntityById(ctx: OrgContext, id: string): Pro
       fieldIdentifier: applications.fieldIdentifier,
     })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(
       deliveries,
       and(
-        eq(applications.deliveryId, deliveries.id),
+        eq(deliveryLines.deliveryId, deliveries.id),
         eq(deliveries.organizationId, ctx.organizationId),
       ),
     )

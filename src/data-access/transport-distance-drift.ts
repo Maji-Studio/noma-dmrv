@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
-import { customerLocationFacilityDistances, deliveries, feedstocks, orders, supplierLocationFacilityDistances, supplierLocations, transportLegs } from "@/db/schema";
+import { customerLocationFacilityDistances, deliveries, feedstocks, supplierLocationFacilityDistances, supplierLocations, transportLegs } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import type { DistanceSourceValue } from "@/schemas/distance-source";
@@ -67,12 +67,11 @@ export async function getTransportDistanceDrift(
       recordedDistanceSource: deliveries.recordedDistanceSource,
       currentDistanceKm: customerLocationFacilityDistances.distanceKm,
       currentDistanceSource: customerLocationFacilityDistances.distanceSource,
-      locationId: orders.customerLocationId,
+      locationId: deliveries.customerLocationId,
       facilityId: deliveries.facilityId,
     }).from(deliveries)
-      .innerJoin(orders, and(eq(orders.organizationId, ctx.organizationId), eq(orders.id, deliveries.orderId)))
       .leftJoin(customerLocationFacilityDistances, and(eq(customerLocationFacilityDistances.organizationId, ctx.organizationId),
-        eq(customerLocationFacilityDistances.locationId, orders.customerLocationId), eq(customerLocationFacilityDistances.facilityId, deliveries.facilityId)))
+        eq(customerLocationFacilityDistances.locationId, deliveries.customerLocationId), eq(customerLocationFacilityDistances.facilityId, deliveries.facilityId)))
       .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, target.entityId)));
   if (!row) throw new DomainError("not_found", "Transport record not found.");
   let hasSubmittedRemoval = false;

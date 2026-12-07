@@ -1,0 +1,343 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { db } from "@/db";
+import { applicationOutputAllocations, binMovements, customerLocations, deliveries, deliveryLines, orders, outputStockAllocations, storageLocations } from "@/db/schema";
+import { findApiDeliveryApplicationBalance } from "@/data-access/api-delivery-application-balance";
+import { createDeliveryInTransaction } from "@/data-access/delivery-output-writes";
+import { getRecordUsedByChain } from "@/data-access/record-used-by-chain";
+import { certifyOutputLineage, cleanupCertifiedOutputLineage } from "./helpers/certified-output-lineage";
+import { deleteDelivery } from "@/data-access/delivery-delete";
+import { deriveDeliveryOrderAvailableKg } from "@/data-access/delivery-order-balance";
+import { getOutputStockHistory } from "@/data-access/output-stock-history";
+import { previewOutputStock } from "@/data-access/output-stock-operations";
+import { getOutputBinAllLayersDryKg } from "@/data-access/output-stock";
+import { recordDeliveryForUi, updateDelivery } from "@/lib/operations/deliveries";
+import { runOperationInProcess } from "@/lib/operations/runner";
+import { recordDeliveryInput } from "@/schemas/delivery-input";
+import { createTestApplication } from "./helpers/application-writers";
+import { cleanupPostedStock, postedStockFixture, postProduct, STOCK_TIME } from "./helpers/posted-output-stock-fixture";
+
+let f: Awaited<ReturnType<typeof postedStockFixture>>;
+beforeEach(async () => { f = await postedStockFixture({ stockKg: 100 }); });
+afterEach(async () => { await cleanupPostedStock(f); });
+
+async function anotherOrder(customerLocationId = f.location.id) {
+  const [order] = await db.insert(orders).values({ ...f.order, id: randomUUID(), code: `E2E-OR-${randomUUID()}`, customerLocationId }).returning();
+  return order;
+}
+
+async function anotherBin() {
+  const [bin] = await db.insert(storageLocations).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
+    code: `E2E-BIN-${randomUUID()}`, name: "Second trip bin", type: "product_bin", formulationId: f.pure.id }).returning();
+  await postProduct(f, { massKg: 70, storageLocationId: bin.id });
+  return bin;
+}
+
+function line(orderId: string, storageLocationId: string, wetMassKg: number) {
+  return { orderId, storageLocationId, wetMassKg, moisturePercent: 0 };
+}
+
+function input(lines: ReturnType<typeof line>[]) {
+  return { vehicleId: f.vehicle.id, customerLocationId: f.location.id, deliveredAt: STOCK_TIME, lines };
+}
+
+async function post(lines: ReturnType<typeof line>[]) {
+  return (await runOperationInProcess(recordDeliveryForUi, f.ctx, input(lines))).delivery;
+}
+
+const remaining = (order: typeof f.order) => deriveDeliveryOrderAvailableKg(f.ctx, db, { orderId: order.id, orderQuantityKg: order.quantityKg });
+const stock = (binId: string) => getOutputBinAllLayersDryKg(f.ctx, binId);
+const journal = () => db.select().from(binMovements).where(eq(binMovements.organizationId, f.ctx.organizationId)).orderBy(binMovements.postingSequence);
+
+it("posts each order from its own bin and reverses both withdrawals on deletion", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin();
+  const trip = await post([line(f.order.id, f.bin.id, 20), line(second.id, bin.id, 30)]);
+  expect(trip.lines).toMatchObject([
+    { position: 0, orderId: f.order.id, storageLocationId: f.bin.id, massDryKg: 20 },
+    { position: 1, orderId: second.id, storageLocationId: bin.id, massDryKg: 30 },
+  ]);
+  const draws = await db.select().from(outputStockAllocations).where(inArray(outputStockAllocations.deliveryLineId, trip.lines.map(l => l.id)));
+  expect(new Set(draws.map(d => d.movementId)).size).toBe(2);
+  expect(await Promise.all([remaining(f.order), remaining(second)])).toEqual([980, 970]);
+  expect(await Promise.all([stock(f.bin.id), stock(bin.id)])).toEqual([80, 40]);
+  await deleteDelivery(f.ctx, trip.id, trip.version);
+  expect(await Promise.all([stock(f.bin.id), stock(bin.id)])).toEqual([100, 70]);
+  const reversals = (await journal()).filter(m => m.outputKind === "reversal").map(m => m.correctsMovementId);
+  for (const draw of draws) expect(reversals).toContain(draw.movementId);
+  expect(await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, trip.id))).toEqual([]);
+});
+
+it("refuses the second draw when both lines together exhaust a shared bin and rolls back the first", async () => {
+  const second = await anotherOrder();
+  const before = await journal();
+  await expect(post([line(f.order.id, f.bin.id, 60), line(second.id, f.bin.id, 41)])).rejects.toMatchObject({
+    issues: [{ path: ["lines", 1, "wetMassKg"] }],
+  });
+  expect(await journal()).toEqual(before);
+  expect(await stock(f.bin.id)).toBe(100);
+  expect(await remaining(f.order)).toBe(1000);
+});
+
+it("enforces one destination and distinct orders at the write boundary and in the database", async () => {
+  const [site] = await db.insert(customerLocations).values({ ...f.location, id: randomUUID(), name: "Other destination" }).returning();
+  const other = await anotherOrder(site.id);
+  const first = line(f.order.id, f.bin.id, 10);
+  const duplicate = recordDeliveryInput.safeParse(input([first, first]));
+  expect(duplicate.success).toBe(false);
+  if (!duplicate.success) expect(duplicate.error.issues).toContainEqual(expect.objectContaining({ path: ["lines"], message: "Choose each order once." }));
+  await expect(post([first, line(other.id, f.bin.id, 10)])).rejects.toMatchObject({
+    issues: [{ path: ["lines", 1, "orderId"], message: `${other.code} goes to another customer location.` }],
+  });
+  const trip = await post([first]);
+  const extra = { ...trip.lines[0], id: randomUUID(), position: 1 };
+  await expect(db.insert(deliveryLines).values({ ...extra, orderId: other.id })).rejects.toMatchObject({
+    cause: { code: "23503", constraint: "delivery_lines_order_location_org_fk" },
+  });
+  await expect(db.insert(deliveryLines).values(extra)).rejects.toMatchObject({
+    cause: { code: "23505", constraint: "delivery_lines_delivery_order_unique" },
+  });
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, customerLocationId: site.id })).rejects.toMatchObject({
+    issues: [{ path: ["customerLocationId"] }],
+  });
+});
+
+it("sums an order across active delivered trips and excludes archived deliveries", async () => {
+  const first = await post([line(f.order.id, f.bin.id, 20)]);
+  await post([line(f.order.id, f.bin.id, 30)]);
+  expect(await remaining(f.order)).toBe(950);
+  await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, first.id));
+  expect(await remaining(f.order)).toBe(970);
+});
+
+it("adds, reorders, corrects and removes lines without rewriting the other withdrawal", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin();
+  const first = line(f.order.id, f.bin.id, 20);
+  const added = line(second.id, bin.id, 30);
+  const trip = await post([first]);
+  const keep = { ...first, id: trip.lines[0].id };
+  const both = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [keep, added] });
+  const keepSecond = { ...added, id: both.lines[1].id };
+  const before = await journal();
+  const reordered = await updateDelivery(f.ctx, trip.id, { expectedVersion: both.version, lines: [keepSecond, keep] });
+  expect(reordered.lines.map(l => [l.id, l.position])).toEqual([[keepSecond.id, 0], [keep.id, 1]]);
+  expect(await journal()).toEqual(before);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: reordered.version, lines: [keepSecond, { ...keep, wetMassKg: 25 }] });
+  expect(edited.lines.map(l => l.massDryKg)).toEqual([30, 25]);
+  const corrections = (await journal()).slice(before.length);
+  expect(corrections.length).toBeGreaterThan(0);
+  expect(corrections.every(m => m.storageLocationId === f.bin.id)).toBe(true);
+  const reduced = await updateDelivery(f.ctx, trip.id, { expectedVersion: edited.version, lines: [{ ...keep, wetMassKg: 25 }] });
+  expect(reduced.lines.map(l => l.id)).toEqual([keep.id]);
+  expect(await Promise.all([stock(bin.id), stock(f.bin.id)])).toEqual([70, 75]);
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: reduced.version, lines: [] })).rejects.toThrow();
+  expect(await stock(f.bin.id)).toBe(75);
+});
+
+it("charges an application only to its selected line and preserves every withdrawal on an in-use refusal", async () => {
+  const second = await anotherOrder();
+  const first = line(f.order.id, f.bin.id, 20);
+  const trip = await post([first, line(second.id, f.bin.id, 30)]);
+  await createTestApplication(f.ctx, { deliveryLineId: trip.lines[1].id, code: `E2E-AP-${f.tag}`, applicationDate: new Date("2026-09-15"),
+    appliedWetMassKg: 7, fieldSizeHa: 1 });
+  const balance = await findApiDeliveryApplicationBalance(f.ctx, { id: trip.id });
+  expect(balance.lines).toMatchObject([
+    { deliveryLineId: trip.lines[0].id, remainingWetMassKg: 20, remainingDryMassKg: 20, appliedWetMassKg: 0 },
+    { deliveryLineId: trip.lines[1].id, remainingWetMassKg: 23, remainingDryMassKg: 23, appliedWetMassKg: 7 },
+  ]);
+  const before = await journal();
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [{ ...first, id: trip.lines[0].id }] })).rejects.toMatchObject({
+    issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }],
+  });
+  expect(await journal()).toEqual(before);
+  expect(await findApiDeliveryApplicationBalance(f.ctx, { id: trip.id })).toEqual(balance);
+});
+
+it("releases stock before adding an earlier displayed line from the same bin", async () => {
+  const second = await anotherOrder();
+  const original = line(f.order.id, f.bin.id, 60);
+  const trip = await post([original]);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
+    line(second.id, f.bin.id, 50), { ...original, id: trip.lines[0].id, wetMassKg: 50 },
+  ] });
+  expect(edited.lines).toMatchObject([
+    { position: 0, orderId: second.id, deliveredWetMassKg: 50 },
+    { position: 1, id: trip.lines[0].id, deliveredWetMassKg: 50 },
+  ]);
+  expect(await stock(f.bin.id)).toBe(0);
+});
+
+it("opens a shared-bin delivery and reposts its two draws in list order with new FIFO shares", async () => {
+  const nextProduct = await postProduct(f, { massKg: 50, placedAt: "2026-09-13T12:00:00Z" });
+  const second = await anotherOrder();
+  const first = line(f.order.id, f.bin.id, 40);
+  const sibling = line(second.id, f.bin.id, 40);
+  const trip = await post([first, sibling]);
+  const ids = trip.lines.map(saved => saved.id);
+  const history = await getOutputStockHistory(f.ctx, f.bin.id);
+  const draws = ids.map(id => history.find(entry => entry.kind === "delivery" && entry.deliveryLineId === id)!);
+  expect(draws.map(entry => entry.editLockedReason)).toEqual([null, null]);
+  const preview = await previewOutputStock(f.ctx, { ...first, wetMassKg: 80, occurredAt: STOCK_TIME, facilityId: f.facility.id,
+    kind: "delivery", correctsMovementId: draws[0].id });
+  expect(preview.blockingMessage).toBeNull();
+  const before = await journal();
+  const key = randomUUID();
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, idempotencyKey: key, lines: [
+    { ...first, id: ids[0], wetMassKg: 80, correctsMovementId: draws[0].id, basisFingerprint: preview.basisFingerprint },
+    { ...sibling, id: ids[1] },
+  ] });
+  expect(edited.lines.map(saved => [saved.id, saved.massDryKg])).toEqual([[ids[0], 80], [ids[1], 40]]);
+  const changes = (await journal()).slice(before.length);
+  expect(changes.map(m => [m.outputKind, m.correctsMovementId])).toEqual([
+    ["reversal", draws[1].id], ["reversal", draws[0].id], ["delivery", null], ["delivery", null],
+  ]);
+  expect(changes.slice(2).map(m => m.idempotencyKey)).toEqual(ids.map(id => key + ":line:" + id));
+  const allocations = await db.select().from(outputStockAllocations).where(and(
+    eq(outputStockAllocations.organizationId, f.ctx.organizationId), inArray(outputStockAllocations.movementId, changes.slice(2).map(m => m.id))));
+  expect(allocations.map(a => [a.deliveryLineId, a.biocharProductId, Number(a.dryMassKg)]).sort()).toEqual([
+    [ids[0], f.product!.id, 80], [ids[1], f.product!.id, 20], [ids[1], nextProduct.id, 20],
+  ].sort());
+  expect(await stock(f.bin.id)).toBe(30);
+});
+
+it("keeps a later delivery as the shared bin's blocker on open and save", async () => {
+  const second = await anotherOrder();
+  const inputs = [line(f.order.id, f.bin.id, 20), line(second.id, f.bin.id, 30)];
+  const trip = await post(inputs);
+  const later = await post([line(f.order.id, f.bin.id, 5)]);
+  const before = await journal();
+  const history = await getOutputStockHistory(f.ctx, f.bin.id);
+  const reason = "Correction blocked by a later delivery: Delivery " + later.code;
+  expect(history.find(e => e.deliveryLineId === trip.lines[0].id && e.kind === "delivery")?.editLockedReason).toContain(reason);
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: inputs.map((input, i) => ({
+    ...input, id: trip.lines[i].id, wetMassKg: i === 0 ? 25 : input.wetMassKg,
+  })) })).rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(reason) });
+  expect(await journal()).toEqual(before);
+});
+
+it("protects a sibling's applied draw and leaves the trip's other bin editable", async () => {
+  const second = await anotherOrder();
+  const third = await anotherOrder();
+  const bin = await anotherBin();
+  const inputs = [line(f.order.id, f.bin.id, 20), line(second.id, f.bin.id, 30), line(third.id, bin.id, 10)];
+  const trip = await post(inputs);
+  const saved = inputs.map((input, i) => ({ ...input, id: trip.lines[i].id }));
+  await createTestApplication(f.ctx, { deliveryLineId: saved[1].id, code: "E2E-AP-" + f.tag,
+    applicationDate: new Date("2026-09-15"), appliedWetMassKg: 7, fieldSizeHa: 1 });
+  const frozenAllocations = () => db.select().from(applicationOutputAllocations).where(and(
+    eq(applicationOutputAllocations.organizationId, f.ctx.organizationId), eq(applicationOutputAllocations.deliveryLineId, saved[1].id)));
+  const frozen = await frozenAllocations();
+  expect(frozen.length).toBeGreaterThan(0);
+  const before = await journal();
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
+    { ...saved[0], wetMassKg: 25 }, saved[1], saved[2],
+  ] })).rejects.toMatchObject({ code: "certification_locked", issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }] });
+  expect(await journal()).toEqual(before);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
+    saved[0], saved[1], { ...saved[2], wetMassKg: 15 },
+  ] });
+  expect(edited.lines.map(l => l.massDryKg)).toEqual([20, 30, 15]);
+  expect(await frozenAllocations()).toEqual(frozen);
+  expect((await journal()).filter(m => m.storageLocationId === f.bin.id)).toEqual(before.filter(m => m.storageLocationId === f.bin.id));
+  expect(await Promise.all([stock(f.bin.id), stock(bin.id)])).toEqual([50, 55]);
+});
+
+it("allows trip metadata edits after bin archive and refuses to restore its removed draw", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin();
+  const retained = line(second.id, bin.id, 10);
+  const trip = await post([line(f.order.id, f.bin.id, 100), retained]);
+  await db.update(storageLocations).set({ archivedAt: new Date() }).where(eq(storageLocations.id, f.bin.id));
+  const before = await journal();
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, distanceNote: "Verified distance" });
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: edited.version, lines: [{ ...retained, id: trip.lines[1].id }] }))
+    .rejects.toMatchObject({ code: "not_found", issues: [{ path: ["lines", 0, "storageLocationId"] }] });
+  expect(await journal()).toEqual(before);
+  expect(await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, trip.id)).orderBy(deliveryLines.position)).toEqual(trip.lines);
+});
+
+it("appends a withdrawal from remaining stock while preserving an applied sibling's shares", async () => {
+  const second = await anotherOrder();
+  const first = line(f.order.id, f.bin.id, 20);
+  const trip = await post([first]);
+  const saved = trip.lines[0];
+  await createTestApplication(f.ctx, { deliveryLineId: saved.id, code: "E2E-AP-" + f.tag,
+    applicationDate: new Date("2026-09-15"), appliedWetMassKg: 7, fieldSizeHa: 1 });
+  const shares = () => db.select().from(applicationOutputAllocations).where(eq(applicationOutputAllocations.deliveryLineId, saved.id));
+  const frozen = await shares();
+  expect(frozen.length).toBeGreaterThan(0);
+  const before = await journal();
+  const updated = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: [{ ...first, id: saved.id }, line(second.id, f.bin.id, 30)] });
+  expect(updated.lines[0]).toEqual(saved);
+  expect(await shares()).toEqual(frozen);
+  expect((await journal()).slice(before.length).map(row => row.outputKind)).toEqual(["delivery"]);
+  expect(await stock(f.bin.id)).toBe(50);
+});
+
+it("reports the Sent refusal before the removed line's application dependency", async () => {
+  const second = await anotherOrder();
+  try {
+    await certifyOutputLineage(f, { submitted: true, runId: f.runs[0].id, productId: f.product!.id,
+      additionalLines: [{ orderId: second.id, storageLocationId: f.bin.id, deliveredWetMassKg: 10, massDryKg: 10 }] });
+    const [trip] = await db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
+    const [retained] = await db.select().from(deliveryLines).where(eq(deliveryLines.orderId, second.id));
+    const before = await journal();
+    const update = updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
+      { ...line(second.id, f.bin.id, 10), id: retained.id },
+    ] });
+    await expect(update).rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining("certification submission") });
+    await expect(update.catch(error => error.issues)).resolves.not.toContainEqual(expect.objectContaining({ meta: { reason: "in_use" } }));
+    expect(await journal()).toEqual(before);
+  } finally {
+    await cleanupCertifiedOutputLineage(f.ctx.organizationId);
+  }
+});
+
+it.each([1, 2])("replays the original %i-line create after lines and trip metadata change", async count => {
+  const second = await anotherOrder();
+  const third = await anotherOrder();
+  const bin = await anotherBin();
+  const first = line(f.order.id, f.bin.id, 20);
+  const original = [first, line(second.id, bin.id, 30)].slice(0, count);
+  const request = { ...input(original), idempotencyKey: randomUUID() };
+  const create = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, request));
+  const result = await create();
+  await updateDelivery(f.ctx, result.delivery.id, { expectedVersion: result.delivery.version, distanceNote: "Edited trip",
+    lines: [{ ...first, wetMassKg: 15, id: result.delivery.lines[0].id }, line(third.id, bin.id, 10)] });
+  const before = await journal();
+  expect(await create()).toEqual({ ...result, delivery: { ...result.delivery, savedProducts: [] } });
+  await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...request, distanceNote: "Different request" })))
+    .rejects.toMatchObject({ code: "conflict" });
+  expect(await journal()).toEqual(before);
+});
+
+it("expands only reached material lines and expands both lines from the trip root", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin();
+  const trip = await post([line(f.order.id, f.bin.id, 20), line(second.id, bin.id, 30)]);
+  const applied = await createTestApplication(f.ctx, { deliveryLineId: trip.lines[1].id, code: "E2E-AP-" + f.tag,
+    applicationDate: new Date("2026-09-15"), appliedWetMassKg: 7, fieldSizeHa: 1 });
+  const productChain = await getRecordUsedByChain(f.ctx, "biocharProduct", f.product!.id);
+  expect(productChain!.downstream.map(node => node.id)).toContain(trip.id);
+  expect(productChain!.downstream.map(node => node.id)).not.toContain(applied.id);
+  const tripChain = await getRecordUsedByChain(f.ctx, "delivery", trip.id);
+  expect(tripChain!.downstream.map(node => node.id)).toContain(applied.id);
+});
+
+it("points an isolated correction's balance refusal at its requested position", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin();
+  const first = line(f.order.id, f.bin.id, 20);
+  const other = line(second.id, bin.id, 10);
+  await db.update(orders).set({ quantityKg: 25 }).where(eq(orders.id, f.order.id));
+  const trip = await post([first, other]);
+  const before = await journal();
+  await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
+    { ...other, id: trip.lines[1].id }, { ...first, id: trip.lines[0].id, wetMassKg: 30 },
+  ] })).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["lines", 1, "wetMassKg"],
+    meta: { measure: "order_remaining_wet", availableWetKg: 25, requestedWetKg: 30 } }] });
+  expect(await journal()).toEqual(before);
+});

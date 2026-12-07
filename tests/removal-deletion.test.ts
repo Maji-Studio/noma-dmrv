@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { activityEvents } from "@/db/schema/activity";
 import { listEntityActivity } from "@/data-access/activity-events";
@@ -337,7 +338,7 @@ describe("deleteRemoval", () => {
       metadata: interruptedMetadata(),
       reserveBatch: true,
     });
-    const [application] = await db.select({ deliveryId: applications.deliveryId }).from(applications)
+    const [application] = await db.select({ deliveryId: deliveryLines.deliveryId, deliveryLineId: applications.deliveryLineId }).from(applications).innerJoin(deliveryLines, eq(deliveryLines.id, applications.deliveryLineId))
       .where(eq(applications.id, chain.applicationId));
     await db.update(deliveries).set({ transportClaimedByRemovalId: fixture.removalId,
       transportReservedBySubmissionId: submissionId }).where(eq(deliveries.id, application.deliveryId!));

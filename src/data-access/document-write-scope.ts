@@ -7,7 +7,7 @@ import { emissionEntries } from "@/db/schema/emission-entries";
 import { and, eq, sql } from "drizzle-orm";
 import type { AnyPgColumn, AnyPgTable } from "drizzle-orm/pg-core";
 import type { DbTransaction } from "@/db";
-import { applications, biocharProducts, creditBatches, deliveries, documents, facilities, feedstocks, incidentReports, orders, productionRuns, productionSamples, reactors, samples, transportLegs } from "@/db/schema";
+import { applications, biocharProducts, creditBatches, deliveryLines, deliveries, documents, facilities, feedstocks, incidentReports, orders, productionRuns, productionSamples, reactors, samples, transportLegs } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import { SafeError } from "@/lib/errors";
@@ -21,7 +21,7 @@ const OWNERS: Record<DocumentEntityType, OwnerSpec> = {
   emission_entry: { table: emissionEntries },
   emission_line: { table: emissionLineFiles },
   sample: { table: samples, target: "sample", parent: { type: "credit_batch", column: samples.creditBatchId } },
-  application: { table: applications, target: "application", parent: { type: "delivery", column: applications.deliveryId } },
+  application: { table: applications, target: "application", parent: { type: "delivery", column: applications.deliveryLineId } },
   production_incident: { table: incidentReports, parent: { type: "production_run", column: incidentReports.productionRunId } },
   production_sample: { table: productionSamples, parent: { type: "production_run", column: productionSamples.productionRunId } },
   delivery: { table: deliveries, target: "delivery" },
@@ -46,12 +46,13 @@ export function documentNotFound(field = "documentId"): DomainError {
   return new DomainError("not_found", "Document not found", { issues: [{ path: [field], code: "not_found", message: "Document not found" }] });
 }
 export function changedOwner(): DomainError { return new DomainError("conflict", "Certification lineage changed while it was being locked. Refresh and retry.", { retryable: true }); }
-interface OwnerLink { type: DocumentEntityType; id: string; archived: boolean; parentId: string | null; legacyId: string | null; parentType: string | null }
+interface OwnerLink { deliveryLineId?: string | null; type: DocumentEntityType; id: string; archived: boolean; parentId: string | null; legacyId: string | null; parentType: string | null }
 async function readOwner(ctx: OrgContext, tx: DbTransaction, type: DocumentEntityType, id: string, lock = false): Promise<OwnerLink | undefined> {
   const spec = OWNERS[type]; const table = spec.table;
   const query = tx.select({
     id: sql<string>`${table.id}`, archived: table.archivedAt ? sql<boolean>`${table.archivedAt} is not null` : sql<boolean>`false`,
-    parentId: spec.parent ? sql<string | null>`${spec.parent.column}` : type === "transport_leg" ? sql<string>`${transportLegs.entityId}` : sql<null>`null`,
+    parentId: type === "application" ? sql<string>`(select ${deliveryLines.deliveryId} from ${deliveryLines} where ${deliveryLines.id} = ${applications.deliveryLineId} and ${deliveryLines.organizationId} = ${ctx.organizationId})` : spec.parent ? sql<string | null>`${spec.parent.column}` : type === "transport_leg" ? sql<string>`${transportLegs.entityId}` : sql<null>`null`,
+    ...(type === "application" && { deliveryLineId: applications.deliveryLineId }),
     legacyId: type === "sample" ? sql<string | null>`${samples.productionRunId}` : sql<null>`null`,
     parentType: type === "transport_leg" ? sql<string>`${transportLegs.entityType}` : sql<null>`null`,
   }).from(table).where(and(eq(table.id, id), eq(table.organizationId, ctx.organizationId)));
@@ -94,9 +95,15 @@ export async function lockDocumentOwner(ctx: OrgContext, tx: DbTransaction, enti
   const keys = await lockCertifiedLineageArtifacts(ctx, tx, targets);
   const locked: OwnerLink[] = [];
   for (const link of links) {
+    if (link.deliveryLineId) {
+      const [line] = await tx.select({ deliveryId: deliveryLines.deliveryId }).from(deliveryLines)
+        .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, link.deliveryLineId))).for("share");
+      if (!line) throw documentNotFound(OWNER_FIELDS[type]);
+      if (line.deliveryId !== link.parentId) throw changedOwner();
+    }
     const row = await readOwner(ctx, tx, link.type, link.id, true);
     if (!row) throw documentNotFound(OWNER_FIELDS[type]);
-    if (row.parentId !== link.parentId || row.parentType !== link.parentType || row.legacyId !== link.legacyId) throw changedOwner();
+    if (row.deliveryLineId !== link.deliveryLineId || row.parentId !== link.parentId || row.parentType !== link.parentType || row.legacyId !== link.legacyId) throw changedOwner();
     locked.push(row);
   }
   return { links: locked, targets, keys, field: OWNER_FIELDS[type], documentType };

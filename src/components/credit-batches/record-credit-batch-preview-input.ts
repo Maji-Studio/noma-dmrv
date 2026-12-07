@@ -40,13 +40,13 @@ export function outputDrawCreditBatchPreview(
 
 /** An Application's share of a delivery: null until a delivery is chosen. */
 export function applicationCreditBatchPreview(
-  deliveryId: string | null | undefined,
+  deliveryLineId: string | null | undefined,
   appliedWetMassKg: unknown,
   applicationId: string | null = null,
 ): RecordCreditBatchPreviewInput | null {
-  if (!deliveryId) return null;
+  if (!deliveryLineId) return null;
   // The server's own bound, so an amount it would reject is sent as "not entered yet".
   const parsed = massKgSchema().positive().safeParse(appliedWetMassKg);
   const amount = parsed.success ? parsed.data : null;
-  return { kind: "application", deliveryId, appliedWetMassKg: amount, applicationId };
+  return { kind: "application", deliveryLineId, appliedWetMassKg: amount, applicationId };
 }

@@ -3,7 +3,7 @@ import type { Delivery } from "@/db/schema";
 import { deliveryAfterDistanceFill } from "./delivery-distance-refresh";
 
 const opened = { id: "delivery", version: 3, recordedDistanceKm: null,
-  recordedDistanceSource: null, distanceNote: "", deliveredWetMassKg: 100 } as Delivery;
+  recordedDistanceSource: null, distanceNote: "", customerLocationId: "site" } as Delivery;
 const filled = { ...opened, version: 4, recordedDistanceKm: 25, recordedDistanceSource: "manual" as const };
 
 it("accepts only a missing-distance fill and its version increment", () => {

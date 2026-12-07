@@ -1,3 +1,4 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { getDeliveryProofCounts } from "./delivery-proof";
 import { db, type DbTransaction } from "@/db";
@@ -9,6 +10,7 @@ import {
   creditBatchProductionRuns,
   creditBatches,
   deliveries,
+  deliveryLines,
   customerLocations,
   facilities,
   feedstockTypes,
@@ -200,8 +202,8 @@ async function loadLineageWithExecutor(
           recordedDistanceKm: deliveries.recordedDistanceKm,
           customerLocationId: customerLocations.id,
           deliveryDate: deliveries.deliveryDate,
-          deliveryWetMassKg: deliveries.deliveredWetMassKg,
-          deliveryMassDryKg: deliveries.massDryKg,
+          deliveryWetMassKg: deliveryTripLoad(ctx).deliveredWetMassKg,
+          deliveryMassDryKg: deliveryTripLoad(ctx).massDryKg,
           orderId: orders.id,
           orderCode: orders.code,
           orderDate: orders.orderDate,
@@ -233,24 +235,25 @@ async function loadLineageWithExecutor(
             ),
           ),
         )
+        .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
         .innerJoin(
           deliveries,
           and(
-            eq(applications.deliveryId, deliveries.id),
+            eq(deliveryLines.deliveryId, deliveries.id),
             eq(deliveries.organizationId, ctx.organizationId),
           ),
         )
         .leftJoin(
           orders,
           and(
-            eq(deliveries.orderId, orders.id),
+            eq(deliveryLines.orderId, orders.id),
             eq(orders.organizationId, ctx.organizationId),
           ),
         )
         .leftJoin(customerLocations, and(
           eq(
             customerLocations.id,
-            orders.customerLocationId,
+            deliveries.customerLocationId,
           ),
           eq(customerLocations.organizationId, ctx.organizationId),
         ))

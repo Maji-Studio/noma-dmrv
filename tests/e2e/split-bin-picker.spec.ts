@@ -61,7 +61,7 @@ test.describe("Split bin picker", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     const [delivery] = (await readOutputStockBrowserFixture(f)).deliveries;
-    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
+    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
     const byProduct = new Map(rows.map(row => [row.biocharProductId, row]));
     // 1,000 kg wet empties the newer batch at 28%; the other 200 kg wet at 25% is 150 kg solids from the older one.
     expect(byProduct.get(newer.id)).toMatchObject({ wetMassKg: "1000.000" });

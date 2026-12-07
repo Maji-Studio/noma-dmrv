@@ -20,3 +20,13 @@ export function hasStorableDeliveredWetMass(
 export function deliveryWetMassRequiredMessage(deliveryCode: string): string {
   return `Delivery ${deliveryCode} needs a wet mass of at least ${DELIVERED_WET_MASS_MIN_KG} kg before it can be marked as delivered.`;
 }
+
+/** Trip figures shown on the delivery list and sheet. Moisture is weighted by wet mass. */
+export function deliveryLoad(lines: readonly { deliveredWetMassKg: number; massDryKg: number | null; moistureContentPercent: number | null }[]) {
+  const wetKg = lines.reduce((sum, line) => sum + line.deliveredWetMassKg, 0);
+  const dryKg = lines.every(line => line.massDryKg !== null)
+    ? lines.reduce((sum, line) => sum + (line.massDryKg ?? 0), 0) : null;
+  const moisturePercent = wetKg > 0 && lines.every(line => line.moistureContentPercent !== null)
+    ? lines.reduce((sum, line) => sum + line.deliveredWetMassKg * (line.moistureContentPercent ?? 0), 0) / wetKg : null;
+  return { wetKg, dryKg, moisturePercent };
+}

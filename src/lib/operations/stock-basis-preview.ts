@@ -22,6 +22,7 @@ function withoutBasis(input: unknown): unknown {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
   const rest: Record<string, unknown> = { ...input };
   delete rest.basisFingerprint;
+  if (Array.isArray(rest.lines)) rest.lines = rest.lines.map(withoutBasis);
   return rest;
 }
 

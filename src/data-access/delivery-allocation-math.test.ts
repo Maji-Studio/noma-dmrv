@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { allocateApplicationShares, massGrams, splitGrams, type DeliveryRunShare } from "./delivery-allocation-math";
 
 const truck: DeliveryRunShare[] = [
-  { deliveryId: "truck", biocharProductId: "A", productionRunId: "shared", dryMassKg: 600, wetMassKg: 1047.62 },
-  { deliveryId: "truck", biocharProductId: "A", productionRunId: "second", dryMassKg: 300, wetMassKg: 523.809 },
-  { deliveryId: "truck", biocharProductId: "B", productionRunId: "shared", dryMassKg: 250, wetMassKg: 428.571 },
+  { deliveryLineId: "truck", biocharProductId: "A", productionRunId: "shared", dryMassKg: 600, wetMassKg: 1047.62 },
+  { deliveryLineId: "truck", biocharProductId: "A", productionRunId: "second", dryMassKg: 300, wetMassKg: 523.809 },
+  { deliveryLineId: "truck", biocharProductId: "B", productionRunId: "shared", dryMassKg: 250, wetMassKg: 428.571 },
 ];
 
 describe("saved truck application shares", () => {
@@ -47,8 +47,8 @@ describe("saved truck application shares", () => {
 
 it("tracks cumulative quotas instead of starving B on repeated one-gram applications", () => {
   const saved: DeliveryRunShare[] = [
-    { deliveryId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.9, wetMassKg: 0.9 },
-    { deliveryId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.25, wetMassKg: 0.25 },
+    { deliveryLineId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.9, wetMassKg: 0.9 },
+    { deliveryLineId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.25, wetMassKg: 0.25 },
   ];
   const used: DeliveryRunShare[] = [];
   for (let i = 0; i < 575; i++) used.push(...allocateApplicationShares(saved, used, 0.001, 0.001));
@@ -59,8 +59,8 @@ it("tracks cumulative quotas instead of starving B on repeated one-gram applicat
 
 it("uses the same monotone source entitlement regardless of database row order", () => {
   const saved: DeliveryRunShare[] = [
-    { deliveryId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.003, wetMassKg: 0.003 },
-    { deliveryId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.002, wetMassKg: 0.002 },
+    { deliveryLineId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.003, wetMassKg: 0.003 },
+    { deliveryLineId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.002, wetMassKg: 0.002 },
   ];
   const first = allocateApplicationShares(saved, [], 0.001, 0.001);
   const second = allocateApplicationShares([...saved].reverse(), first, 0.001, 0.001);
@@ -75,8 +75,8 @@ it("uses the same monotone source entitlement regardless of database row order",
 
 it("fills only positive remaining entitlements after an earlier application is deleted", () => {
   const saved: DeliveryRunShare[] = [
-    { deliveryId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.003, wetMassKg: 0.003 },
-    { deliveryId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.002, wetMassKg: 0.002 },
+    { deliveryLineId: "D", biocharProductId: "A", productionRunId: "R", dryMassKg: 0.003, wetMassKg: 0.003 },
+    { deliveryLineId: "D", biocharProductId: "B", productionRunId: "R", dryMassKg: 0.002, wetMassKg: 0.002 },
   ];
   const preserved = [{ ...saved[1], dryMassKg: 0.002, wetMassKg: 0.002 }];
   const result = allocateApplicationShares(saved, preserved, 0.001, 0.001);

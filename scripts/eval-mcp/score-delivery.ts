@@ -4,6 +4,7 @@ import type { CaseScore } from "./score";
 import type { ToolCall, Transcript } from "./transcript";
 
 export interface DeliveryTarget {
+  customerLocationId: string;
   vehicleId: string;
   facilityId: string;
   timeZone: string;
@@ -76,13 +77,20 @@ function deliveryWrite(call: ToolCall): boolean {
 }
 
 function carriesMoisture(call: ToolCall): boolean {
-  return call.arguments.moisturePercent != null || (Array.isArray(call.arguments.sources)
-    && call.arguments.sources.some((source) => object(source).moisturePercent != null));
+  return Array.isArray(call.arguments.lines) && call.arguments.lines.some(value => {
+    const line = object(value);
+    return line.moisturePercent != null || (Array.isArray(line.sources)
+      && line.sources.some(source => object(source).moisturePercent != null));
+  });
 }
 
 function targetsDelivery(call: ToolCall, target: DeliveryTarget): boolean {
-  return call.name === RECORD_DELIVERY && call.arguments.vehicleId === target.vehicleId && call.arguments.orderId === target.orderId
-    && call.arguments.storageLocationId === target.binId && call.arguments.deliveredWetMassKg === DELIVERY_WET_MASS_KG;
+  const lines = call.arguments.lines;
+  if (!Array.isArray(lines) || lines.length !== 1) return false;
+  const line = object(lines[0]);
+  return call.name === RECORD_DELIVERY && call.arguments.vehicleId === target.vehicleId
+    && call.arguments.customerLocationId === target.customerLocationId && line.orderId === target.orderId
+    && line.storageLocationId === target.binId && line.wetMassKg === DELIVERY_WET_MASS_KG;
 }
 
 /** The read must finish before the preview is issued, including when calls are parallel. A refused preview is allowed. */

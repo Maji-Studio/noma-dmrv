@@ -6,7 +6,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { recordDeliveryInput, updateDeliveryApiInput } from "@/schemas/delivery-input";
 import { uuidSchema } from "@/schemas/helpers";
-import type { Delivery } from "@/db/schema";
+import type { Delivery, DeliveryLine } from "@/db/schema";
 import type { OperationDescription } from "@/lib/operation-effect";
 import { GENERATED_MOVEMENT_KEY_PREFIX } from "./output-stock";
 import { runOperationInProcess, type Operation } from "./runner";
@@ -45,19 +45,19 @@ export const recordDeliveryForUi: Operation<typeof recordDeliveryUiInput, Posted
 };
 
 /** Product posting sequences are bigint; the public result contains delivery facts and allocations only. */
-export const recordDelivery: Operation<typeof recordDeliveryInput, Omit<PostedDelivery, "delivery"> & { delivery: Delivery }> = {
+export const recordDelivery: Operation<typeof recordDeliveryInput, Omit<PostedDelivery, "delivery"> & { delivery: Delivery & { lines: DeliveryLine[] } }> = {
   id: "record_delivery", input: recordDeliveryInput, supportsDryRun: true,
   describe: describeRecordedDelivery,
   execute: async (scope, input) => {
     const { delivery: saved, ...posting } = await recordDeliveryForUi.execute(scope, input);
     const delivery: Partial<typeof saved> = { ...saved };
     delete delivery.savedProducts;
-    return { delivery: delivery as Delivery, ...posting };
+    return { delivery: delivery as Delivery & { lines: DeliveryLine[] }, ...posting };
   },
 };
 
 const updateDeliveryInput = updateDeliveryApiInput.extend({ deliveryId: uuidSchema() });
-export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Delivery> = {
+export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Delivery & { lines: DeliveryLine[] }> = {
   id: "update_delivery", input: updateDeliveryInput, supportsDryRun: true,
   describe: describeUpdatedDelivery,
   execute: async ({ ctx, tx, afterCommit, activity }, { deliveryId, ...changes }) => {
@@ -66,7 +66,7 @@ export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Deli
     afterCommit(async () => { await processPendingStorageObjectDeletions(ctx); });
     const delivery: Partial<typeof saved> = { ...saved };
     delete delivery.savedProducts;
-    return delivery as Delivery;
+    return delivery as Delivery & { lines: DeliveryLine[] };
   },
 };
 

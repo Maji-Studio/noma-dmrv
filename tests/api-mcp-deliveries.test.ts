@@ -117,11 +117,16 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     for (const requestKey of [undefined, randomUUID()]) {
       const result = await call("record_delivery", { ...deliveryInput(a), dryRun: true, requestKey });
       expect(result.isError).toBeUndefined();
-      for (const key of ["allocations", "stockEffects", "basisFingerprint", "warnings"]) expect(result.structuredContent[key]).toEqual(preview[key]);
+      for (const key of ["stockEffects", "basisFingerprint", "warnings"]) expect(result.structuredContent[key]).toEqual(preview[key]);
+      expect(result.structuredContent.allocations).toEqual(preview.allocations);
       await noWrites();
     }
     const made = await write("record_delivery", deliveryInput(a, { basisFingerprint: preview.basisFingerprint }));
-    expect(made.structuredContent.allocations).toEqual(preview.allocations);
+    expect(preview.allocations).toEqual([expect.objectContaining({ position: 0, orderId: a.order.id })]);
+    expect(made.structuredContent.allocations.map(({ deliveryLineId, ...facts }: { deliveryLineId: string }) => {
+      expect(deliveryLineId).toBe(made.structuredContent.data.lines[0].id);
+      return { ...facts, position: 0, orderId: a.order.id };
+    })).toEqual(preview.allocations);
     expect(made.structuredContent.warnings).toEqual(preview.warnings);
     expect(made.content[0].text).toContain(preview.warnings[0]);
     const row = made.structuredContent.data;
@@ -165,12 +170,13 @@ describe("delivery MCP tools", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
     const beforeStock = await stockState(a);
     for (const [field, foreign] of Object.entries({ orderId: b.order.id, storageLocationId: b.bin.id, driverId: b.driver.id, vehicleId: b.vehicle.id })) {
       for (const id of [foreign, randomUUID()]) {
-        const refusal = { isError: true, structuredContent: { code: "not_found", issues: expect.arrayContaining([expect.objectContaining({ pointer: `/${field}` })]) } };
-        expect(await write("record_delivery", deliveryInput(a, { [field]: id }))).toMatchObject(refusal);
+        const onLine = field === "orderId" || field === "storageLocationId";
+        const refusal = { isError: true, structuredContent: { code: "not_found", issues: expect.arrayContaining([expect.objectContaining({ pointer: onLine ? `/lines/0/${field}` : `/${field}` })]) } };
+        expect(await write("record_delivery", deliveryInput(a, onLine ? { lines: [{ ...deliveryInput(a).lines[0], [field]: id }] } : { [field]: id }))).toMatchObject(refusal);
         if (field === "driverId" || field === "vehicleId") expect(await write("update_delivery", { deliveryId: row.id, expectedVersion: row.version, vehicleId: a.vehicle.id, [field]: id })).toMatchObject(refusal);
       }
     }
-    for (const layerId of [b.product.id, randomUUID()]) expect(await write("record_delivery", deliveryInput(a, { sources: [{ layerId, moisturePercent: 20 }] }))).toMatchObject({ isError: true, structuredContent: { code: "not_found", issues: [{ pointer: "/sources/0/layerId" }] } });
+    for (const layerId of [b.product.id, randomUUID()]) expect(await write("record_delivery", deliveryInput(a, { lines: [{ ...deliveryInput(a).lines[0], sources: [{ layerId, moisturePercent: 20 }] }] }))).toMatchObject({ isError: true, structuredContent: { code: "not_found", issues: [{ pointer: "/lines/0/sources/0/layerId" }] } });
     const foreign = (await (await postDelivery(b)).json()).data;
     for (const id of [foreign.id, randomUUID()]) {
       expect(await call("get_delivery", { idOrCode: id }, a.readKey)).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });

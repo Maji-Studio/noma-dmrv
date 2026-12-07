@@ -1,3 +1,5 @@
+import { deliveryLines } from "@/db/schema";
+import { savedLineInput } from "./helpers/delivery-line-input";
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
@@ -26,7 +28,8 @@ afterEach(async () => { for (const f of fixtures.splice(0)) await cleanupPostedS
 async function fixture() { const f = await postedStockFixture(); fixtures.push(f); return f; }
 async function storedDelivery(f: Fixture, id: string) {
   const [row] = await db.select().from(deliveries).where(and(eq(deliveries.organizationId, f.ctx.organizationId), eq(deliveries.id, id)));
-  return row;
+  const lines = await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, id)).orderBy(deliveryLines.position);
+  return { ...row, lines };
 }
 async function correctionInput(f: Fixture, deliveryId: string, occurredAt: string) {
   const movement = (await getOutputStockHistory(f.ctx, f.bin.id)).find(e => e.deliveryId === deliveryId && e.kind === 'delivery')!;
@@ -41,8 +44,8 @@ it.each([EARLIER, LATER])('moves the latest delivery to %s with one correction, 
   const capture = vi.fn();
   const saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, delivery.id,
     { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(occurredAt) }, capture));
-  expect(saved).toMatchObject({ deliveryDate: new Date(occurredAt), deliveredWetMassKg: 100, moistureContentPercent: 20, massDryKg: 80 });
-  expect(await storedDelivery(f, delivery.id)).toMatchObject({ deliveryDate: new Date(occurredAt), massDryKg: 80 });
+  expect(saved).toMatchObject({ deliveryDate: new Date(occurredAt), lines: [{ deliveredWetMassKg: 100, moistureContentPercent: 20, massDryKg: 80 }] });
+  expect(await storedDelivery(f, delivery.id)).toMatchObject({ deliveryDate: new Date(occurredAt), lines: [{ massDryKg: 80 }] });
   expect(capture).toHaveBeenCalledWith(delivery.id, expect.objectContaining({ deliveryDate: new Date(STOCK_TIME) }), expect.objectContaining({ deliveryDate: new Date(occurredAt) }));
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   expect(history.filter(e => e.kind === 'replacement')).toMatchObject([{ occurredAt, wetMassKg: 100, moisturePercent: 20, dryMassKg: 80 }]);
@@ -61,7 +64,7 @@ it.each([EARLIER, '2026-09-16T12:00:00.000Z'])('allows moving to %s after a late
   const delivery = await postDelivery(f, 100);
   await postProduct(f, { massKg: 100, placedAt: LATER });
   expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) }))
-    .toMatchObject({ deliveryDate: new Date(target), massDryKg: 100 });
+    .toMatchObject({ deliveryDate: new Date(target), lines: [{ massDryKg: 100 }] });
   expect(await getOutputBinStockView(f.ctx, f.bin.id)).toMatchObject({ dryMassKg: 1000 });
 });
 
@@ -69,7 +72,7 @@ it('uses the mass lock message after a later dependent draw', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
   await postMeasurement(f, { kind: 'loss', wetMassKg: 10, occurredAt: LATER });
-  const massError = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
+  const massError = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, lines: [{ ...savedLineInput(delivery.lines[0]), wetMassKg: 90 }] }).catch(error => error);
   expect(massError).toMatchObject({ code: 'certification_locked', message: expect.stringContaining('later') });
   await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
     .rejects.toMatchObject({ code: massError.code, message: massError.message });
@@ -80,9 +83,10 @@ it.each(['application', 'credit batch', 'removal', 'ghgStatement'] as const)('us
     const ctx = makeTestOrgContext();
     if (holder === 'application') await db.delete(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.applicationId, f.applicationId)));
     const [delivery] = await db.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, f.deliveryId)));
+    const [line] = await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, delivery.id));
     expect(await db.select().from(applications).where(and(eq(applications.organizationId, ctx.organizationId), eq(applications.id, f.applicationId)))).toHaveLength(1);
     if (holder === 'credit batch') expect(await db.select().from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.applicationId, f.applicationId)))).toHaveLength(1);
-    const massError = await updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, deliveredWetMassKg: 90 }).catch(error => error);
+    const massError = await updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, lines: [{ ...savedLineInput(line), wetMassKg: 90 }] }).catch(error => error);
     expect(massError).toMatchObject({ code: 'certification_locked' });
     await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) }))
       .rejects.toMatchObject({ code: massError.code, message: massError.message });
@@ -111,14 +115,14 @@ it.each([
   const other = await postProduct(f, { massKg: 100 });
   // Explicit disjoint sub-bins keep the dependency guard Open, isolating crossing.
   if (blocker === EARLIER) await postMeasurement(f, { kind: 'loss', wetMassKg: 10, occurredAt: blocker, sources: [{ layerId: other.id, moisturePercent: 0 }] });
-  const delivery = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), sources: [{ layerId: f.product!.id, moisturePercent: 0 }] });
+  const delivery = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), lines: [{ ...(await deliveryInput(f, 100)).lines[0], sources: [{ layerId: f.product!.id, moisturePercent: 0 }] }] });
   if (blocker !== EARLIER) await postMeasurement(f, { kind: 'loss', wetMassKg: 10, occurredAt: blocker, sources: [{ layerId: other.id, moisturePercent: 0 }] });
   const before = await getOutputStockHistory(f.ctx, f.bin.id);
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, delivery.id, target));
   expect(preview.blockingMessage).toContain('moves the delivery past');
   expect(preview.blockingMessage).toContain('Lost mass');
   expect(preview.blockingMessage).toContain('15:00');
-  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target), deliveredWetMassKg: 90 }))
+  await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target), lines: [{ ...savedLineInput(delivery.lines[0]), wetMassKg: 90 }] }))
     .rejects.toThrow(preview.blockingMessage!);
   expect(await getOutputStockHistory(f.ctx, f.bin.id)).toEqual(before);
   expect(await storedDelivery(f, delivery.id)).toMatchObject({ deliveryDate: delivery.deliveryDate, version: delivery.version });
@@ -127,11 +131,11 @@ it.each([
 it('lets a mass-only correction keep its time beside a later same-instant delivery from another sub-bin', async () => {
   const f = await fixture();
   const other = await postProduct(f, { massKg: 100 });
-  const first = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), sources: [{ layerId: f.product!.id, moisturePercent: 0 }] });
-  await createDelivery(f.ctx, { ...await deliveryInput(f, 100), sources: [{ layerId: other.id, moisturePercent: 0 }] });
+  const first = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), lines: [{ ...(await deliveryInput(f, 100)).lines[0], sources: [{ layerId: f.product!.id, moisturePercent: 0 }] }] });
+  await createDelivery(f.ctx, { ...await deliveryInput(f, 100), lines: [{ ...(await deliveryInput(f, 100)).lines[0], sources: [{ layerId: other.id, moisturePercent: 0 }] }] });
   const preview = await previewOutputStock(f.ctx, await correctionInput(f, first.id, STOCK_TIME));
   expect(preview.blockingMessage).toBeNull();
-  expect(await updateDelivery(f.ctx, first.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, deliveredWetMassKg: 90 })).toMatchObject({ deliveredWetMassKg: 90 });
+  expect(await updateDelivery(f.ctx, first.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, lines: [{ ...savedLineInput(first.lines[0]), wetMassKg: 90 }] })).toMatchObject({ lines: [{ deliveredWetMassKg: 90 }] });
 });
 
 it('allows moving onto an earlier draw instant because the replacement sorts after it', async () => {
@@ -166,8 +170,8 @@ it('refuses future delivery times without changing history', async () => {
 it('combines mass, moisture and date in one reversal and one replacement', async () => {
   const f = await fixture();
   const delivery = await postDelivery(f, 100);
-  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER), deliveredWetMassKg: 50, moistureContentPercent: 20 }))
-    .toMatchObject({ deliveryDate: new Date(EARLIER), deliveredWetMassKg: 50, moistureContentPercent: 20, massDryKg: 40 });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER), lines: [{ ...savedLineInput(delivery.lines[0]), wetMassKg: 50, moisturePercent: 20 }] }))
+    .toMatchObject({ deliveryDate: new Date(EARLIER), lines: [{ deliveredWetMassKg: 50, moistureContentPercent: 20, massDryKg: 40 }] });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   expect(history.filter(e => e.kind === 'reversal')).toHaveLength(1);
   expect(history.filter(e => e.kind === 'replacement')).toMatchObject([{ occurredAt: EARLIER, wetMassKg: 50, moisturePercent: 20, dryMassKg: 40 }]);
@@ -212,7 +216,7 @@ async function subBinDeliveryBeforeMerge() {
   await db.update(facilities).set({ timezone: 'Africa/Dar_es_Salaam' }).where(and(eq(facilities.organizationId, f.ctx.organizationId), eq(facilities.id, f.facility.id)));
   const other = await postProduct(f, { massKg: 50 });
   const sources = [{ layerId: other.id, moisturePercent: 0 }, { layerId: f.product!.id, moisturePercent: 20 }];
-  const delivery = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), sources });
+  const delivery = await createDelivery(f.ctx, { ...await deliveryInput(f, 100), lines: [{ ...(await deliveryInput(f, 100)).lines[0], sources }] });
   await updateStorageLocation(f.ctx, f.bin.id, { expectedVersion: f.bin.version, stockMode: 'mix', mergedAt: new Date(LATER) });
   return { f, delivery };
 }
@@ -239,7 +243,7 @@ it('keeps inherited sub-bin readings when moving a delivery before the later mer
   const preview = await previewOutputStock(f.ctx, { ...await correctionInput(f, delivery.id, target), moisturePercent: undefined });
   expect(preview).toMatchObject({ blockingMessage: null, stockMode: 'split', removedDryKg: 90 });
   expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(target) }))
-    .toMatchObject({ deliveryDate: new Date(target), deliveredWetMassKg: 100, massDryKg: 90, moistureContentPercent: 10 });
+    .toMatchObject({ deliveryDate: new Date(target), lines: [{ deliveredWetMassKg: 100, massDryKg: 90, moistureContentPercent: 10 }] });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   const original = history.find(e => e.kind === 'delivery')!;
   const replacement = history.find(e => e.kind === 'replacement')!;
@@ -265,7 +269,7 @@ it('can move the live replacement again while ignoring the corrected originals',
   const delivery = await postDelivery(f, 100);
   const first = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: delivery.version, deliveryDate: new Date(EARLIER) });
   const current = (await getOutputStockHistory(f.ctx, f.bin.id)).find(e => e.kind === 'replacement')!;
-  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, correctsMovementId: current.id, deliveryDate: new Date(LATER) })).toMatchObject({ deliveryDate: new Date(LATER) });
+  expect(await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: first.version, deliveryDate: new Date(LATER), lines: [{ ...savedLineInput(delivery.lines[0]), correctsMovementId: current.id }] })).toMatchObject({ deliveryDate: new Date(LATER) });
   const history = await getOutputStockHistory(f.ctx, f.bin.id);
   expect(history.filter(e => e.kind === 'reversal').map(e => e.occurredAt)).toEqual([STOCK_TIME, EARLIER]);
   expect(await getOutputBinStockView(f.ctx, f.bin.id)).toMatchObject({ dryMassKg: 900 });

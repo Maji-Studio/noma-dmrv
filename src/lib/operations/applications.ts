@@ -21,7 +21,7 @@ export const recordApplication: Operation<typeof recordApplicationInput, Applica
   id: "record_application", input: recordApplicationInput, supportsDryRun: true,
   describe: (input, output) => describeRecordedApplication(input, output.application),
   execute: async ({ ctx, tx, activity }, input) => {
-    const site = await getApplicationSiteDefaults(ctx, tx, input.deliveryId);
+    const site = await getApplicationSiteDefaults(ctx, tx, input.deliveryLineId);
     const resolved = { ...input };
     const warnings: string[] = [];
     if (input.evidenceMethod === "location" && input.gpsLatitude === undefined && input.gpsLongitude === undefined && site?.gpsLatitude != null && site.gpsLongitude != null) {

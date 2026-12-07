@@ -124,7 +124,7 @@ export function buildSubmissionLineageBlockers(
       blockers.push({ kind: "deliveryVehicle", vehicleCause: type ? "unmappedType" : "missingVehicle", fact, instruction, detail: `${fact} ${instruction}`, fixTarget: type ? "certificationTemplates" : "deliveries", record: { id: leg.id, code, href: type ? removalTemplateSetupHref(vehicleMapping.facilityId, { step: "check", templateId: vehicleMapping.templateId }) : recordHref("delivery", leg.id, { facilityId: vehicleMapping.facilityId, mode: "edit" }) } });
     }
   }
-  for (const { application, delivery, order } of lineages) {
+  for (const { application, delivery } of lineages) {
     const proof = deliveryProofBlockerMessage({
       deliveryCode: delivery.code,
       proofOfDeliveryCount: delivery.proofOfDeliveryCount,
@@ -132,16 +132,11 @@ export function buildSubmissionLineageBlockers(
     if (proof) blockers.push({ kind: "deliveryProof", instruction: proof.instruction!, detail: proof.message, fact: proof.fact, fixTarget: "deliveryEvidence", record: { id: delivery.id, code: delivery.code } });
     const destination = applicationDestinationBlockerMessage({
       applicationCode: application.code,
-      // The lineage projection resolves this from the order destination.
       customerLocationId: delivery.customerLocationId ?? null,
     });
     if (destination) blockers.push({
-      kind: "applicationDestination",
-      instruction: destination.instruction!,
-      detail: destination.message,
-      fact: destination.fact,
-      fixTarget: order ? "orders" : "deliveries",
-      record: { id: (order ?? delivery).id, code: (order ?? delivery).code },
+      kind: "applicationDestination", instruction: destination.instruction!, detail: destination.message,
+      fact: destination.fact, fixTarget: "deliveries", record: { id: delivery.id, code: delivery.code },
     });
     const distance = requiredTransportCategories.includes("biochar") && (!countedDeliveryIds || countedDeliveryIds.has(delivery.id)) ? deliveryDistanceBlockerMessage({
       deliveryCode: delivery.code,

@@ -14,8 +14,8 @@ vi.mock("./certification-lineage-guards", () => ({
   CertificationLineageChangedError: class extends Error {},
 }));
 const ctx = { organizationId: "org", userId: "operator", orgRole: "admin" as const, isPlatformAdmin: false };
-const saved = { id: "application", deliveryId: "delivery", version: 1, code: "AP-001", cropType: null };
-const delivery = { id: "delivery", facilityId: "facility" };
+const saved = { id: "application", deliveryLineId: "line", version: 1, code: "AP-001", cropType: null };
+const delivery = { id: "line", deliveryId: "delivery", facilityId: "facility" };
 const message = "Application AP-001 is locked by a certification submission.";
 
 beforeEach(() => {
@@ -25,7 +25,7 @@ beforeEach(() => {
 
 it.each(["discovery", "revalidation"])("preserves the entity issue and flags only changed fields at %s", async stage => {
   (stage === "discovery" ? mocks.lock : mocks.check).mockRejectedValue(new SafeError(message));
-  const rows = [[saved], [delivery], [], [], [], [{ id: "facility" }], [delivery], [saved]];
+  const rows = [[saved], [delivery], [], [], [], [{ id: "facility" }], [{ id: delivery.deliveryId }], [delivery], [saved]];
   const select = vi.fn(() => {
     const result = rows.shift();
     const query = {
@@ -45,6 +45,6 @@ it.each(["discovery", "revalidation"])("preserves the entity issue and flags onl
   await expect(update.catch(error => error.issues)).resolves.toEqual(
     ["applicationId", "cropType"].map(field => ({ path: [field], code: "certification_locked", message })),
   );
-  expect(select).toHaveBeenCalledTimes(stage === "discovery" ? 5 : 8);
+  expect(select).toHaveBeenCalledTimes(stage === "discovery" ? 5 : 9);
   expect(updateComparison).toHaveBeenCalledTimes(1);
 });

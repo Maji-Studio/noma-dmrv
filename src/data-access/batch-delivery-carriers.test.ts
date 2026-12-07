@@ -12,7 +12,7 @@ it("keeps only batches with positive wet or dry mass on each delivery", async ()
     { productionRunId: "dry", wetMassKg: 0, dryMassKg: 1 },
   ];
   vi.mocked(getDeliveryAllocationProvenance).mockResolvedValue(shares.map(share => ({
-    ...share, deliveryId: "trip", biocharProductId: "product",
+    ...share, deliveryLineId: "line", deliveryId: "trip", biocharProductId: "product",
   })));
   const query = { from: () => query, where: async () => shares.map(({ productionRunId }) => ({
     runId: productionRunId, batchId: productionRunId + "-batch",

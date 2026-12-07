@@ -89,6 +89,7 @@ export async function getOrdersForSelectFn(
       formulationName: string | null;
       formulationId: string;
       quantityKg: number;
+      customerLocationId: string;
       destinationName: string | null;
       destinationGpsLatitude: number | null;
       destinationGpsLongitude: number | null;

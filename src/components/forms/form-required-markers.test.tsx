@@ -182,7 +182,7 @@ const EDIT_CASES: FormCase[] = [
     id: "order", facilityId: "facility", customerId: "customer", customerLocationId: "location", formulationId: "formulation", orderDate: DAY, quantityKg: 2000, packaging: "loose",
   })} /> },
   { file: "components/deliveries/delivery-form.tsx", name: "delivery (edit)", element: <DeliveryForm onSubmit={noop} delivery={as({
-    id: "delivery", facilityId: "facility", orderId: "order", storageLocationId: "bin", deliveryDate: DAY, deliveredWetMassKg: 100, moistureContentPercent: 20, status: "delivered",
+    id: "delivery", facilityId: "facility", customerLocationId: "location", lines: [{ id: "line", orderId: "order", storageLocationId: "bin", deliveredWetMassKg: 100, moistureContentPercent: 20 }], deliveryDate: DAY, status: "delivered",
   })} /> },
   { file: "components/applications/application-form.tsx", name: "application (edit)", element: <ApplicationForm onSubmit={noop} application={as({
     id: "application", deliveryId: "delivery", applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location",
@@ -327,8 +327,8 @@ const NOW_ISO = "2026-09-01T10:00:00.000Z";
 const UUID_A = "11111111-1111-4111-8111-111111111111";
 const UUID_B = "22222222-2222-4222-8222-222222222222";
 type Case = { name: string; target: Parameters<typeof conditionalRequired>[1]; element: ReactElement; empty?: Parameters<typeof conditionalRequired>[2] };
-const application = (overrides: object) => as<NonNullable<ComponentProps<typeof ApplicationForm>["application"]>>({ id: "application", deliveryId: UUID_A, applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location", ...overrides });
-const delivery = (overrides: object) => as<NonNullable<ComponentProps<typeof DeliveryForm>["delivery"]>>({ id: "delivery", facilityId: "facility", orderId: UUID_A, vehicleId: UUID_A, storageLocationId: UUID_B, deliveryDate: DAY, deliveredWetMassKg: 100, moistureContentPercent: 20, status: "delivered", ...overrides });
+const application = (overrides: object) => as<NonNullable<ComponentProps<typeof ApplicationForm>["application"]>>({ id: "application", deliveryLineId: UUID_A, applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location", ...overrides });
+const delivery = (overrides: object) => as<NonNullable<ComponentProps<typeof DeliveryForm>["delivery"]>>({ id: "delivery", facilityId: "facility", customerLocationId: UUID_A, vehicleId: UUID_A, lines: [{ id: UUID_A, orderId: UUID_A, storageLocationId: UUID_B, deliveredWetMassKg: 100, moistureContentPercent: 20, ...overrides }], deliveryDate: DAY, status: "delivered" });
 const CONDITIONAL_CASES: Case[] = [
   { name: "cancellation reason", target: "cancellationReason", element: <ProductionRunForm onSubmit={noop} productionRun={as<ProductionRunWithRelations>({ id: "run", facilityId: "facility", reactorId: "reactor", status: "cancelled", startTime: DAY, endTime: null, cancellationReason: null, feedstockDraws: [], feedstocks: [], totalFeedstockWetMassKg: 0 })} /> },
   { name: "delivery wet mass", target: "deliveredWetMassKg", element: <DeliveryForm onSubmit={noop} delivery={delivery({ deliveredWetMassKg: null })} /> },

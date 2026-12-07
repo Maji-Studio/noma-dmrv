@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import {
-  biocharProducts, biocharProductSourceAllocations, binMovements, deliveries,
+  biocharProducts, biocharProductSourceAllocations, binMovements, deliveries, deliveryLines, type DeliveryLine,
   formulations, orders, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations,
   activityEvents, applicationOutputAllocations, applications, customerLocations, customerLocationFacilityDistances, facilities, productionRuns,
   reactors, storageLocations, users, productIngredientSnapshots, type Delivery,
@@ -31,7 +31,14 @@ type OrderFixture = Omit<OrderValues, "formulationId" | "customerLocationId"> & 
   biocharProductId?: string;
 };
 /** biocharProductId declares allocation provenance only; it is never inserted into deliveries. */
-type DeliveryFixture = Omit<DeliveryValues, "storageLocationId"> & { storageLocationId?: string; biocharProductId?: string };
+export type LineFixture = Pick<DeliveryLine, "orderId" | "deliveredWetMassKg"> &
+  Partial<Pick<DeliveryLine, "storageLocationId" | "massDryKg" | "moistureContentPercent">> & { biocharProductId?: string };
+type DeliveryFixture = Omit<DeliveryValues, "customerLocationId"> & (
+  LineFixture | { lines: [LineFixture, ...LineFixture[]] }
+);
+type SavedDelivery = Delivery & { lines: DeliveryLine[] };
+type ApplicationFixture = Omit<typeof applications.$inferInsert, "deliveryLineId"> &
+  ({ deliveryLineId: string } | { deliveryId: string });
 const FIXTURE_PLACED_AT = new Date("2025-01-01T00:00:00.000Z");
 /** Fixture source runs end this long before the product they fill is placed. */
 const FIXTURE_RUN_LEAD_MS = 60 * 60 * 1000;
@@ -128,7 +135,7 @@ async function ensureProductBin(executor: Executor, product: typeof biocharProdu
   return bin.id;
 }
 
-async function persistFixtureProvenance(executor: Executor, delivery: Delivery, productId: string | undefined, requireEstablishedSource = false) {
+export async function persistFixtureProvenance(executor: Executor, delivery: DeliveryLine & Pick<Delivery, "deliveryDate">, productId: string | undefined, requireEstablishedSource = false) {
   if (requireEstablishedSource && (!productId || delivery.massDryKg == null || delivery.deliveredWetMassKg == null)) throw new Error("E2E delivery requires a measured product source");
   // Null dry mass deliberately represents unresolved evidence in some tests.
   if (!productId || delivery.massDryKg == null || delivery.deliveredWetMassKg == null) return;
@@ -179,8 +186,8 @@ async function persistFixtureProvenance(executor: Executor, delivery: Delivery, 
   const solidsKg = establishedGrams > BigInt(0)
     ? { numerator: String(dryGrams * (establishedGrams + ingredientGrams)), denominator: String(establishedGrams * BigInt(GRAMS_PER_KG)) }
     : { numerator: String(dryGrams), denominator: String(GRAMS_PER_KG) };
-  const [movement] = await executor.insert(binMovements).values({ organizationId: delivery.organizationId, storageLocationId: delivery.storageLocationId, lane: "product", movementType: "adjustment", massDeltaKg: -delivery.deliveredWetMassKg, reason: "Saved consumer-test fixture", outputKind: "delivery", occurredAt: delivery.deliveryDate, idempotencyKey: randomUUID(), basisFingerprint: "fixture-snapshot", inputSnapshot: { kind: "delivery", deliveryId: delivery.id, wetMassKg: delivery.deliveredWetMassKg, moisturePercent: delivery.moistureContentPercent }, outputDryDeltaKg: String(-dry), balanceBeforeDryKg: String(beforeDry), balanceAfterDryKg: String(beforeDry - dry) }).returning();
-  const [allocation] = await executor.insert(outputStockAllocations).values({ organizationId: delivery.organizationId, movementId: movement.id, sourceStorageLocationId: delivery.storageLocationId, biocharProductId: product.id, deliveryId: delivery.id, dryMassKg: String(dry), wetMassKg: String(delivery.deliveredWetMassKg), basisSnapshot: { fixture: true, solidsKg } }).returning();
+  const [movement] = await executor.insert(binMovements).values({ organizationId: delivery.organizationId, storageLocationId: delivery.storageLocationId, lane: "product", movementType: "adjustment", massDeltaKg: -delivery.deliveredWetMassKg, reason: "Saved consumer-test fixture", outputKind: "delivery", occurredAt: delivery.deliveryDate, idempotencyKey: randomUUID(), basisFingerprint: "fixture-snapshot", inputSnapshot: { kind: "delivery", deliveryId: delivery.deliveryId, deliveryLineId: delivery.id, wetMassKg: delivery.deliveredWetMassKg, moisturePercent: delivery.moistureContentPercent }, outputDryDeltaKg: String(-dry), balanceBeforeDryKg: String(beforeDry), balanceAfterDryKg: String(beforeDry - dry) }).returning();
+  const [allocation] = await executor.insert(outputStockAllocations).values({ organizationId: delivery.organizationId, movementId: movement.id, sourceStorageLocationId: delivery.storageLocationId, biocharProductId: product.id, deliveryLineId: delivery.id, dryMassKg: String(dry), wetMassKg: String(delivery.deliveredWetMassKg), basisSnapshot: { fixture: true, solidsKg } }).returning();
   const sourceTotal = runShares.reduce((sum, source) => sum + source.dry, 0);
   let allocatedGrams = 0;
   for (const [index, source] of runShares.entries()) {
@@ -190,19 +197,12 @@ async function persistFixtureProvenance(executor: Executor, delivery: Delivery, 
   }
 }
 
-export async function insertOutputDeliveryFixture<T>(executor: Executor, input: DeliveryFixture | DeliveryFixture[], select: (row: Delivery) => T, requireEstablishedSource = false): Promise<T[]> {
+export async function insertOutputDeliveryFixture<T>(executor: Executor, input: DeliveryFixture | DeliveryFixture[], select: (row: SavedDelivery) => T, requireEstablishedSource = false): Promise<T[]> {
   const result: T[] = [];
-  for (const { biocharProductId, ...values } of Array.isArray(input) ? input : [input]) {
-    const [order] = await executor.select().from(orders).where(eq(orders.id, values.orderId));
+  for (const values of Array.isArray(input) ? input : [input]) {
+    const inputs = "lines" in values ? values.lines : [values];
+    const [order] = await executor.select().from(orders).where(eq(orders.id, inputs[0].orderId));
     if (!order) throw new Error("Fixture order is missing");
-    const productId = biocharProductId ?? sourceByOrder.get(values.orderId);
-    const [product] = productId ? await executor.select().from(biocharProducts).where(eq(biocharProducts.id, productId)) : [];
-    let storageLocationId = values.storageLocationId ?? (product ? await ensureProductBin(executor, product) : undefined);
-    if (!storageLocationId) {
-      const [bin] = await executor.insert(storageLocations).values({ organizationId: values.organizationId, facilityId: values.facilityId, formulationId: order.formulationId, type: "product_bin", code: `E2E-BIN-${randomUUID()}`, name: `E2E Delivery fixture ${randomUUID()}` }).returning();
-      ownedBins.add(bin.id);
-      storageLocationId = bin.id;
-    }
     const [pair] = await executor.select().from(customerLocationFacilityDistances).where(and(
       eq(customerLocationFacilityDistances.organizationId, values.organizationId),
       eq(customerLocationFacilityDistances.locationId, order.customerLocationId),
@@ -210,16 +210,34 @@ export async function insertOutputDeliveryFixture<T>(executor: Executor, input: 
     ));
     const [saved] = await executor.insert(deliveries).values({
       recordedDistanceKm: pair?.distanceKm ?? null, recordedDistanceSource: pair?.distanceSource ?? null,
-      ...values, storageLocationId, status: "delivered",
+      ...values, customerLocationId: order.customerLocationId,
     }).returning();
-    await persistFixtureProvenance(executor, saved, productId, requireEstablishedSource);
-    result.push(select(saved));
+    const lines: DeliveryLine[] = [];
+    for (const [position, line] of inputs.entries()) {
+      const [lineOrder] = await executor.select().from(orders).where(eq(orders.id, line.orderId));
+      const productId = line.biocharProductId ?? sourceByOrder.get(line.orderId);
+      const [product] = productId ? await executor.select().from(biocharProducts).where(eq(biocharProducts.id, productId)) : [];
+      let storageLocationId = line.storageLocationId ?? (product ? await ensureProductBin(executor, product) : undefined);
+      if (!storageLocationId) {
+        const [bin] = await executor.insert(storageLocations).values({ organizationId: values.organizationId, facilityId: values.facilityId, formulationId: lineOrder.formulationId, type: "product_bin", code: `E2E-BIN-${randomUUID()}`, name: `E2E Delivery fixture ${randomUUID()}` }).returning();
+        ownedBins.add(bin.id);
+        storageLocationId = bin.id;
+      }
+      const [savedLine] = await executor.insert(deliveryLines).values({
+        organizationId: values.organizationId, deliveryId: saved.id, customerLocationId: order.customerLocationId,
+        orderId: line.orderId, storageLocationId, position, deliveredWetMassKg: line.deliveredWetMassKg,
+        moistureContentPercent: line.moistureContentPercent, massDryKg: line.massDryKg,
+      }).returning();
+      lines.push(savedLine);
+      await persistFixtureProvenance(executor, { ...savedLine, deliveryDate: saved.deliveryDate }, productId, requireEstablishedSource);
+    }
+    result.push(select({ ...saved, lines }));
   }
   return result;
 }
 
 /** E2E consumers must establish their product sources before posting deliveries. */
-export function insertEstablishedOutputDeliveryFixture<T>(executor: Executor, input: DeliveryFixture | DeliveryFixture[], select: (row: Delivery) => T) {
+export function insertEstablishedOutputDeliveryFixture<T>(executor: Executor, input: DeliveryFixture | DeliveryFixture[], select: (row: SavedDelivery) => T) {
   return insertOutputDeliveryFixture(executor, input, select, true);
 }
 
@@ -228,8 +246,9 @@ export async function deleteOutputDeliveryFixtures(executor: Executor, predicate
   const rows = await executor.select({ id: deliveries.id }).from(deliveries).where(predicate);
   if (rows.length) {
     const ids = rows.map(row => row.id);
-    const allocations = await executor.select({ id: outputStockAllocations.id, movementId: outputStockAllocations.movementId }).from(outputStockAllocations).where(inArray(outputStockAllocations.deliveryId, ids));
-    await executor.delete(applicationOutputAllocations).where(inArray(applicationOutputAllocations.deliveryId, ids));
+    const lineIds = executor.select({ id: deliveryLines.id }).from(deliveryLines).where(inArray(deliveryLines.deliveryId, ids));
+    const allocations = await executor.select({ id: outputStockAllocations.id, movementId: outputStockAllocations.movementId }).from(outputStockAllocations).where(inArray(outputStockAllocations.deliveryLineId, lineIds));
+    await executor.delete(applicationOutputAllocations).where(inArray(applicationOutputAllocations.deliveryLineId, lineIds));
     if (allocations.length) {
       await executor.delete(outputStockRunAllocations).where(inArray(outputStockRunAllocations.allocationId, allocations.map(row => row.id)));
       await executor.delete(outputStockAllocations).where(inArray(outputStockAllocations.id, allocations.map(row => row.id)));
@@ -283,7 +302,7 @@ export async function deleteOutputProductFixtures(executor: Executor, predicate:
   for (const product of products) {
     if (!product.storageLocationId || !ownedBins.has(product.storageLocationId)) continue;
     const [otherProduct] = await executor.select({ id: biocharProducts.id }).from(biocharProducts).where(eq(biocharProducts.storageLocationId, product.storageLocationId));
-    const [otherDelivery] = await executor.select({ id: deliveries.id }).from(deliveries).where(eq(deliveries.storageLocationId, product.storageLocationId));
+    const [otherDelivery] = await executor.select({ id: deliveryLines.id }).from(deliveryLines).where(eq(deliveryLines.storageLocationId, product.storageLocationId));
     if (!otherProduct && !otherDelivery) await executor.delete(storageLocations).where(eq(storageLocations.id, product.storageLocationId));
   }
   for (const formulationId of new Set(products.map(product => product.formulationId))) {
@@ -310,12 +329,15 @@ export async function deleteOutputApplicationFixtures(executor: Executor, predic
 }
 
 /** Freeze explicitly declared historical application shares, including deliberately invalid guard fixtures. */
-export async function insertOutputApplicationFixture<T>(executor: Executor, input: typeof applications.$inferInsert | (typeof applications.$inferInsert)[], select: (row: typeof applications.$inferSelect) => T, requireSavedDelivery = false): Promise<T[]> {
+export async function insertOutputApplicationFixture<T>(executor: Executor, input: ApplicationFixture | ApplicationFixture[], select: (row: typeof applications.$inferSelect) => T, requireSavedDelivery = false): Promise<T[]> {
   const result: T[] = [];
   for (const values of Array.isArray(input) ? input : [input]) {
+    const matches = await executor.select().from(deliveryLines).where("deliveryLineId" in values
+      ? eq(deliveryLines.id, values.deliveryLineId) : eq(deliveryLines.deliveryId, values.deliveryId));
+    if (matches.length !== 1) throw new Error("Select one saved line for the application fixture");
+    const [delivery] = matches;
     if (requireSavedDelivery) {
-      const [delivery] = await executor.select().from(deliveries).where(eq(deliveries.id, values.deliveryId));
-      const previous = await executor.select().from(applications).where(eq(applications.deliveryId, values.deliveryId));
+      const previous = await executor.select().from(applications).where(eq(applications.deliveryLineId, delivery.id));
       if (delivery?.massDryKg != null && delivery.deliveredWetMassKg && values.biocharAppliedDryTons != null &&
         Math.round(values.biocharAppliedDryTons * GRAMS_PER_TONNE) !== Math.round(values.biocharAppliedTons * GRAMS_PER_TONNE * delivery.massDryKg / delivery.deliveredWetMassKg)) {
         throw new Error("E2E application must use proportional shares of its saved delivery");
@@ -328,8 +350,8 @@ export async function insertOutputApplicationFixture<T>(executor: Executor, inpu
         throw new Error("E2E application exceeds its saved delivery allocation");
       }
     }
-    const [application] = await executor.insert(applications).values(values).returning();
-    const sources = await executor.select({ productId: outputStockAllocations.biocharProductId, runId: outputStockRunAllocations.productionRunId, dry: outputStockRunAllocations.dryMassKg }).from(outputStockAllocations).innerJoin(outputStockRunAllocations, eq(outputStockRunAllocations.allocationId, outputStockAllocations.id)).where(eq(outputStockAllocations.deliveryId, application.deliveryId));
+    const [application] = await executor.insert(applications).values({ ...values, deliveryLineId: delivery.id }).returning();
+    const sources = await executor.select({ productId: outputStockAllocations.biocharProductId, runId: outputStockRunAllocations.productionRunId, dry: outputStockRunAllocations.dryMassKg }).from(outputStockAllocations).innerJoin(outputStockRunAllocations, eq(outputStockRunAllocations.allocationId, outputStockAllocations.id)).where(eq(outputStockAllocations.deliveryLineId, application.deliveryLineId));
     const total = sources.reduce((sum, source) => sum + Number(source.dry), 0);
     if (requireSavedDelivery && !total) throw new Error("E2E application requires saved delivery source shares");
     let dryGrams = 0;
@@ -341,7 +363,7 @@ export async function insertOutputApplicationFixture<T>(executor: Executor, inpu
       const wet = last ? Math.round(application.biocharAppliedTons * GRAMS_PER_TONNE) - wetGrams : Math.round(application.biocharAppliedTons * GRAMS_PER_TONNE * Number(source.dry) / total);
       dryGrams += dry;
       wetGrams += wet;
-      await executor.insert(applicationOutputAllocations).values({ organizationId: application.organizationId, applicationId: application.id, deliveryId: application.deliveryId, biocharProductId: source.productId, productionRunId: source.runId, wetMassKg: String(wet / GRAMS_PER_KG), dryMassKg: String(dry / GRAMS_PER_KG) });
+      await executor.insert(applicationOutputAllocations).values({ organizationId: application.organizationId, applicationId: application.id, deliveryLineId: application.deliveryLineId, biocharProductId: source.productId, productionRunId: source.runId, wetMassKg: String(wet / GRAMS_PER_KG), dryMassKg: String(dry / GRAMS_PER_KG) });
     }
     result.push(select(application));
   }
@@ -349,7 +371,7 @@ export async function insertOutputApplicationFixture<T>(executor: Executor, inpu
 }
 
 /** Preserve the completed-delivery custody boundary in UI consumer fixtures. */
-export function insertEstablishedOutputApplicationFixture<T>(executor: Executor, input: typeof applications.$inferInsert | (typeof applications.$inferInsert)[], select: (row: typeof applications.$inferSelect) => T) {
+export function insertEstablishedOutputApplicationFixture<T>(executor: Executor, input: ApplicationFixture | ApplicationFixture[], select: (row: typeof applications.$inferSelect) => T) {
   return insertOutputApplicationFixture(executor, input, select, true);
 }
 

@@ -13,10 +13,10 @@ import { rpc, rpcBody } from "./mcp";
 
 export const APPLICATION_TEST_TIMEOUT_MS = 60_000;
 export const APPLICATION_POLYGON = { type: "Polygon", coordinates: [[[37.42, -3.25], [37.43, -3.25], [37.43, -3.24], [37.42, -3.25]]] };
-export async function createApiApplicationWriteFixture() {
+export async function createApiApplicationWriteFixture(additionalLines: Parameters<typeof createMutationFixture>[2] = []) {
   const base = await createApiOrderReadFixture();
   const tag = randomUUID();
-  const chain = await createMutationFixture(tag, base.ctx.organizationId);
+  const chain = await createMutationFixture(tag, base.ctx.organizationId, additionalLines);
   const key = (await createApiKey(base.ctx, { name: "Application MCP fixture", scopes: ["applications:read", "applications:write", "applications:delete", "deliveries:read"], expiresIn: API_KEY_DEFAULT_EXPIRY_SECONDS })).key;
   return { ...base, chain, tag, applicationKey: key };
 }
@@ -27,7 +27,7 @@ export async function cleanupApiApplicationWriteFixture(f: ApiApplicationWriteFi
   await cleanupMutationFixture(f.chain);
   await removeApiOrderReadFixture(f);
 }
-export const applicationInput = (f: ApiApplicationWriteFixture, extra: object = {}) => ({ deliveryId: f.chain.deliveryIds[0], applicationDate: "2025-07-08", appliedWetMassKg: 1200, fieldSizeHa: 3, fieldIdentifier: "North", cropType: "Maize", ...extra });
+export const applicationInput = (f: ApiApplicationWriteFixture, extra: object = {}) => ({ deliveryLineId: f.chain.deliveryLineIds[0], applicationDate: "2025-07-08", appliedWetMassKg: 1200, fieldSizeHa: 3, fieldIdentifier: "North", cropType: "Maize", ...extra });
 export async function applicationTool(f: ApiApplicationWriteFixture, name: string, args: object, key = f.applicationKey) {
   const response = await MCP(rpc(key, "tools/call", { name, arguments: args }));
   if (response.status !== 200) throw new Error(`MCP HTTP ${response.status}`);

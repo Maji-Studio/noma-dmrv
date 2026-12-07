@@ -29,7 +29,7 @@ async function fixture() {
   const [location] = await db.insert(customerLocations).values({ ...TEST_SITE_POSITION, organizationId: f.ctx.organizationId, customerId: f.customer.id, name: "E2E Destination" }).returning();
   await db.insert(customerLocationFacilityDistances).values({ organizationId: f.ctx.organizationId, locationId: location.id, facilityId: f.facility.id, distanceKm: 20, distanceSource: "map_estimate" });
   await db.update(orders).set({ customerLocationId: location.id }).where(eq(orders.id, f.order.id));
-  const created = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Route evidence" }));
+  const created = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, customerLocationId: location.id, distanceKmOverride: 30, distanceSource: "manual", distanceNote: "Route evidence" }));
   return { ...f, location, delivery: created.delivery };
 }
 describe("delivery distance PATCH", () => {

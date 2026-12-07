@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { deleteTestApplication } from "./helpers/application-writers";
 import { labLogisticsVersion } from "./helpers/lab-logistics-version";
 import { deleteDocumentInTransaction } from "@/data-access/document-mutations";
@@ -220,10 +221,10 @@ describe("deleteRemoval evidence cleanup", () => {
     const fixture = await createFixture();
     const chain = await createChain(fixture);
     const [application] = await db
-      .select({ deliveryId: applications.deliveryId })
-      .from(applications)
+      .select({ deliveryId: deliveryLines.deliveryId, deliveryLineId: applications.deliveryLineId })
+      .from(applications).innerJoin(deliveryLines, eq(deliveryLines.id, applications.deliveryLineId))
       .where(eq(applications.id, chain.applicationId));
-    const postedAllocations = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, application.deliveryId!));
+    const postedAllocations = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, application.deliveryLineId));
     const applicationSourceId = registry.seedSource().id;
     const deliverySourceId = registry.seedSource().id;
     const applicationDocumentId = await insertMirroredDocument(fixture, {
@@ -282,7 +283,7 @@ describe("deleteRemoval evidence cleanup", () => {
     await expect(deleteTestApplication(ctx, chain.applicationId, await labLogisticsVersion(ctx, "applications", chain.applicationId))).resolves.toBeUndefined();
     expect(await db.select().from(deliveries).where(eq(deliveries.id, application.deliveryId!))).toHaveLength(1);
     expect(postedAllocations.length).toBeGreaterThan(0);
-    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, application.deliveryId!))).toEqual(postedAllocations);
+    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, application.deliveryLineId))).toEqual(postedAllocations);
     await expect(db.transaction((tx) => deleteDocumentInTransaction(ctx, tx, { documentId: deliveryDocumentId, expectedVersion: 1 }))).resolves.toMatchObject({ id: deliveryDocumentId });
     expect(
       await db

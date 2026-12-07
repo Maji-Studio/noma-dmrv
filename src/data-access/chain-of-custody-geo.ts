@@ -1,3 +1,4 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
 import { deliveryProductAllocations } from "./delivery-allocation-provenance";
 /**
@@ -11,12 +12,11 @@ import { deliveryProductAllocations } from "./delivery-allocation-provenance";
  * explicit geo contract the Carbon Viewer map consumes (plan decision 6).
  */
 import { db } from "@/db";
-import {
+import { deliveryLines,
   applications,
   customerLocations,
   deliveries,
   facilities,
-  orders,
   transportLegs,
 } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
@@ -241,6 +241,7 @@ export async function projectRunRollForwardGeoData(
     for (const { product, deliveries: shipped } of products) {
       add(resolve("biocharProduct", product.id, product.code, null));
       for (const { delivery } of shipped) {
+        for (const line of delivery.lines ?? []) add(resolve("order", line.order.id, line.order.code, null));
         add(resolve("delivery", delivery.id, delivery.code, null, deliveryGps.get(delivery.id)));
       }
     }
@@ -377,8 +378,8 @@ function buildGeoNodes(
       resolve("biocharProduct", product.id, product.code, null)
     );
   }
-  if (chain.order) {
-    nodes.push(resolve("order", chain.order.id, chain.order.code, null));
+  for (const order of chain.delivery.lines?.map(line => line.order) ?? (chain.order ? [chain.order] : [])) {
+    nodes.push(resolve("order", order.id, order.code, null));
   }
 
   nodes.push(resolve("delivery", chain.delivery.id, chain.delivery.code, null, deliveryGps));
@@ -474,8 +475,7 @@ async function getDeliveryGps(ctx: OrgContext, deliveryIds: string[]): Promise<M
   const rows = await db
     .select({ id: deliveries.id, lat: customerLocations.gpsLatitude, lng: customerLocations.gpsLongitude })
     .from(deliveries)
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
-    .leftJoin(customerLocations, and(eq(orders.customerLocationId, customerLocations.id), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(customerLocations, and(eq(deliveries.customerLocationId, customerLocations.id), eq(customerLocations.organizationId, ctx.organizationId)))
     .where(and(inArray(deliveries.id, deliveryIds), eq(deliveries.organizationId, ctx.organizationId)));
   return new Map(rows.map(({ id, lat, lng }) => [id, { lat, lng }]));
 }
@@ -551,7 +551,7 @@ async function getApplicationBiocharLeg(ctx: OrgContext, {
   const allocated = deliveryProductAllocations(ctx);
   const [row] = await db
     .select({
-      loadMassKg: allocated.wetMassKg,
+      loadMassKg: deliveryTripLoad(ctx).deliveredWetMassKg,
       deliveryDistanceKmOverride: deliveries.distanceKmOverride,
       deliveryDistanceSource: deliveries.distanceSource,
       recordedDistanceKm: deliveries.recordedDistanceKm,
@@ -562,18 +562,18 @@ async function getApplicationBiocharLeg(ctx: OrgContext, {
     })
     .from(deliveries)
     .innerJoin(allocated, and(eq(allocated.deliveryId, deliveries.id), eq(allocated.biocharProductId, biocharProductId)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, allocated.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(
       applications,
       and(
         eq(applications.id, applicationId),
-        eq(applications.deliveryId, deliveries.id),
+        eq(applications.deliveryLineId, deliveryLines.id),
         eq(applications.organizationId, ctx.organizationId),
       ),
     )
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .leftJoin(
       customerLocations,
-      and(eq(customerLocations.id, orders.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)),
+      and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)),
     )
     .where(and(eq(deliveries.id, deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
     .limit(1);

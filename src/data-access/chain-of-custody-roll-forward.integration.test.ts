@@ -21,7 +21,7 @@ const available = await probe.connect().then(() => true, () => false);
 await probe.end();
 if (!available && process.env.CI) throw new Error("Roll-forward tests require PostgreSQL in CI");
 const ctx: OrgContext = { organizationId: "roll-forward-org", userId: "roll-forward-user", orgRole: "admin", isPlatformAdmin: false };
-const ids = Object.fromEntries(["formulation", "facility", "bin", "run", "outsideRun", "shipped", "stocked", "foreign", "legacy", "delivery", "order", "batch"].map(key => [key, randomUUID()]));
+const ids = Object.fromEntries(["formulation", "facility", "bin", "run", "outsideRun", "shipped", "stocked", "foreign", "legacy", "delivery", "deliveryLine", "destination", "order", "batch"].map(key => [key, randomUUID()]));
 const org = { organizationId: ctx.organizationId };
 let client: Client;
 let executor: typeof db;
@@ -67,12 +67,14 @@ describe.skipIf(!available)("run roll-forward PostgreSQL queries", () => {
       { organizationId: "other-org", biocharProductId: ids.foreign, productionRunId: ids.run, sourceStorageLocationId: ids.bin, allocatedWetMassKg: 1, allocatedDryMassKg: 1 },
     ]);
     await executor.execute(sql`insert into orders (organization_id, id, facility_id, formulation_id, code, order_date, quantity_kg) values (${ctx.organizationId}, ${ids.order}, ${ids.facility}, ${ids.formulation}, 'O', '2026-01-02', 400)`);
-    await executor.insert(schema.deliveries).values({ ...org, id: ids.delivery, facilityId: ids.facility, code: "D", orderId: ids.order, deliveryDate: new Date("2026-01-03"), status: "delivered", storageLocationId: ids.bin, deliveredWetMassKg: 400, massDryKg: 380 });
+    await executor.insert(schema.deliveries).values({ ...org, id: ids.delivery, facilityId: ids.facility, code: "D", customerLocationId: ids.destination, deliveryDate: new Date("2026-01-03"), status: "delivered", });
+    await executor.insert(schema.deliveryLines).values({ ...org, id: ids.deliveryLine, deliveryId: ids.delivery, customerLocationId: ids.destination,
+      orderId: ids.order, position: 0, storageLocationId: ids.bin, deliveredWetMassKg: 400, massDryKg: 380 });
     // Original + reversal + replacement: the delivery nets to one shipment,
     // 285 kg dry from the member run and 95 kg dry from the outside run.
     for (const [dry, wet] of [[380, 400], [-380, -400], [380, 400]] as const) {
       const allocationId = randomUUID();
-      await executor.insert(schema.outputStockAllocations).values({ ...org, id: allocationId, movementId: randomUUID(), sourceStorageLocationId: ids.bin, biocharProductId: ids.shipped, deliveryId: ids.delivery, dryMassKg: String(dry), wetMassKg: String(wet), basisSnapshot: {} });
+      await executor.insert(schema.outputStockAllocations).values({ ...org, id: allocationId, movementId: randomUUID(), sourceStorageLocationId: ids.bin, biocharProductId: ids.shipped, deliveryLineId: ids.deliveryLine, dryMassKg: String(dry), wetMassKg: String(wet), basisSnapshot: {} });
       await executor.insert(schema.outputStockRunAllocations).values([
         { ...org, allocationId, productionRunId: ids.run, dryMassKg: String(dry * 0.75) },
         { ...org, allocationId, productionRunId: ids.outsideRun, dryMassKg: String(dry * 0.25) },

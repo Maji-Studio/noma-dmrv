@@ -371,7 +371,7 @@ describe("document REST writes", { timeout: READ_TIMEOUT_MS }, () => {
     const foreign = await callDocumentWrite(b, "delivery", "request");
     const foreignData = (await foreign.json()).data;
     const storageRead = vi.spyOn(provider, "readObjectBounded");
-    const anotherOwner = await insertReadDelivery(a, a.owners.delivery.orderId, 10);
+    const anotherOwner = await insertReadDelivery(a, a.owners.delivery.lines[0].orderId, 10);
     await problem(await confirm(first.data.id, { id: anotherOwner.id }), 404, "not_found", "/documentId");
     await problem(await confirm(first.data.id, { id: a.owners.feedstock.id }), 404, "not_found");
     await problem(await callDocumentWrite(a, "feedstock", "confirm", { documentId: first.data.id }), 404, "not_found", "/documentId");

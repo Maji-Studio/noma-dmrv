@@ -4,11 +4,11 @@ import { emissionEntries } from "@/db/schema/emission-entries";
 import type { ActivitySnapshot } from "@/lib/activity-changes";
 import { and, eq, gt, inArray, or } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { applicationOutputAllocations, biocharProductSourceAllocations, creditBatchProductionRuns, deliveries, incidentReports, productionRunFeedstocks, productionSamples, samples, transportLegs } from "@/db/schema";
+import { applicationOutputAllocations, biocharProductSourceAllocations, creditBatchProductionRuns, deliveryLines, incidentReports, productionRunFeedstocks, productionSamples, samples, transportLegs } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { documentActivityReasonCode, toActivityEntityType } from "@/lib/activity-entity-type";
 import { SafeError } from "@/lib/errors";
-import { deliveryProductAllocations, getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
+import { deliveryProductAllocations, getDeliveryLineAllocationProvenance } from "./delivery-allocation-provenance";
 import { recordActivity, recordActivityChange, type ActivityEventInput } from "./activity-events";
 import { requireOrgScope } from "./utils";
 
@@ -51,11 +51,11 @@ export async function resolveWriteActivityScopes(
     runIds = [entityId];
   } else if (entityType === "delivery" || entityType === "order") {
     const layers = deliveryProductAllocations(ctx, tx);
-    const rows = await tx.selectDistinct({ id: deliveries.id }).from(layers)
-      .innerJoin(deliveries, and(eq(deliveries.id, layers.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
-      .where(and(eq(deliveries.organizationId, ctx.organizationId), entityType === "delivery" ? eq(deliveries.id, entityId) : eq(deliveries.orderId, entityId)));
+    const rows = await tx.selectDistinct({ id: deliveryLines.id }).from(layers)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, layers.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+      .where(entityType === "delivery" ? eq(deliveryLines.deliveryId, entityId) : eq(deliveryLines.orderId, entityId));
     try {
-      const shares = await getDeliveryAllocationProvenance(ctx, rows.map(row => row.id), tx);
+      const shares = await getDeliveryLineAllocationProvenance(ctx, rows.map(row => row.id), tx);
       runIds = [...new Set(shares.filter(share => share.dryMassKg > 0 || share.wetMassKg > 0).map(share => share.productionRunId))];
     } catch (error) {
       // Activity links are best-effort; invalid saved provenance must not block writes.

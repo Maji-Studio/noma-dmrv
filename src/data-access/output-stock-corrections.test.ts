@@ -14,7 +14,7 @@ const input = { storageLocationId: 'bin', facilityId: 'facility', occurredAt: '2
 const original = { id: 'original', outputKind: 'loss', postingSequence: BigInt(1) };
 const bin = { code: 'BIN-01' };
 const binConflict = { entity: 'storageLocation', id: 'bin', code: 'BIN-01' };
-const allocation = { id: 'allocation', productionRunId: 'run', biocharProductId: null, deliveryId: 'delivery' };
+const allocation = { id: 'allocation', productionRunId: 'run', biocharProductId: null, deliveryId: 'delivery', deliveryLineId: 'line' };
 const layers = [{ id: 'run', placedAt: '2026-09-01T12:00:00.000Z' }] as OutputStockLayer[];
 
 beforeEach(() => {

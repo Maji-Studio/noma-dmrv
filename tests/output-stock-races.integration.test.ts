@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { createTestApplication } from "./helpers/application-writers";
 import { productionVersion } from "./helpers/production-version";
 import { withProductStockFingerprint } from "./helpers/product-stock-preview-fixture";
@@ -5,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { applicationOutputAllocations, binMovements, deliveries, outputStockAllocations, productionRuns } from '@/db/schema';
+import { applicationOutputAllocations, binMovements, outputStockAllocations, productionRuns } from '@/db/schema';
 
 import { createBiocharProduct } from '@/data-access/biochar-product-create';
 import { createDelivery } from "./helpers/create-delivery";
@@ -57,14 +58,9 @@ async function postedTruck() {
   const input = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: '2026-09-14T12:00:00.000Z',
     kind: 'delivery' as const, wetMassKg: 1000, moisturePercent: 30 };
   const preview = await previewOutputStock(f.ctx, input);
-  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
-    code: `E2E-RACE-D-${f.tag}`, orderId: order.id, facilityId: f.facility.id,
-    deliveryDate: new Date('2026-09-14T12:00:00.000Z'), storageLocationId: f.bin.id,
-    deliveredWetMassKg: input.wetMassKg, moistureContentPercent: input.moisturePercent,
-    idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint,
-  });
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-RACE-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: input.wetMassKg, moisturePercent: input.moisturePercent }] });
   const [allocation] = await db.select().from(outputStockAllocations)
-    .where(and(eq(outputStockAllocations.organizationId, f.ctx.organizationId), eq(outputStockAllocations.deliveryId, delivery.id)));
+    .where(and(eq(outputStockAllocations.organizationId, f.ctx.organizationId), eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id)));
   return { ...f, product, delivery, input, movementId: allocation.movementId };
 }
 
@@ -89,7 +85,7 @@ describe('output stock dependency races', () => {
         } catch (error) { inserted.reject(error); throw error; }
       }, config));
     const applicationRequest = createTestApplication(f.ctx, {
-      code: `E2E-RACE-A-${f.tag}`, deliveryId: f.delivery.id, applicationDate: new Date('2026-09-14'),
+      code: `E2E-RACE-A-${f.tag}`, deliveryLineId: f.delivery.lines[0].id, applicationDate: new Date('2026-09-14'),
       appliedWetMassKg: 500, fieldSizeHa: 1, evidenceMethod: 'location',
     });
     // Attach handlers immediately so a broken setup cannot leave an unhandled rejection.
@@ -113,9 +109,9 @@ describe('output stock dependency races', () => {
       const correction = await correctionResult;
       expect(correction.error).toBeInstanceOf(Error);
       expect((correction.error as Error).message).toContain(`application E2E-RACE-A-${f.tag}`);
-      const [saved] = await db.select().from(deliveries).where(eq(deliveries.id, f.delivery.id));
+      const [saved] = await db.select().from(deliveryLines).where(eq(deliveryLines.id, f.delivery.lines[0].id));
       expect(saved.deliveredWetMassKg).toBe(1000);
-      expect(saved.massDryKg).toBe(f.delivery.massDryKg);
+      expect(saved.massDryKg).toBe(f.delivery.lines[0].massDryKg);
       const changes = await db.select().from(binMovements).where(and(
         eq(binMovements.organizationId, f.ctx.organizationId), eq(binMovements.correctsMovementId, f.movementId)));
       expect(changes).toHaveLength(0);
@@ -123,7 +119,7 @@ describe('output stock dependency races', () => {
         .where(eq(applicationOutputAllocations.organizationId, f.ctx.organizationId));
       expect(shares).toHaveLength(1);
       expect(shares[0].biocharProductId).toBe(f.product.id);
-      expect(Number(shares[0].dryMassKg)).toBeCloseTo(Number(f.delivery.massDryKg) / 2, 3);
+      expect(Number(shares[0].dryMassKg)).toBeCloseTo(Number(f.delivery.lines[0].massDryKg) / 2, 3);
     } finally {
       release.resolve();
       await applicationResult;

@@ -6,9 +6,9 @@ import { canAssignSentDeliveryVehicle } from "@/lib/certification/delivery-vehic
  * file only resolves the holders into links a screen can show. Writers never
  * read it: they re-check under their own locks.
  */
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import {
+import { deliveryLines,
   applications, biocharProducts, binMovements, certifierGhgStatements, certifierRemovals, certificationSubmissions, creditBatches, deliveries, feedstocks, orders,
   outputStockAllocations, productionRuns, samples, storageLocations,
 } from "@/db/schema";
@@ -156,9 +156,10 @@ async function latestBinRecords(ctx: OrgContext, binIds: readonly string[]): Pro
     db.selectDistinctOn([biocharProducts.storageLocationId], { binId: biocharProducts.storageLocationId, id: biocharProducts.id, code: biocharProducts.code, facilityId: biocharProducts.facilityId, at: biocharProducts.createdAt })
       .from(biocharProducts).where(and(eq(biocharProducts.organizationId, org), inArray(biocharProducts.storageLocationId, ids)))
       .orderBy(biocharProducts.storageLocationId, desc(biocharProducts.createdAt)),
-    db.selectDistinctOn([deliveries.storageLocationId], { binId: deliveries.storageLocationId, id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId, at: deliveries.createdAt })
-      .from(deliveries).where(and(eq(deliveries.organizationId, org), inArray(deliveries.storageLocationId, ids)))
-      .orderBy(deliveries.storageLocationId, desc(deliveries.createdAt)),
+    db.selectDistinctOn([deliveryLines.storageLocationId], { binId: deliveryLines.storageLocationId, id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId, at: deliveries.createdAt })
+      .from(deliveries).innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, org)))
+      .where(and(eq(deliveries.organizationId, org), inArray(deliveryLines.storageLocationId, ids)))
+      .orderBy(deliveryLines.storageLocationId, desc(deliveries.createdAt)),
   ]);
   const latest = new Map<string, RecordLockLink & { at: Date }>();
   for (const [kind, rows] of [["feedstock", intakes], ["productionRun", runs], ["biocharProduct", products], ["delivery", deliveryRows]] as const) {
@@ -207,9 +208,10 @@ export async function resolveRecordLockLinks(ctx: OrgContext, holders: readonly 
     }).from(binMovements)
       .innerJoin(storageLocations, and(eq(storageLocations.id, binMovements.storageLocationId), eq(storageLocations.organizationId, org)))
       .where(and(eq(binMovements.organizationId, org), inArray(binMovements.id, entryIds)));
-    const deliveryRows = await db.select({ movementId: outputStockAllocations.movementId, deliveryId: outputStockAllocations.deliveryId })
+    const deliveryRows = await db.select({ movementId: outputStockAllocations.movementId, deliveryId: deliveryLines.deliveryId })
       .from(outputStockAllocations)
-      .where(and(eq(outputStockAllocations.organizationId, org), inArray(outputStockAllocations.movementId, entryIds), isNotNull(outputStockAllocations.deliveryId)));
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, org)))
+      .where(and(eq(outputStockAllocations.organizationId, org), inArray(outputStockAllocations.movementId, entryIds)));
     for (const movement of movements) {
       const deliveryId = deliveryRows.find(row => row.movementId === movement.id)?.deliveryId;
       const productId = movement.inputSnapshot?.targetBiocharProductId;
@@ -235,7 +237,8 @@ export async function resolveRecordLockLinks(ctx: OrgContext, holders: readonly 
       const wanted = ids("application");
       if (!wanted.length) return;
       const rows = await db.select({ id: applications.id, code: applications.code, facilityId: deliveries.facilityId }).from(applications)
-        .leftJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, org)))
+        .leftJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, org)))
+        .leftJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, org)))
         .where(and(eq(applications.organizationId, org), inArray(applications.id, wanted)));
       for (const row of rows) put(`application:${row.id}`, { kind: "application", id: row.id, label: row.code, facilityId: row.facilityId });
     })(),

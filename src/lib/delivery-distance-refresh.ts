@@ -2,10 +2,9 @@ import type { Delivery } from "@/db/schema";
 
 // All persisted fields other than the fill's distance, provenance, version and timestamp.
 const UNCHANGED_FIELDS = [
-  "id", "organizationId", "code", "facilityId", "orderId", "deliveryDate",
+  "id", "organizationId", "code", "facilityId", "customerLocationId", "deliveryDate",
   "status", "distanceKmOverride", "distanceSource", "distanceNote",
-  "storageLocationId", "biocharStorageInventoryId", "moistureContentPercent",
-  "deliveredWetMassKg", "massDryKg", "driverId", "vehicleId", "archivedAt", "createdAt",
+  "transportClaimedByRemovalId", "transportReservedBySubmissionId", "driverId", "vehicleId", "archivedAt", "createdAt",
 ] as const satisfies readonly (keyof Delivery)[];
 
 /** Accept exactly one fill-only write, never silently advance past another edit. */

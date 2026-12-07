@@ -185,9 +185,12 @@ test.describe("Customer archive and restore", () => {
         orderDate: new Date(), customerId: customer.id, customerLocationId: customerLocation.id,
         formulationId: formulation.id, quantityKg: 100, packaging: "loose",
       }).returning({ id: schema.orders.id });
-      await db.insert(schema.deliveries).values({
+      const [trip] = await db.insert(schema.deliveries).values({
         organizationId: DEC_ORG_ID, code: `E2E-DL-LC-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, facilityId: facility.id,
-        deliveryDate: new Date(), orderId: order!.id, storageLocationId: productStorageLocation.id, deliveredWetMassKg: 10,
+        deliveryDate: new Date(), customerLocationId: customerLocation.id,
+      }).returning();
+      await db.insert(schema.deliveryLines).values({
+        organizationId: DEC_ORG_ID, customerLocationId: customerLocation.id, deliveryId: trip.id, position: 0, orderId: order!.id, storageLocationId: productStorageLocation.id, deliveredWetMassKg: 10,
       });
     } finally {
       await pool.end();

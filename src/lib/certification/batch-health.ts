@@ -520,7 +520,6 @@ function entityReadinessChecks(facts: BatchHealthFacts): BatchHealthCheckBase[] 
 /**
  * Lineage blockers with exact-list repair links become one check per kind:
  * the fact with a count (the coded fact for one record) and the repair step once.
- * Customer location blockers without an order retain their per-record checks.
  */
 function submissionChecks(facts: BatchHealthFacts): BatchHealthCheckBase[] {
   const lineageChecks: BatchHealthCheckBase[] = [];

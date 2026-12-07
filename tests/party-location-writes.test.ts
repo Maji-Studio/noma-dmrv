@@ -228,9 +228,7 @@ describe("location fill warnings and delivery Activity", () => {
     deliveryOrganizations.push(f.ctx.organizationId);
     const savedDeliveries = [];
     for (let index = 0; index < count; index++) {
-      const { delivery } = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, {
-        ...f.input, deliveredWetMassKg: 10, idempotencyKey: crypto.randomUUID(),
-      }));
+      const { delivery } = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, idempotencyKey: crypto.randomUUID(), lines: [{ ...f.input.lines[0], wetMassKg: 10 }] }));
       savedDeliveries.push(delivery);
     }
     const input = { ...customerVersion(f.location), facilityDistances: [{ facilityId: f.facility.id, distanceKm: 25, distanceSource: "document" }] };

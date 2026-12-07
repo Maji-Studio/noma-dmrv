@@ -3,7 +3,7 @@ import type { CaptureActivity } from "@/lib/activity-changes";
 import { OPERATOR_ORDER_POLICY } from '@/lib/output-stock/planner';
 import { assertRowVersion, nextVersion } from "./row-version";
 import { db, type DbTransaction } from '@/db';
-import { biocharProducts, binMovements, deliveries, facilities, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, storageLocations, type BiocharProductRecord, type Delivery } from '@/db/schema';
+import { biocharProducts, binMovements, deliveryLines, deliveries, facilities, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, storageLocations, type BiocharProductRecord, type Delivery } from '@/db/schema';
 import { toBiocharProductRecord } from './biochar-product-record';
 import type { OrgContext } from '@/lib/auth/server';
 import { DomainError } from '@/lib/domain-errors';
@@ -15,19 +15,19 @@ import type { OutputStockPostInput, OutputStockPreview } from '@/types/output-st
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import { findMovementRequest, lockMovementRequest } from './bin-movement-requests';
-import { assertCanMutateCertifiedLineage } from './certification-lineage-guards';
+import { assertCanMutateCertifiedLineage, assertLockedLineagesAllowMutation } from './certification-lineage-guards';
 import { lockDeliveryOrderAndAssertBalance } from './delivery-order-balance';
 import { assertEventTimesNotFuture } from './future-event-time';
 import { lockBinStocks } from './lock-bin-stocks';
 import { blockedOutputStockError, outputReferenceNotFound, StockBasisChangedError } from './output-stock-errors';
-import { assertOutputLayersMutable, changedOutputLayerIds } from './output-stock-lineage';
+import { assertOutputLayersMutable, changedOutputLayerIds, outputLayerTarget } from './output-stock-lineage';
 import { postedMoisturePercent, prepareOutputStock, stockFingerprint } from './output-stock-operations';
 import type { SnapshotStock } from './stock-effects';
 import { lockBiocharTransportRouteTopology, syncBiocharProductTransportLegs } from './transport-legs';
 import { requireOrgScope } from './utils';
 import { assertOutputMovementEditable, outputReceiptMarker } from './output-stock-edit-lock';
 
-const OUTPUT_REQUEST_CONFLICT_MESSAGE = 'This request key was already used with different values.';
+export const OUTPUT_REQUEST_CONFLICT_MESSAGE = 'This request key was already used with different values.';
 const OUTPUT_BIN_NOT_FOUND_MESSAGE = 'Output bin not found or archived';
 export const OUTPUT_STOCK_FUTURE_TIME_MESSAGE = 'Date and time cannot be in the future. Enter a time at or before now.';
 const OUTPUT_BIN_TYPE_MESSAGE = 'Choose a biochar or product bin. Feedstock bin stock is recorded on the feedstock bin.';
@@ -45,7 +45,12 @@ type StockPostingInput = Omit<OutputStockPostInput, 'expectedProductVersions' | 
 export type PostedOutputRequest = NonNullable<Awaited<ReturnType<typeof findMovementRequest>>>;
 type PersistOptions = {
   deliveryId?: string;
+  deliveryLineId?: string;
+  deliveryUpdateId?: string;
+  linePosition?: number;
+  lockedLineageKeys?: ReadonlySet<string>;
   targetBiocharProductId?: string;
+  createdDelivery?: Delivery;
   payload?: unknown;
   /**
    * The basis stored on the movement when the caller planned on more than this
@@ -126,12 +131,13 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   // Applications serialize on the delivery row. Acquire that same lock before
   // discovering dependencies so an application cannot appear after the check.
   if (input.correctsMovementId) {
-    const [effect] = await tx.select({ deliveryId: outputStockAllocations.deliveryId }).from(outputStockAllocations)
+    const [effect] = await tx.select({ deliveryId: deliveryLines.deliveryId }).from(outputStockAllocations)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
       .where(and(eq(outputStockAllocations.organizationId, ctx.organizationId), eq(outputStockAllocations.movementId, input.correctsMovementId)));
     if (effect?.deliveryId) await tx.select({ id: deliveries.id }).from(deliveries)
       .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, effect.deliveryId))).for('update');
   }
-  const prepared = await prepareOutputStock(ctx, input, tx);
+  const prepared = await prepareOutputStock(ctx, input, tx, 'standalone');
   const { plan, preview, correction } = prepared;
   // Without a fingerprint the command acts on current stock under the bin lock (decision 53).
   if (input.basisFingerprint !== undefined && preview.basisFingerprint !== input.basisFingerprint) throw new StockBasisChangedError({ id: input.storageLocationId, code: prepared.bin.code });
@@ -142,10 +148,19 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   // Losses, counts and corrections change certified evidence. A delivery or a
   // product draw consumes stock under its own guards, but any reading it would
   // reset still passes the lineage guard (decision 51).
-  const guardedLayerIds = correction || DIRECT_COMMAND_KINDS.has(input.kind)
+  const guardedLayerIds = correction || options.deliveryUpdateId || DIRECT_COMMAND_KINDS.has(input.kind)
     ? changedLayerIds : changedLayerIds.filter(id => prepared.readings.some(reading => reading.layerId === id));
-  await assertOutputLayersMutable(ctx, tx, prepared.lane, guardedLayerIds);
-  if (correction?.deliveryId) await withFeedstockErrors(() => assertCanMutateCertifiedLineage(ctx, tx, { entityType: 'delivery', entityId: correction.deliveryId! }, 'update'), 'certification_locked');
+  const lockedKeys = options.lockedLineageKeys;
+  if (lockedKeys) {
+    const targets = guardedLayerIds
+      .map(id => outputLayerTarget(prepared.lane, id));
+    if (correction?.deliveryId) targets.push({ entityType: 'delivery', entityId: correction.deliveryId });
+    await withFeedstockErrors(() => assertLockedLineagesAllowMutation(ctx, tx, lockedKeys,
+      targets.map(target => ({ target, mutation: 'update' }))), 'certification_locked', ['lines']);
+  } else {
+    await assertOutputLayersMutable(ctx, tx, prepared.lane, guardedLayerIds);
+    if (correction?.deliveryId) await withFeedstockErrors(() => assertCanMutateCertifiedLineage(ctx, tx, { entityType: 'delivery', entityId: correction.deliveryId! }, 'update'), 'certification_locked');
+  }
   // Bin locks precede product rows everywhere. Lock parents before inserting
   // ledger children (their foreign keys acquire parent key-share locks).
   const productIds = new Set(prepared.lane === 'product' ? changedLayerIds : []);
@@ -175,9 +190,9 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   const [movement] = await tx.insert(binMovements).values({ organizationId: ctx.organizationId, storageLocationId: input.storageLocationId, lane: prepared.lane,
     movementType: 'adjustment', massDeltaKg: -Number(plan.drawnDryKg), reason: input.reason, createdBy: ctx.userId,
     outputKind: correction ? 'replacement' : input.kind, occurredAt: new Date(input.occurredAt), idempotencyKey: input.idempotencyKey,
-    basisFingerprint, inputSnapshot: { ...input, sources: prepared.sources, receiptMarker: await outputReceiptMarker(ctx, input.storageLocationId, tx),
+    basisFingerprint, inputSnapshot: { ...input, createdDelivery: options.createdDelivery, sources: prepared.sources, receiptMarker: await outputReceiptMarker(ctx, input.storageLocationId, tx),
       // A split draw has no single reading; history shows its overall moisture, 1 − solids ÷ wet.
-      moisturePercent: postedMoisturePercent(prepared), actorId: ctx.userId, payloadHash, targetBiocharProductId: options.targetBiocharProductId, deliveryId: options.deliveryId ?? correction?.deliveryId, discrepancySolidsKg: storeRational(plan.discrepancySolidsKg), preview },
+      moisturePercent: postedMoisturePercent(prepared), actorId: ctx.userId, payloadHash, targetBiocharProductId: options.targetBiocharProductId, deliveryId: options.deliveryId ?? correction?.deliveryId, deliveryLineId: options.deliveryLineId ?? correction?.deliveryLineId, discrepancySolidsKg: storeRational(plan.discrepancySolidsKg), preview },
     outputDryDeltaKg: kilograms(-grams(plan.drawnDryKg)), balanceBeforeDryKg: kilograms(beforeGrams), balanceAfterDryKg: kilograms(beforeGrams - grams(plan.drawnDryKg)), correctsMovementId: correction?.original.id ?? null }).returning();
   // Every allocation records how it was drawn, so provenance never needs the planner again.
   const policy = prepared.sources ? OPERATOR_ORDER_POLICY : prepared.policy;
@@ -194,7 +209,7 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
     const layer = prepared.layers.find(l => l.id === a.layerId)!;
     const [allocation] = await tx.insert(outputStockAllocations).values({ organizationId: ctx.organizationId, movementId: movement.id, sourceStorageLocationId: input.storageLocationId,
       biocharProductId: prepared.lane === 'product' ? a.layerId : null, productionRunId: prepared.lane === 'biochar' ? a.layerId : null,
-      deliveryId: options.deliveryId ?? correction?.deliveryId ?? null, targetBiocharProductId: options.targetBiocharProductId ?? null,
+      deliveryLineId: options.deliveryLineId ?? correction?.deliveryLineId ?? null, targetBiocharProductId: options.targetBiocharProductId ?? null,
       dryMassKg: a.dryKg, wetMassKg, basisSnapshot: { solidsKg: storeRational(a.solidsKg), wetShareKg: a.wetShareKg ? storeRational(a.wetShareKg) : null,
         establishedDryBiocharKg: layer.establishedDryBiocharKg, ingredientDrySolidsKg: layer.ingredientDrySolidsKg, placedAt: layer.placedAt, postingSequence: String(layer.postingSequence), code: preview.allocations[index].code,
         policy, defaultDrawOrder: preview.stockMode === 'split' ? prepared.bin.drawOrder : null, order, readingPercent: a.readingPercent == null ? null : String(a.readingPercent) } }).returning();
@@ -209,9 +224,20 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   }
   if (correction?.deliveryId) {
     const [delivery] = await tx.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, correction.deliveryId))).for('update');
-    if (!delivery || delivery.storageLocationId !== input.storageLocationId || delivery.facilityId !== input.facilityId) throw new SafeError('Delivery source changed. Refresh and retry.');
-    await lockDeliveryOrderAndAssertBalance(ctx, tx, { orderId: delivery.orderId, requestedWetKg: input.wetMassKg, excludeDeliveryId: delivery.id });
-    savedDeliveries.push(...await tx.update(deliveries).set({ version: nextVersion(deliveries.version), deliveredWetMassKg: input.wetMassKg, moistureContentPercent: postedMoisturePercent(prepared), massDryKg: Number(plan.drawnDryKg), deliveryDate: new Date(input.occurredAt), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id))).returning());
+    const [line] = await tx.select().from(deliveryLines).where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, correction.deliveryLineId!))).for('update');
+    if (!line || !delivery || line.deliveryId !== delivery.id || line.storageLocationId !== input.storageLocationId || delivery.facilityId !== input.facilityId) throw new SafeError('Delivery source changed. Refresh and retry.');
+    await lockDeliveryOrderAndAssertBalance(ctx, tx, { orderId: line.orderId, requestedWetKg: input.wetMassKg, excludeDeliveryId: delivery.id, linePosition: options.linePosition ?? line.position });
+    await tx.update(deliveryLines).set({ version: nextVersion(deliveryLines.version), deliveredWetMassKg: input.wetMassKg, moistureContentPercent: postedMoisturePercent(prepared), massDryKg: Number(plan.drawnDryKg), updatedAt: new Date() }).where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, line.id)));
+    if (options.deliveryUpdateId && options.deliveryUpdateId !== line.deliveryId) throw new SafeError('Delivery source changed. Refresh and retry.');
+    if (!options.deliveryUpdateId) {
+      const deliveryDate = new Date(input.occurredAt);
+      if (deliveryDate.getTime() !== delivery.deliveryDate.getTime()) {
+        const siblings = await tx.select({ id: deliveryLines.id }).from(deliveryLines)
+          .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.deliveryId, delivery.id))).limit(2);
+        if (siblings.length > 1) throw new SafeError('Change the trip date on the delivery.');
+      }
+      savedDeliveries.push(...await tx.update(deliveries).set({ deliveryDate, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id))).returning());
+    }
     await syncBiocharProductTransportLegs(ctx, tx, [...productIds]);
   }
   if (productIds.size) savedProducts.push(...await tx.update(biocharProducts)
@@ -232,6 +258,10 @@ export interface RecordOutputStockMovementOptions extends OutputStockPostingOpti
   capture?: CaptureActivity;
   /** Own-form edits check dependencies and Sent. */
   checkFormEditLock?: boolean;
+  /** The trip writer updates the parent date and version once for its whole patch. */
+  deliveryUpdateId?: string;
+  linePosition?: number;
+  lockedLineageKeys?: ReadonlySet<string>;
   /** Injectable server clock for exact-boundary tests. */
   now?: Date;
 }
@@ -278,7 +308,7 @@ export async function recordOutputStockMovementInTransaction(ctx: OrgContext, tx
     },
     write: async (writeTx, post) => {
       if (options.checkFormEditLock && input.correctsMovementId) await assertOutputMovementEditable(ctx, input.storageLocationId, input.correctsMovementId, writeTx);
-      const result = await post();
+      const result = await post({ deliveryUpdateId: options.deliveryUpdateId, lockedLineageKeys: options.lockedLineageKeys, linePosition: options.linePosition });
       const allocations = await writeTx.select().from(outputStockAllocations).where(and(eq(outputStockAllocations.organizationId, ctx.organizationId), eq(outputStockAllocations.movementId, result.movement.id)));
       options.capture?.(result.movement.id, null, { ...result.movement, sources: result.movement.inputSnapshot?.sources, allocations });
       return { movementId: result.movement.id, basisFingerprint: result.preview.basisFingerprint, preview: result.preview, savedProducts: result.savedProducts.map(toBiocharProductRecord), savedDeliveries: result.savedDeliveries };

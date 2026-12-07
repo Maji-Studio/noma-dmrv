@@ -27,6 +27,7 @@ import { makeTestOrgContext, TEST_ORG_ID } from "./test-org";
  * credit batch, and certifier project.
  */
 export interface BiocharApplicationChainArgs {
+  additionalLines?: import("./output-contract-fixtures").LineFixture[];
   tag: string;
   facilityId: string;
   creditBatchId: string;
@@ -105,16 +106,14 @@ export async function createBiocharApplicationChain(
   const [delivery] = await insertOutputDeliveryFixture(db, {
       organizationId: TEST_ORG_ID,
       facilityId,
-      orderId: order.id,
       code: `DL-${tag}`,
       deliveryDate: new Date("2026-04-04T00:00:00Z"),
       status: "delivered",
-      deliveredWetMassKg: APPLIED_WET_MASS_KG,
-      massDryKg: APPLIED_DRY_MASS_KG,
-    }, row => ({ id: row.id }));
+      lines: [{ orderId: order.id, deliveredWetMassKg: APPLIED_WET_MASS_KG, massDryKg: APPLIED_DRY_MASS_KG }, ...(args.additionalLines ?? [])],
+    }, row => row);
   const [application] = await insertOutputApplicationFixture(db, {
       organizationId: TEST_ORG_ID,
-      deliveryId: delivery.id,
+      deliveryLineId: delivery.lines[0].id,
       code: `AP-${tag}`,
       applicationDate: new Date("2026-04-05T00:00:00Z"),
       biocharAppliedTons: APPLIED_WET_MASS_KG / 1000,

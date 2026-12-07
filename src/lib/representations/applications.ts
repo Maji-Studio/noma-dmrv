@@ -32,7 +32,8 @@ export const applicationBoundaryRepresentationSchema = applicationBoundarySummar
 
 export const applicationRepresentationSchema = z.object({
   id: lookupFields.id, code: lookupFields.code, version: lookupVersion,
-  deliveryId: z.uuid().describe("Source delivery identifier, UUID."),
+  deliveryLineId: z.uuid().describe("Source delivery line identifier, UUID."),
+  deliveryId: z.uuid().describe("Read-only source delivery identifier derived from the delivery line, UUID."),
   applicationDate: z.iso.date().describe("Application calendar date, YYYY-MM-DD, on the delivery facility's clock."),
   appliedWetMassKg: z.number().describe("Applied wet kilograms of delivered product, to 3 decimal places."),
   dryBiocharKg: z.number().describe("Server-derived dry biochar kilograms allocated from the delivery, to 3 decimal places."),
@@ -56,7 +57,7 @@ export const applicationRepresentationSchema = z.object({
 });
 export type ApplicationRepresentation = z.infer<typeof applicationRepresentationSchema>;
 export type ApplicationRepresentationInput = Omit<Application, "applicationDate" | "createdAt" | "updatedAt"> & {
-  applicationDate: Date | string; createdAt: Date | string; updatedAt: Date | string;
+  deliveryId: string; applicationDate: Date | string; createdAt: Date | string; updatedAt: Date | string;
   allocations: { biocharProductId: string; productionRunId: string; wetMassKg: number; dryMassKg: number }[];
 };
 

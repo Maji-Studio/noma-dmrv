@@ -124,7 +124,7 @@ describe("edit mode evidence sections", () => {
 describe("Delivery read view", () => {
   const delivery = {
     id: "d1", code: "DL-1", status: "delivered", deliveryDate: new Date("2026-09-22T09:00:00Z"), facilityId: "f1",
-    distanceKmOverride: null, effectiveDistanceKm: 240, recordedDistanceKm: 240, deliveredWetMassKg: 1000,
+    distanceKmOverride: null, effectiveDistanceKm: 240, recordedDistanceKm: 240, lines: [{ id: "line", deliveredWetMassKg: 1000, massDryKg: 900 }],
   } as unknown as DeliveryWithRelations;
   const sections = (status: "neutral" | "missing" | "satisfied", record = delivery) =>
     deliverySheetSections(record, [{ id: "f1", timezone: "UTC" }], status);

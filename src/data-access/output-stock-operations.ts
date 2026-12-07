@@ -31,8 +31,9 @@ export const rationalNumber = rationalToNumber;
 export { requestFingerprint as stockFingerprint };
 
 /** One read/plan seam shared by previews and locked writes. */
-export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPreviewInput, reader: Reader = db) {
+export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPreviewInput, reader: Reader = db, correctionMode: 'preview' | 'standalone' | 'group-preflight' = 'preview') {
   requireOrgScope(ctx);
+  const siblingDrawsBlock = correctionMode === 'standalone';
   const input = outputStockPreviewSchema.parse(raw);
   const [bin] = await reader.select().from(storageLocations).where(and(
     eq(storageLocations.organizationId, ctx.organizationId), eq(storageLocations.id, input.storageLocationId),
@@ -43,7 +44,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   if (input.kind === 'production_draw' && lane !== 'biochar') throw new SafeError('Choose a biochar bin for product creation.');
   if (input.kind === 'production_draw') assertCarbonizedProductSource(bin.uncarbonized);
   const state = lane === 'biochar' ? await getBiocharOutputStockLayers(ctx, input, reader) : await getProductOutputStockLayers(ctx, input, reader);
-  const correction = input.correctsMovementId ? await prepareOutputCorrection(ctx, input, state.layers, reader) : null;
+  const correction = input.correctsMovementId ? await prepareOutputCorrection(ctx, input, state.layers, reader, [], siblingDrawsBlock) : null;
   const layers = correction?.layers ?? state.layers;
   // A correction may name its own sub-bins and readings; otherwise it replays the original's.
   const sources = input.sources ?? (correction ? savedSources(correction.original.inputSnapshot) : undefined);
@@ -86,7 +87,8 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const before = planOutputStock(layers, input.occurredAt, { kind: 'count', wetKg: 0 });
   let plan: ReturnType<typeof planOutputStock> | null = null;
   blockingMessage ??= correction && input.kind === 'delivery'
-    ? await deliveryTimeCrossingMessage(ctx, input, correction.original, events, reader) : null;
+    ? await deliveryTimeCrossingMessage(ctx, input, correction.original, events, reader, correction.siblingMovementIds) : null;
+  const correctionBlockingMessage = blockingMessage;
   // Typed twin of blockingMessage for API callers: a shortage, or a request to change.
   let blocking: OutputStockBlocking | null = blockingMessage ? { kind: 'invalid_request' } : null;
   const request: OutputStockRequest = input.kind === 'count'
@@ -103,7 +105,8 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
     blockingMessage = (drawsWholeBin && error instanceof SubBinOverdrawError ? null : subBinMessage(error, codeMap)) ?? operatorStockMessage(error instanceof SubBinOverdrawError ? 'Insufficient exact dry solids' : error.message);
     blocking = classifyPlannerFailure(error, { storageLocationId: bin.id, lane, drawsWholeBin });
   }
-  if (correction && plan) await prepareOutputCorrection(ctx, input, state.layers, reader, plan.allocations.map(a => a.layerId));
+  // A grouped replacement is checked with its final layers after restoring all sibling draws.
+  if (correction && plan && correctionMode !== 'group-preflight') await prepareOutputCorrection(ctx, input, state.layers, reader, plan.allocations.map(a => a.layerId), siblingDrawsBlock);
   const beforeDryKg = Number(kilograms(layers.filter(l => l.placedAt <= input.occurredAt).reduce((sum, l) => sum + grams(l.remainingDryBiocharKg), BigInt(0))));
   const beforeSolidsKg = rationalNumber(before.expectedSolidsKg);
   const removedSolids = plan?.allocations.reduce((sum, a) => add(sum, a.solidsKg), rational(BigInt(0))) ?? rational(BigInt(0));
@@ -160,7 +163,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
       dryMassKg: Number(a.dryKg), wetMassKg: a.wetShareKg ? rationalNumber(a.wetShareKg) : null,
       runs: a.runs.map(r => ({ productionRunId: r.productionRunId, code: runMap.get(r.productionRunId) ?? r.productionRunId, dryMassKg: Number(r.dryKg) })) })) ?? [], blockingMessage,
   };
-  return { input, bin, lane, layers, plan, preview, blocking, correction, sources, readings, policy };
+  return { input, bin, lane, layers, plan, preview, blocking, correctionBlockingMessage, correction, sources, readings, policy };
 }
 
 const REMOVAL_KINDS: ReadonlySet<string> = new Set(['delivery', 'loss', 'count', 'production_draw', 'product_draw', 'replacement']);
@@ -170,7 +173,7 @@ const CODED_REASON_KINDS: ReadonlySet<string> = new Set(['delivery', 'production
 async function deliveryTimeCrossingMessage(ctx: OrgContext, input: OutputStockPreviewInput,
   original: typeof binMovements.$inferSelect,
   events: readonly { id: string; kind: string | null; sequence: bigint; occurredAt: Date | null; reason: string; correctsMovementId: string | null }[],
-  reader: Reader): Promise<string | null> {
+  reader: Reader, siblingMovementIds?: Set<string>): Promise<string | null> {
   requireOrgScope(ctx);
   const movements = events.map(event => ({ ...event, outputKind: event.kind }));
   const isLive = liveOutputMovementPredicate(movements);
@@ -179,7 +182,7 @@ async function deliveryTimeCrossingMessage(ctx: OrgContext, input: OutputStockPr
   // A correction that keeps the time (mass or moisture only) moves nothing; real dependencies are refused elsewhere.
   if (replacementTime === originalTime) return null;
   const crossed = movements.find(event => {
-    if (event.id === original.id || !event.kind || !REMOVAL_KINDS.has(event.kind) || !event.occurredAt || !isLive(event)) return false;
+    if (event.id === original.id || siblingMovementIds?.has(event.id) || !event.kind || !REMOVAL_KINDS.has(event.kind) || !event.occurredAt || !isLive(event)) return false;
     const time = event.occurredAt.getTime();
     const beforeOriginal = time < originalTime || (time === originalTime && event.sequence < original.postingSequence);
     // The new posting sequence sorts after every existing entry at this instant.
@@ -246,7 +249,7 @@ export function postedMoisturePercent(prepared: { sources?: unknown; input: { mo
 }
 
 /** The order and readings an ordered draw was posted with, or undefined for a FIFO draw. */
-function savedSources(inputSnapshot: Record<string, unknown> | null) {
+export function savedSources(inputSnapshot: Record<string, unknown> | null) {
   const parsed = orderedSourcesSchema.safeParse(inputSnapshot?.sources);
   return parsed.success ? parsed.data : undefined;
 }

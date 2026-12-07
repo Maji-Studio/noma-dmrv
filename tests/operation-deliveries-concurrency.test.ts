@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { and, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { db } from "@/db";
-import { activityEvents, apiIdempotencyRecords, binMovements, deliveries, outputStockAllocations } from "@/db/schema";
+import { activityEvents, apiIdempotencyRecords, binMovements, deliveries, deliveryLines, outputStockAllocations } from "@/db/schema";
 import { lockBiocharTransportRouteTopology } from "@/data-access/transport-legs";
 import { getOutputStockHistory } from "@/data-access/output-stock-history";
 import * as ownedTransaction from "@/data-access/owned-transaction";
@@ -37,7 +37,7 @@ afterEach(async () => {
   }
 });
 async function fixture() { const f = await createDeliveryFixture(); fixtures.push(f); return f; }
-function input(f: Fixture) { const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey; return { ...facts, deliveredWetMassKg: ORIGINAL_WET_KG }; }
+function input(f: Fixture) { const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey; return { ...facts, lines: [{ ...f.input.lines[0], wetMassKg: ORIGINAL_WET_KG }] }; }
 const rows = (f: Fixture) => db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
 const movements = (f: Fixture) => db.select().from(binMovements).where(and(eq(binMovements.organizationId, f.ctx.organizationId), eq(binMovements.outputKind, "delivery")));
 const audit = (f: Fixture) => ({ credentialId: `delivery-${f.tag}`, requestId: randomUUID(), transport: "rest" as const });
@@ -99,15 +99,16 @@ describe("delivery operation races", { timeout: SUITE_TIMEOUT_MS }, () => {
     const f = await fixture();
     const created = (await runOperation(recordDelivery, f.ctx, input(f), { pool: writerPool })).data.delivery;
     const target = { deliveryId: created.id, vehicleId: f.vehicle.id, expectedVersion: created.version };
-    const correct = () => runOperationInProcess(updatePostedDelivery, f.ctx, { ...target, deliveredWetMassKg: CORRECTED_WET_KG }, { pool: writerPool });
+    const correct = () => runOperationInProcess(updatePostedDelivery, f.ctx, { ...target, lines: [{ ...f.input.lines[0], id: created.lines[0].id, wetMassKg: CORRECTED_WET_KG }] }, { pool: writerPool });
     const patch = () => runOperation(updateDeliveryOperation, f.ctx, { ...target, distanceNote: "PATCH note" }, { pool: writerPool });
     const [first, second] = await queue(f, correctionFirst ? [correct, patch] : [patch, correct]);
     expect(first.ok).toBe(true);
     expect(second).toMatchObject({ ok: false, error: { code: "stale_version" } });
-    expect(await rows(f)).toMatchObject([{ id: created.id, version: created.version + (correctionFirst ? 2 : 1),
-      deliveredWetMassKg: correctionFirst ? CORRECTED_WET_KG : ORIGINAL_WET_KG,
-      massDryKg: correctionFirst ? CORRECTED_DRY_KG : ORIGINAL_DRY_KG,
+    expect(await rows(f)).toMatchObject([{ id: created.id, version: created.version + 1,
       distanceNote: correctionFirst ? null : "PATCH note" }]);
+    expect(await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, created.id))).toMatchObject([{
+      deliveredWetMassKg: correctionFirst ? CORRECTED_WET_KG : ORIGINAL_WET_KG,
+      massDryKg: correctionFirst ? CORRECTED_DRY_KG : ORIGINAL_DRY_KG }]);
     const history = (await getOutputStockHistory(f.ctx, f.bin.id)).filter(entry => entry.deliveryId === created.id);
     expect(history.filter(entry => entry.kind === "replacement")).toHaveLength(correctionFirst ? 1 : 0);
     expect(history.filter(entry => entry.kind === "reversal")).toHaveLength(correctionFirst ? 1 : 0);
@@ -121,11 +122,11 @@ describe("delivery operation races", { timeout: SUITE_TIMEOUT_MS }, () => {
     const options = { pool: writerPool, audit: audit(f), idempotency: { credentialId: `delivery-${f.tag}`, key: randomUUID() } };
     const saved = await runOperation(recordDelivery, f.ctx, input(f), options);
     expect(attempts).toHaveBeenCalledTimes(2);
-    expect(await rows(f)).toMatchObject([{ id: saved.data.delivery.id, deliveredWetMassKg: ORIGINAL_WET_KG }]);
+    expect(await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, saved.data.delivery.id))).toMatchObject([{ id: saved.data.delivery.lines[0].id, deliveredWetMassKg: ORIGINAL_WET_KG }]);
     expect(await rows(f)).toHaveLength(1);
     const [movement] = await movements(f);
     expect(await movements(f)).toHaveLength(1);
-    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, saved.data.delivery.id)))
+    expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, saved.data.delivery.lines[0].id)))
       .toMatchObject([{ movementId: movement.id }]);
     expect(await db.select().from(activityEvents).where(apiActivityWhere(f.ctx.organizationId))).toHaveLength(1);
     expect((await runOperation(recordDelivery, f.ctx, input(f), options)).data).toEqual(saved.data);

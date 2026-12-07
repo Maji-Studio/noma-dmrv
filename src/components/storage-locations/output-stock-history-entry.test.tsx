@@ -15,7 +15,7 @@ const SAVED_LINE = "Wet mass +10 kg.";
 
 function entry(values: Partial<OutputStockHistoryEntry> & Pick<OutputStockHistoryEntry, "id" | "kind">): OutputStockHistoryEntry {
   return { occurredAt: AT, recordedAt: AT, actorName: "Asha", reason: "", wetMassKg: null, moisturePercent: 50, dryMassKg: 0,
-    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, allocations: [], ...values };
+    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], ...values };
 }
 function text(node: ReactTestInstance | string): string { return typeof node === "string" ? node : node.children.map(text).join(" "); }
 beforeAll(() => Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }));

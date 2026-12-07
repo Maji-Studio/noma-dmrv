@@ -262,7 +262,7 @@ it.each(["membership", "application"] as const)("batch create covers the deliver
   await db.delete(schema.applications).where(eq(schema.applications.id, f.applicationId));
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
   const pause = hold(ready, resume, state);
-  const command = { deliveryId: f.deliveryId, appliedWetMassKg: 150, applicationDate: APPLICATION_DAY, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 };
+  const command = { deliveryLineId: f.deliveryLineId, appliedWetMassKg: 150, applicationDate: APPLICATION_DAY, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 };
   const membership = () => createCreditBatch(ctx, {
     code: `E2E-MEMBERSHIP-${f.batchId}`, facilityId: f.facilityId, feedstockTypeId: f.feedstockTypeId,
     startDate: new Date("2026-06-01"), endDate: new Date("2026-06-30"), productionRunIds: [f.productionRunId],
@@ -284,7 +284,7 @@ it.each(["membership", "application"] as const)("batch create covers the deliver
     await assertMass(f, 150);
     const links = await db.select().from(schema.creditBatchProductionRuns).where(eq(schema.creditBatchProductionRuns.creditBatchId, f.batchId));
     expect(links.map(row => row.productionRunId)).toEqual([f.productionRunId]);
-    const apps = await db.select().from(schema.applications).where(eq(schema.applications.deliveryId, f.deliveryId));
+    const apps = await db.select().from(schema.applications).where(eq(schema.applications.deliveryLineId, f.deliveryLineId));
     expect(apps.map(app => app.id)).toEqual([f.applicationId]);
   } finally {
     resume.release(); pauses.declaration = undefined;

@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import "../../setup";
 import { withProductStockFingerprint } from "../../helpers/product-stock-preview-fixture";
 import { randomUUID } from "node:crypto";
@@ -62,12 +63,7 @@ export async function seedOutputStockBrowserFixture(userId: string, shipped = fa
       storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: FIFO_BROWSER_INSTANT,
       kind: "delivery", wetMassKg: 2000, moisturePercent: 30,
     });
-    delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
-      code: `E2E-FIFO-D-${f.tag}`, orderId: order.id, facilityId: f.facility.id,
-      deliveryDate: new Date(FIFO_BROWSER_INSTANT), storageLocationId: f.bin.id,
-      deliveredWetMassKg: 2000, moistureContentPercent: 30,
-      idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint,
-    });
+    delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-FIFO-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(FIFO_BROWSER_INSTANT), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: 2000, moisturePercent: 30 }] });
   }
   return { ...f, location, products, emptyBins, order, delivery };
 }
@@ -75,9 +71,11 @@ export async function seedOutputStockBrowserFixture(userId: string, shipped = fa
 export async function readOutputStockBrowserFixture(f: Awaited<ReturnType<typeof seedOutputStockBrowserFixture>>) {
   return {
     applications: await db.select({ application: applications }).from(applications)
-      .innerJoin(deliveries, eq(applications.deliveryId, deliveries.id))
-      .where(eq(deliveries.orderId, f.order.id)).then(rows => rows.map(row => row.application)),
-    deliveries: await db.select().from(deliveries).where(eq(deliveries.orderId, f.order.id)),
+      .innerJoin(deliveryLines, eq(applications.deliveryLineId, deliveryLines.id))
+      .where(eq(deliveryLines.orderId, f.order.id)).then(rows => rows.map(row => row.application)),
+    deliveries: await db.select({ trip: deliveries, line: deliveryLines }).from(deliveries)
+      .innerJoin(deliveryLines, eq(deliveryLines.deliveryId, deliveries.id)).where(eq(deliveryLines.orderId, f.order.id))
+      .then(rows => rows.map(({ trip, line }) => ({ ...trip, lines: [line] }))),
     products: await db.select().from(biocharProducts).where(eq(biocharProducts.storageLocationId, f.bin.id)),
     orders: await db.select().from(orders).where(eq(orders.facilityId, f.facility.id)),
     balance: await previewOutputStock(f.ctx, {

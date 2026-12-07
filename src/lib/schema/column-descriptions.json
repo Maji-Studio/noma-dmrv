@@ -388,15 +388,32 @@
     "facility_id": "FK to the facility dispatching the delivery",
     "delivery_date": "Date the delivery was completed",
     "status": "Delivery lifecycle status (in_transit, completed, etc.)",
-    "order_id": "FK to the parent order",
-    "storage_location_id": "FK to the source storage location",
-    "moisture_content_percent": "Moisture content of delivered product as percentage",
-    "delivered_wet_mass_kg": "Wet mass delivered in kilograms",
-    "mass_dry_kg": "Dry mass delivered in kilograms",
     "driver_id": "FK to the driver handling the delivery",
     "vehicle_id": "FK to the vehicle used for delivery",
     "createdAt": "Timestamp when the record was created",
-    "updatedAt": "Timestamp of last modification"
+    "updatedAt": "Timestamp of last modification",
+    "customer_location_id": "Required FK to the delivery destination location"
+  },
+  "delivery_lines": {
+    "id": "Unique delivery line identifier",
+    "organization_id": "Owning organization identifier",
+    "delivery_id": "FK to the trip carrying this order",
+    "customer_location_id": "Required FK to the delivery destination location",
+    "position": "Zero-based line position on the trip",
+    "version": "Line version for optimistic concurrency",
+    "order_id": "FK to the parent order",
+    "storage_location_id": "FK to the source storage location",
+    "delivered_wet_mass_kg": "Wet mass delivered in kilograms",
+    "moisture_content_percent": "Moisture content of delivered product as percentage",
+    "mass_dry_kg": "Dry mass delivered in kilograms",
+    "created_at": "Timestamp when the record was created",
+    "updated_at": "Timestamp of last modification"
+  },
+  "output_stock_allocations": {
+    "delivery_line_id": "FK to the shipped delivery line, if this draw served an order"
+  },
+  "application_output_allocations": {
+    "delivery_line_id": "FK to the source delivery line for this application allocation"
   },
   "transport_legs": {
     "id": "Unique transport leg identifier",
@@ -429,7 +446,7 @@
     "facility_id": "FK to the facility managing this application",
     "application_date": "Date biochar was applied to soil",
     "status": "Application lifecycle status (planned, completed, etc.)",
-    "delivery_id": "FK to the delivery that sourced the biochar",
+    "delivery_line_id": "FK to the delivery line supplying the applied biochar",
     "biochar_applied_tons": "Total biochar applied in metric tons (wet)",
     "biochar_applied_dry_tons": "Biochar applied in dry metric tons",
     "biochar_dry_matter_tons": "Alias for dry matter applied in tons",

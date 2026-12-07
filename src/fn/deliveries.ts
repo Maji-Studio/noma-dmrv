@@ -140,22 +140,7 @@ export async function updateDeliveryFn(
     const validated = updateDeliverySchema.parse(data);
 
     const delivery = await updateDelivery(ctx, validated.deliveryId, {
-      expectedVersion: validated.expectedVersion,
-      sources: validated.sources,
-      correctsMovementId: validated.correctsMovementId,
-      idempotencyKey: validated.idempotencyKey,
-      basisFingerprint: validated.basisFingerprint,
-      code: validated.code,
-      orderId: validated.orderId,
-      facilityId: validated.facilityId,
-      deliveryDate: validated.deliveryDate,
-      storageLocationId: validated.storageLocationId,
-      driverId: validated.driverId,
-      vehicleId: validated.vehicleId,
-      status: validated.status,
-      deliveredWetMassKg: validated.deliveredWetMassKg,
-      moistureContentPercent: validated.moistureContentPercent,
-      distanceKmOverride: validated.distanceKmOverride,
+      ...validated,
       distanceSource: resolveDeliveryDistanceSource(
         validated.distanceKmOverride,
         validated.distanceSource,

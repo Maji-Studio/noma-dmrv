@@ -26,13 +26,13 @@ export async function seedApplicationFixture(caseId: ApplicationCaseId, now = ne
     const deliveredAt = combineDateAndTime(addDaysIso(formatFacilityDate(now, timeZone), -DELIVERY_DAYS_AGO),
       DELIVERY_LOCAL_TIME, timeZone).toISOString();
     const { delivery } = await runOperationInProcess(recordDeliveryForUi, fixture.ctx, {
-      code: overCapacity ? "DL-Y" : "DL-X", orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, vehicleId: fixture.target.vehicleId,
-      deliveredAt, deliveredWetMassKg: remainingWetMassKg, moisturePercent: DELIVERY_MOISTURE_PERCENT,
+      code: overCapacity ? "DL-Y" : "DL-X", customerLocationId: fixture.locationId, vehicleId: fixture.target.vehicleId,
+      deliveredAt, lines: [{ orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, wetMassKg: remainingWetMassKg, moisturePercent: DELIVERY_MOISTURE_PERCENT }],
     }, { activitySource: "script" });
     const [site] = await db.select().from(customerLocations).where(eq(customerLocations.id, fixture.locationId));
     if (site.gpsLatitude == null || site.gpsLongitude == null) throw new Error("Application fixture needs site GPS.");
     return { ...fixture, applicationTarget: {
-      deliveryId: delivery.id, deliveryCode: delivery.code, remainingWetMassKg, timeZone,
+      deliveryId: delivery.id, deliveryLineId: delivery.lines[0].id, deliveryCode: delivery.code, remainingWetMassKg, timeZone,
       siteName: site.name, gpsLatitude: site.gpsLatitude, gpsLongitude: site.gpsLongitude,
     } };
   } catch (error) {
@@ -44,7 +44,7 @@ export async function seedApplicationFixture(caseId: ApplicationCaseId, now = ne
 /** Read the entire isolated organization so an application on another delivery cannot escape scoring. */
 export async function readApplicationSnapshot(fixture: ApplicationEvalFixture): Promise<ApplicationDatabaseSnapshot> {
   const rows = await db.select({
-    deliveryId: applications.deliveryId, biocharAppliedTons: applications.biocharAppliedTons,
+    deliveryLineId: applications.deliveryLineId, biocharAppliedTons: applications.biocharAppliedTons,
     applicationDate: applications.applicationDate, fieldSizeHa: applications.fieldSizeHa,
     fieldIdentifier: applications.fieldIdentifier, cropType: applications.cropType,
     gpsLatitude: applications.gpsLatitude, gpsLongitude: applications.gpsLongitude,

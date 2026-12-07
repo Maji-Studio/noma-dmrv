@@ -28,7 +28,6 @@ import { facilities, storageLocations } from './facilities';
 import { massKg, percent } from './numeric-families';
 import { customerLocations, customers, drivers } from './parties';
 import { formulations } from './products';
-import { biocharStorageInventory } from './storage-inventory';
 
 // ============================================
 // Vehicles - Transport vehicles with fuel configuration
@@ -93,6 +92,7 @@ export const orders = pgTable('orders', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   unique('orders_organization_id_code_unique').on(table.organizationId, table.code),
+  unique('orders_id_location_org_unique').on(table.id, table.customerLocationId, table.organizationId),
   unique('orders_id_organization_id_unique').on(table.id, table.organizationId),
   foreignKey({
     columns: [table.facilityId, table.organizationId],
@@ -119,9 +119,7 @@ export const deliveries = pgTable(
     deliveryDate: timestamp('delivery_date').notNull(),
     status: deliveryStatus('status').default('delivered').notNull(),
 
-    // --- Linked Order ---
-    orderId: uuid('order_id')
-      .notNull(),
+    customerLocationId: uuid('customer_location_id').notNull(),
 
     // Per-delivery road-distance override (km) for the distribution transport
     // leg. Falls back to the frozen recorded distance; set here
@@ -138,22 +136,8 @@ export const deliveries = pgTable(
     distanceSource: distanceSource('distance_source'),
     distanceNote: text('distance_note'),
 
-    // --- Product bin; drawn products resolve through output stock allocations ---
-    storageLocationId: uuid('storage_location_id').notNull().references(
-      () => storageLocations.id
-    ),
-    // Specific product-in-bin record this delivery draws from.
-    // Legacy inventory reference; current draws use output stock allocations.
-    biocharStorageInventoryId: uuid('biochar_storage_inventory_id').references(
-      () => biocharStorageInventory.id
-    ),
-    moistureContentPercent: percent('moisture_content_percent'),
     transportClaimedByRemovalId: uuid('transport_claimed_by_removal_id'),
     transportReservedBySubmissionId: uuid('transport_reserved_by_submission_id'),
-    deliveredWetMassKg: massKg('delivered_wet_mass_kg').notNull(),
-    // Server-authoritative dry biochar allocated from the linked product.
-    massDryKg: massKg('mass_dry_kg'),
-
     // --- Operational transport (emissions canonical in transport_legs) ---
     driverId: uuid('driver_id').references(() => drivers.id),
     vehicleId: uuid('vehicle_id').references(() => vehicles.id),
@@ -179,9 +163,10 @@ export const deliveries = pgTable(
     index('deliveries_transport_reservation_idx').on(table.transportReservedBySubmissionId),
     unique('deliveries_organization_id_code_unique').on(table.organizationId, table.code),
     unique('deliveries_id_organization_id_unique').on(table.id, table.organizationId),
-    index('deliveries_organization_id_order_id_delivery_date_idx').on(
+    unique('deliveries_id_location_org_unique').on(table.id, table.customerLocationId, table.organizationId),
+    index('deliveries_org_location_delivery_date_idx').on(
       table.organizationId,
-      table.orderId,
+      table.customerLocationId,
       table.deliveryDate
     ),
     foreignKey({
@@ -189,27 +174,61 @@ export const deliveries = pgTable(
       foreignColumns: [facilities.id, facilities.organizationId],
     }),
     foreignKey({
-      columns: [table.orderId, table.organizationId],
-      foreignColumns: [orders.id, orders.organizationId],
+      name: 'deliveries_location_org_fk',
+      columns: [table.customerLocationId, table.organizationId],
+      foreignColumns: [customerLocations.id, customerLocations.organizationId],
     }),
-    check(
-      'deliveries_mass_dry_non_negative',
-      sql`${table.massDryKg} is null or ${table.massDryKg} >= 0`
-    ),
-    check(
-      'deliveries_delivered_wet_mass_non_negative',
-      sql`${table.deliveredWetMassKg} is null or ${table.deliveredWetMassKg} >= 0`
-    ),
-    check(
-      'deliveries_mass_dry_lte_wet_mass',
-      sql`${table.massDryKg} is null or ${table.deliveredWetMassKg} is null or ${table.massDryKg} <= ${table.deliveredWetMassKg}`
-    ),
     check(
       'deliveries_distance_km_override_positive',
       sql`${table.distanceKmOverride} is null or ${table.distanceKmOverride} > 0`
     ),
   ]
 );
+
+export const deliveryLines = pgTable('delivery_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  version: integer('version').notNull().default(1),
+  organizationId: text('organization_id').notNull().references(() => organizations.id),
+  deliveryId: uuid('delivery_id').notNull(),
+  customerLocationId: uuid('customer_location_id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  storageLocationId: uuid('storage_location_id').notNull(),
+  position: integer('position').notNull(),
+  deliveredWetMassKg: massKg('delivered_wet_mass_kg').notNull(),
+  moistureContentPercent: percent('moisture_content_percent'),
+  massDryKg: massKg('mass_dry_kg'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, table => [
+  foreignKey({ name: 'delivery_lines_delivery_location_org_fk',
+    columns: [table.deliveryId, table.customerLocationId, table.organizationId],
+    foreignColumns: [deliveries.id, deliveries.customerLocationId, deliveries.organizationId],
+  }).onDelete('cascade'),
+  foreignKey({ name: 'delivery_lines_order_location_org_fk',
+    columns: [table.orderId, table.customerLocationId, table.organizationId],
+    foreignColumns: [orders.id, orders.customerLocationId, orders.organizationId],
+  }),
+  foreignKey({ name: 'delivery_lines_bin_org_fk', columns: [table.storageLocationId, table.organizationId],
+    foreignColumns: [storageLocations.id, storageLocations.organizationId] }),
+  unique('delivery_lines_delivery_order_unique').on(table.deliveryId, table.orderId),
+  unique('delivery_lines_id_org_unique').on(table.id, table.organizationId),
+  index('delivery_lines_org_order_idx').on(table.organizationId, table.orderId),
+  index('delivery_lines_org_delivery_idx').on(table.organizationId, table.deliveryId),
+    check(
+      'delivery_lines_mass_dry_non_negative',
+      sql`${table.massDryKg} is null or ${table.massDryKg} >= 0`
+    ),
+    check(
+      'delivery_lines_delivered_wet_mass_non_negative',
+      sql`${table.deliveredWetMassKg} is null or ${table.deliveredWetMassKg} >= 0`
+    ),
+    check(
+      'delivery_lines_mass_dry_lte_wet_mass',
+      sql`${table.massDryKg} is null or ${table.deliveredWetMassKg} is null or ${table.massDryKg} <= ${table.deliveredWetMassKg}`
+    ),
+]);
+
+export type DeliveryLine = typeof deliveryLines.$inferSelect;
 
 // ============================================
 // Transport Legs - Canonical transportation emissions tracking
@@ -320,26 +339,16 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
     fields: [orders.formulationId],
     references: [formulations.id],
   }),
-  deliveries: many(deliveries),
+  lines: many(deliveryLines),
 }));
 
-export const deliveriesRelations = relations(deliveries, ({ one }) => ({
+export const deliveriesRelations = relations(deliveries, ({ one, many }) => ({
   facility: one(facilities, {
     fields: [deliveries.facilityId],
     references: [facilities.id],
   }),
-  order: one(orders, {
-    fields: [deliveries.orderId],
-    references: [orders.id],
-  }),
-  storageLocation: one(storageLocations, {
-    fields: [deliveries.storageLocationId],
-    references: [storageLocations.id],
-  }),
-  biocharStorageInventory: one(biocharStorageInventory, {
-    fields: [deliveries.biocharStorageInventoryId],
-    references: [biocharStorageInventory.id],
-  }),
+  lines: many(deliveryLines),
+  customerLocation: one(customerLocations, { fields: [deliveries.customerLocationId], references: [customerLocations.id] }),
   driver: one(drivers, {
     fields: [deliveries.driverId],
     references: [drivers.id],
@@ -362,3 +371,9 @@ export type Delivery = typeof deliveries.$inferSelect;
 export type NewDelivery = typeof deliveries.$inferInsert;
 export type TransportLeg = typeof transportLegs.$inferSelect;
 export type NewTransportLeg = typeof transportLegs.$inferInsert;
+
+export const deliveryLinesRelations = relations(deliveryLines, ({ one }) => ({
+  delivery: one(deliveries, { fields: [deliveryLines.deliveryId], references: [deliveries.id] }),
+  order: one(orders, { fields: [deliveryLines.orderId], references: [orders.id] }),
+  storageLocation: one(storageLocations, { fields: [deliveryLines.storageLocationId], references: [storageLocations.id] }),
+}));

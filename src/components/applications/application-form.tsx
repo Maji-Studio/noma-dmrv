@@ -172,7 +172,7 @@ export function ApplicationForm({
   const latched = useLatchedSubmit();
   const formId = useId();
   const { facilityId } = useFacilityContext();
-  const initialDelivery = deliveries.find(delivery => delivery.id === application?.deliveryId);
+  const initialDelivery = deliveries.find(delivery => delivery.id === application?.deliveryLineId);
   const { timeZone } = useFacilityClock(facilityId);
   const today = resolveApplicationDateDefault(initialDelivery?.facilityTimezone ?? (application ? UNKNOWN_FACILITY_TIMEZONE : timeZone));
   const isEditMode = !!application;
@@ -188,7 +188,7 @@ export function ApplicationForm({
     applicationDate: record?.applicationDate
       ? toDateInputValue(record.applicationDate, today)
       : today,
-    deliveryId: record?.deliveryId ?? "",
+    deliveryLineId: record?.deliveryLineId ?? "",
     biocharAppliedKg: applicationTonsToKg(record?.biocharAppliedTons) ?? undefined,
     fieldSizeHa: record?.fieldSizeHa ?? "",
     fieldIdentifier: record?.fieldIdentifier ?? "",
@@ -231,14 +231,14 @@ export function ApplicationForm({
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
 
   const defaultSubmitLabel = isEditMode ? "Update application" : "Create application";
-  const selectedDeliveryId = useWatch({ control, name: "deliveryId" });
-  const { field: deliveryField } = useController({ control, name: "deliveryId" });
+  const selectedDeliveryLineId = useWatch({ control, name: "deliveryLineId" });
+  const { field: deliveryField } = useController({ control, name: "deliveryLineId" });
   const watchedAppliedKg = useWatch({ control, name: "biocharAppliedKg" });
   // A saved application reads its saved shares until another delivery is chosen.
-  const creditBatchPreview = isEditMode && selectedDeliveryId === application?.deliveryId ? undefined
-    : applicationCreditBatchPreview(selectedDeliveryId, watchedAppliedKg, application?.id ?? null);
+  const creditBatchPreview = isEditMode && selectedDeliveryLineId === application?.deliveryLineId ? undefined
+    : applicationCreditBatchPreview(selectedDeliveryLineId, watchedAppliedKg, application?.id ?? null);
   // A refused over-draw named the old delivery's remaining mass; another delivery voids it.
-  useClearOnDependencyChange(selectedDeliveryId, () => {
+  useClearOnDependencyChange(selectedDeliveryLineId, () => {
     if (getFieldState("biocharAppliedKg").error?.type === SERVER_ERROR_TYPE) clearErrors("biocharAppliedKg");
   });
   const evidenceMethod = useWatch({ control, name: "evidenceMethod" }) as ApplicationEvidenceMethod;
@@ -248,16 +248,18 @@ export function ApplicationForm({
 
   // Only delivered deliveries accept applications (issue #284) — undelivered
   // ones stay visible but disabled so operators see why they can't pick them.
+  const counts = new Map<string, number>();
+  for (const line of deliveries) counts.set(line.deliveryId, (counts.get(line.deliveryId) ?? 0) + 1);
   const deliveryOptions = deliveries.map((d) => ({
     id: d.id,
-    code: d.code,
+    code: counts.get(d.deliveryId)! > 1 && d.orderCode ? `${d.code} · ${d.orderCode}` : d.code,
     name:
       d.status === "delivered"
         ? formatApplicationDeliveryOptionLabel(d)
         : `${formatApplicationDeliveryOptionLabel(d)} · not yet delivered`,
     disabled: d.status !== "delivered",
   }));
-  const selectedDelivery = deliveries.find((delivery) => delivery.id === selectedDeliveryId);
+  const selectedDelivery = deliveries.find((delivery) => delivery.id === selectedDeliveryLineId);
   // A new application's date follows the selected delivery's facility clock,
   // else the active facility's; it re-defaults while the date is untouched.
   const markDateEdited = useFacilityDateDefaults({
@@ -276,7 +278,7 @@ export function ApplicationForm({
   // picked a different delivery, and it stays unresolved (so it defaults to
   // derive) until the deliveries query settles rather than latching to manual.
   const savedDelivery = application
-    ? deliveries.find((delivery) => delivery.id === application.deliveryId)
+    ? deliveries.find((delivery) => delivery.id === application.deliveryLineId)
     : undefined;
   const savedDerivedPosition = savedDelivery
     ? resolveApplicationPositionDefault({ delivery: savedDelivery })
@@ -356,7 +358,7 @@ export function ApplicationForm({
   // Remaining capacity for the selected delivery
   const deliveryCapacityKg = selectedDelivery?.deliveredWetMassKg ?? null;
   const alreadyApplied = selectedDelivery?.alreadyAppliedWetKg ?? 0;
-  const isSameDelivery = isEditMode && application?.deliveryId === selectedDeliveryId;
+  const isSameDelivery = isEditMode && application?.deliveryLineId === selectedDeliveryLineId;
   const currentApplicationKg = isSameDelivery
     ? (applicationTonsToKg(application?.biocharAppliedTons) ?? 0)
     : 0;
@@ -429,7 +431,7 @@ export function ApplicationForm({
       <FormSection
         title="Application details"
         icon={<PackageIcon size={14} weight="bold" />}
-        fields={["applicationDate", "deliveryId", "biocharAppliedKg"]}
+        fields={["applicationDate", "deliveryLineId", "biocharAppliedKg"]}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           <FormField id="applicationDate" label="Application date" error={errors.applicationDate?.message} required>
@@ -445,19 +447,19 @@ export function ApplicationForm({
 
         <div className="grid grid-cols-1 gap-y-20">
           <FormField
-            id="deliveryId"
+            id="deliveryLineId"
             label="Delivery"
-            error={errors.deliveryId?.message}
+            error={errors.deliveryLineId?.message}
             required
             cue={stockCues.deliveryCue}
             helperText="Choose a delivery by order, formulation, and kg."
           >
             <EntitySelect
-              id="deliveryId"
+              id="deliveryLineId"
               optionLabel="delivery"
               placeholder="Select delivery..."
-              disabled={isSubmitting || locked("deliveryId")}
-              error={!!errors.deliveryId}
+              disabled={isSubmitting || locked("deliveryLineId")}
+              error={!!errors.deliveryLineId}
               options={deliveryOptions}
               value={deliveryField.value}
               onChange={(id) => {

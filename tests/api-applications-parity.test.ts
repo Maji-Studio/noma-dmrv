@@ -39,8 +39,8 @@ const base = (f: ApiApplicationWriteFixture) => applicationInput(f, { gisBoundar
 function scrub(value: unknown, f: ApiApplicationWriteFixture): unknown {
   const dropped = new Set(["id", "code", "createdAt", "updatedAt", "cursorCreatedAt", "source", "capturedAt", "createdBy"]);
   const labels = [
-    [f.ctx.organizationId, "org"], [f.chain.deliveryIds[0], "delivery-a"], [f.chain.deliveryIds[1], "delivery-b"],
-    [f.chain.customerLocationId, "site"], [f.chain.productId, "product"], [f.chain.facilityId, "facility"],
+    [f.ctx.organizationId, "org"], [f.chain.deliveryLineIds[0], "line-a"], [f.chain.deliveryLineIds[1], "line-b"], [f.chain.deliveryIds[0], "delivery-a"], [f.chain.deliveryIds[1], "delivery-b"],
+    [f.chain.orderId, "order"], [f.chain.customerLocationId, "site"], [f.chain.productId, "product"], [f.chain.facilityId, "facility"],
   ];
   let text = JSON.stringify(value, (key, v) => dropped.has(key) ? undefined : v).replaceAll(f.tag, "<tag>");
   for (const [id, label] of labels) text = text.replaceAll(id, `<${label}>`);
@@ -112,7 +112,7 @@ it("merges omitted fields, clears nullable values and repoints with the same all
     const f = fixtures.get(transport)!; const made = await create(transport, f);
     const changed = await update(transport, f, made.data.id, { cropType: null, appliedWetMassKg: 1500, soilTemperatureC: null, soilTemperatureSource: null });
     expect(changed.data).toMatchObject({ version: 2, cropType: null, fieldIdentifier: "North", fieldSizeHa: 3 });
-    const moved = await update(transport, f, made.data.id, { deliveryId: f.chain.deliveryIds[1] });
+    const moved = await update(transport, f, made.data.id, { deliveryLineId: f.chain.deliveryLineIds[1] });
     expect(moved.data).toMatchObject({ version: 3, appliedWetMassKg: 1500, dryBiocharKg: 1350, cropType: null, soilTemperatureC: null });
     expect(moved.deliveryBalance).toEqual({ remainingWetMassKgBefore: 3000, remainingWetMassKgAfter: 1500 });
     expect(moved.warnings.some((warning: string) => warning.includes("copied"))).toBe(false);
@@ -161,13 +161,13 @@ it.each([
   { name: "future date", changes: { applicationDate: "2099-01-01" }, code: "validation_failed", pointer: "/applicationDate" },
   { name: "before delivery", changes: { applicationDate: "2025-07-04" }, code: "validation_failed", pointer: "/applicationDate" },
   { name: "Q79 boundary", changes: { evidenceMethod: "boundary" as const }, code: "validation_failed", pointer: "/gisBoundary" },
-  { name: "foreign delivery", changes: {}, code: "not_found", pointer: "/deliveryId" },
-  { name: "archived delivery", changes: {}, code: "not_found", pointer: "/deliveryId" },
+  { name: "foreign delivery", changes: {}, code: "not_found", pointer: "/deliveryLineId" },
+  { name: "archived delivery", changes: {}, code: "not_found", pointer: "/deliveryLineId" },
 ])("returns equal codes, pointers and metadata for $name without side effects", async ({ name, changes, code, pointer }) => {
   const outputs = [];
   for (const transport of TRANSPORTS) {
     const f = fixtures.get(transport)!; let input: object = changes;
-    if (name === "foreign delivery") input = { deliveryId: fixtures.get(transport === "action" ? "rest" : "action")!.chain.deliveryIds[0] };
+    if (name === "foreign delivery") input = { deliveryLineId: fixtures.get(transport === "action" ? "rest" : "action")!.chain.deliveryLineIds[0] };
     if (name === "archived delivery") await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, f.chain.deliveryIds[0]));
     const failure = await refuse(transport, f, input); expect(failure).toMatchObject({ code, issues: expect.arrayContaining([expect.objectContaining({ pointer })]) });
     if (name === "capacity") expect(failure.issues[0].meta).toEqual({ measure: "delivery_remaining_wet", availableWetKg: 5000, requestedWetKg: 5000.001, unit: "kg" });

@@ -13,7 +13,7 @@ const FULL_LOAD_KG = 6000;
 const ONE_WAY_KM = 40;
 
 function reader(owner: string | null, mass: number | null = FULL_LOAD_KG, distance: number | null = ONE_WAY_KM, trips: unknown = [], vehicleType = "trike") {
-  const rows = [{ delivery: { id: DELIVERY_ID, code: "DL-1", deliveredWetMassKg: mass,
+  const rows = [{ loadMassKg: mass, delivery: { id: DELIVERY_ID, code: "DL-1",
     transportClaimedByRemovalId: owner, distanceKmOverride: distance },
     vehicleType, facility: { name: "Origin" }, orderLocationId: null, transportEvidenceDocumentCount: 0 }];
   const query = { from: () => query, innerJoin: () => query, leftJoin: () => query, where: async () => rows };

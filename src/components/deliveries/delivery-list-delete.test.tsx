@@ -22,9 +22,11 @@ const DELIVERY = {
   orderCode: "OR-26-001",
   customerName: "Demo farm",
   deliveryDate: "2026-09-22",
-  deliveredWetMassKg: 1000,
-  massDryKg: 450,
-  moistureContentPercent: 20,
+  lines: [{ deliveredWetMassKg: 600, massDryKg: 270 }, { deliveredWetMassKg: 400, massDryKg: 180 }],
+  proofOfDeliveryCount: 1,
+  effectiveDistanceKm: 240,
+  effectiveDistanceSource: "document",
+  transportEvidenceDocumentCount: 1,
 };
 
 const harness = vi.hoisted(() => ({
@@ -116,6 +118,7 @@ vi.mock("@/components/ui/data-table", () => ({
       <div>
         {data.map((row, index) => (
           <div key={index}>
+            {columns.find((column) => column.id === "certifyReadiness")?.cell?.({ row: { original: row } })}
             {columns.find((column) => column.id === "actions")?.cell?.({ row: { original: row } })}
           </div>
         ))}
@@ -130,7 +133,7 @@ vi.mock("@/components/forms", () => ({
   ServerError: ({ message }: { message?: string }) => (message ? <p data-testid="list-error">{message}</p> : null),
 }));
 vi.mock("@/components/navigation", () => ({ SelectFacilityEmptyState: () => null }));
-vi.mock("@/components/certification/entity-certify-readiness-badge", () => ({ EntityCertifyReadinessBadge: () => null }));
+vi.mock("@/components/certification/entity-certify-readiness-badge", () => ({ EntityCertifyReadinessBadge: ({ readiness }: { readiness: { state: string } }) => <span>{readiness.state}</span> }));
 vi.mock("@/components/certification/certification-scope-header", () => ({ CertificationScopeHeader: () => null }));
 vi.mock("@/components/ui/delete-confirm-dialog", () => ({
   DeleteConfirmDialog: ({ isOpen, title, onConfirm, onCancel, errorMessage }: {
@@ -157,6 +160,11 @@ beforeEach(() => {
   harness.success.mockReset();
 });
 afterEach(cleanup);
+
+it("shows a delivered trip with known line masses and complete evidence as ready", () => {
+  render(<DeliveryList />);
+  expect(screen.getByText("ready")).toBeDefined();
+});
 
 describe("DeliveryList delete", () => {
   it("deletes an Open delivery from the row menu once, with its version, after confirmation", async () => {

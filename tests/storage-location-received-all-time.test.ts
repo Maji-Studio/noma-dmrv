@@ -47,12 +47,8 @@ describe("product bin lifetime biochar received", () => {
           biocharEquivalentKg: RECEIPT.dryKg, dryMassKg: RECEIPT.dryKg,
           currentMassKg: RECEIPT.wetKg,
         });
-        const { delivery } = await createDeliveryInTransaction(parents.ctx, tx, { vehicleId: parents.vehicle.id,
-          code: `E2E-RECEIVED-D-${parents.tag}`, orderId: order.id, storageLocationId: bin.id,
-          deliveredAt: STOCK_TIME, deliveredWetMassKg: DELIVERY.wetKg,
-          moisturePercent: RECEIPT.moisturePercent, idempotencyKey: randomUUID(),
-        });
-        expect(delivery.massDryKg).toBe(DELIVERY.dryKg);
+        const { delivery } = await createDeliveryInTransaction(parents.ctx, tx, { vehicleId: parents.vehicle.id, code: `E2E-RECEIVED-D-${parents.tag}`, deliveredAt: STOCK_TIME, idempotencyKey: randomUUID(), customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: bin.id, wetMassKg: DELIVERY.wetKg, moisturePercent: RECEIPT.moisturePercent }] });
+        expect(delivery.lines[0].massDryKg).toBe(DELIVERY.dryKg);
         expect(await readInventory()).toMatchObject({
           biocharEquivalentKg: RECEIPT.dryKg,
           dryMassKg: RECEIPT.dryKg - DELIVERY.dryKg,

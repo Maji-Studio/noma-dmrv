@@ -1,10 +1,11 @@
+import { insertOutputDeliveryFixture } from "./helpers/output-contract-fixtures";
 import { randomUUID } from "node:crypto";
 import { BLOCKER_LIMIT } from "@/config/party-input";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { db } from "@/db";
-import { activityEvents, apiIdempotencyRecords, customers, customerLocations, deliveries, documents, facilities, orders, storageObjectDeletions } from "@/db/schema";
+import { activityEvents, apiIdempotencyRecords, customers, customerLocations, documents, facilities, orders, storageObjectDeletions } from "@/db/schema";
 import { logger } from "@/lib/log";
 import { addCustomerLocation } from "@/lib/operations/customer-locations";
 import { TEST_SITE_POSITION } from "./helpers/test-org";
@@ -84,9 +85,9 @@ describe("customer delete orders", { timeout: TIMEOUT_MS }, () => {
 
   it("refuses an archived delivery with its code", async () => {
     const f = await fixture(); const order = (await record(f)).data;
-    const [delivery] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
+    const [delivery] = await insertOutputDeliveryFixture(db, { organizationId: f.ctx.organizationId, facilityId: f.facility.id,
       orderId: order.id, storageLocationId: f.bin.id, code: "DEL-ARCHIVED", deliveryDate: new Date("2026-09-14"),
-      deliveredWetMassKg: 10, massDryKg: 10, archivedAt: new Date() }).returning();
+      deliveredWetMassKg: 10, massDryKg: 10, archivedAt: new Date() }, row => row);
     await expect(runOperation(deleteCustomer, f.ctx, input(f))).rejects.toMatchObject({ code: "conflict",
       issues: [{ path: ["customerId"], meta: { deliveryCount: 1, deliveryCodes: ["DEL-ARCHIVED"], deliveries: [{ id: delivery.id, code: delivery.code, facilityId: delivery.facilityId }], reason: "in_use" } }] });
   });
@@ -97,9 +98,9 @@ describe("customer delete orders", { timeout: TIMEOUT_MS }, () => {
     const firstOrder = (await record(f)).data;
     const otherOrder = (await runOperation(recordOrder, f.ctx, orderInput(f, { facilityId: f.otherFacility.id }))).data;
     const insertDelivery = async (owner: OrderFixture, orderId: string, facilityId: string, code: string) => {
-      const [row] = await db.insert(deliveries).values({ organizationId: owner.ctx.organizationId, facilityId,
+      const [row] = await insertOutputDeliveryFixture(db, { organizationId: owner.ctx.organizationId, facilityId,
         orderId, storageLocationId: owner.bin.id, code, deliveryDate: new Date("2026-09-14"),
-        deliveredWetMassKg: 10, massDryKg: 10, archivedAt: new Date() }).returning();
+        deliveredWetMassKg: 10, massDryKg: 10, archivedAt: new Date() }, row => row);
       return { id: row.id, code: row.code, facilityId: row.facilityId };
     };
     const references: { id: string; code: string; facilityId: string }[] = [];
@@ -179,7 +180,8 @@ describe("customer delete orders", { timeout: TIMEOUT_MS }, () => {
       await barrier.commit(); const [a, b] = await Promise.all(pending);
       expect(a.ok).toBe(true);
       expect(b).toMatchObject({ ok: false, error: { code: createFirst ? "conflict" : "not_found",
-        issues: [{ path: [createFirst ? "customerId" : "orderId"] }] } });
+        ...(createFirst ? {} : { message: "Order was not found." }),
+        issues: [{ path: createFirst ? ["customerId"] : ["lines", 0, "orderId"] }] } });
     } finally { await barrier.rollback(); await Promise.allSettled(pending); }
   });
 

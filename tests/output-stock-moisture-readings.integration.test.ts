@@ -39,8 +39,7 @@ describe("moisture readings in PostgreSQL", () => {
     expect(preview.afterEstimatedWetKg).toBeCloseTo(375, 9);
     expect(preview.moistureReset).toBeNull();
 
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MC-D-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
-      deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 500, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MC-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 500, sources }] });
     expect(await readingsOf(f.bin.id)).toEqual([]);
     expect(await getOutputBinStockView(f.ctx, f.bin.id)).toMatchObject({ dryMassKg: 306.25, estimatedMoisturePercent: expect.closeTo(20, 9), estimatedWetMassKg: expect.closeTo(375, 9) });
 

@@ -66,7 +66,7 @@ it("publishes delivery create and metadata PATCH, keeping corrections and custom
   expect(getOperation("refresh_feedstock_distance")).toBeUndefined();
   expect(getOperation("refresh_delivery_distance")).toBeUndefined();
   expect(getOperation("delete_delivery")).toBeUndefined();
-  const input = { vehicleId: FEEDSTOCK_ID, orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
+  const input = { vehicleId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: FEEDSTOCK_ID, lines: [{ orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, wetMassKg: 100, moisturePercent: 20 }] };
   expect(record?.input.safeParse(input).success).toBe(true);
   for (const field of ["idempotencyKey", "code"]) expect(record?.input.safeParse({ ...input, [field]: "custom" }).success).toBe(false);
   for (const field of ["deliveredWetMassKg", "moisturePercent", "sources", "deliveredAt", "orderId", "storageLocationId", "idempotencyKey", "correctsMovementId"]) {
@@ -108,7 +108,7 @@ it.each(["supplier", "customer"])("registers restricted %s commands", (party) =>
 });
 
 it("requires a vehicle on delivery create and keeps the saved one when an update omits it", () => {
-  const input = { orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 100, moisturePercent: 20 };
+  const input = { deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: FEEDSTOCK_ID, lines: [{ orderId: FEEDSTOCK_ID, storageLocationId: FEEDSTOCK_ID, wetMassKg: 100, moisturePercent: 20 }] };
   expect(getOperation("record_delivery")?.input.safeParse(input).success).toBe(false);
   expect(getOperation("record_delivery")?.input.safeParse({ ...input, vehicleId: null }).success).toBe(false);
   const update = { deliveryId: FEEDSTOCK_ID, expectedVersion: INITIAL_VERSION };

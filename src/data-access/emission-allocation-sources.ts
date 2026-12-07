@@ -33,11 +33,14 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   const rows = await loadDeliveryClaims(ctx, ids, reader);
   const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: rows.map(({ row }) => row.id) }, reader);
   const byId = new Map(legs.map(leg => [leg.id, leg]));
-  return rows.map(({ row, ...claim }) => ({ ...claim,
-    id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
-    vehicleType: byId.get(row.id)?.vehicleType ?? null,
-    wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
-    loads: loads.get(row.id) ?? [] }));
+  return rows.map(({ row, ...claim }) => {
+    const leg = byId.get(row.id);
+    return { ...claim,
+      id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
+      vehicleType: leg?.vehicleType ?? null,
+      wetKg: leg?.loadMassKg ?? null, oneWayKm: leg && leg.distanceKm > 0 ? leg.distanceKm : null,
+      loads: loads.get(row.id) ?? [] };
+  });
 }
 
 /** Entries retain their recorded batch even while their template needs reconfirmation. */

@@ -54,6 +54,8 @@ export interface LineageFixture {
   batchId: string;
   customerId: string;
   deliveryId: string;
+  deliveryLineId: string;
+  deliveryLineIds: string[];
   facilityId: string;
   feedstockId: string;
   feedstockBinId: string;
@@ -71,6 +73,7 @@ export interface LineageFixture {
 
 export async function createLineageFixture(
   blockingVia: "none" | "removal" | "ghgStatement" = "removal",
+  additionalLines: import("./output-contract-fixtures").LineFixture[] = [],
 ): Promise<LineageFixture> {
   const tag = crypto.randomUUID().slice(0, 8).toUpperCase();
 
@@ -204,18 +207,15 @@ export async function createLineageFixture(
         organizationId: TEST_ORG_ID,
         vehicleId: vehicle.id, code: `DL-CLG-${tag}`,
         facilityId: facility.id,
-        orderId: order.id,
-        biocharProductId: product.id,
         status: "delivered",
         deliveryDate: new Date("2026-06-15T00:00:00Z"),
-        deliveredWetMassKg: 300,
-        massDryKg: 285,
-      }, row => ({ id: row.id }));
+        lines: [{ orderId: order.id, biocharProductId: product.id, deliveredWetMassKg: 300, moistureContentPercent: 5, massDryKg: 285 }, ...additionalLines],
+      }, row => ({ id: row.id, lineId: row.lines[0].id, lineIds: row.lines.map(line => line.id) }));
 
     const [application] = await insertOutputApplicationFixture(tx, {
         organizationId: TEST_ORG_ID,
         code: `AP-CLG-${tag}`,
-        deliveryId: delivery.id,
+        deliveryLineId: delivery.lineId,
         applicationDate: new Date("2026-06-16T00:00:00Z"),
         biocharAppliedTons: 0.2,
         biocharAppliedDryTons: 0.19,
@@ -301,7 +301,7 @@ export async function createLineageFixture(
       vehicleId: vehicle.id, applicationId: application.id,
       batchId: batch.id,
       customerId: customer.id,
-      deliveryId: delivery.id,
+      deliveryId: delivery.id, deliveryLineId: delivery.lineId, deliveryLineIds: delivery.lineIds,
       facilityId: facility.id,
       feedstockId: feedstock.id,
       feedstockBinId: feedstockBin.id,

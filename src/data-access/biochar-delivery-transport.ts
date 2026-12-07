@@ -1,7 +1,8 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { loadSentDeliveryComponents } from "./sent-delivery-components";
 import { deliveryTripCountsForRemoval } from "@/lib/certification/delivery-vehicle-types";
 import { db } from "@/db";
-import { customerLocations, deliveries, facilities, orders, vehicles } from "@/db/schema";
+import { customerLocations, deliveries, facilities, vehicles } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { deriveTransportLeg, resolveDeliveryTransportRoute } from "@/lib/calculations/transport-leg";
 import { SafeError } from "@/lib/errors";
@@ -22,7 +23,7 @@ export async function loadBiocharDeliveryTransportLegs(
   requireOrgScope(ctx);
   const ids = [...new Set("deliveryIds" in scope ? scope.deliveryIds : scope.removalByDelivery.keys())].sort();
   if (!ids.length) return [];
-  const rows = await executor.select({ delivery: deliveries, facility: {
+  const rows = await executor.select({ delivery: deliveries, loadMassKg: deliveryTripLoad(ctx).deliveredWetMassKg, facility: {
       name: facilities.name,
       gpsLatitude: facilities.gpsLatitude,
       gpsLongitude: facilities.gpsLongitude,
@@ -32,8 +33,7 @@ export async function loadBiocharDeliveryTransportLegs(
     .from(deliveries)
     .innerJoin(facilities, and(eq(facilities.id, deliveries.facilityId), eq(facilities.organizationId, ctx.organizationId)))
     .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
-    .leftJoin(customerLocations, and(eq(customerLocations.id, orders.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
     .where(and(inArray(deliveries.id, ids), eq(deliveries.organizationId, ctx.organizationId)));
   if (rows.length !== ids.length) throw new SafeError("A Removal delivery could not be loaded.");
   const counted = rows.filter(({ delivery }) => {
@@ -46,7 +46,7 @@ export async function loadBiocharDeliveryTransportLegs(
   const sentTrips = await loadSentDeliveryComponents(ctx, [...new Set([
     ...removalIds, ...counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []),
   ])], executor);
-  return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
+  return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, loadMassKg, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
     const route = resolveDeliveryTransportRoute({ ...delivery, location: location ? { ...location, distanceKm: delivery.recordedDistanceKm, distanceSource: delivery.recordedDistanceSource } : null });
     const derived = deriveTransportLeg({
       origin: facility, destination: {
@@ -54,7 +54,7 @@ export async function loadBiocharDeliveryTransportLegs(
         gpsLatitude: route.locationGpsLatitude,
         gpsLongitude: route.locationGpsLongitude,
       }, vehicle: { vehicleType },
-      loadMassKg: delivery.deliveredWetMassKg,
+      loadMassKg,
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });

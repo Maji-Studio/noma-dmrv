@@ -3,7 +3,7 @@ import { type AnyPgColumn, type PgTableExtraConfigValue, check, foreignKey, inde
 import { organizations } from './auth';
 import { binMovements } from './bin-movements';
 import { storageLocations } from './facilities';
-import { deliveries } from './logistics';
+import { deliveryLines } from './logistics';
 import { exactMassKg, percent } from './numeric-families';
 import { productionRuns } from './production';
 import { biocharProducts, formulationIngredients } from './products';
@@ -44,7 +44,7 @@ export const outputStockAllocations = pgTable('output_stock_allocations', {
   sourceStorageLocationId: uuid('source_storage_location_id').notNull(),
   biocharProductId: uuid('biochar_product_id'),
   productionRunId: uuid('production_run_id'),
-  deliveryId: uuid('delivery_id'),
+  deliveryLineId: uuid('delivery_line_id'),
   // Identifies product creation draws, preventing double-counting source snapshots.
   targetBiocharProductId: uuid('target_biochar_product_id'),
   reversesAllocationId: uuid('reverses_allocation_id'),
@@ -61,15 +61,15 @@ export const outputStockAllocations = pgTable('output_stock_allocations', {
   unique('output_stock_allocations_movement_product_unique').on(t.movementId, t.biocharProductId),
   unique('output_stock_allocations_movement_run_unique').on(t.movementId, t.productionRunId),
   index('output_stock_allocations_org_bin_idx').on(t.organizationId, t.sourceStorageLocationId),
-  index('output_stock_allocations_org_delivery_idx').on(t.organizationId, t.deliveryId),
+  index('output_stock_allocations_org_delivery_line_idx').on(t.organizationId, t.deliveryLineId),
   foreignKey({ columns: [t.movementId, t.organizationId], foreignColumns: [binMovements.id, binMovements.organizationId] }),
   foreignKey({ columns: [t.sourceStorageLocationId, t.organizationId], foreignColumns: [storageLocations.id, storageLocations.organizationId] }),
   foreignKey({ columns: [t.biocharProductId, t.organizationId], foreignColumns: [biocharProducts.id, biocharProducts.organizationId] }),
   foreignKey({ columns: [t.productionRunId, t.organizationId], foreignColumns: [productionRuns.id, productionRuns.organizationId] }),
   foreignKey({ columns: [t.targetBiocharProductId, t.organizationId], foreignColumns: [biocharProducts.id, biocharProducts.organizationId] }),
-  foreignKey({ columns: [t.deliveryId, t.organizationId], foreignColumns: [deliveries.id, deliveries.organizationId] }),
+  foreignKey({ columns: [t.deliveryLineId, t.organizationId], foreignColumns: [deliveryLines.id, deliveryLines.organizationId] }),
   check('output_stock_allocations_one_layer', sql`(${t.biocharProductId} is null) <> (${t.productionRunId} is null)`),
-  check('output_stock_allocations_delivery_wet_required', sql`${t.deliveryId} is null or ${t.wetMassKg} is not null`),
+  check('output_stock_allocations_delivery_line_wet_required', sql`${t.deliveryLineId} is null or ${t.wetMassKg} is not null`),
 ]);
 
 export const outputStockRunAllocations = pgTable('output_stock_run_allocations', {

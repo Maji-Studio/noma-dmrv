@@ -213,10 +213,15 @@ describe("submission blocker groups", () => {
   it("counts one order for applications sharing an order while linking to it once", () => {
     const applications = lineages.slice(0, 2).map((lineage) => ({
       ...lineage,
-      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: null },
+      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: "location" },
       order: { id: "order-1", code: "OR-1" },
     } as ChainOfCustodyData));
-    const blockers = buildSubmissionLineageBlockers(applications, [], {}, []);
+    expect(buildSubmissionLineageBlockers(applications, [], {}, [])).toEqual([]);
+    const blockers = applications.map(({ application, order, delivery }): SubmissionLineageBlocker => {
+      const message = applicationDestinationMessage(application.code);
+      return { kind: "applicationDestination", fixTarget: order ? "orders" : "deliveries",
+        record: order ?? delivery, detail: message.message, instruction: message.instruction!, fact: message.fact };
+    });
     const [check] = unmet(blockers);
     expect(blockers).toHaveLength(2);
     expect(check).toMatchObject({
@@ -234,10 +239,15 @@ describe("submission blocker groups", () => {
   it("counts two distinct orders when applications share one of them", () => {
     const applications = lineages.slice(0, 3).map((lineage, index) => ({
       ...lineage,
-      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: null },
+      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: "location" },
       order: index < 2 ? { id: "order-1", code: "OR-1" } : { id: "order-2", code: "OR-2" },
     } as ChainOfCustodyData));
-    const blockers = buildSubmissionLineageBlockers(applications, [], {}, []);
+    expect(buildSubmissionLineageBlockers(applications, [], {}, [])).toEqual([]);
+    const blockers = applications.map(({ application, order, delivery }): SubmissionLineageBlocker => {
+      const message = applicationDestinationMessage(application.code);
+      return { kind: "applicationDestination", fixTarget: order ? "orders" : "deliveries",
+        record: order ?? delivery, detail: message.message, instruction: message.instruction!, fact: message.fact };
+    });
     const [check] = unmet(blockers);
     expect(blockers).toHaveLength(3);
     expect(check).toMatchObject({
@@ -253,9 +263,14 @@ describe("submission blocker groups", () => {
   it("leaves delivery fallback blockers uncounted with every original record's copy", () => {
     const applications = lineages.slice(0, 2).map((lineage) => ({
       ...lineage,
-      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: null },
+      delivery: { ...lineage.delivery, proofOfDeliveryCount: 1, customerLocationId: "location" },
     }));
-    const blockers = buildSubmissionLineageBlockers(applications, [], {}, []);
+    expect(buildSubmissionLineageBlockers(applications, [], {}, [])).toEqual([]);
+    const blockers = applications.map(({ application, order, delivery }): SubmissionLineageBlocker => {
+      const message = applicationDestinationMessage(application.code);
+      return { kind: "applicationDestination", fixTarget: order ? "orders" : "deliveries",
+        record: order ?? delivery, detail: message.message, instruction: message.instruction!, fact: message.fact };
+    });
     expect(blockers).toHaveLength(2);
     for (const blocker of blockers) {
       expect(blocker.fixTarget).toBe("deliveries");
