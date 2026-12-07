@@ -1,4 +1,5 @@
-import { loadBatchFailedTransportOwners } from "./production-source-manifest";
+import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
+import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
 import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
@@ -51,7 +52,8 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   const live = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
   const replay = await replayArchivedBatchContributors(ctx, batchRows, live, executor);
-  const owners = await loadBatchFailedTransportOwners(ctx, replay.liveRuns.filter(run => run.kind === "failed"), batchRows, executor);
+  const relativeRemovals = await loadBatchProductionRelativeRemovals(ctx, batchRows, executor);
+  const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns.filter(run => run.kind === "failed"), executor, relativeRemovals);
   for (const { lineageFacts } of Object.values(rollups)) {
     for (const run of lineageFacts.runs) {
       for (const stock of run.feedstocks) {
@@ -68,7 +70,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   const { removals, deliveryMemberships } = ownership;
   const [production, feedstocks, deliveries, manual] = await Promise.all([
     loadAllocationProductionClaims(ctx, batchRows, executor),
-    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun,
+    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, relativeRemovals,
       id => replay.transportOwner(id, owners.get(id))),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),

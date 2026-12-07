@@ -20,7 +20,7 @@ function stock(): AllocationFeedstockFact {
   return { id: "stock", code: "FS-1", date: DATE, binId: "bin", binName: "North bay", runsByBatch: {},
     legs: [{ id: "leg", oneWayKm: ONE_WAY_KM, loadKg: INTAKE_KG }],
     usage: { id: "stock", code: "FS-1", intakeWetKg: INTAKE_KG, stillInBinWetKg: INTAKE_KG,
-      lostWetKg: 0, countWetKg: 0, ingredientWetKg: 0, creditBatches: [], unbatchedRunWetKg: 0, owningBatch: null } };
+      lostWetKg: 0, countWetKg: 0, ingredientWetKg: 0, creditBatches: [], unbatchedRunWetKg: 0 } };
 }
 function run(creditBatchId: string | null): AllocationRunFact {
   return { id: `run-${creditBatchId}`, code: `PR-${creditBatchId}`, date: DATE, creditBatchId,
@@ -32,7 +32,6 @@ describe("buildEmissionAllocation", () => {
   it("puts the whole leg on the first touching batch, retaining later usage at zero percent", () => {
     const input = facts();
     const feedstock = stock();
-    feedstock.usage.owningBatch = { creditBatchId: BATCH_A, code: "CB-0" };
     feedstock.usage.creditBatches = [
       { creditBatchId: BATCH_A, code: "CB-0", wetKg: 4_000 },
       { creditBatchId: BATCH_B, code: "CB-1", wetKg: 2_000 },

@@ -1,5 +1,6 @@
 import { loadProductionSourceManifest } from "@/data-access/production-source-manifest";
 import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
+import { NOT_YET } from "@/types/emission-allocation";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
 import { creditBatches, certificationSubmissions } from "@/db/schema";
@@ -76,16 +77,20 @@ it.each([null, 0])("preserves a failed electricity reading of %s", async electri
 
 
 it.each([
-  { name: "submitted", submission: { status: "submitted" }, counted: true },
-  { name: "active draft", submission: { status: "draft", lockedAt: new Date() }, counted: true },
-  { name: "rejected before send", submission: { status: "rejected" }, counted: false },
-  { name: "superseded before send", submission: { status: "superseded", supersededAt: new Date() }, counted: false },
-  { name: "superseded before send with a retained lockedAt", submission: { status: "superseded", lockedAt: new Date() }, counted: false },
-  { name: "draft lease expired before reservation", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, counted: true },
-  { name: "unlocked draft", submission: { status: "draft" }, counted: false },
-  { name: "superseded after send", submission: { status: "superseded", submittedAt: new Date() }, counted: true },
-  { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, counted: true },
-] as const)("resolves failed transport for a $name attempt", async ({ submission, counted }) => {
+  { name: "submitted without send evidence", submission: { status: "submitted" }, holderBasis: "wouldClaim" },
+  { name: "submitted", submission: { status: "submitted", submittedAt: new Date() }, holderBasis: "claim" },
+  { name: "active draft", submission: { status: "draft", lockedAt: new Date() }, holderBasis: "wouldClaim" },
+  { name: "rejected before send", submission: { status: "rejected" }, holderBasis: null },
+  { name: "superseded before send", submission: { status: "superseded", supersededAt: new Date() }, holderBasis: null },
+  { name: "superseded before send with a retained lockedAt", submission: { status: "superseded", lockedAt: new Date() }, holderBasis: null },
+  { name: "draft lease expired before reservation", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, holderBasis: "wouldClaim" },
+  { name: "unlocked draft", submission: { status: "draft" }, holderBasis: null },
+  { name: "superseded after send", submission: { status: "superseded", submittedAt: new Date() }, holderBasis: "claim" },
+  { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, holderBasis: "wouldClaim" },
+  { name: "confirmed registry write", submission: { status: "draft", metadata: { externalMutation: "confirmed" } }, holderBasis: "claim" },
+  { name: "registry ID recorded", submission: { status: "draft", externalId: "registry-removal" }, holderBasis: "claim" },
+] as const)("resolves failed transport for a $name attempt", async ({ submission, holderBasis }) => {
+  const counted = holderBasis !== null;
   await expect(db.transaction(async tx => {
     const f = await failedRunFixture(tx);
     const ctx = makeTestOrgContext();
@@ -113,7 +118,8 @@ it.each([
     const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.quantities).toMatchObject([{ value: 10, unit: "t·km" }]);
-    expect(trip?.removalParts).toMatchObject([{ key: counted ? holder.id : current.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    expect(trip?.removalParts).toMatchObject([{ key: counted ? holder.id : current.id, fraction: 1,
+      basis: [{ kind: holderBasis ?? "claim" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });
@@ -132,7 +138,28 @@ it("allocates the active draft snapshot to its Removal before the batch is reser
     const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.quantities).toMatchObject([{ value: 10, unit: "t·km" }]);
-    expect(trip?.removalParts).toMatchObject([{ key: current.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    expect(trip?.removalParts).toMatchObject([{ key: current.id, fraction: 1, basis: [{ kind: "wouldClaim" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it.each([true, false])("resolves competing locked transport snapshots with a batch reservation: %s", async reserved => {
+  await expect(db.transaction(async tx => {
+    const f = await failedRunFixture(tx);
+    const ctx = makeTestOrgContext();
+    const removals = await insertRemovalFixture(tx, [f.site, f.site]);
+    const [first, holder] = removals.sort((a, b) => a.id.localeCompare(b.id));
+    const snapshot = { ...f.org, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+      status: "draft", lockedAt: new Date(), payloadSnapshot: { transportFeedstockIds: [f.stock.id] } } as const;
+    await tx.insert(certificationSubmissions).values({ ...snapshot, localEntityId: first.id });
+    const [attempt] = await tx.insert(certificationSubmissions).values({ ...snapshot, localEntityId: holder.id }).returning();
+    if (reserved) await tx.update(creditBatches).set({ productionEmissionsClaimReservedBySubmissionId: attempt.id })
+      .where(eq(creditBatches.id, f.batch!.id));
+
+    const allocation = await getEmissionAllocation(ctx, { removalId: first.id }, tx);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.removalParts).toMatchObject([{ key: reserved ? holder.id : NOT_YET, fraction: 1,
+      basis: [{ kind: reserved ? "wouldClaim" : "notYet" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });

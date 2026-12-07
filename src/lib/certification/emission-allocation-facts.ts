@@ -7,7 +7,7 @@ export interface AllocationFeedstockFact {
   date: string;
   binId: string;
   binName: string;
-  countedByRemovalId?: string;
+  countedOwner?: { removalId: string; pending: boolean };
   usage: FeedstockDeliveryUsage;
   legs: { id: string; oneWayKm: number; loadKg: number | null }[];
   /** Resolved by the existing ownership seam, not inferred from physical losses. */
