@@ -36,6 +36,13 @@ export function isBlankRequiredLine(line: Pick<EmissionLine, "state" | "contract
     && (line.blocker?.code === "lineHasNoSource" || (line.contract?.scope === "operating" && line.contract.entryPolicy !== "none"));
 }
 
+/** A delivery line kept only because its sent trips are left out of the preview, with no records or entries of its own: the warning names those trips, so the line is a trip cause. */
+function isRetainedDisplacedLine(line: EmissionLine): boolean {
+  const { records } = line;
+  return records?.source === "deliveries" && records.displacedTrips === true && records.count === 0
+    && !records.countedOn?.length && countingValueEntryCount(line) === 0;
+}
+
 /** Applications no Removal holds yet: CO₂e stored counts them, the net does not (#1779). */
 export interface NotInRemoval {
   applicationIds: readonly string[];
@@ -136,7 +143,9 @@ export interface Co2eBalance {
   unownedTrips: { missingVehicle: number; unmappedType: number };
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
-  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. */
+  /** Why the net can only be lower: components without figures, delivery trips the preview cannot place, or both. */
+  netLowerCauses: { components: boolean; trips: boolean };
+  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
   netIsUpperBound: boolean;
 }
 
@@ -154,7 +163,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   for (const line of lines) {
     // A line with records (even without readings) is a preview gap, not a blank component.
     if (!countsInBatchCo2ePreview(line)) {
-      if (isBlankRequiredLine(line)) blankCount++;
+      if (isBlankRequiredLine(line) && !isRetainedDisplacedLine(line)) blankCount++;
       continue;
     }
     // The same trips are counted on every delivery component, so take the largest count, not the sum.
@@ -191,6 +200,9 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     }
     groups.set(line.groupKey, group);
   }
+  const trips = displacedTripGaps.length > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0;
+  const gapSteps = [...groups.values()].flatMap((group) => [...group.lines.filter((step) => step.incomplete), ...group.notInPreview]);
+  const netLowerCauses = { components: blankCount > 0 || gapSteps.some(stepHasComponentCause), trips };
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
   const hasPreview = sum.previewedLines > 0;
   return {
@@ -213,9 +225,25 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     blankCount,
     unownedTrips,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
-    netIsUpperBound: displacedTripGaps.length > 0 || sum.missing.length > 0 || sum.incomplete.length > 0 || blankCount > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0,
+    netLowerCauses,
+    netIsUpperBound: netLowerCauses.components || netLowerCauses.trips,
   };
 }
+
+/**
+ * A line whose only reason is a delivery trip with no vehicle or no component:
+ * a trip cause, not a component one. A manual-entry or reading reason, or any
+ * preview gap beyond plain "no preview" (conversion, reading, source), is a
+ * component cause that assigning the vehicle would not clear.
+ */
+function isTripOnlyGap(step: Co2eLineStep): boolean {
+  const retained = isRetainedDisplacedLine(step.line);
+  if (!(step.missingVehicle || step.unmappedTrips || retained)) return false;
+  if (step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry) return false;
+  return retained || step.kg !== null || previewGap(step.line) === "noPreview";
+}
+
+const stepHasComponentCause = (step: Co2eLineStep) => !isTripOnlyGap(step);
 
 /** A group's amount is a floor when a line has records without a reading or a component is left out of the preview. */
 export function groupIsPartial(group: Pick<Co2eGroupStep, "incomplete" | "notInPreview">): boolean {
@@ -349,6 +377,11 @@ function manualOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
   return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isManualOnlyGap).length, 0);
 }
 
+/** Lines left out of the preview whose only reason is an unowned delivery trip: the sentence names them as trips. */
+function tripOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
+  return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isTripOnlyGap).length, 0);
+}
+
 /** The manual-entry reasons, in the sentence's "N components have ..." form; each count adds one phrase. */
 function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "awaitingConfirmationCount" | "needsReentryCount" | "stoppedEntryCount">): void {
   for (const [count, singular, plural] of [
@@ -382,13 +415,15 @@ function noPreviewSentence(balance: Co2eBalance): string {
   let conversionGaps = 0;
   const { unresolvedSourceCount } = balance;
   for (const group of balance.groups) {
-    for (const { line } of group.notInPreview) {
-      const gap = previewGap(line);
+    for (const step of group.notInPreview) {
+      // Trip-only gaps are counted once, as trips, below.
+      if (isTripOnlyGap(step)) continue;
+      const gap = previewGap(step.line);
       if (gap === "missingReading") missingReadings++;
       if (gap === "conversion") conversionGaps++;
     }
   }
-  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSourceCount - manualOnlyGapCount(balance);
+  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSourceCount - manualOnlyGapCount(balance) - tripOnlyGapCount(balance);
   const reasons: string[] = [];
   if (missingReadings) reasons.push(`${componentsHave(missingReadings)} records without a reading`);
   if (conversionGaps) {
@@ -435,7 +470,7 @@ function howTheNetIsMade(balance: Co2eBalance): string | null {
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
   const { unresolvedSourceCount } = balance;
-  const noPreview = balance.notInPreviewCount - unresolvedSourceCount - manualOnlyGapCount(balance);
+  const noPreview = balance.notInPreviewCount - unresolvedSourceCount - manualOnlyGapCount(balance) - tripOnlyGapCount(balance);
   const reasons = [
     noPreview > 0 ? `${componentsHave(noPreview)} no preview` : null,
     balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: noPreview === 0 })} records without a reading` : null,

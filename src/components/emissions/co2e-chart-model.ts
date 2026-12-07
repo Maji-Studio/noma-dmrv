@@ -46,6 +46,12 @@ export interface Co2eChartModel {
   broken: boolean;
 }
 
+/** Why the net can only be lower, in the words of the reason lines: components without figures, delivery trips the preview cannot place, or both. */
+function netLowerCause({ netLowerCauses }: Co2eBalance): string {
+  const causes = [netLowerCauses.components && "components are still missing figures", netLowerCauses.trips && "delivery trips are not in the preview"].filter(Boolean);
+  return causes.length ? `. Some ${causes.join(" and some ")}, so the net can only be lower` : "";
+}
+
 /** Detail for the selected column, shared by the chart and the rows. */
 export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
   if (column.kind === "start") {
@@ -53,7 +59,7 @@ export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): str
       ? "Carbon stored in the biochar this credit batch's Removals hold, before emissions."
       : "Carbon stored in the biochar this credit batch applied, before emissions.";
   }
-  if (column.kind === "end") return `${storedLabel(balance)} less the previewed emissions${balance.netIsUpperBound ? ". Some components are still missing figures, so the net can only be lower" : ""}.`;
+  if (column.kind === "end") return `${storedLabel(balance)} less the previewed emissions${netLowerCause(balance)}.`;
   if (column.kind === "total") return "Every previewed component added up.";
 
   const [step] = column.lines;
