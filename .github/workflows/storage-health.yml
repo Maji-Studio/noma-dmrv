@@ -50,6 +50,7 @@ env:
 
 jobs:
   smoke:
+    name: smoke (${{ matrix.environment }})
     if: ${{ !inputs.force_failure }}
     strategy:
       fail-fast: false
