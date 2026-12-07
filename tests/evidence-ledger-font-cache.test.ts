@@ -12,7 +12,8 @@
  * first so the subsetter reaches the comma before any layout does.
  *
  * Keep this in its own file: Vitest isolates modules per file, so fontkit's
- * cache starts empty here regardless of what other ledger tests render.
+ * cache starts empty here regardless of what other ledger tests render. The
+ * tests share that cache and run in order.
  */
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -114,5 +115,25 @@ describe("evidence ledger fonts across renders", () => {
     expect(twoHundred).toContain(
       "per measured production batch, representative of the full range of physical characteristics",
     );
+  });
+
+  it("keeps every character of a ligature whose glyph also has its own code point", async () => {
+    // DM Sans draws "arrow_up" as the ↑ glyph. If that glyph were cached for
+    // the ↑ character alone, the eight characters would count as one.
+    const destinationName = "North arrow_up terrace, coffee block beside the river";
+    const bytes = await renderEvidenceLedgerPdf(buildLedgerModel({
+      ...common,
+      legsByCategory: { feedstock: [], biochar: [{ ...transportLeg, destinationName }], sample: [] },
+      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
+    }));
+    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+    try {
+      const content = await (await (await task.promise).getPage(1)).getTextContent();
+      const text = content.items.flatMap((item) => ("str" in item ? [item.str] : [])).join("").replace(/\s+/g, "");
+      expect(text).toContain(destinationName.replace(/\s+/g, ""));
+      expect(text).not.toContain("↑");
+    } finally {
+      await task.destroy();
+    }
   });
 });

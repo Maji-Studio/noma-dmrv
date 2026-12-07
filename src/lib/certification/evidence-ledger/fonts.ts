@@ -35,6 +35,21 @@ const FAMILIES = [
   },
 ];
 
+/**
+ * Mapped characters whose glyph a ligature also produces: DM Sans turns
+ * "arrow_up" into ↑ and both families build ¼ ½ ¾ from sequences. Priming
+ * these would give the glyph one code point, so the eight characters of
+ * "arrow_up" would count as one. They are not parts of composite glyphs, so
+ * skipping them keeps the comma fix and leaves them to their first use.
+ */
+const LIGATURE_OUTPUTS: ReadonlySet<number> = new Set([
+  0x00bc, // ¼
+  0x00bd, // ½
+  0x00be, // ¾
+  0x2191, // ↑
+  0x2193, // ↓
+]);
+
 let registered = false;
 let glyphCachePrimed: Promise<void> | null = null;
 
@@ -63,7 +78,8 @@ function registerEvidenceLedgerFonts(): void {
  * line breaks drift into the middle of words ("then f" / "loors").
  *
  * Looking up every mapped code point first means each glyph is created with
- * its own character, so the subsetter only ever reuses those objects.
+ * its own character, so the subsetter only ever reuses those objects. The
+ * exception is LIGATURE_OUTPUTS, below.
  */
 export function prepareEvidenceLedgerFonts(): Promise<void> {
   registerEvidenceLedgerFonts();
@@ -85,7 +101,9 @@ async function primeGlyphCache(): Promise<void> {
       });
       const font = source.data;
       if (!font) continue;
-      for (const codePoint of font.characterSet) font.glyphForCodePoint(codePoint);
+      for (const codePoint of font.characterSet) {
+        if (!LIGATURE_OUTPUTS.has(codePoint)) font.glyphForCodePoint(codePoint);
+      }
     }
   }
 }
