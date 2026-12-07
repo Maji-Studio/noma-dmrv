@@ -39,7 +39,7 @@ vi.mock("@/lib/operations/runner", () => ({ runOperation: mocks.run }));
 vi.mock("@/data-access/feedstocks", () => ({}));
 vi.mock("@/data-access/storage-object-deletions", () => ({}));
 vi.mock("@/lib/read-models/api-feedstocks", () => ({ readApiFeedstock: mocks.read }));
-vi.mock("@/lib/log", () => ({ logger: { error: vi.fn() } }));
+vi.mock("@/lib/log", () => ({ logger: { error: vi.fn(), child: vi.fn() } }));
 
 const UUID = "abdd2429-3c6c-43cb-a1ce-cc2940c2a4ba";
 const VERSION = 4;

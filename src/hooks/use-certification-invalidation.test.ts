@@ -59,14 +59,42 @@ describe("useSaveFacilityCertifierMapping", () => {
 
     useSaveFacilityCertifierMapping();
 
-    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{
+    const [{ onSuccess, onSettled }] = reactQueryMocks.useMutation.mock.calls[0] as [{
       onSuccess: (data: unknown, variables: { facilityId: string }) => void;
+      onSettled: () => Promise<unknown>;
     }];
     await onSuccess({}, { facilityId });
+    await onSettled();
 
     for (const key of affectedKeys) {
       expect(queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
     }
+    queryClient.clear();
+  });
+
+  it("invalidates GHG Statements and activity when a mapping save is refused", async () => {
+    const queryClient = new QueryClient();
+    reactQueryMocks.useQueryClient.mockReturnValue(queryClient);
+    reactQueryMocks.useMutation.mockClear();
+    const affectedKeys = [
+      certificationKeys.ghgStatementsForFacility("facility-1"),
+      certificationKeys.ghgStatementState("statement-1"),
+      activityKeys.creditBatchSummary("batch-1"),
+    ];
+    const batchKey = creditBatchKeys.detail("batch-1");
+    for (const key of [...affectedKeys, batchKey]) queryClient.setQueryData(key, {});
+
+    useSaveFacilityCertifierMapping();
+
+    const [{ onSettled }] = reactQueryMocks.useMutation.mock.calls[0] as [{
+      onSettled: (data: undefined, error: Error) => Promise<unknown>;
+    }];
+    await onSettled(undefined, new Error("Mapping save refused"));
+
+    for (const key of affectedKeys) {
+      expect(queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
+    }
+    expect(queryClient.getQueryState(batchKey)?.isInvalidated).toBe(false);
     queryClient.clear();
   });
 });

@@ -79,7 +79,11 @@ const OTHER_ORG_ID = "org_test_ghg_identity_other";
 const REPORTING_PERIOD_END = "2026-03-31";
 const COLLIDING_REPORTING_PERIOD_END = "2026-04-30";
 const IN_WINDOW_COMPLETED_ON = "2026-03-15";
+const VERIFIER_SUBMITTED_AT = "2026-04-01T00:00:00.000Z";
 const CONCURRENCY_BARRIER_TIMEOUT_MS = 10_000;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_SERVICE_UNAVAILABLE = 503;
 
 const createdFacilityIds: string[] = [];
 
@@ -535,8 +539,12 @@ describe("switching projects after syncing a draft GHG Statement", () => {
 
   it("detaches the imported draft and saves the new mapping without a registry write", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
     try {
       await rebind();
+      expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch);
+      expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch);
       expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
         externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
       });
@@ -550,6 +558,65 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     } finally {
       await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
     }
+  });
+
+  it("switches projects after a detail 404 for an absent statement in a visible project", async () => {
+    const { mapping, mirror, remote, rebind } = await syncDraft();
+    registry.ghgStatements.splice(registry.ghgStatements.indexOf(remote), 1);
+    const firstSwitchRequest = registry.requests.length;
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
+    try {
+      await expect(rebind()).resolves.toMatchObject({ externalProjectId: `prj_real_${mapping.facilityId}` });
+      expect(registry.requests.slice(firstSwitchRequest)).toContainEqual(expect.objectContaining({
+        method: "GET", path: `/ghg_statements/${remote.id}`,
+      }));
+      expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
+      expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch + 1);
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
+      expect(await getGhgStatementSubmissionForFacility(ctx, {
+        facilityId: mapping.facilityId, externalId: remote.id,
+      })).toBeNull();
+    } finally {
+      await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
+    }
+  });
+
+  it.each([
+    { listing: "the statement listing fails", listStatus: HTTP_SERVICE_UNAVAILABLE, projectVisible: true,
+      code: "registry_unavailable", retryable: true },
+    { listing: "the statement listing still contains it", listStatus: null, projectVisible: true,
+      code: "registry_read_refused", retryable: false },
+    { listing: "the old project and its statement are both hidden", listStatus: null, projectVisible: false,
+      code: "registry_read_refused", retryable: false },
+  ])("refuses a switch after a detail 404 when $listing", async ({ listStatus, projectVisible, code, retryable }) => {
+    const { mapping, mirror, remote, rebind } = await syncDraft();
+    const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
+    const ledgerBefore = await getGhgStatementSubmissionForFacility(ctx, lookup);
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    const projectRequestsBeforeSwitch = registry.requestCount("GET", "/projects");
+    if (projectVisible) {
+      registry.failNext(`GET /ghg_statements/${remote.id}`, "reject-before-commit", { status: HTTP_NOT_FOUND });
+    } else {
+      registry.hideProject(mapping.externalProjectId);
+    }
+    if (listStatus !== null) {
+      registry.failNext("GET /ghg_statements", "reject-before-commit", { status: listStatus });
+    } else if (projectVisible) {
+      registry.overrideListedGhgStatement(remote.id, {
+        status: "AWAITING_VERIFICATION", submitted_at: VERIFIER_SUBMITTED_AT,
+      });
+    }
+
+    await expect(rebind()).rejects.toMatchObject({
+      code, retryable, cause: expect.objectContaining({ status: listStatus ?? HTTP_NOT_FOUND }),
+    });
+    expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
+    expect(registry.requestCount("GET", "/projects")).toBe(projectRequestsBeforeSwitch + 1);
+    expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+    expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([mirror]);
+    expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toEqual(ledgerBefore);
+    expect(registry.ghgStatements).toContainEqual(remote);
   });
 
   it("detaches the imported draft when the ledger records no external mutation", async () => {
@@ -573,6 +640,110 @@ describe("switching projects after syncing a draft GHG Statement", () => {
       await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
     }
   });
+
+  it.each([
+    { status: "AWAITING_VERIFICATION", submittedAt: null },
+    { status: "AWAITING_VERIFICATION", submittedAt: VERIFIER_SUBMITTED_AT },
+    { status: "DRAFT", submittedAt: VERIFIER_SUBMITTED_AT },
+  ] as const)(
+    "keeps verifier evidence from $status with submitted_at $submittedAt across switch attempts",
+    async ({ status, submittedAt }) => {
+      const { mapping, mirror, remote, ledgerId, rebind } = await syncDraft();
+      const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
+      const cached = await getGhgStatementSubmissionForFacility(ctx, lookup);
+      expect(cached?.metadata).toMatchObject({ remoteStatus: "DRAFT" });
+      expect(cached?.metadata).not.toHaveProperty("submittedToVerifierAt");
+      registry.overrideListedGhgStatement(remote.id, { status: "DRAFT", submitted_at: null });
+      remote.status = status;
+      remote.submitted_at = submittedAt;
+
+      await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+      const observed = await getGhgStatementSubmissionForFacility(ctx, lookup);
+      expect(observed).toMatchObject({
+        id: ledgerId,
+        localEntityId: mirror.id,
+        metadata: {
+          remoteStatus: status,
+          ...(submittedAt ? { submittedToVerifierAt: submittedAt } : {}),
+        },
+      });
+
+      remote.status = "DRAFT";
+      remote.submitted_at = null;
+      await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId))
+        .toEqual([expect.objectContaining({ id: mirror.id })]);
+      expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toEqual(observed);
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+    },
+  );
+
+  it.each([
+    {
+      status: HTTP_SERVICE_UNAVAILABLE, code: "registry_unavailable", retryable: true,
+      message: "Could not confirm the GHG Statement status with Isometric. The project mapping did not change. Try again.",
+    },
+    {
+      status: HTTP_FORBIDDEN, code: "registry_read_refused", retryable: false,
+      message: "Could not confirm the GHG Statement status with Isometric. Check the GHG Statement in Isometric or the registry connection.",
+    },
+  ])("keeps every local statement and ledger row when a registry refresh returns $status", async ({ status, code, retryable, message }) => {
+    const { mapping, remote, rebind } = await syncDraft();
+    const other = registry.seedGhgStatement({
+      projectId: mapping.externalProjectId,
+      endOn: COLLIDING_REPORTING_PERIOD_END,
+    });
+    await reconcileGhgStatementsForFacility(ctx, mapping.facilityId);
+    const listLocal = () => listGhgStatementsForFacility(ctx, mapping.facilityId);
+    const listLedger = () => Promise.all([remote, other].map(({ id }) =>
+      getGhgStatementSubmissionForFacility(ctx, { facilityId: mapping.facilityId, externalId: id }),
+    ));
+    const before = await listLocal();
+    const ledgerBefore = await listLedger();
+    expect(before).toHaveLength(2);
+    expect(ledgerBefore).toEqual([
+      expect.objectContaining({ externalId: remote.id }),
+      expect.objectContaining({ externalId: other.id }),
+    ]);
+    registry.failNext(`GET /ghg_statements/${other.id}`, "reject-before-commit", { status });
+
+    await expect(rebind()).rejects.toMatchObject({
+      code, message, retryable, cause: expect.objectContaining({ status }),
+    });
+    expect(await listLocal()).toEqual(before);
+    expect(await listLedger()).toEqual(ledgerBefore);
+    expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+  });
+
+  it.each(["id", "project_id"] as const)(
+    "refuses a mismatched registry %s and saves verifier evidence from a valid sibling",
+    async (field) => {
+      const { mapping, remote, rebind } = await syncDraft();
+      const other = registry.seedGhgStatement({
+        projectId: mapping.externalProjectId,
+        endOn: COLLIDING_REPORTING_PERIOD_END,
+      });
+      await reconcileGhgStatementsForFacility(ctx, mapping.facilityId);
+      remote.status = "AWAITING_VERIFICATION";
+      remote.submitted_at = VERIFIER_SUBMITTED_AT;
+      const handle = registry.handle.bind(registry);
+      vi.spyOn(registry, "handle").mockImplementation(async (...args) => {
+        const [method, path] = args;
+        const result = await handle(...args);
+        return method === "GET" && path === `/ghg_statements/${other.id}`
+          ? { ...other, [field]: "unexpected_registry_id" }
+          : result;
+      });
+
+      await expect(rebind()).rejects.toMatchObject({ code: "registry_read_refused", retryable: false });
+      expect(await getGhgStatementSubmissionForFacility(ctx, {
+        facilityId: mapping.facilityId, externalId: remote.id,
+      })).toMatchObject({
+        metadata: { remoteStatus: "AWAITING_VERIFICATION", submittedToVerifierAt: VERIFIER_SUBMITTED_AT },
+      });
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+    },
+  );
 
   it("keeps an imported draft when it has since been submitted to a verifier", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();

@@ -28,7 +28,7 @@ import { assertSameOrg, requireOrgScope } from "./utils";
 import {
   hasStorageLocationRegistrationForExternalProject,
 } from "./certifier-storage-locations";
-import { detachSyncedGhgDrafts } from "./detach-synced-ghg-drafts";
+import { detachSyncedGhgDrafts, refreshDetachableGhgDrafts } from "./detach-synced-ghg-drafts";
 import { withFacilityDurabilitySessionLock } from "./facility-durability-lock";
 import { withCertifierProjectMappingLocks } from "./certifier-project-mapping-locks";
 import { adoptCreditBatchesForIsometric } from "./certifier-project-credit-batches";
@@ -232,7 +232,7 @@ export async function upsertCertifierProject(
     throw new SafeError("Set an Isometric facility ID before saving the facility link.");
   }
 
-  const runUpsert = () =>
+  const runUpsert = (refreshed?: Awaited<ReturnType<typeof refreshDetachableGhgDrafts>>) =>
     db.transaction(async (tx) => {
       if (input.provider === "isometric") {
         await adoptCreditBatchesForIsometric(ctx, tx, input.facilityId);
@@ -289,8 +289,8 @@ export async function upsertCertifierProject(
         (existing.externalProjectId !== values.externalProjectId ||
           existing.externalFacilityId !== values.externalFacilityId);
       if (mappingIdentifiersChanged) {
-        if (input.provider === "isometric" && existing.externalProjectId !== values.externalProjectId) {
-          await detachSyncedGhgDrafts(ctx, tx, input.facilityId, existing.externalProjectId);
+        if (refreshed && existing.externalProjectId !== values.externalProjectId) {
+          await detachSyncedGhgDrafts(ctx, tx, input.facilityId, existing.externalProjectId, refreshed);
         }
         const blocked = await hasBlockingFacilitySubmission(
           ctx,
@@ -367,7 +367,13 @@ export async function upsertCertifierProject(
     withCertifierProjectMappingLocks(
       ctx,
       { facilityId: input.facilityId, provider: input.provider, targetExternalProjectId: values.externalProjectId },
-      () => withExternalFacilityConflictGuard(values.externalFacilityId, runUpsert),
+      async (currentExternalProjectId) => {
+        const refreshed = input.provider === "isometric" && currentExternalProjectId !== null &&
+          currentExternalProjectId !== values.externalProjectId
+          ? await refreshDetachableGhgDrafts(ctx, input.facilityId, currentExternalProjectId)
+          : undefined;
+        return withExternalFacilityConflictGuard(values.externalFacilityId, () => runUpsert(refreshed));
+      },
     ),
   );
 }

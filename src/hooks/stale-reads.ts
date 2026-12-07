@@ -10,6 +10,14 @@ import { creditBatchKeys } from "./credit-batch-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { energyKeys } from "./energy-query-keys";
 
+/** Refresh reads affected by GHG Statement updates recorded during a project switch. */
+export function invalidateGhgStatementRefreshReads(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: certificationKeys.all }),
+    queryClient.invalidateQueries({ queryKey: activityKeys.all }),
+  ]);
+}
+
 /** One facility's Emissions reads: every batch's lines and the overview totals. */
 export function invalidateFacilityEmissions(queryClient: QueryClient, facilityId: string) {
   return Promise.all([
