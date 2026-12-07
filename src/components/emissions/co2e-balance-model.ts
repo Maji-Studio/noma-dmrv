@@ -187,16 +187,18 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
 }
 
 /**
- * A line that is incomplete or left out of the preview names components unless
- * its only reason is a delivery trip with no vehicle or no component (those are
- * trips). A line with no identifiable reason counts as components.
+ * A line whose only reason is a delivery trip with no vehicle or no component:
+ * a trip cause, not a component one. A manual-entry or reading reason, or any
+ * preview gap beyond plain "no preview" (conversion, reading, source), is a
+ * component cause that assigning the vehicle would not clear.
  */
-function stepHasComponentCause(step: Co2eLineStep): boolean {
-  const otherFloor = step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry;
-  if (otherFloor) return true;
-  if (step.kg === null && gapReason(step.line) !== null) return true;
-  return !(step.missingVehicle || step.unmappedTrips);
+function isTripOnlyGap(step: Co2eLineStep): boolean {
+  if (!(step.missingVehicle || step.unmappedTrips)) return false;
+  if (step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry) return false;
+  return step.kg !== null || previewGap(step.line) === "noPreview";
 }
+
+const stepHasComponentCause = (step: Co2eLineStep) => !isTripOnlyGap(step);
 
 /** A group's amount is a floor when a line has records without a reading or a component is left out of the preview. */
 export function groupIsPartial(group: Pick<Co2eGroupStep, "incomplete" | "notInPreview">): boolean {
@@ -301,6 +303,11 @@ function manualOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
   return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isManualOnlyGap).length, 0);
 }
 
+/** Lines left out of the preview whose only reason is an unowned delivery trip: the sentence names them as trips. */
+function tripOnlyGapCount(balance: Pick<Co2eBalance, "groups">): number {
+  return balance.groups.reduce((total, group) => total + group.notInPreview.filter(isTripOnlyGap).length, 0);
+}
+
 /** The manual-entry reasons, in the sentence's "N components have ..." form; each count adds one phrase. */
 function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "awaitingConfirmationCount" | "needsReentryCount" | "stoppedEntryCount">): void {
   for (const [count, singular, plural] of [
@@ -340,7 +347,7 @@ function noPreviewSentence(balance: Co2eBalance): string {
       if (gap === "conversion") conversionGaps++;
     }
   }
-  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSourceCount - manualOnlyGapCount(balance);
+  const otherGaps = balance.notInPreviewCount - missingReadings - conversionGaps - unresolvedSourceCount - manualOnlyGapCount(balance) - tripOnlyGapCount(balance);
   const reasons: string[] = [];
   if (missingReadings) reasons.push(`${componentsHave(missingReadings)} records without a reading`);
   if (conversionGaps) {
@@ -381,7 +388,7 @@ export function balanceSentence(balance: Co2eBalance): string | null {
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
   const { unresolvedSourceCount } = balance;
-  const noPreview = balance.notInPreviewCount - unresolvedSourceCount - manualOnlyGapCount(balance);
+  const noPreview = balance.notInPreviewCount - unresolvedSourceCount - manualOnlyGapCount(balance) - tripOnlyGapCount(balance);
   const reasons = [
     noPreview > 0 ? `${componentsHave(noPreview)} no preview` : null,
     balance.missingReadingCount ? `${componentsHave(balance.missingReadingCount, { first: noPreview === 0 })} records without a reading` : null,

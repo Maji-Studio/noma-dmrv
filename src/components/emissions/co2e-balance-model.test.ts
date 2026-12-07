@@ -537,6 +537,24 @@ describe("net caption cause for unowned delivery trips", () => {
     expect(caption(balance)).toBe(TRIPS);
   });
 
+  it("names both when a delivery line has activity but no factor next to an unowned trip", () => {
+    const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: null,
+      records: { source: "deliveries", count: 1, figure: null, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
+    const balance = buildCo2eBalance([diesel, noFactor], stored);
+    expect(balance.netLowerCauses).toEqual({ components: true, trips: true });
+    expect(caption(balance)).toContain("Some components are still missing figures and some delivery trips");
+  });
+
+  it("keeps a trip-only line with no preview out of the component count and the caption", () => {
+    const tripOnly = makeLine({ ...power, componentId: "delivery", total: null, automaticFigure: null,
+      records: { source: "deliveries", count: 0, figure: null, unownedDeliveryCounts: { missingVehicle: 2, unmappedType: 0 } } });
+    const balance = buildCo2eBalance([diesel, tripOnly], stored);
+    expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+    expect(caption(balance)).toBe(TRIPS);
+    expect(balanceSentence(balance)).not.toContain("no preview");
+    expect(balanceSentence(balance)).toContain("2 delivery trips have no vehicle");
+  });
+
   it("names both when an unowned trip comes with a component that has no reading", () => {
     const unread = makeLine({ ...power, componentId: "unread", total: power.total, automaticFigure: power.total,
       records: { source: "productionRuns", count: 2, figure: power.total, hasMissingReadings: true } });
