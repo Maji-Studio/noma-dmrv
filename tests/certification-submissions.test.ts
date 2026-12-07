@@ -1,3 +1,4 @@
+import { listRows, seedRow } from "./helpers/certification-submission-rows";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { activityEvents } from "@/db/schema/activity";
 import { listEntityActivity } from "@/data-access/activity-events";
@@ -181,49 +182,6 @@ function baseArgs(
     }),
     ...overrides,
   };
-}
-
-async function listRows(key: SubmissionKey) {
-  return db
-    .select()
-    .from(certificationSubmissions)
-    .where(
-      and(
-        eq(certificationSubmissions.provider, key.provider),
-        eq(certificationSubmissions.submissionType, key.submissionType),
-        eq(certificationSubmissions.localEntityType, key.localEntityType),
-        eq(certificationSubmissions.localEntityId, key.localEntityId),
-      ),
-    )
-    .orderBy(certificationSubmissions.version);
-}
-
-async function seedRow(
-  key: SubmissionKey,
-  args: {
-    version: number;
-    status: "draft" | "submitted" | "accepted" | "rejected" | "superseded";
-    payloadHash: string;
-    externalId?: string | null;
-    lockedAt?: Date | null;
-    metadata?: Record<string, unknown> | null;
-  },
-) {
-  const [row] = await db
-    .insert(certificationSubmissions)
-    .values({
-      organizationId: TEST_ORG_ID,
-      ...key,
-      version: args.version,
-      status: args.status,
-      payloadHash: args.payloadHash,
-      externalId: args.externalId ?? null,
-      lockedAt: args.lockedAt ?? null,
-      payloadSnapshot: { semantic: { seeded: true } },
-      metadata: args.metadata ?? null,
-    })
-    .returning();
-  return row;
 }
 
 // Holds the facility's certifier-mapping row lock (the same FOR UPDATE the
@@ -524,6 +482,40 @@ describe("claimSubmissionDraft — concurrency (the GHG drift regression)", () =
     const outcome = await claimPromise;
     expect(outcome).toEqual({ kind: "blocked", reason: "state-changed" });
     expect(await listRows(fixture.key)).toHaveLength(1);
+  });
+
+  it("blocks a stored-snapshot retry when the draft was already superseded", async () => {
+    const fixture = await createFixture();
+    const row = await seedRow(fixture.key, {
+      version: 1, status: "superseded", payloadHash: "hash:v-original",
+    });
+
+    const outcome = await claimSubmissionDraft(
+      makeTestOrgContext(USER_ID), baseArgs(fixture, { requireResume: true }),
+    );
+
+    expect(outcome).toEqual({ kind: "blocked", reason: "state-changed" });
+    expect(await listRows(fixture.key)).toEqual([row]);
+  });
+
+  it("blocks a stored-snapshot retry when its draft is superseded under the mapping lock", async () => {
+    const fixture = await createFixture();
+    const row = await seedRow(fixture.key, {
+      version: 1, status: "draft", payloadHash: "hash:v-original",
+    });
+
+    let claimPromise!: Promise<ClaimOutcome>;
+    await whileHoldingMappingLock(fixture.facilityId, async () => {
+      claimPromise = claimSubmissionDraft(
+        makeTestOrgContext(USER_ID), baseArgs(fixture, { requireResume: true }),
+      );
+      await sleep(PARK_DELAY_MS);
+      await db.update(certificationSubmissions).set({ status: "superseded" })
+        .where(eq(certificationSubmissions.id, row.id));
+    });
+
+    expect(await claimPromise).toEqual({ kind: "blocked", reason: "state-changed" });
+    expect(await listRows(fixture.key)).toMatchObject([{ id: row.id, status: "superseded" }]);
   });
 
   it.each(["removal", "ghgStatement"] as const)(

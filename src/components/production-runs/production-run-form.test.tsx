@@ -94,6 +94,25 @@ describe("ProductionRunForm unsaved changes", () => {
   });
 });
 
+describe("ProductionRunForm output labels", () => {
+  it.each(["complete", "failed"])("labels the output mass and moisture Output for a %s run", (status) => {
+    render(<ProductionRunForm productionRun={{ ...savedRun, status } as ProductionRunWithRelations} onSubmit={vi.fn()} lock={OPEN_LOCK} />);
+    expect(screen.getByText(/Output wet mass \(kg\)/)).toBeTruthy();
+    expect(screen.getByText(/Output moisture \(%\)/)).toBeTruthy();
+    expect(screen.queryByText(/Biochar wet mass/)).toBeNull();
+  });
+
+  it("asks a failed run for the output mass and moisture in Output words", async () => {
+    const onSubmit = vi.fn();
+    render(<ProductionRunForm productionRun={{ ...savedRun, status: "failed", biocharOutputKg: null, biocharMoisturePercent: null } as unknown as ProductionRunWithRelations} onSubmit={onSubmit} lock={OPEN_LOCK} />);
+    fireEvent.click(screen.getByRole("button", { name: "Update production run" }));
+    await screen.findByText("A failed run needs an output wet mass above zero.");
+    expect(screen.getByText("Enter output moisture for a failed run.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/biochar (output|moisture|wet mass)/i);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
 describe("ProductionRunForm credit batch line", () => {
   it("puts the credit batch line in the footer, directly before Save", () => {
     render(<ProductionRunForm onSubmit={vi.fn()} />);

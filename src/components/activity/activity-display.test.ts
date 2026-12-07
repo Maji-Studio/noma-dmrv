@@ -77,6 +77,12 @@ describe("changed field names", () => {
     expect(activityFieldLabel("feedstock", "moistureContentPercent")).toBe("Moisture (%)");
   });
 
+  it("labels a production run's output fields Output", () => {
+    expect(activityFieldLabel("production_run", "biocharOutputKg")).toBe("Output wet mass (kg)");
+    expect(activityFieldLabel("production_run", "biocharDryMassKg")).toBe("Output dry mass (kg)");
+    expect(activityFieldLabel("production_run", "biocharMoisturePercent")).toBe("Output moisture (%)");
+  });
+
   it("reads unknown keys in sentence case with units, dropping id suffixes", () => {
     expect(humanizeFieldName("biocharOutputKg")).toBe("Biochar output (kg)");
     expect(humanizeFieldName("distanceKm")).toBe("Distance (km)");

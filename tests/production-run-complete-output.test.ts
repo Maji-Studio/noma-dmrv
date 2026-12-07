@@ -15,8 +15,8 @@ const TIMEOUT_MS = 30_000;
 const EDITED_OUTPUT_MOISTURE_PERCENT = 10;
 const TRANSPORTS = ["action", "rest", "mcp"] as const;
 const REQUIREMENTS = [
-  { field: "biocharStorageLocationId", message: "Select a biochar output bin for a complete run." },
-  { field: "biocharMoisturePercent", message: "Enter biochar moisture for a complete run." },
+  { field: "biocharStorageLocationId", message: "Select a biochar storage bin for a complete run." },
+  { field: "biocharMoisturePercent", message: "Enter output moisture for a complete run." },
 ] as const;
 let fixture: ApiProductionRunFixture;
 beforeEach(async () => {

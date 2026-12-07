@@ -18,7 +18,7 @@ function facts(): EmissionAllocationFacts {
       legs: [{ id: "leg", oneWayKm: 10, loadKg: 1000 }],
       firstRun: { id: "run", code: "PR-1", date: DATE, creditBatchId: BATCH },
       usage: { id: "feedstock", code: "FS-1", intakeWetKg: 1000, stillInBinWetKg: 0, lostWetKg: 0,
-        countWetKg: 0, ingredientWetKg: 0, unbatchedRunWetKg: 0, owningBatch: { creditBatchId: BATCH, code: "CB-1" },
+        countWetKg: 0, ingredientWetKg: 0, unbatchedRunWetKg: 0,
         creditBatches: [{ creditBatchId: BATCH, code: "CB-1", wetKg: 1000 }] } }],
     runs: [{ id: "run", code: "PR-1", date: DATE, creditBatchId: BATCH, reactorId: null, reactorCode: null,
       dieselOperationLiters: 10, dieselGensetLiters: 2, preprocessingFuelLiters: 1, electricityKwh: 20 }],

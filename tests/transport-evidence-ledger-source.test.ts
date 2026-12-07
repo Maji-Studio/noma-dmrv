@@ -60,6 +60,9 @@ vi.mock("@/data-access/certifier-document-uploads", () => ({
   getDocumentUploadByDocument: vi.fn(async () => null),
   deleteDocumentUploadByDocument: vi.fn(async () => {}),
 }));
+vi.mock("@/data-access/certification-submissions", () => ({
+  getLatestSubmission: vi.fn(async () => null),
+}));
 vi.mock("@/fn/certification/sources-mirror-core", () => ({
   mirrorDocumentToSourceForUser: vi.fn(async () => ({
     externalDocumentId: "src_new",
@@ -97,6 +100,7 @@ import {
   deleteDocumentUploadByDocument,
 } from "@/data-access/certifier-document-uploads";
 import { getActiveOrganization } from "@/data-access/organizations";
+import { getLatestSubmission } from "@/data-access/certification-submissions";
 import { renderEvidenceLedgerPdf } from "@/lib/certification/evidence-ledger/pdf";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { mirrorDocumentToSourceForUser } from "@/fn/certification/sources-mirror-core";
@@ -104,6 +108,26 @@ import { ensureTransportEvidenceLedgerSourceFromContext } from "@/fn/certificati
 import { EvidenceLedgerRetirementError } from "@/fn/certification/evidence-ledger-core";
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
+function frozenLedgerCandidate(documentId: string) {
+  return {
+    documentId,
+    binding: {
+      nomaRole: "transport_evidence_ledger",
+      nomaRoleLabel: "Transport evidence ledger",
+      lineage: { entityType: "credit_batch", entityId: BATCH, entityLabel: "Credit batch CB-26-001" },
+      intendedTarget: {
+        kind: "ordinary",
+        groupKey: "biomass-feedstock-transport",
+        componentBlueprintKey: "mass_distance_based_ci_emissions",
+        inputKey: "mass_distance",
+        optionalInTemplate: true,
+      },
+      mappingRevision: "source-bindings-v1",
+    },
+    biocharApplicationId: null,
+  };
+}
+
 function leg(distanceKm: number, loadMassKg: number): TransportLeg {
   return {
     id: "leg-x",
@@ -158,6 +182,7 @@ function ctx(overrides?: {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([]);
+  vi.mocked(getLatestSubmission).mockResolvedValue(null);
   vi.mocked(getDocumentUploadByDocument).mockResolvedValue(null);
   vi.mocked(deleteDocumentUploadByDocument).mockResolvedValue(undefined);
   vi.mocked(renderEvidenceLedgerPdf).mockResolvedValue(Buffer.from("%PDF-fake"));
@@ -304,6 +329,80 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     );
     expect(deleteDocumentRow).toHaveBeenCalledWith(makeTestOrgContext(USER), "doc-old", "form");
     expect(deleteObject).toHaveBeenCalledWith("transport-evidence/old-hash.pdf");
+  });
+
+  // #1775: a draft retry resends its stored snapshot, so ledger work must not touch it.
+  it.each([true, false])("leaves ledgers alone while the latest submission is a plain draft (has legs: %s)", async (hasLegs) => {
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { id: "doc-old", storageKey: "old.pdf", metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed", contentHash: "stale" } },
+    ] as never);
+    vi.mocked(getLatestSubmission).mockResolvedValue({
+      status: "draft",
+      metadata: {},
+      payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("doc-old")] } },
+    } as never);
+
+    const context = hasLegs ? ctx() : ctx({ legs: { feedstock: [], biochar: [], sample: [] } });
+    const results = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, context);
+
+    // One set-level result even with no legs, so the caller can see the skip.
+    expect(results).toEqual([{ status: "skipped", reason: "draft-resends-snapshot" }]);
+    expect(renderEvidenceLedgerPdf).not.toHaveBeenCalled();
+    expect(insertDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentRow).not.toHaveBeenCalled();
+  });
+
+  it("retires the changed prior of a submitted Removal", async () => {
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { id: "doc-old", storageKey: "old.pdf", metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed", contentHash: "stale" } },
+    ] as never);
+    vi.mocked(getLatestSubmission).mockResolvedValue({ status: "submitted", metadata: {} } as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+
+    expect(result).toMatchObject({ status: "created", documentId: "doc-new" });
+    expect(vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id)).toEqual(["doc-old"]);
+  });
+
+  // The claim turns only an eligible refresh into a new version; any other draft resumes its snapshot.
+  it.each([
+    { externalId: null, takesRefresh: true },
+    { externalId: "rmv_sent", takesRefresh: false },
+  ])("retires the frozen ledger only when a reviewed refresh will take current ledgers ($externalId)", async ({ externalId, takesRefresh }) => {
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      { id: "doc-old", storageKey: "old.pdf", metadata: { componentId: "feed", contentHash: "stale" } },
+    ] as never);
+    vi.mocked(getLatestSubmission).mockResolvedValue({
+      status: "draft",
+      externalId,
+      metadata: { externalMutation: "none", evidenceRefreshCandidates: [frozenLedgerCandidate("doc-old")] },
+      payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("doc-old")] } },
+    } as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+
+    expect(result.status).toBe(takesRefresh ? "created" : "skipped");
+    expect(vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id)).toEqual(takesRefresh ? ["doc-old"] : []);
+  });
+
+  it("fails closed when the latest submission lookup fails under the Removal lock", async () => {
+    const cause = new Error("lookup failed");
+    const orgCtx = makeTestOrgContext(USER);
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([{ id: "prior" }] as never);
+    vi.mocked(getLatestSubmission).mockRejectedValueOnce(cause);
+
+    const result = ensureTransportEvidenceLedgerSourceFromContext(orgCtx, REMOVAL, ctx());
+
+    await expect(result).rejects.toBeInstanceOf(EvidenceLedgerRetirementError);
+    await expect(result).rejects.toMatchObject({ cause });
+    expect(getLatestSubmission).toHaveBeenCalledWith(orgCtx, {
+      provider: "isometric", submissionType: "removal", localEntityType: "removal", localEntityId: REMOVAL,
+    });
+    expect(acquireCertificationArtifactLocksSorted).toHaveBeenCalledBefore(vi.mocked(getLatestSubmission));
+    expect(deleteDocumentUploadByDocument).not.toHaveBeenCalled();
+    expect(deleteDocumentRow).not.toHaveBeenCalled();
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 
   it("replaces one component, reuses its sibling, and retires removed and legacy ledgers", async () => {

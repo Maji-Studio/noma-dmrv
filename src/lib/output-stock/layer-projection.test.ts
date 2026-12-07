@@ -16,16 +16,16 @@ function effect(id: string, layer: { productionRunId?: string; biocharProductId?
 }
 
 describe('biochar layers', () => {
-  it('names the production run to repair when dry biochar mass is missing', () => {
+  it('names the production run to repair when output dry mass is missing', () => {
     const unresolved = { ...run, dryKg: null };
     expect(() => projectBiocharLayers({ runs: [unresolved], ...noRows })).toThrow(
-      'Production run PR-0042 has no dry biochar mass. Add the biochar wet mass and moisture to that run, then try again.',
+      'Production run PR-0042 has no output dry mass. Add the output wet mass and output moisture to that run, then try again.',
     );
   });
 
-  it('says the dry biochar mass is zero rather than missing', () => {
+  it('says the output dry mass is zero rather than missing', () => {
     expect(() => projectBiocharLayers({ runs: [{ ...run, dryKg: '0.000' }], ...noRows })).toThrow(
-      'Production run PR-0042 has zero dry biochar mass. Check its biochar wet mass and moisture, then try again.',
+      'Production run PR-0042 has zero output dry mass. Check its output wet mass and output moisture, then try again.',
     );
   });
 
@@ -40,9 +40,9 @@ describe('biochar layers', () => {
     );
   });
 
-  it('names both facts to repair when dry biochar mass and end time are missing', () => {
+  it('names both facts to repair when output dry mass and end time are missing', () => {
     expect(() => projectBiocharLayers({ runs: [{ ...run, dryKg: null, endTime: null }], ...noRows })).toThrow(
-      'Production run PR-0042 has no dry biochar mass and no end time. Add the biochar wet mass, moisture and end time to that run, then try again.',
+      'Production run PR-0042 has no output dry mass and no end time. Add the output wet mass, output moisture and end time to that run, then try again.',
     );
   });
 
@@ -186,7 +186,7 @@ describe('unresolved stock reasons', () => {
   });
 
   it('keeps the operator message each throw site had', () => {
-    expect(reasonOf(() => projectBiocharLayers({ runs: [{ ...run, dryKg: null }], ...noRows })).message).toBe(`Production run ${run.code} has no dry biochar mass. Add the biochar wet mass and moisture to that run, then try again.`);
+    expect(reasonOf(() => projectBiocharLayers({ runs: [{ ...run, dryKg: null }], ...noRows })).message).toBe(`Production run ${run.code} has no output dry mass. Add the output wet mass and output moisture to that run, then try again.`);
     expect(reasonOf(products({ ingredients: [{ formulationIngredientId: 'i', massKg: 5 }] })).message).toBe('Ingredient dry solids are unresolved');
   });
 
