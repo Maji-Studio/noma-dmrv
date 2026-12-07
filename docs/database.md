@@ -434,6 +434,13 @@ environment. Local restores accept any readable archive, so pre-reset and
 safety dumps can be inspected there. Compare counts in a quiet period, since
 writes after the dump change them.
 
+Staging dumps from before 2026-12-07 hold uploaded rows with `storage_bucket`
+`maji` or `noma`; staging files now live in `noma-staging` (see
+[storage.md](./storage.md#bucket-and-prefix-convention)). After restoring one
+to staging, set those `documents` and pending `storage_object_deletions` rows to
+`noma-staging` once their files are back, or GHG Statement report approval
+refuses them and their deletions never drain.
+
 ## Local Setup & Commands
 
 | Command | Use | Safety |
