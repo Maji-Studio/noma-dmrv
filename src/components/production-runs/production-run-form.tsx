@@ -10,6 +10,7 @@ import { recordHref } from "@/lib/record-links";
 import { useLatchedSubmit } from "@/hooks/use-latched-submit";
 import { MoistureSplit } from "@/components/ui/moisture-split";
 import { nullableNumericValue } from "@/lib/form-utils";
+import { RUN_OUTPUT_LABEL } from "@/lib/mass-moisture";
 import { resolveFacilityTimezone } from "@/lib/date-utils";
 import {
   buildProductionRunResolver,
@@ -728,7 +729,7 @@ export function ProductionRunForm({
         <ProductionRunMixBinNotice binId={watchedDestBinId} facilityId={watchedFacilityId} startDate={watchedStartDate} endDate={watchedEndDate} endTime={watchedEndTime} timeZone={formTimezone} complete={terminal && (productionRun?.status !== watchedStatus || !!dirtyFields.endDate || !!dirtyFields.endTime || !!dirtyFields.biocharStorageLocationId)} />
 
         <MassMoistureFields
-          materialLabel="Biochar"
+          materialLabel={RUN_OUTPUT_LABEL}
           wetMassKg={watchedBiocharKg}
           moisturePercent={watchedBiocharMoisture}
           wet={{

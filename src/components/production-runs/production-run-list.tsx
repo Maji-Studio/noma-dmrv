@@ -94,7 +94,7 @@ const PRODUCTION_RUN_COLUMNS_HIDDEN_BY_DEFAULT = {
   dieselGensetLiters: false,
 };
 
-function createColumns(
+export function createColumns(
   onEdit: (run: ProductionRunWithRelations) => void,
   onDelete: (runId: string) => void,
   locks: RecordLockViews,

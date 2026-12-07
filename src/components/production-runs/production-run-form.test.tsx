@@ -94,6 +94,15 @@ describe("ProductionRunForm unsaved changes", () => {
   });
 });
 
+describe("ProductionRunForm output labels", () => {
+  it.each(["complete", "failed"])("labels the output mass and moisture Output for a %s run", (status) => {
+    render(<ProductionRunForm productionRun={{ ...savedRun, status } as ProductionRunWithRelations} onSubmit={vi.fn()} lock={OPEN_LOCK} />);
+    expect(screen.getByText(/Output wet mass \(kg\)/)).toBeTruthy();
+    expect(screen.getByText(/Output moisture \(%\)/)).toBeTruthy();
+    expect(screen.queryByText(/Biochar wet mass/)).toBeNull();
+  });
+});
+
 describe("ProductionRunForm credit batch line", () => {
   it("puts the credit batch line in the footer, directly before Save", () => {
     render(<ProductionRunForm onSubmit={vi.fn()} />);
