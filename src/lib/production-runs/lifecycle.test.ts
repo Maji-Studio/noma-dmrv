@@ -202,7 +202,7 @@ describe("production-run lifecycle", () => {
     it.each([null, undefined, ""])("requires an output bin when complete: %s", (bin) => {
       const input = { ...makeOutcomeInput(), biocharStorageLocationId: bin };
       expect(getProductionRunOutcomeViolations(input)).toContainEqual({ code: "terminal-output-bin-required" });
-      expect(() => assertProductionRunOutcome(input)).toThrow("Select a biochar output bin for a complete run.");
+      expect(() => assertProductionRunOutcome(input)).toThrow("Select a biochar storage bin for a complete run.");
     });
 
     it.each([
@@ -355,6 +355,6 @@ it.each(["complete", "failed"] as const)("requires all output fields for %s", st
   expect(getProductionRunOutcomeViolations(input).map(v => v.code)).toEqual([
     "terminal-output-required", "terminal-output-bin-required", "terminal-output-moisture-required",
   ]);
-  expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20 })).toThrow(`Select a biochar output bin for a ${status} run.`);
+  expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20 })).toThrow(`Select a biochar storage bin for a ${status} run.`);
   expect(() => assertProductionRunOutcome({ ...input, biocharOutputKg: 20, biocharStorageLocationId: "bin" })).toThrow(`Enter output moisture for a ${status} run.`);
 });

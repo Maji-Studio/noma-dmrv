@@ -10,7 +10,7 @@ export const DRY_MASS_BALANCE_MESSAGE =
   "Dry output exceeds dry input. Reduce the output or correct the moisture values.";
 
 export const outputMoistureMessage = (status: ProductionRunStatus) => `Enter output moisture for a ${status} run.`;
-export const outputBinMessage = (status: ProductionRunStatus) => `Select a biochar output bin for a ${status} run.`;
+export const outputBinMessage = (status: ProductionRunStatus) => `Select a biochar storage bin for a ${status} run.`;
 export const outputRequiredMessage = (status: ProductionRunStatus) => `A ${status} run needs an output wet mass above 0.`;
 export const RUNNING_END_FORBIDDEN_MESSAGE = "Choose Complete or clear the end time for a Running run.";
 

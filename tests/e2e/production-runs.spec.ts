@@ -498,7 +498,7 @@ test.describe("Production Run lifecycle (#254)", () => {
 
     await submitCreate(page);
     await expect(feedstockRequirement).toHaveText("Enter feedstock moisture.");
-    await expect(dialog.locator("#biocharStorageLocationId-error")).toHaveText("Select a biochar output bin for a complete run.");
+    await expect(dialog.locator("#biocharStorageLocationId-error")).toHaveText("Select a biochar storage bin for a complete run.");
     await expect(dialog.locator("#biocharMoisturePercent-error")).toHaveText("Enter output moisture for a complete run.");
     await selectEntity(page, "Biochar Storage", seededData.biocharStorageLocation.id, seededData.biocharStorageLocation.name);
     await dialog.locator('input[name="biocharMoisturePercent"]').fill("0");

@@ -5,6 +5,7 @@ import { stockModeAt, type OutputStockMode, type StockModeChange } from './stock
  * here once, so it is tested with plain rows (ADR 0029).
  */
 import { SafeError } from '@/lib/errors';
+import { RUN_OUTPUT_LABEL } from '@/lib/mass-moisture';
 import { add, decimal, grams, GRAMS_PER_KG, kilograms, rational, readRational, subtract, type Decimal, type Rational } from './exact';
 import type { LayerMoistureBasis, WetRemoval } from './moisture-estimate';
 import { planOutputStock, type OutputStockLayer } from './planner';
@@ -13,9 +14,11 @@ import { planOutputStock, type OutputStockLayer } from './planner';
 export const UNRESOLVED_STOCK_REASONS = ['run_incomplete', 'product_placement_missing', 'ingredient_mass_invalid', 'ingredient_snapshot_mismatch'] as const;
 export type UnresolvedStockReason = (typeof UNRESOLVED_STOCK_REASONS)[number];
 
+const OUTPUT = RUN_OUTPUT_LABEL.toLowerCase();
+
 /** The fixed sentence a published stock read gives for each reason; it names no record. */
 export const UNRESOLVED_STOCK_SENTENCES: Record<UnresolvedStockReason, string> = {
-  run_incomplete: 'A production run in this bin has no end time, or no dry biochar mass above zero. Check its biochar wet mass, moisture and end time to read the bin stock.',
+  run_incomplete: `A production run in this bin has no end time, or no dry ${OUTPUT} mass above zero. Check its ${OUTPUT} wet mass, moisture and end time to read the bin stock.`,
   product_placement_missing: "A biochar product in this bin has no placement time. Set the product's placement time to read the bin stock.",
   ingredient_mass_invalid: 'A biochar product in this bin has an ingredient mass that cannot be used. Correct the ingredient mass to read the bin stock.',
   ingredient_snapshot_mismatch: 'A biochar product in this bin has saved ingredient dry solids that do not match its composition. The bin stock cannot be read until the product is repaired.',
@@ -76,10 +79,10 @@ function isResolvedDryKg(dryKg: string | null): dryKg is string {
 
 function unresolvedRunMessage(run: CompletedRunRow): string {
   if (isResolvedDryKg(run.dryKg)) return `Production run ${run.code} has no end time. Add the end time to that run, then try again.`;
-  if (!run.endTime) return `Production run ${run.code} has no dry biochar mass and no end time. Add the biochar wet mass, moisture and end time to that run, then try again.`;
+  if (!run.endTime) return `Production run ${run.code} has no dry ${OUTPUT} mass and no end time. Add the ${OUTPUT} wet mass, moisture and end time to that run, then try again.`;
   // Zero is a measurement, not an absence: the wet mass and moisture are there.
-  if (run.dryKg != null && Number(run.dryKg) === 0) return `Production run ${run.code} has zero dry biochar mass. Check its biochar wet mass and moisture, then try again.`;
-  return `Production run ${run.code} has no dry biochar mass. Add the biochar wet mass and moisture to that run, then try again.`;
+  if (run.dryKg != null && Number(run.dryKg) === 0) return `Production run ${run.code} has zero dry ${OUTPUT} mass. Check its ${OUTPUT} wet mass and moisture, then try again.`;
+  return `Production run ${run.code} has no dry ${OUTPUT} mass. Add the ${OUTPUT} wet mass and moisture to that run, then try again.`;
 }
 
 /**
