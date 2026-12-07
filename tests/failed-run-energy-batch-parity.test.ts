@@ -248,8 +248,8 @@ it.each([
         { ...submission, version: 1, status: "submitted", submittedAt, externalId: `archive-trip-${removalId}`, payloadSnapshot },
         { ...submission, version: 2, status: "draft", payloadSnapshot: { transportFeedstockIds: [] } },
       ]);
-      let expectedOwner = snapshot === "omitted" ? NOT_YET : batchId;
-      let expectedRun = snapshot === "omitted" ? undefined : productionRunId;
+      let expectedOwner = snapshot === "sent" ? batchId : NOT_YET;
+      let expectedRun = snapshot === "sent" ? productionRunId : undefined;
       if (earlierBatch !== "none") {
         const earlierEnd = new Date("2026-06-12T12:00:00Z");
         const attachedAt = new Date(earlierBatch === "claimed" ? "2026-06-13" : "2026-06-18");

@@ -2,10 +2,9 @@ import type { EmissionContributor } from "./credit-batch-emission-contributors";
 import type { db, DbTransaction } from "@/db";
 import type { OrgContext } from "@/lib/auth/server";
 import { readProductionSourceManifest, type ProductionSourceManifest } from "@/lib/certification/production-source-manifest";
-import { readTransportFeedstockIds } from "@/lib/certification/removal-snapshot-readers";
+import { readTransportFeedstockIds, TRANSPORT_FEEDSTOCK_IDS_KEY } from "@/lib/certification/removal-snapshot-readers";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { getLatestSubmissionsForEntities } from "./certification";
-import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { certificationSubmissions, creditBatchProductionRuns, creditBatches, productionRunFeedstocks, productionRuns } from "@/db/schema";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { feedstockTransportOwners, type FeedstockTransportDraw } from "@/lib/certification/feedstock-transport-ownership";
@@ -27,7 +26,7 @@ async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], i
   requireOrgScope(ctx);
   if (!intakeIds.length || !facilityIds.length) return [];
   const latestCountedIds = reader.select({
-    ids: sql`coalesce(${certificationSubmissions.payloadSnapshot}->'transportFeedstockIds',
+    ids: sql`coalesce(${certificationSubmissions.payloadSnapshot}->${TRANSPORT_FEEDSTOCK_IDS_KEY},
       ${certificationSubmissions.payloadSnapshot}->'productionSourceManifest'->'countedTransportFeedstockIds')`,
   }).from(certificationSubmissions).where(and(
     eq(certificationSubmissions.organizationId, ctx.organizationId),
@@ -153,15 +152,8 @@ export async function replayArchivedBatchContributors(
     }
   }
   const ids = [...new Set(manifests.flatMap(({ manifest }) => manifest.failedContributors.map(run => run.runId)))];
-  const legacyIntakes = lineages.flatMap(lineage => {
-    const claim = requestedClaims.get(lineage.batch.id);
-    return claim && submissions.has(claim) && !sentIntakesByRemoval.has(claim) ? materialIntakes(lineage) : [];
-  });
-  const [times, legacyOwners] = await Promise.all([
-    ids.length ? reader.select({ id: productionRuns.id, startTime: productionRuns.startTime })
-      .from(productionRuns).where(and(eq(productionRuns.organizationId, ctx.organizationId), inArray(productionRuns.id, ids))) : [],
-    legacyIntakes.length ? getFeedstockTransportOwners(ctx, legacyIntakes, reader, { includeArchived: true }) : new Map<string, string>(),
-  ]);
+  const times = ids.length ? await reader.select({ id: productionRuns.id, startTime: productionRuns.startTime })
+    .from(productionRuns).where(and(eq(productionRuns.organizationId, ctx.organizationId), inArray(productionRuns.id, ids))) : [];
   const starts = new Map(times.map(row => [row.id, row.startTime]));
   for (const { removalId, manifest } of manifests) {
     if (sentIntakesByRemoval.has(removalId)) continue;
@@ -186,7 +178,7 @@ export async function replayArchivedBatchContributors(
   const transportOwner = (feedstockId: string, liveOwner?: string, batchId?: string) => {
     const claim = batchId && requestedClaims.get(batchId);
     if (claim && sentIntakesByRemoval.has(claim)) return sentOwnersByRemoval.get(claim)?.get(feedstockId)?.runId;
-    return sentOwners.get(feedstockId)?.runId ?? legacyFailedOwners.get(feedstockId) ?? legacyOwners.get(feedstockId) ?? liveOwner;
+    return sentOwners.get(feedstockId)?.runId ?? legacyFailedOwners.get(feedstockId) ?? liveOwner;
   };
   return { runs: [...liveRuns, ...runs], liveRuns, transportOwner, ownerBatches };
 }

@@ -11,9 +11,15 @@ import {
 
 describe("readTransportFeedstockIds", () => {
   it("distinguishes legacy snapshots from a sent empty list", () => {
+    expect(readTransportFeedstockIds(null)).toBeUndefined();
+    expect(readTransportFeedstockIds(undefined)).toBeUndefined();
     expect(readTransportFeedstockIds({})).toBeUndefined();
     expect(readTransportFeedstockIds({ transportFeedstockIds: [] })).toEqual([]);
     expect(readTransportFeedstockIds({ transportFeedstockIds: ["intake"] })).toEqual(["intake"]);
+  });
+
+  it.each([{ snapshot: [] }, { snapshot: "invalid" }])("rejects a malformed snapshot envelope: %j", ({ snapshot }) => {
+    expect(() => readTransportFeedstockIds(snapshot)).toThrow(SafeError);
   });
 
   it.each([
