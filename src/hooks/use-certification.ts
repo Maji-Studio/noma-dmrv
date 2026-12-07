@@ -321,7 +321,8 @@ export function useIsometricFeedstockTypes(enabled = true) {
 export function useSaveFacilityCertifierMapping() {
   const queryClient = useQueryClient();
   return useMutation({
-    meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry, { onRefusalOnly: true }),
+    // Any outcome: a refused switch can still save verifier evidence from Isometric.
+    meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry),
     mutationFn: async (input: SaveMappingInput) =>
       unwrap(await saveFacilityCertifierMapping(input)),
     onSuccess: (_data, variables) => {
@@ -335,7 +336,8 @@ export function useSaveFacilityCertifierMapping() {
       invalidateOnboardingProgress(queryClient, variables.facilityId);
     },
     // A refused switch can still save verifier evidence it read from Isometric.
-    onSettled: () => invalidateGhgStatementRefreshReads(queryClient),
+    // onSuccess already covers these reads, so only a failure refreshes them here.
+    onSettled: (_data, error) => (error ? invalidateGhgStatementRefreshReads(queryClient) : undefined),
   });
 }
 
