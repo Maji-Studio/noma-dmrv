@@ -1,6 +1,6 @@
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
-import { canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
+import { canRemovalSendProduction, canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
 import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
@@ -29,7 +29,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   const [memberships, submissions, deliveryMemberships, templates] = await Promise.all([
     removalIds.length ? executor.select({ removalId: creditBatchApplications.removalId, creditBatchId: creditBatchApplications.creditBatchId })
       .from(creditBatchApplications).where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), inArray(creditBatchApplications.removalId, removalIds))) : [],
-    removalIds.length ? executor.select({ removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status, submittedAt: certificationSubmissions.submittedAt, externalId: certificationSubmissions.externalId })
+    removalIds.length ? executor.select({ removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status, submittedAt: certificationSubmissions.submittedAt, externalId: certificationSubmissions.externalId, metadata: certificationSubmissions.metadata })
       .from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.provider, ISOMETRIC_PROVIDER),
         eq(certificationSubmissions.submissionType, REMOVAL_SUBMISSION_TYPE), eq(certificationSubmissions.localEntityType, REMOVAL_ENTITY_TYPE),
         inArray(certificationSubmissions.localEntityId, removalIds))).orderBy(desc(certificationSubmissions.version)) : [],
@@ -40,8 +40,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
-        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) &&
-          (!latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId)),
+        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) && canRemovalSendProduction(latest),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
   const transportTemplates = new Map(templates.map(({ externalTemplateId, definition, lineSources }) => [externalTemplateId,
