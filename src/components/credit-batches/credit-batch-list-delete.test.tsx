@@ -27,6 +27,7 @@ vi.mock("@/hooks/use-credit-batches", () => ({
   useUpdateCreditBatch: () => ({}),
   useDeleteCreditBatch: () => ({ mutateAsync: harness.remove }),
 }));
+vi.mock("@/hooks/use-credit-batch-failed-contributor-runs", () => ({ useCreditBatchFailedContributorRuns: () => ({ data: undefined, isLoading: false, error: null }) }));
 vi.mock("@/hooks/use-linked-credit-batch-members", () => ({ useLinkedCreditBatchMembers: () => ({ data: undefined, isLoading: false, error: null, isFetching: false, refetch: vi.fn() }) }));
 vi.mock("@/hooks/use-certification", () => ({ useCreditBatchHealthSummaries: () => ({ data: {} }), useCreditBatchTodos: () => ({ data: undefined, isError: false }) }));
 vi.mock("@/hooks/use-facility-failed-run-emission-todos", () => ({ useFacilityFailedRunEmissionTodos: () => ({ data: undefined, isError: false }) }));

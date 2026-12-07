@@ -1,3 +1,5 @@
+import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
+import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
 import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
@@ -48,7 +50,18 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     loadDeliveryRemovalOwnership(ctx, facilityId, executor),
   ]);
   const live = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
-  const replay = await replayArchivedBatchContributors(ctx, Object.values(rollups).map(({ batch }) => batch), live, executor);
+  const batchRows = Object.values(rollups).map(({ batch }) => batch);
+  const replay = await replayArchivedBatchContributors(ctx, batchRows, live, executor);
+  const relativeRemovals = await loadBatchProductionRelativeRemovals(ctx, batchRows, executor);
+  // Call loadCountedFailedTransportOwners directly so Allocation can reuse the relative-Removal map for snapshot resolution.
+  const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns.filter(run => run.kind === "failed"), executor, relativeRemovals);
+  for (const { lineageFacts } of Object.values(rollups)) {
+    for (const run of lineageFacts.runs) {
+      for (const stock of run.feedstocks) {
+        if (stock.ownsTransport) owners.set(stock.id, run.id);
+      }
+    }
+  }
   for (const contributor of replay.runs) {
     if (contributor.creditBatchId) batchByRun.set(contributor.runId, contributor.creditBatchId);
   }
@@ -56,12 +69,14 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   // Members follow the exact lineage selection, including incomplete member runs.
   const runs = runRows.filter(({ run }) => batchByRun.has(run.id) || ((run.status === COMPLETED_PRODUCTION_RUN_STATUS || run.status === FAILED_PRODUCTION_RUN_STATUS) && !run.archivedAt));
   const { removals, deliveryMemberships } = ownership;
+  const visibleRemovalIds = new Set(removals.map(removal => removal.id));
   const [production, feedstocks, deliveries, manual] = await Promise.all([
-    loadAllocationProductionClaims(ctx, Object.values(rollups).map(rollup => rollup.batch), executor),
-    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, replay.transportOwner),
+    loadAllocationProductionClaims(ctx, batchRows, executor),
+    loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, relativeRemovals,
+      visibleRemovalIds, id => replay.transportOwner(id, owners.get(id))),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
-    loadAllocationManualEntries(ctx, Object.values(rollups).map(({ batch }) => batch), facilityId, executor),
+    loadAllocationManualEntries(ctx, batchRows, facilityId, executor),
   ]);
   const batchesByDelivery = await loadDeliveryBatchMemberships(ctx, deliveries.map(delivery => delivery.id), executor);
   return buildEmissionAllocation({ facilityId, batches, ...production, removals,

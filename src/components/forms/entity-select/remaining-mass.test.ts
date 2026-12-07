@@ -20,6 +20,12 @@ describe("formatRemainingMass", () => {
     );
   });
 
+  it("names the dry figure of an Uncarbonized bin as dry mass", () => {
+    expect(formatRemainingMass({ wetKg: 120, dryKg: 102, dryLabel: "dry mass" })).toBe(
+      "Remaining now: 120 kg wet mass, 102 kg dry mass",
+    );
+  });
+
   it("can show only wet mass when dry mass is not useful for the task", () => {
     expect(formatRemainingMass({ wetKg: 3_000, dryKg: 2_900 }, false)).toBe(
       "Remaining now: 3,000 kg wet mass",

@@ -28,6 +28,7 @@ import {
   DRY_MASS_BALANCE_MESSAGE,
   outputBinMessage,
   outputMoistureMessage,
+  outputRequiredMessage,
   RUNNING_END_FORBIDDEN_MESSAGE,
   getProductionRunOutcomeViolations,
   PRODUCTION_RUN_STATUSES,
@@ -216,7 +217,7 @@ const productionRunFormObject = z.object({
   // Biochar Output
   biocharOutputKg: z.preprocess(
     toNumberOrNull,
-    massKgSchema("Biochar output must be non-negative").nullable(),
+    massKgSchema("Output wet mass must be non-negative").nullable(),
   ).optional(),
   biocharMoisturePercent: optionalStoredMoisture,
   biocharStorageLocationId: emptyToNull.or(z.string().uuid()).nullable().optional(),
@@ -326,7 +327,7 @@ export function makeProductionRunFormSchema(
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["biocharOutputKg"],
-            message: `A ${data.status} run needs positive biochar output.`,
+            message: outputRequiredMessage(data.status),
           });
           break;
         case "feedstock-required":

@@ -43,7 +43,7 @@ function loadShareParts(fact: AllocationDeliveryFact, loads: { key: string; kg: 
 
 function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocationFacts): AllocationRecord {
   const { usage } = fact;
-  const owner = fact.firstRun?.creditBatchId ?? usage.owningBatch?.creditBatchId ?? null;
+  const owner = fact.firstRun?.creditBatchId ?? null;
   const tonneKm = !fact.legs.length || fact.legs.some(leg => leg.loadKg === null || leg.loadKg <= 0 || leg.oneWayKm <= 0)
     ? null : fact.legs.reduce((sum, leg) => sum + kgToTonnes(leg.loadKg!) * leg.oneWayKm, 0);
   const parts = wholePart(owner, owner && fact.firstRun
@@ -54,11 +54,14 @@ function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocatio
     if (batch.creditBatchId !== owner) parts.push({ key: batch.creditBatchId, fraction: 0,
       basis: [{ kind: "run", label: batch.code, kg: batch.wetKg }] });
   }
+  const removalParts = fact.countedOwner === undefined
+    ? productionParts(facts, owner, fact.code)
+    : claimedPart(fact.countedOwner?.removalId, fact.code, fact.countedOwner?.pending);
   return {
     id: fact.id, code: fact.code, group: "feedstockTransport", date: fact.date,
     detail: { kind: "feedstockTransport", binId: fact.binId, binName: fact.binName, wetKg: usage.intakeWetKg, legs: fact.legs },
     quantities: [{ value: tonneKm, unit: "t·km", label: "Transport" }], parts,
-    removalParts: productionParts(facts, owner, fact.code),
+    removalParts,
     basisWord: "the earliest complete or failed run attached to a credit batch that drew from it",
     feedstock: {
       bin: fact.binName, binId: fact.binId, wetKg: usage.intakeWetKg, tonneKm,

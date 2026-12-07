@@ -5,7 +5,6 @@ import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTr
 import { displacedDeliveryComponent, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
-import { loadBatchProductionRelativeRemovals } from "./batch-production-relative-removals";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
 import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
@@ -20,7 +19,7 @@ import { getProductionRunsForCertification } from "@/data-access/production-runs
 import { listLinkedFeedstockTrips, getTransportLegsForEntities } from "@/data-access/transport-legs";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
-import { loadCountedFailedTransportOwners } from "./production-source-manifest";
+import { loadBatchFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
@@ -51,8 +50,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       facilityIds: unique(batchRows.map(batch => batch.facilityId)),
       materialIntakeIds: Object.values(rollups).flatMap(({ lineageFacts }) => lineageFacts.runs.flatMap(run => run.feedstocks.map(stock => stock.id))),
     } : undefined);
-  const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns, executor,
-    options.removalId !== undefined ? options.removalId : await loadBatchProductionRelativeRemovals(ctx, batchRows, executor));
+  const owners = await loadBatchFailedTransportOwners(ctx, replay.liveRuns, batchRows, executor, options.removalId);
   const batches = ids.map((id) => {
     const lineage = rollups[id]?.lineageFacts;
     if (!lineage) throw new SafeError("Credit batch accounting could not be loaded");

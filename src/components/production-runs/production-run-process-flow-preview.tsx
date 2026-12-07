@@ -26,7 +26,7 @@ import { CompositionCard } from "@/components/forms/composition-card";
 import { DerivedHeadline } from "@/components/forms/derived-headline";
 import { MassFlowSankey, type MassFlowDiagram } from "@/components/ui/mass-flow-sankey";
 import { formatMassKg, formatPercent, massKgRoundsToZero } from "@/lib/format-utils";
-import { PERCENT_SCALE } from "@/lib/mass-moisture";
+import { PERCENT_SCALE, RUN_OUTPUT_LABEL } from "@/lib/mass-moisture";
 import { StockRows, type StockRow } from "@/components/storage-locations/stock-figures";
 
 const YIELD_DIGITS = 1;
@@ -172,7 +172,7 @@ export function processFlowDiagram(props: ProcessFlowProps): MassFlowDiagram | n
 function missingMasses({ feedstockKg, biocharKg }: ProcessFlowProps): string {
   const missing = [
     feedstockKg === null || feedstockKg <= 0 ? "the feedstock wet mass" : null,
-    biocharKg === null ? "the biochar wet mass" : null,
+    biocharKg === null ? `the ${RUN_OUTPUT_LABEL.toLowerCase()} wet mass` : null,
   ].filter(Boolean);
   return missing.join(" and ");
 }
