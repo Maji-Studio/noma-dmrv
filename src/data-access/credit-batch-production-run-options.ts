@@ -12,7 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { OrgContext } from "@/lib/auth/server";
-import { db } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import {
   creditBatches,
   creditBatchProductionRuns,
@@ -25,12 +25,15 @@ import {
 import { feedstocks } from "@/db/schema/feedstock";
 import {
   COMPLETED_PRODUCTION_RUN_STATUS,
+  FAILED_PRODUCTION_RUN_STATUS,
   type ProductionRunStatus,
 } from "@/lib/production-runs/lifecycle";
 
 import { requireOrgScope } from "./utils";
 import { assertCreditBatchProductionWindow } from "./credit-batch-production-window";
 import { getFacilityCertifierWithExecutor } from "./credit-batch-accounting";
+import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
+import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import {
   productionRunDateExpr,
   productionRunMembershipDateExpr,
@@ -135,9 +138,43 @@ export async function getLinkedCreditBatchMembers(ctx: OrgContext, creditBatchId
   ));
 }
 
-async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | undefined): Promise<CreditBatchProductionRunOption[]> {
+const FAILED_CONTRIBUTOR_SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
+/**
+ * The Failed runs whose production inputs count in this batch (ADR 0020,
+ * 2026-11-25), from the same contributor source the Removal sends. The side
+ * sheet adds them to the members' claimed inputs (#1779). An archived batch
+ * replays the failed runs named in its sent Removal's manifest, the same
+ * replay its Emissions tab uses; none when nothing was sent. Both reads run in one read-only repeatable-read snapshot unless the
+ * caller passes its own transaction; the hydration keeps the Failed status filter.
+ */
+export async function getCreditBatchFailedContributorRuns(
+  ctx: OrgContext,
+  creditBatchId: string,
+  executor?: DbTransaction,
+): Promise<CreditBatchProductionRunOption[]> {
   requireOrgScope(ctx);
-  const rows = await db
+  // One snapshot: the contributor resolution and the hydration see the same runs.
+  if (!executor) {
+    return db.transaction((tx) => getCreditBatchFailedContributorRuns(ctx, creditBatchId, tx), FAILED_CONTRIBUTOR_SNAPSHOT);
+  }
+  const [batch] = await executor.select({
+    id: creditBatches.id, archivedAt: creditBatches.archivedAt, productionEmissionsClaimedByRemovalId: creditBatches.productionEmissionsClaimedByRemovalId,
+  }).from(creditBatches)
+    .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchId)));
+  if (!batch) return [];
+  // An archived batch replays the failed runs its sent manifest names, as its Emissions tab does; an active one matches live.
+  const contributors = batch.archivedAt != null
+    ? (await replayArchivedBatchContributors(ctx, [batch], [], executor)).runs
+    : (await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true }))[creditBatchId]?.failedContributors ?? [];
+  const runIds = contributors.filter((run) => run.creditBatchId === creditBatchId).map((run) => run.runId);
+  if (runIds.length === 0) return [];
+  return readCreditBatchProductionRuns(ctx, and(inArray(productionRuns.id, runIds), eq(productionRuns.status, FAILED_PRODUCTION_RUN_STATUS)), executor);
+}
+
+async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | undefined, executor: DbTransaction | typeof db = db): Promise<CreditBatchProductionRunOption[]> {
+  requireOrgScope(ctx);
+  const rows = await executor
     .select({
       id: productionRuns.id,
       code: productionRuns.code,
@@ -179,7 +216,7 @@ async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | u
   // single declared feedstock type (ADR 0016).
   const runIds = rows.map((row) => row.id);
   const typeRows = runIds.length
-    ? await db
+    ? await executor
         .selectDistinct({
           productionRunId: productionRunFeedstocks.productionRunId,
           feedstockTypeId: feedstocks.feedstockTypeId,

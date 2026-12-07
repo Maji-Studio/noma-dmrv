@@ -250,3 +250,17 @@ describe("BatchEmissions displaced sent trips", () => {
     expect(screen.getByText(/3 delivery trips were sent to Isometric on Truck transport\. Ask an Admin to update the Removal template\./)).toBeTruthy();
   });
 });
+
+describe("BatchEmissions recovery with applications in no Removal (#1779)", () => {
+  const outside = { tonnes: null, gap: null, notInRemoval: { applicationIds: ["a1"], tonnes: 0.5, readOnly: false, allOutside: true } };
+  it.each([
+    ["a load failure", () => new Error("Network down")],
+    ["a template blocker", () => new EmissionLinesBlockedError(removalTemplateBlocker("templateNotFullyRead"))],
+  ])("names them once beside %s, with no preview", (_, error) => {
+    mocks.lines = [];
+    mocks.linesError = error();
+    render(<BatchEmissions facilityId="fac" batch={BATCH} co2eStored={outside} />);
+    expect(screen.getAllByText("1 application is not in a Removal yet.")).toHaveLength(1);
+    expect(screen.queryByText(/\(preview\)/)).toBeNull();
+  });
+});
