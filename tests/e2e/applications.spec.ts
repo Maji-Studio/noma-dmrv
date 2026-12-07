@@ -136,8 +136,10 @@ test.describe("Application + Credit Batch UI CRUD", () => {
     await waitForSideSheet(page);
 
     // Applications require a delivered delivery (issue #284)
-    // The order picker is a FormEntitySelect (custom dropdown) — pick the first option
-    await selectFirstEntity(page, "Order");
+    // The location comes first; its first open order row then opens on its own.
+    await selectEntity(page, "Customer location", seededData.customerLocation.id, seededData.customerLocation.name);
+    await page.getByTestId("delivery-order-0").locator('[data-testid="entity-select-trigger"]').first().click();
+    await page.locator('[role="option"][data-testid^="entity-option-"]').first().click();
     await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
     await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
     await page.fill('input[name="lines.0.deliveredWetMassKg"]', "10000");
@@ -251,7 +253,7 @@ test.describe("Application + Credit Batch UI CRUD", () => {
     await waitForSideSheet(page);
     await expectNoEntityOptions(page, "Delivery");
     await page.locator('[role="dialog"]').getByRole("button", { name: "Create application", exact: true }).click();
-    await expect(page.locator("#deliveryLineId-error")).toBeVisible();
+    await expect(page.locator("#deliveryId-error")).toBeVisible();
     await expect(page.locator('[role="dialog"]')).toBeVisible();
   });
 

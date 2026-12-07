@@ -272,6 +272,16 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       : current == null || current === index ? null
         : current > index ? current - 1 : current);
     remove(index);
+    // The deleted row took the focus with it: it goes to the row now at that place (or the one before), else to the location.
+    const landing = Math.min(index, remaining - 1);
+    const focusLanding = () => {
+      const target = landing >= 0
+        ? document.querySelector<HTMLElement>(`[data-testid="delivery-order-${landing}"] button[aria-controls]`)
+        : document.getElementById("customerLocationId");
+      target?.focus();
+    };
+    // Two frames: the removal has committed and the row's panels have settled by the second.
+    requestAnimationFrame(() => requestAnimationFrame(focusLanding));
   };
   // A delivery goes to one location: a new location drops the orders of the old one, and opens an empty order.
   const changeLocation = (nextId: string) => {

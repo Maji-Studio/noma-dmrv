@@ -46,7 +46,6 @@ async function createApplication(page: Page, seededData: SeededChainData, orderI
   await waitForFacilityHydration(page, seededData.facility.name);
   await page.click('button:has-text("New application")');
   await waitForSideSheet(page);
-  await page.fill('input[name="applicationDate"]', "2026-03-05");
   // The delivery carries two orders, so none is picked until the operator chooses.
   await page.getByTestId("entity-select-trigger").first().click();
   await page.locator('[role="option"][data-testid^="entity-option-"]').first().click();
@@ -103,11 +102,54 @@ test.describe("Delivery with several orders", () => {
     await expect(rows.first()).toContainText(TRIP_LOAD_KG);
     await expect(rows.first().locator("td").nth(2)).toContainText(",");
 
+    // Both orders draw from one bin: the saved delivery opens without a lock and takes a mass change.
+    await page.getByRole("button", { name: /Actions for/ }).first().click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await waitForSideSheet(page);
+    await expect(page.getByText(/Correction blocked/)).toHaveCount(0);
+    await page.getByRole("button", { name: /^Open OR-/ }).first().click();
+    await page.locator('[id="lines.0.wetMassKg"]').fill("900");
+    await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await waitForSideSheetClose(page);
+    await expect(page.locator("tbody tr").first()).toContainText("1,500 kg");
+
     // Each order gets its own application from the same delivery.
     await createApplication(page, seededData, 0, "E2E-Field-A");
     await createApplication(page, seededData, 1, "E2E-Field-B");
     await page.goto(`/applications?facility=${seededData.facility.id}`);
     await waitForFacilityHydration(page, seededData.facility.name);
     await expect(page.locator("tbody tr")).toHaveCount(2);
+  });
+
+  test("the order rows work with the keyboard and name their order", async ({ adminPage: page, seededData, cleanupTestData }) => {
+    void cleanupTestData;
+    test.setTimeout(180_000);
+    for (const quantityKg of ORDER_KG) await createOrder(page, seededData, quantityKg);
+    await page.goto(`/deliveries?facility=${seededData.facility.id}`);
+    await waitForFacilityHydration(page, seededData.facility.name);
+    await page.click('button:has-text("New delivery")');
+    await waitForSideSheet(page);
+    await selectEntity(page, "Customer location", seededData.customerLocation.id, seededData.customerLocation.name);
+    await pickOrder(page, 0, 0);
+    await page.getByRole("button", { name: "Add order" }).click();
+    await pickOrder(page, 1, 0);
+
+    // The second order is open, the first is a closed row whose controls name its order code.
+    const open = page.getByRole("button", { name: /^Open OR-/ });
+    await expect(open).toHaveCount(1);
+    const first = page.getByTestId("delivery-order-0").getByRole("button", { name: /^(Open|Close) OR-/ });
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await expect(first).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Space");
+    await expect(first).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: /^Remove OR-/ })).toHaveCount(2);
+
+    // Deleting from the keyboard leaves the focus on a row control, not on the page.
+    await page.getByRole("button", { name: /^Remove OR-/ }).first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: /^Remove OR-/ })).toHaveCount(1);
+    await expect(page.locator(":focus")).toHaveAttribute("aria-expanded", /true|false/);
   });
 });
