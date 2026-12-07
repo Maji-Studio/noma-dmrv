@@ -5,6 +5,7 @@ import type { OrgContext } from "@/lib/auth/server";
 import { formatFacilityDate, formatUtcDate } from "@/lib/date-utils";
 import { CANCELLED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import type { AllocationFeedstockFact } from "@/lib/certification/emission-allocation-facts";
+import { getTransportFeedstockCountedRemovals } from "./certification-lineage-guards";
 import { getFeedstockDeliveryUsage } from "./feedstock-delivery-usage";
 import { getTransportLegsForEntities } from "./transport-legs";
 import { requireOrgScope } from "./utils";
@@ -27,7 +28,8 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
       or(isNull(feedstocks.archivedAt), linkedIds.length ? inArray(feedstocks.id, linkedIds) : undefined)));
   const ids = rows.map(row => row.stock.id);
   if (!ids.length) return [];
-  const [usage, legs, uses] = await Promise.all([
+  const [countedRemovals, usage, legs, uses] = await Promise.all([
+    getTransportFeedstockCountedRemovals(ctx, ids, reader),
     getFeedstockDeliveryUsage(ctx, { feedstockIds: ids }, reader),
     getTransportLegsForEntities(ctx, "feedstock", ids, reader),
     reader.select({ feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id, runCode: productionRuns.code,
@@ -53,6 +55,7 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
     }
     return {
       id: stock.id, code: stock.code, date: formatUtcDate(stock.deliveryDate), binId: stock.storageLocationId, binName,
+      countedByRemovalId: [...(countedRemovals.get(stock.id) ?? [])].sort()[0],
       usage: usageById.get(stock.id)!, runsByBatch,
       firstRun: first?.creditBatchId ? { id: first.runId, code: first.runCode,
         date: formatFacilityDate(first.startTime, timezone), creditBatchId: first.creditBatchId } : undefined,

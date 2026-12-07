@@ -1,4 +1,3 @@
-import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
 import { alias } from "drizzle-orm/pg-core";
 import { failedRunEmissionBatchCondition } from "./failed-run-emission-predicate";
 import { db, type DbTransaction } from "@/db";
@@ -79,19 +78,19 @@ function targetCondition(target: CertifiedLineageTarget): SQL {
 /** Snapshot key written by removal-submission-build.ts (materializeRemovalSubmissionSnapshot). */
 const TRANSPORT_FEEDSTOCK_IDS_KEY = "transportFeedstockIds";
 
-/** A live lease can still send. After expiry, registry evidence determines whether the draft counts. */
+/**
+ * Unlike canTransferProductionReservation and isLiveEntryReservation, transport counting
+ * must fail closed on an expired draft lease because a stalled worker can still send.
+ */
 function neverSentSubmissionCondition(): SQL {
   const submission = certificationSubmissions;
   return sql`(
-    ${submission.status} not in ('submitted', 'accepted')
-    and ${submission.externalId} is null
+    ${submission.externalId} is null
     and ${submission.submittedAt} is null
     and coalesce(${submission.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation}, ${SUBMISSION_EXTERNAL_MUTATIONS.none})
       not in (${SUBMISSION_EXTERNAL_MUTATIONS.possible}, ${SUBMISSION_EXTERNAL_MUTATIONS.confirmed})
-    and (${submission.lockedAt} is null or (
-      ${submission.status} = 'draft'
-      and ${submission.lockedAt} <= statement_timestamp() - ${LOCK_TTL_MS} * interval '1 millisecond'
-    ))
+    and (${submission.status} = 'superseded'
+      or (${submission.status} in ('draft', 'rejected') and ${submission.lockedAt} is null))
   )`;
 }
 

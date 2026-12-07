@@ -80,7 +80,8 @@ it.each([
   { name: "active draft", submission: { status: "draft", lockedAt: new Date() }, counted: true },
   { name: "rejected before send", submission: { status: "rejected" }, counted: false },
   { name: "superseded before send", submission: { status: "superseded", supersededAt: new Date() }, counted: false },
-  { name: "draft lease expired before reservation", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, counted: false },
+  { name: "superseded before send with a retained lockedAt", submission: { status: "superseded", lockedAt: new Date() }, counted: false },
+  { name: "draft lease expired before reservation", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, counted: true },
   { name: "unlocked draft", submission: { status: "draft" }, counted: false },
   { name: "superseded after send", submission: { status: "superseded", submittedAt: new Date() }, counted: true },
   { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, counted: true },
@@ -112,7 +113,26 @@ it.each([
     const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.quantities).toMatchObject([{ value: 10, unit: "t·km" }]);
-    expect(trip?.removalParts.filter(part => part.key === current.id)).toMatchObject(counted ? [] : [{ fraction: 1 }]);
+    expect(trip?.removalParts).toMatchObject([{ key: counted ? holder.id : current.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("allocates the active draft snapshot to its Removal before the batch is reserved or claimed", async () => {
+  await expect(db.transaction(async tx => {
+    const f = await failedRunFixture(tx);
+    const ctx = makeTestOrgContext();
+    const [current] = await insertRemovalFixture(tx, f.site);
+    await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
+      distanceKm: 10, loadMassKg: 1000, transportMethodType: "road" });
+    expect(f.batch).toMatchObject({ productionEmissionsClaimedByRemovalId: null, productionEmissionsClaimReservedBySubmissionId: null });
+    await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
+      localEntityType: "removal", localEntityId: current.id, status: "draft", lockedAt: new Date(),
+      payloadSnapshot: { transportFeedstockIds: [f.stock.id] } });
+    const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.quantities).toMatchObject([{ value: 10, unit: "t·km" }]);
+    expect(trip?.removalParts).toMatchObject([{ key: current.id, fraction: 1, basis: [{ kind: "claim" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });
