@@ -74,6 +74,7 @@ import {
   loadLineageBinFactsWithExecutor,
 } from "./chain-of-custody-bins";
 import { productionRunDateExpr } from "./production-runs/date-expr";
+import { splitStoredByRemoval, type WholeBatchCo2eStoredPreview } from "./credit-batch-stored-removal-split";
 import { requireOrgScope } from "./utils";
 export type {
   ApplicationCo2eStoredPreview,
@@ -421,12 +422,22 @@ async function loadLineageWithExecutor(
   }));
 }
 
+/** The whole-batch figure plus its split by Removal (#1779): the net counts only held applications. */
 export function buildCo2eStoredPreview(
   batch: CreditBatch & { durabilityOption: DurabilityOption },
   provider: CertifierProvider | null,
   facts: CreditBatchLineageFacts,
   chemistry: CreditBatchChemistry,
 ): CreditBatchCo2eStoredPreview {
+  return splitStoredByRemoval(buildWholeBatchCo2eStoredPreview(batch, provider, facts, chemistry), facts.applications);
+}
+
+function buildWholeBatchCo2eStoredPreview(
+  batch: CreditBatch & { durabilityOption: DurabilityOption },
+  provider: CertifierProvider | null,
+  facts: CreditBatchLineageFacts,
+  chemistry: CreditBatchChemistry,
+): WholeBatchCo2eStoredPreview {
   if (provider !== "isometric") {
     return {
       provider,

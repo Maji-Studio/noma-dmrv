@@ -7,7 +7,7 @@
  */
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button, Notice } from "@/components/ui";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
@@ -29,7 +29,9 @@ import { BatchKpiStrip, LineToolbar, lineChipLabel, type BatchKpis } from "./bat
 import { EmissionEntryFormPanel } from "./emission-entry-form-panel";
 import type { EntryFormMode } from "./manual-entry-form";
 import { EmissionLineList, lineRowId } from "./emission-line-list";
-import { buildCo2eBalance, type Co2eStored } from "./co2e-balance-model";
+import { buildCo2eBalance, notInRemovalLine, type Co2eStored } from "./co2e-balance-model";
+import { MUTED } from "./co2e-parts";
+import { cn } from "@/lib/utils";
 import { useCanManageTemplates } from "./template-permission";
 import { GroupFilterLine } from "./co2e-group-filter-line";
 import { Co2eWaterfall, type Co2eSelection } from "./co2e-waterfall";
@@ -199,29 +201,34 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   ) : null;
   const counts = lineCounts(lines);
   const retryAction = <Button size="small" variant="default" onClick={() => void linesQuery.refetch()}>{TRY_AGAIN_LABEL}</Button>;
+  // The batch read still knows which applications no Removal holds: say it beside a failed or blocked emissions read (#1779).
+  const outsideLine = co2eStored ? notInRemovalLine({ notInRemoval: co2eStored.notInRemoval ?? null }) : null;
+  const withOutside = (notice: ReactNode) => outsideLine
+    ? <div className="flex flex-col gap-8">{notice}<p className={cn("body-small", MUTED)}>{outsideLine}</p></div>
+    : notice;
   return (
     <div className="flex min-w-0 flex-col gap-24">
       {fromEmissionsList && (
         <BatchEmissionsPager creditBatchId={scope.creditBatchId} facilityId={scope.facilityId} lineFilter={filter} lineSort={sort} timeZone={timeZone} />
       )}
-      {isEmissionLinesBlocked(linesQuery.error) ? (
+      {isEmissionLinesBlocked(linesQuery.error) ? withOutside(
         <TemplateSetupNotice
           blocker={linesQuery.error.blocker} facilityId={scope.facilityId} creditBatchId={scope.creditBatchId} readOnly={readOnly}
           retryAction={linesQuery.error.blocker.code === "templateNotFullyRead" ? retryAction : undefined}
-        />
-      ) : linesQuery.error && !linesQuery.data ? (
+        />,
+      ) : linesQuery.error && !linesQuery.data ? withOutside(
         <Notice tone="error" action={retryAction}>
           {linesQuery.error.message || "The components could not be loaded."}
-        </Notice>
+        </Notice>,
       ) : linesQuery.isLoading ? (
         <Skeleton className={LIST_SKELETON} />
       ) : (
         <>
           {/* A failed refetch keeps the cached list but not a net drawn from it: say so, and offer another try. */}
-          {linesQuery.isError ? (
+          {linesQuery.isError ? withOutside(
             <Notice tone="error" action={retryAction}>
               {linesQuery.error.message || "The components could not be loaded."}
-            </Notice>
+            </Notice>,
           ) : batchRefreshError ? (
             <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
