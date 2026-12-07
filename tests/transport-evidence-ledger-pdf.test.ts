@@ -5,6 +5,8 @@ import { buildLedgerModel } from "@/lib/certification/evidence-ledger/build-mode
 import { renderEvidenceLedgerPdf } from "@/lib/certification/evidence-ledger/pdf";
 
 const MULTIPAGE_LEG_COUNT = 28;
+// Points between baselines that still count as the same table row.
+const ROW_BASELINE_TOLERANCE = 4;
 
 function leg(index: number): TransportLeg {
   return {
@@ -49,14 +51,14 @@ async function pageTexts(pdfBytes: Buffer): Promise<string[]> {
   }
 }
 
-/** Text items on the first page with their right edge (pt). */
-async function firstPageItems(pdfBytes: Buffer): Promise<Array<{ str: string; right: number }>> {
+/** Text items on the first page with their right edge and baseline (pt). */
+async function firstPageItems(pdfBytes: Buffer): Promise<Array<{ str: string; right: number; y: number }>> {
   const loadingTask = getDocument({ data: new Uint8Array(pdfBytes), verbosity: 0 });
   const pdf = await loadingTask.promise;
   try {
     const content = await (await pdf.getPage(1)).getTextContent();
     return content.items.flatMap((item) =>
-      "str" in item ? [{ str: item.str, right: item.transform[4] + item.width }] : [],
+      "str" in item ? [{ str: item.str, right: item.transform[4] + item.width, y: Math.round(item.transform[5]) }] : [],
     );
   } finally {
     await loadingTask.destroy();
@@ -169,5 +171,35 @@ describe("renderEvidenceLedgerPdf", () => {
     // The claim prints it once; the subtotal prints it again.
     expect(footValues.length).toBeGreaterThanOrEqual(2);
     expect(footValues.at(-1)!.right).toBeCloseTo(legValue!.right, 0);
+  });
+
+  it("ends a short subtotal on the leg values' right edge", async () => {
+    const model = buildLedgerModel({
+      legsByCategory: {
+        feedstock: [],
+        biochar: [{ ...leg(1), entityType: "biochar", distanceKm: 240, loadMassKg: 600 }],
+        sample: [],
+      },
+      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
+      memberBatchCodes: "CB-26-001",
+      organizationName: "Example Carbon",
+      facilityName: "Dark Earth Hub",
+      externalProjectId: "prj_TEST",
+      generatedAtIso: "2026-07-13T00:00:00.000Z",
+    });
+
+    const items = await firstPageItems(await renderEvidenceLedgerPdf(model));
+    // Each value sits on its row label's line; mixed font sizes in a row put
+    // their baselines a point or two apart.
+    const onRowOf = (label: RegExp) => {
+      const row = items.find((item) => label.test(item.str.replace(/\s+/g, "")));
+      expect(row).toBeDefined();
+      return items.find((item) => item.str === "144" && Math.abs(item.y - row!.y) <= ROW_BASELINE_TOLERANCE);
+    };
+    const legValue = onRowOf(/^BL-01$/);
+    const subtotal = onRowOf(/^SUBTOTAL:/);
+    expect(legValue).toBeDefined();
+    expect(subtotal).toBeDefined();
+    expect(subtotal!.right).toBeCloseTo(legValue!.right, 0);
   });
 });
