@@ -60,6 +60,9 @@ vi.mock("@/data-access/certifier-document-uploads", () => ({
   getDocumentUploadByDocument: vi.fn(async () => null),
   deleteDocumentUploadByDocument: vi.fn(async () => {}),
 }));
+vi.mock("@/data-access/certification-submissions", () => ({
+  getLatestSubmission: vi.fn(async () => null),
+}));
 vi.mock("@/fn/certification/sources-mirror-core", () => ({
   mirrorDocumentToSourceForUser: vi.fn(async () => ({
     externalDocumentId: "src_new",
@@ -97,6 +100,7 @@ import {
   deleteDocumentUploadByDocument,
 } from "@/data-access/certifier-document-uploads";
 import { getActiveOrganization } from "@/data-access/organizations";
+import { getLatestSubmission } from "@/data-access/certification-submissions";
 import { renderEvidenceLedgerPdf } from "@/lib/certification/evidence-ledger/pdf";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { mirrorDocumentToSourceForUser } from "@/fn/certification/sources-mirror-core";
@@ -104,6 +108,26 @@ import { ensureTransportEvidenceLedgerSourceFromContext } from "@/fn/certificati
 import { EvidenceLedgerRetirementError } from "@/fn/certification/evidence-ledger-core";
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
+function frozenLedgerCandidate(documentId: string) {
+  return {
+    documentId,
+    binding: {
+      nomaRole: "transport_evidence_ledger",
+      nomaRoleLabel: "Transport evidence ledger",
+      lineage: { entityType: "credit_batch", entityId: BATCH, entityLabel: "Credit batch CB-26-001" },
+      intendedTarget: {
+        kind: "ordinary",
+        groupKey: "biomass-feedstock-transport",
+        componentBlueprintKey: "mass_distance_based_ci_emissions",
+        inputKey: "mass_distance",
+        optionalInTemplate: true,
+      },
+      mappingRevision: "source-bindings-v1",
+    },
+    biocharApplicationId: null,
+  };
+}
+
 function leg(distanceKm: number, loadMassKg: number): TransportLeg {
   return {
     id: "leg-x",
@@ -158,6 +182,7 @@ function ctx(overrides?: {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([]);
+  vi.mocked(getLatestSubmission).mockResolvedValue(null);
   vi.mocked(getDocumentUploadByDocument).mockResolvedValue(null);
   vi.mocked(deleteDocumentUploadByDocument).mockResolvedValue(undefined);
   vi.mocked(renderEvidenceLedgerPdf).mockResolvedValue(Buffer.from("%PDF-fake"));
@@ -304,6 +329,33 @@ describe("ensureTransportEvidenceLedgerSourceFromContext", () => {
     );
     expect(deleteDocumentRow).toHaveBeenCalledWith(makeTestOrgContext(USER), "doc-old", "form");
     expect(deleteObject).toHaveBeenCalledWith("transport-evidence/old-hash.pdf");
+  });
+
+  // #1775: a draft retry sends its stored snapshot, so the ledgers it names must survive a content change.
+  it.each([
+    { status: "draft" as const, retired: false },
+    { status: "submitted" as const, retired: true },
+  ])("retires a changed prior only when no live draft snapshot names it ($status)", async ({ status, retired }) => {
+    vi.mocked(listDocumentsByKindForRemoval).mockResolvedValue([
+      {
+        id: "doc-old",
+        storageKey: "transport-evidence/old-hash.pdf",
+        metadata: { kind: "transport_evidence_ledger", removalId: REMOVAL, componentId: "feed", contentHash: "stale" },
+      } as never,
+    ]);
+    vi.mocked(getLatestSubmission).mockResolvedValue({
+      status,
+      metadata: {},
+      payloadSnapshot: { semantic: { candidateSources: [frozenLedgerCandidate("doc-old")] } },
+    } as never);
+
+    const [result] = await ensureTransportEvidenceLedgerSourceFromContext(makeTestOrgContext(USER), REMOVAL, ctx());
+
+    expect(result).toMatchObject({ status: "created", documentId: "doc-new" });
+    const retiredIds = vi.mocked(deleteDocumentRow).mock.calls.map(([, id]) => id);
+    const unmappedIds = vi.mocked(deleteDocumentUploadByDocument).mock.calls.map(([, , id]) => id);
+    expect(retiredIds).toEqual(retired ? ["doc-old"] : []);
+    expect(unmappedIds).toEqual(retired ? ["doc-old"] : []);
   });
 
   it("replaces one component, reuses its sibling, and retires removed and legacy ledgers", async () => {
