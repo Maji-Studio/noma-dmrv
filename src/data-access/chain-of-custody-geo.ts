@@ -1,4 +1,3 @@
-import { deliveryTripLoad } from "./delivery-trip-load";
 import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
 import { deliveryProductAllocations } from "./delivery-allocation-provenance";
 /**
@@ -551,7 +550,7 @@ async function getApplicationBiocharLeg(ctx: OrgContext, {
   const allocated = deliveryProductAllocations(ctx);
   const [row] = await db
     .select({
-      loadMassKg: deliveryTripLoad(ctx).deliveredWetMassKg,
+      loadMassKg: allocated.wetMassKg,
       deliveryDistanceKmOverride: deliveries.distanceKmOverride,
       deliveryDistanceSource: deliveries.distanceSource,
       recordedDistanceKm: deliveries.recordedDistanceKm,

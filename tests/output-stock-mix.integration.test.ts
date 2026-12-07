@@ -35,7 +35,7 @@ const allocationsOf = async (movementId: string) => (await db.select().from(outp
 async function mixDelivery(f: Fixture, wetMassKg: number, moisturePercent: number) {
   const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg, moisturePercent });
   expect(preview.blockingMessage).toBeNull();
-  return createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MIX-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg, moisturePercent }] });
+  return createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MIX-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: wetMassKg, moisturePercent }] });
 }
 
 describe("mix bin draws in PostgreSQL", () => {
@@ -185,7 +185,7 @@ describe("mix bin credit hold", () => {
     await db.update(storageLocations).set({ stockMode: "mix" }).where(and(eq(storageLocations.id, f.source.id), eq(storageLocations.organizationId, f.ctx.organizationId)));
     await postProduct(f, { massKg: 400, placedAt: "2026-09-12T12:00:00.000Z" });
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 100, moisturePercent: 0 });
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MIX-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 100, moisturePercent: 0 }] });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-MIX-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 100, moisturePercent: 0 }] });
     const app = await createTestApplication(f.ctx, { code: `E2E-MIX-AP-P-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 100, fieldSizeHa: 1, evidenceMethod: "location" });
     expect(await getMixBinHeldApplicationIds(f.ctx, db, [app.id])).toEqual(new Set([app.id]));
   });

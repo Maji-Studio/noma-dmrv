@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordDeliveryInput, updateDeliveryApiInput } from "./delivery-input";
 
 const id = "00000000-0000-4000-8000-000000000001";
-const input = { vehicleId: id, deliveredAt: "2026-10-14T10:00:00Z", customerLocationId: id, lines: [{ orderId: id, storageLocationId: id, wetMassKg: 1, moisturePercent: 20 }] };
+const input = { vehicleId: id, deliveredAt: "2026-10-14T10:00:00Z", customerLocationId: id, lines: [{ orderId: id, storageLocationId: id, deliveredWetMassKg: 1, moisturePercent: 20 }] };
 describe("delivery API inputs", () => {
   it("accepts offset and facility-local event instants", () => {
     expect(recordDeliveryInput.parse(input)).toEqual(input);
@@ -10,7 +10,7 @@ describe("delivery API inputs", () => {
     expect(recordDeliveryInput.safeParse({ ...input, deliveredAt: "2026-10-14T12:00:00" }).success).toBe(false);
   });
   it.each([0, 5e-324, 0.0009, 1.0001])("refuses unstorable wet mass %s", deliveredWetMassKg => {
-    expect(recordDeliveryInput.safeParse({ ...input, lines: [{ ...input.lines[0], wetMassKg: deliveredWetMassKg }] }).success).toBe(false);
+    expect(recordDeliveryInput.safeParse({ ...input, lines: [{ ...input.lines[0], deliveredWetMassKg }] }).success).toBe(false);
   });
   it("requires moisture unless ordered sources are supplied", () => {
     expect(recordDeliveryInput.safeParse({ ...input, lines: [{ ...input.lines[0], moisturePercent: undefined }] }).success).toBe(false);
@@ -35,9 +35,9 @@ it.each([
   [0, "Delivered wet mass must be greater than 0"],
   [5e-324, "Wet mass must be at least 0.001 kg"],
 ])("uses delivery mass wording for %s", (deliveredWetMassKg, message) => {
-  const result = recordDeliveryInput.safeParse({ ...input, lines: [{ ...input.lines[0], wetMassKg: deliveredWetMassKg }] });
+  const result = recordDeliveryInput.safeParse({ ...input, lines: [{ ...input.lines[0], deliveredWetMassKg }] });
   expect(result.success).toBe(false);
-  if (!result.success) expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["lines", 0, "wetMassKg"], message }));
+  if (!result.success) expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["lines", 0, "deliveredWetMassKg"], message }));
 });
 
 it.each([undefined, null, "", "truck"])("requires a vehicle UUID on create and rejects supplied invalid vehicles on update (%s)", vehicleId => {

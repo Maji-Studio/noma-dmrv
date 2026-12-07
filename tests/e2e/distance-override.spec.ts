@@ -224,7 +224,7 @@ test.describe("Distance override (#420)", () => {
       await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
 
       await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-      await page.fill('input[name="lines.0.wetMassKg"]', "45");
+      await page.fill('input[name="lines.0.deliveredWetMassKg"]', "45");
       await fillStockMoisture(page, "delivery", "10");
       await page.click('button[type="submit"]:has-text("Create delivery")');
       await waitForSideSheetClose(page);

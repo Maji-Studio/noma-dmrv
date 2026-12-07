@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { db } from "@/db";
-import { applicationOutputAllocations, binMovements, customerLocations, deliveries, deliveryLines, orders, outputStockAllocations, storageLocations } from "@/db/schema";
+import { activityEvents, applicationOutputAllocations, binMovements, customerLocations, deliveries, deliveryLines, documents, transportLegs, orders, outputStockAllocations, storageLocations } from "@/db/schema";
 import { findApiDeliveryApplicationBalance } from "@/data-access/api-delivery-application-balance";
 import { createDeliveryInTransaction } from "@/data-access/delivery-output-writes";
 import { getRecordUsedByChain } from "@/data-access/record-used-by-chain";
 import { certifyOutputLineage, cleanupCertifiedOutputLineage } from "./helpers/certified-output-lineage";
 import { deleteDelivery } from "@/data-access/delivery-delete";
 import { deriveDeliveryOrderAvailableKg } from "@/data-access/delivery-order-balance";
+import { listApiOutputStockMovements } from "@/data-access/api-output-stock-movements";
 import { getOutputStockHistory } from "@/data-access/output-stock-history";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { getOutputBinAllLayersDryKg } from "@/data-access/output-stock";
@@ -34,8 +35,8 @@ async function anotherBin() {
   return bin;
 }
 
-function line(orderId: string, storageLocationId: string, wetMassKg: number) {
-  return { orderId, storageLocationId, wetMassKg, moisturePercent: 0 };
+function line(orderId: string, storageLocationId: string, deliveredWetMassKg: number) {
+  return { orderId, storageLocationId, deliveredWetMassKg, moisturePercent: 0 };
 }
 
 function input(lines: ReturnType<typeof line>[]) {
@@ -73,7 +74,7 @@ it("refuses the second draw when both lines together exhaust a shared bin and ro
   const second = await anotherOrder();
   const before = await journal();
   await expect(post([line(f.order.id, f.bin.id, 60), line(second.id, f.bin.id, 41)])).rejects.toMatchObject({
-    issues: [{ path: ["lines", 1, "wetMassKg"] }],
+    issues: [{ path: ["lines", 1, "deliveredWetMassKg"] }],
   });
   expect(await journal()).toEqual(before);
   expect(await stock(f.bin.id)).toBe(100);
@@ -124,12 +125,15 @@ it("adds, reorders, corrects and removes lines without rewriting the other withd
   const reordered = await updateDelivery(f.ctx, trip.id, { expectedVersion: both.version, lines: [keepSecond, keep] });
   expect(reordered.lines.map(l => [l.id, l.position])).toEqual([[keepSecond.id, 0], [keep.id, 1]]);
   expect(await journal()).toEqual(before);
-  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: reordered.version, lines: [keepSecond, { ...keep, wetMassKg: 25 }] });
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: reordered.version, lines: [keepSecond, { ...keep, deliveredWetMassKg: 25 }] });
   expect(edited.lines.map(l => l.massDryKg)).toEqual([30, 25]);
   const corrections = (await journal()).slice(before.length);
   expect(corrections.length).toBeGreaterThan(0);
   expect(corrections.every(m => m.storageLocationId === f.bin.id)).toBe(true);
-  const reduced = await updateDelivery(f.ctx, trip.id, { expectedVersion: edited.version, lines: [{ ...keep, wetMassKg: 25 }] });
+  const reduced = await updateDelivery(f.ctx, trip.id, { expectedVersion: edited.version, lines: [{ ...keep, deliveredWetMassKg: 25 }] });
+  const history = await listApiOutputStockMovements(f.ctx, { storageLocationId: bin.id }, 10);
+  expect(history.filter(row => row.deliveryLineId === keepSecond.id).map(row => [row.kind, row.deliveryId]))
+    .toEqual([["reversal", trip.id], ["delivery", trip.id]]);
   expect(reduced.lines.map(l => l.id)).toEqual([keep.id]);
   expect(await Promise.all([stock(bin.id), stock(f.bin.id)])).toEqual([70, 75]);
   await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: reduced.version, lines: [] })).rejects.toThrow();
@@ -160,7 +164,7 @@ it("releases stock before adding an earlier displayed line from the same bin", a
   const original = line(f.order.id, f.bin.id, 60);
   const trip = await post([original]);
   const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
-    line(second.id, f.bin.id, 50), { ...original, id: trip.lines[0].id, wetMassKg: 50 },
+    line(second.id, f.bin.id, 50), { ...original, id: trip.lines[0].id, deliveredWetMassKg: 50 },
   ] });
   expect(edited.lines).toMatchObject([
     { position: 0, orderId: second.id, deliveredWetMassKg: 50 },
@@ -185,7 +189,7 @@ it("opens a shared-bin delivery and reposts its two draws in list order with new
   const before = await journal();
   const key = randomUUID();
   const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, idempotencyKey: key, lines: [
-    { ...first, id: ids[0], wetMassKg: 80, correctsMovementId: draws[0].id, basisFingerprint: preview.basisFingerprint },
+    { ...first, id: ids[0], deliveredWetMassKg: 80, correctsMovementId: draws[0].id, basisFingerprint: preview.basisFingerprint },
     { ...sibling, id: ids[1] },
   ] });
   expect(edited.lines.map(saved => [saved.id, saved.massDryKg])).toEqual([[ids[0], 80], [ids[1], 40]]);
@@ -212,7 +216,7 @@ it("keeps a later delivery as the shared bin's blocker on open and save", async 
   const reason = "Correction blocked by a later delivery: Delivery " + later.code;
   expect(history.find(e => e.deliveryLineId === trip.lines[0].id && e.kind === "delivery")?.editLockedReason).toContain(reason);
   await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: inputs.map((input, i) => ({
-    ...input, id: trip.lines[i].id, wetMassKg: i === 0 ? 25 : input.wetMassKg,
+    ...input, id: trip.lines[i].id, deliveredWetMassKg: i === 0 ? 25 : input.deliveredWetMassKg,
   })) })).rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(reason) });
   expect(await journal()).toEqual(before);
 });
@@ -232,11 +236,11 @@ it("protects a sibling's applied draw and leaves the trip's other bin editable",
   expect(frozen.length).toBeGreaterThan(0);
   const before = await journal();
   await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
-    { ...saved[0], wetMassKg: 25 }, saved[1], saved[2],
+    { ...saved[0], deliveredWetMassKg: 25 }, saved[1], saved[2],
   ] })).rejects.toMatchObject({ code: "certification_locked", issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }] });
   expect(await journal()).toEqual(before);
   const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
-    saved[0], saved[1], { ...saved[2], wetMassKg: 15 },
+    saved[0], saved[1], { ...saved[2], deliveredWetMassKg: 15 },
   ] });
   expect(edited.lines.map(l => l.massDryKg)).toEqual([20, 30, 15]);
   expect(await frozenAllocations()).toEqual(frozen);
@@ -306,7 +310,7 @@ it.each([1, 2])("replays the original %i-line create after lines and trip metada
   const create = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, request));
   const result = await create();
   await updateDelivery(f.ctx, result.delivery.id, { expectedVersion: result.delivery.version, distanceNote: "Edited trip",
-    lines: [{ ...first, wetMassKg: 15, id: result.delivery.lines[0].id }, line(third.id, bin.id, 10)] });
+    lines: [{ ...first, deliveredWetMassKg: 15, id: result.delivery.lines[0].id }, line(third.id, bin.id, 10)] });
   const before = await journal();
   expect(await create()).toEqual({ ...result, delivery: { ...result.delivery, savedProducts: [] } });
   await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...request, distanceNote: "Different request" })))
@@ -336,8 +340,50 @@ it("points an isolated correction's balance refusal at its requested position", 
   const trip = await post([first, other]);
   const before = await journal();
   await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
-    { ...other, id: trip.lines[1].id }, { ...first, id: trip.lines[0].id, wetMassKg: 30 },
-  ] })).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["lines", 1, "wetMassKg"],
+    { ...other, id: trip.lines[1].id }, { ...first, id: trip.lines[0].id, deliveredWetMassKg: 30 },
+  ] })).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["lines", 1, "deliveredWetMassKg"],
     meta: { measure: "order_remaining_wet", availableWetKg: 25, requestedWetKg: 30 } }] });
   expect(await journal()).toEqual(before);
+});
+
+it("preserves the derived product leg and its evidence across a same-bin mass correction", async () => {
+  const second = await anotherOrder();
+  const inputs = [line(f.order.id, f.bin.id, 20), line(second.id, f.bin.id, 30)];
+  const { delivery } = await runOperationInProcess(recordDeliveryForUi, f.ctx, {
+    ...input(inputs), distanceKmOverride: 25, distanceSource: "manual",
+  });
+  const legFilter = and(eq(transportLegs.organizationId, f.ctx.organizationId),
+    eq(transportLegs.entityId, f.product!.id), eq(transportLegs.isDerived, true));
+  const [leg] = await db.select().from(transportLegs).where(legFilter);
+  const [document] = await db.insert(documents).values({ organizationId: f.ctx.organizationId,
+    entityType: "transport_leg", entityId: leg.id, documentType: "pdf", fileName: "journey.pdf",
+    fileUrl: "https://example.test/journey.pdf" }).returning();
+  const evidence = and(eq(documents.organizationId, f.ctx.organizationId), eq(documents.id, document.id));
+  try {
+    await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version,
+      lines: inputs.map((draw, i) => ({ ...draw, id: delivery.lines[i].id, deliveredWetMassKg: i === 0 ? 25 : draw.deliveredWetMassKg })) });
+    expect(await db.select().from(transportLegs).where(legFilter)).toMatchObject([{ id: leg.id, loadMassKg: 55 }]);
+    expect(await db.select().from(documents).where(evidence)).toEqual([document]);
+    const [activity] = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, f.ctx.organizationId),
+      eq(activityEvents.entityType, "delivery"), eq(activityEvents.entityId, delivery.id), eq(activityEvents.action, "updated")));
+    expect(activity.changes.lines).toMatchObject({
+      from: expect.stringContaining(`${f.order.code} · ${f.bin.code} · 20 kg wet`),
+      to: expect.stringContaining(`${f.order.code} · ${f.bin.code} · 25 kg wet`),
+    });
+  } finally {
+    await db.delete(documents).where(evidence);
+  }
+});
+
+it("validates two appended draws against the initial stock basis of their shared bin", async () => {
+  const first = line(f.order.id, f.bin.id, 10);
+  const trip = await post([first]);
+  const second = await anotherOrder();
+  const third = await anotherOrder();
+  const { basisFingerprint } = await previewOutputStock(f.ctx, { storageLocationId: f.bin.id, facilityId: f.facility.id,
+    kind: "delivery", occurredAt: STOCK_TIME, wetMassKg: 20, moisturePercent: 0 });
+  const saved = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: [{ ...first, id: trip.lines[0].id }, ...[second, third].map(order => ({ ...line(order.id, f.bin.id, 20), basisFingerprint }))] });
+  expect(saved.lines.map(draw => draw.deliveredWetMassKg)).toEqual([10, 20, 20]);
+  expect(await stock(f.bin.id)).toBe(50);
 });

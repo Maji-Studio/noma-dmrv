@@ -80,8 +80,8 @@ it("names changed delivery fields while normalized unchanged values never get is
     const unchanged = await db.transaction(tx => updateDeliveryInTransaction(ctx, tx, saved.id, patch)).catch(error => error);
     expect(unchanged.code).toBe("certification_locked");
     expect(unchanged.issues.map((issue: { path: string[] }) => issue.path)).toEqual([["deliveryId"]]);
-    const changed = await db.transaction(tx => updateDeliveryInTransaction(ctx, tx, saved.id, { ...patch, distanceNote: "Changed route", lines: [{ ...savedLineInput(line), wetMassKg: line.deliveredWetMassKg! + 1 }] })).catch(error => error);
-    expect(changed.issues.map((issue: { path: string[] }) => issue.path).sort()).toEqual([["deliveryId"], ["distanceNote"], ["lines", 0, "wetMassKg"]]);
+    const changed = await db.transaction(tx => updateDeliveryInTransaction(ctx, tx, saved.id, { ...patch, distanceNote: "Changed route", lines: [{ ...savedLineInput(line), deliveredWetMassKg: line.deliveredWetMassKg! + 1 }] })).catch(error => error);
+    expect(changed.issues.map((issue: { path: string[] }) => issue.path).sort()).toEqual([["deliveryId"], ["distanceNote"], ["lines", 0, "deliveredWetMassKg"]]);
     const sourceChange = await db.transaction(tx => updateDeliveryInTransaction(ctx, tx, saved.id, { ...patch, lines: [{ ...savedLineInput(line), sources: [{ layerId: fixture.productId.toUpperCase(), moisturePercent: 20 }] }] })).catch(error => error);
     expect(sourceChange.issues.map((issue: { path: string[] }) => issue.path)).toEqual([["deliveryId"], ["lines", 0, "sources"]]);
     expect((await db.select().from(deliveries).where(and(eq(deliveries.organizationId, TEST_ORG_ID), eq(deliveries.id, saved.id))))[0]).toEqual(saved);

@@ -1,3 +1,4 @@
+import { CHAIN_HREFS } from "@/config/chain-hrefs";
 import { readDeliveryTraceLines } from "./delivery-trace-lines";
 import { deliveryTripLoad } from "./delivery-trip-load";
 import { ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
@@ -44,15 +45,7 @@ import { requireOrgScope } from "./utils";
 
 export type { ChainFeedstockDraw, ChainStorageBinLineage } from "./chain-of-custody-bins";
 
-export const CHAIN_HREFS = {
-  application: "/applications",
-  delivery: "/deliveries",
-  order: "/orders",
-  biocharProduct: "/biochar-products",
-  productionRun: "/production-runs",
-  reactor: "/reactors",
-  feedstock: "/feedstock-intake",
-} as const;
+export { CHAIN_HREFS };
 
 export interface ChainFacility {
   id: string;
@@ -447,7 +440,7 @@ export async function getChainOfCustodyRecords(
           code: applicationRow.orderCode!,
           orderDate: applicationRow.orderDate!,
           quantityKg: applicationRow.orderQuantityKg,
-          href: "/orders",
+          href: CHAIN_HREFS.order,
         }
       : null,
     biocharProduct,

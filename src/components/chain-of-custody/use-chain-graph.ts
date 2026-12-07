@@ -331,7 +331,6 @@ function buildDeliveryNode(delivery: Omit<ChainDeliveryLineage, "proofOfDelivery
   };
 }
 
-/** Also feeds the Carbon Viewer's marker popups (same codes + detail rows). */
 function buildOrderNode(order: ChainOrderLineage): LineageGraphNode {
   const details: LineageDetailRow[] = [];
   addRow(details, "Quantity", formatMovedMass({ wetKg: order.quantityKg, dryKg: null }));
@@ -339,6 +338,7 @@ function buildOrderNode(order: ChainOrderLineage): LineageGraphNode {
     href: order.href, date: formatDateOrNull(order.orderDate, true), details };
 }
 
+/** Also feeds the Carbon Viewer's marker popups (same codes + detail rows). */
 export function buildLineageNodes(
   data: ChainOfCustodyData,
   timeZone: string,
@@ -769,7 +769,7 @@ function buildMergedChainGraph(
       const key = flowEdgeId(bin, target);
       const contribution = totalBinRoutes(byLine.get(line.id) ?? []).get(key);
       const orderEdge = edge(`order:${line.order.id}`, target);
-      edgeById.set(orderEdge.id, contribution ? { ...orderEdge, data: binEdgeOf(contribution).data } : orderEdge);
+      edgeById.set(orderEdge.id, orderEdge);
       if (!contribution) {
         // A sibling in another bin can have a context-only route with no stock share.
         if (!massRoutes.has(key)) edgeById.delete(key);

@@ -30,10 +30,17 @@ it("returns only delivery facts from registered PATCH, leaving native UI rows av
   });
 });
 
+it("refuses a PATCH dry run with line changes before the stock write", async () => {
+  const changes = { ...input, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: 10, moisturePercent: 20 }] };
+  await expect(updateDeliveryOperation.execute({ ...scope, snapshotStock: vi.fn() }, changes))
+    .rejects.toMatchObject({ code: "validation_failed", issues: [{ path: ["lines"] }] });
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
 it("does not describe an already-posted UI delivery as a new write", async () => {
   const output = { delivery: { id: ID, version: VERSION }, basisFingerprint: "basis", allocations: [] };
   mocks.create.mockImplementationOnce(async (_ctx, _tx, _input, options) => { options.onReplay(); return output; });
-  const input = recordDeliveryForUi.input.parse({ vehicleId: ID, deliveredAt: "2026-09-14T12:00:00Z", idempotencyKey: "form-key", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: 10, moisturePercent: 20 }] });
+  const input = recordDeliveryForUi.input.parse({ vehicleId: ID, deliveredAt: "2026-09-14T12:00:00Z", idempotencyKey: "form-key", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: 10, moisturePercent: 20 }] });
   const saved = await recordDeliveryForUi.execute(scope, input);
   expect(saved).toBe(output);
   expect(scope.activity.skipped).toBe(true);

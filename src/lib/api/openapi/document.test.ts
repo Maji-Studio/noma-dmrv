@@ -443,6 +443,9 @@ it("publishes delivery write bodies, allocations, preconditions and complete pro
     delete expected.$schema;
     expect(body).toEqual(expected);
     expect(body.properties).not.toHaveProperty("expectedVersion");
+    expect(body.properties).toMatchObject({ lines: { items: { properties: {
+      deliveredWetMassKg: { type: "number" }, moisturePercent: { minimum: 0, exclusiveMaximum: 100, multipleOf: 0.000001 },
+    } } } });
   }
   const post = document.paths["/deliveries"].post;
   const sharedPreview = (document.components.schemas.Problem.properties as Record<string, JsonSchema>).preview;

@@ -108,7 +108,7 @@ it("waits for the changed reading's preview before saving the correction", async
 it("allows a metadata-only save without requesting a stock correction preview", async () => {
   const { save, form } = await open();
   await act(async () => { fireEvent.submit(form); });
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ id: delivery.lines[0].id, orderId: ids.order, storageLocationId: ids.bin, wetMassKg: 100, moisturePercent: 20, sources: undefined }] }), expect.any(Function), undefined);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ id: delivery.lines[0].id, orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moisturePercent: 20, sources: undefined }] }), expect.any(Function), undefined);
   expect(state.preview).not.toHaveBeenCalled();
 });
 

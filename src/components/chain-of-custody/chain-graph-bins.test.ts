@@ -100,6 +100,7 @@ describe("storage bins on the Flow graph", () => {
     const sibling = { ...binDeliveryLine(2), dryKg: 75, wetKg: 100 };
     const lineage = binLineage(1, undefined, { recorded: true, additionalLines: [sibling] });
     const onlyFirst = useBatchChainGraph([lineage], [], options);
+    expect(edgeData(onlyFirst.edges, `${BIN_NODE.product}->${DELIVERY_1}:line-1`).pctLabel).toBe("100%");
     expect(ids(onlyFirst.edges)).not.toContain(`${BIN_NODE.product}->${DELIVERY_1}:line-2`);
     expect(edgeData(onlyFirst.edges, `order:order-2->${DELIVERY_1}`)).toMatchObject({ wetKg: null, dryKg: null, mass: null });
     expect(nodeData(onlyFirst.nodes, BIN_NODE.product).details).toContainEqual(

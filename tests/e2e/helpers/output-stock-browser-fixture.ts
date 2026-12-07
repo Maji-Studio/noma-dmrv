@@ -63,7 +63,7 @@ export async function seedOutputStockBrowserFixture(userId: string, shipped = fa
       storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: FIFO_BROWSER_INSTANT,
       kind: "delivery", wetMassKg: 2000, moisturePercent: 30,
     });
-    delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-FIFO-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(FIFO_BROWSER_INSTANT), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: 2000, moisturePercent: 30 }] });
+    delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-FIFO-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(FIFO_BROWSER_INSTANT), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 2000, moisturePercent: 30 }] });
   }
   return { ...f, location, products, emptyBins, order, delivery };
 }

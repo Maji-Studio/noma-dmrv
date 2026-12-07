@@ -36,8 +36,8 @@ describe("completed delivery order balance", () => {
   it("rejects a delivery without positive measured wet mass", async () => {
     const f = await fixture();
     const input = await deliveryInput(f, 1);
-    expect(createDeliverySchema.safeParse({ ...input, lines: [{ ...input.lines[0], wetMassKg: null }] }).success).toBe(false);
-    await expect(createDelivery(f.ctx, { ...input, lines: [{ ...input.lines[0], wetMassKg: 0 }] })).rejects.toThrow();
+    expect(createDeliverySchema.safeParse({ ...input, lines: [{ ...input.lines[0], deliveredWetMassKg: null }] }).success).toBe(false);
+    await expect(createDelivery(f.ctx, { ...input, lines: [{ ...input.lines[0], deliveredWetMassKg: 0 }] })).rejects.toThrow();
     expect(await db.select().from(deliveries).where(inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines).where(eq(deliveryLines.orderId, f.order.id))))).toHaveLength(0);
   });
   it("accepts completed deliveries only, with no upcoming reservation state", async () => {
@@ -71,14 +71,14 @@ describe("completed delivery order balance", () => {
   it("keeps an unchanged metadata save from rewriting posted allocation history", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 50);
     const before = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
-    await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-RENAMED-${f.tag}`, lines: [{ ...savedLineInput(delivery.lines[0]), wetMassKg: 50 }] });
+    await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-RENAMED-${f.tag}`, lines: [{ ...savedLineInput(delivery.lines[0]), deliveredWetMassKg: 50 }] });
     expect(await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id))).toEqual(before);
   });
   it("blocks explicit stock correction after a downstream application exists", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 50);
     await createTestApplication(f.ctx, { code: `E2E-AP-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 25, fieldSizeHa: 1, evidenceMethod: "location" });
     await expect(correction(f, delivery.lines[0].id, 40)).rejects.toThrow(/application/i);
-    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), lines: [{ ...savedLineInput(delivery.lines[0]), wetMassKg: 40 }] })).rejects.toThrow(/application/i);
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), lines: [{ ...savedLineInput(delivery.lines[0]), deliveredWetMassKg: 40 }] })).rejects.toThrow(/application/i);
   });
   it("allows competing orders without reserving or over-allocating physical stock", async () => {
     const f = await fixture(800);
@@ -175,7 +175,7 @@ describe("completed delivery order balance", () => {
   });
   it("accepts unchanged stock fields on metadata edits but retains history on delete", async () => {
     const f = await fixture(); const delivery = await postDelivery(f, 60);
-    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), lines: [{ ...savedLineInput(delivery.lines[0]), orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 60, moisturePercent: 0 }] })).resolves.toMatchObject({ lines: [{ massDryKg: 60 }] });
+    await expect(updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: await labLogisticsVersion(f.ctx, "deliveries", delivery.id), code: `E2E-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), lines: [{ ...savedLineInput(delivery.lines[0]), orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 60, moisturePercent: 0 }] })).resolves.toMatchObject({ lines: [{ massDryKg: 60 }] });
     await expect(runOperationInProcess(updateOrder, f.ctx, { orderId: f.order.id, expectedVersion: await labLogisticsVersion(f.ctx, "orders", f.order.id), quantityKg: 100, formulationId: f.pure.id })).resolves.toMatchObject({ quantityKg: 100 });
     await expect(deleteDelivery(f.ctx, delivery.id, await labLogisticsVersion(f.ctx, "deliveries", delivery.id))).resolves.toBeUndefined();
   });

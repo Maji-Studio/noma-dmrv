@@ -37,7 +37,7 @@ afterEach(async () => {
   }
 });
 async function fixture() { const f = await createDeliveryFixture(); fixtures.push(f); return f; }
-function input(f: Fixture) { const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey; return { ...facts, lines: [{ ...f.input.lines[0], wetMassKg: ORIGINAL_WET_KG }] }; }
+function input(f: Fixture) { const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey; return { ...facts, lines: [{ ...f.input.lines[0], deliveredWetMassKg: ORIGINAL_WET_KG }] }; }
 const rows = (f: Fixture) => db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
 const movements = (f: Fixture) => db.select().from(binMovements).where(and(eq(binMovements.organizationId, f.ctx.organizationId), eq(binMovements.outputKind, "delivery")));
 const audit = (f: Fixture) => ({ credentialId: `delivery-${f.tag}`, requestId: randomUUID(), transport: "rest" as const });
@@ -99,7 +99,7 @@ describe("delivery operation races", { timeout: SUITE_TIMEOUT_MS }, () => {
     const f = await fixture();
     const created = (await runOperation(recordDelivery, f.ctx, input(f), { pool: writerPool })).data.delivery;
     const target = { deliveryId: created.id, vehicleId: f.vehicle.id, expectedVersion: created.version };
-    const correct = () => runOperationInProcess(updatePostedDelivery, f.ctx, { ...target, lines: [{ ...f.input.lines[0], id: created.lines[0].id, wetMassKg: CORRECTED_WET_KG }] }, { pool: writerPool });
+    const correct = () => runOperationInProcess(updatePostedDelivery, f.ctx, { ...target, lines: [{ ...f.input.lines[0], id: created.lines[0].id, deliveredWetMassKg: CORRECTED_WET_KG }] }, { pool: writerPool });
     const patch = () => runOperation(updateDeliveryOperation, f.ctx, { ...target, distanceNote: "PATCH note" }, { pool: writerPool });
     const [first, second] = await queue(f, correctionFirst ? [correct, patch] : [patch, correct]);
     expect(first.ok).toBe(true);

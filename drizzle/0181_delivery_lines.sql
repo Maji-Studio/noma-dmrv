@@ -30,6 +30,7 @@ ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_id_location_org_unique" UNIQ
 --> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_id_location_org_unique" UNIQUE("id","customer_location_id","organization_id");
 --> statement-breakpoint
+-- Each existing trip becomes a single order withdrawal in delivery_lines.
 INSERT INTO delivery_lines (id, organization_id, delivery_id, customer_location_id, order_id,
   storage_location_id, position, delivered_wet_mass_kg, moisture_content_percent, mass_dry_kg, created_at, updated_at)
 SELECT gen_random_uuid(), organization_id, id, customer_location_id, order_id,

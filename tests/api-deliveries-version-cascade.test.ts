@@ -32,7 +32,7 @@ function expectNewVersion(before: Awaited<ReturnType<typeof readDelivery>>, afte
 
 describe("delivery version cascades", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
   it.each([
-    { wetMassKg: CORRECTED_WET_KG },
+    { deliveredWetMassKg: CORRECTED_WET_KG },
     { moisturePercent: CORRECTED_MOISTURE },
   ])("UI stock correction invalidates the ETag: %j", async changes => {
     const { f, before } = await fixture();
@@ -41,7 +41,7 @@ describe("delivery version cascades", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () 
     });
     const after = await readDelivery(f, before.data.id);
     expectNewVersion(before, after);
-    expect(after.data.lines[0]).toMatchObject("wetMassKg" in changes
+    expect(after.data.lines[0]).toMatchObject("deliveredWetMassKg" in changes
       ? { deliveredWetMassKg: CORRECTED_WET_KG } : { moisturePercent: CORRECTED_MOISTURE });
     expect(after.data.lines[0].massDryKg).not.toBe(before.data.lines[0].massDryKg);
   });

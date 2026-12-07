@@ -78,7 +78,7 @@ export async function seedApplications(ctx: OrgContext, input: {
   }, SCRIPT_OPTIONS)).data;
   const delivery = (await runOperation(recordDelivery, ctx, {
     vehicleId: input.vehicleId, customerLocationId: input.customerLocationId, deliveredAt: instant(DELIVERED_HOURS_AGO),
-    lines: [{ orderId: order.id, storageLocationId: productBin.id, wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
+    lines: [{ orderId: order.id, storageLocationId: productBin.id, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
   }, SCRIPT_OPTIONS)).data.delivery;
   const application = (await runOperation(recordApplicationApi, ctx, {
     deliveryLineId: delivery.lines[0].id, applicationDate, appliedWetMassKg: APPLICATION_WET_MASS_KG,

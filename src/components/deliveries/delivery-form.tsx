@@ -66,7 +66,7 @@ const SET_VALUE_OPTS = {
 const OVERRIDE_FIELDS = ["distanceKmOverride", "distanceSource", "distanceNote"] as const;
 // Lock reverts of these fields restore the saved sub-bin draw.
 const DRAW_RESTORE_FIELDS = [
-  "lines.0.wetMassKg", "lines.0.sources", "lines.0.storageLocationId", "deliveryDate", "lines.0.moisturePercent",
+  "lines.0.deliveredWetMassKg", "lines.0.sources", "lines.0.storageLocationId", "deliveryDate", "lines.0.moisturePercent",
 ];
 const ROUTE_EMPTY = "Select an order and enter the delivered wet mass to see the route.";
 
@@ -145,7 +145,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       ...(firstLine ? { id: firstLine.id } : {}),
       orderId: firstLine?.orderId ?? "",
       storageLocationId: firstLine?.storageLocationId ?? "",
-      wetMassKg: firstLine?.deliveredWetMassKg ?? null,
+      deliveredWetMassKg: firstLine?.deliveredWetMassKg ?? null,
       moisturePercent: (firstLine?.moistureContentPercent ?? "") as number | string | undefined,
       sources: undefined as DeliveryFormData["lines"][number]["sources"],
     }],
@@ -178,7 +178,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
   const savedDistanceKm = distanceRecord ? savedDeliveryDistanceKm(distanceRecord) : null;
 
-  const watchWetMass = useWatch({ control, name: "lines.0.wetMassKg" });
+  const watchWetMass = useWatch({ control, name: "lines.0.deliveredWetMassKg" });
   const watchSources = useWatch({ control, name: "lines.0.sources" });
   const watchMoisture = useWatch({ control, name: "lines.0.moisturePercent" });
   const watchOrderId = useWatch({ control, name: "lines.0.orderId" });
@@ -266,7 +266,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const blockingMessage = stockPreview.data?.blockingMessage ?? undefined;
   const blockedByDate = dateChanged && !massChanged;
   const deliveryDateError = errors.deliveryDate?.message ?? (blockedByDate ? blockingMessage : undefined);
-  const deliveredWetMassError = errors.lines?.[0]?.wetMassKg?.message ?? errors.lines?.[0]?.sources?.message ?? (blockedByDate ? undefined : blockingMessage);
+  const deliveredWetMassError = errors.lines?.[0]?.deliveredWetMassKg?.message ?? errors.lines?.[0]?.sources?.message ?? (blockedByDate ? undefined : blockingMessage);
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
 
@@ -288,7 +288,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         }
       }
     },
-    isChanged: (field) => field === "lines.0.wetMassKg" && draw.changed,
+    isChanged: (field) => field === "lines.0.deliveredWetMassKg" && draw.changed,
     // The single moisture field is only on screen for a load with one reading.
     isEnabled: (field) => field !== "lines.0.moisturePercent" || stockLocked || draw.usesSingleMoisture,
   });
@@ -387,7 +387,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       <FormSection
         title="Mass and moisture"
         icon={<ScalesIcon size={14} weight="bold" />}
-        fields={["lines.0.wetMassKg", "lines.0.moisturePercent"]}
+        fields={["lines.0.deliveredWetMassKg", "lines.0.moisturePercent"]}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           {/* The message can be long, so it takes its own full-width row under both columns. */}
@@ -404,7 +404,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
               placeholder="e.g. 1000"
               certifyRequired={isDeliveryCertifyField("deliveredWetMassKg")}
               certifyStatus={resolveCertFieldStatus(isEditMode, firstLine?.deliveredWetMassKg != null)}
-              registration={register("lines.0.wetMassKg", {
+              registration={register("lines.0.deliveredWetMassKg", {
                 setValueAs: nullableNumericValue,
               })}
             />

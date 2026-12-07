@@ -205,9 +205,10 @@ export type DeleteDeliveryData = z.infer<typeof deleteDeliverySchema>;
 export const DELIVERY_REFUSAL_ALIASES = {
   deliveredAt: "deliveryDate",
   occurredAt: "deliveryDate",
-  wetMassKg: "lines.0.wetMassKg",
-  "lines.0.sources": "lines.0.wetMassKg",
-  "lines.0.sources.*.moisturePercent": "lines.0.wetMassKg",
+  wetMassKg: "lines.0.deliveredWetMassKg",
+  deliveredWetMassKg: "lines.0.deliveredWetMassKg",
+  "lines.0.sources": "lines.0.deliveredWetMassKg",
+  "lines.0.sources.*.moisturePercent": "lines.0.deliveredWetMassKg",
 } as const satisfies Readonly<Record<string, FieldPath<z.output<typeof createDeliverySchema>>>>;
 
 /** The one-order editor changes the first line and carries the rest through unchanged. */
@@ -221,14 +222,14 @@ export function deliveryFormLines(
     ...(first ? { id: first.id } : {}),
     orderId: draft.orderId,
     storageLocationId: draft.storageLocationId,
-    wetMassKg: !stock.changed && first ? first.deliveredWetMassKg : draft.wetMassKg,
+    deliveredWetMassKg: !stock.changed && first ? first.deliveredWetMassKg : draft.deliveredWetMassKg,
     moisturePercent: !stock.changed && first ? first.moistureContentPercent ?? undefined : draft.moisturePercent,
     sources: stock.changed ? draft.sources : undefined,
     ...(stock.changed && stock.basisFingerprint ? { basisFingerprint: stock.basisFingerprint } : {}),
     ...(first && stock.changed && stock.correctsMovementId ? { correctsMovementId: stock.correctsMovementId } : {}),
   }, ...otherLines.map(line => ({
     id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId,
-    wetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined,
+    deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined,
   }))];
 }
 

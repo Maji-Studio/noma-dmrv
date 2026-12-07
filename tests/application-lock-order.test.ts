@@ -135,7 +135,7 @@ it.each(["create", "correction"] as const)("create versus delivery stock correct
   const f = await postedStockFixture(); const delivery = await postDelivery(f, 100);
   const [allocation] = await db.select().from(schema.outputStockAllocations).where(eq(schema.outputStockAllocations.deliveryLineId, delivery.lines[0].id));
   const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, kind: "delivery", wetMassKg: 90, moisturePercent: 0, occurredAt: STOCK_TIME, correctsMovementId: allocation.movementId });
-  const correctionInput = { vehicleId: f.vehicle.id, deliveryId: delivery.id, expectedVersion: delivery.version, lines: [{ id: delivery.lines[0].id, orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 90, moisturePercent: 0, basisFingerprint: preview.basisFingerprint }] };
+  const correctionInput = { vehicleId: f.vehicle.id, deliveryId: delivery.id, expectedVersion: delivery.version, lines: [{ id: delivery.lines[0].id, orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 90, moisturePercent: 0, basisFingerprint: preview.basisFingerprint }] };
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
   const first = outcome(firstKind === "create"
     ? runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.lines[0].id, 95), options)

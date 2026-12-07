@@ -23,7 +23,7 @@ export async function seedDocumentFixture(fileDirectory: string): Promise<Docume
   try {
     const { delivery } = await runOperationInProcess(recordDeliveryForUi, fixture.ctx, {
       code: DOCUMENT_DELIVERY_CODE, customerLocationId: fixture.locationId, vehicleId: fixture.target.vehicleId,
-      deliveredAt: new Date().toISOString(), lines: [{ orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: DELIVERY_MOISTURE_PERCENT }],
+      deliveredAt: new Date().toISOString(), lines: [{ orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: DELIVERY_MOISTURE_PERCENT }],
     }, { activitySource: "script" });
     const file = await writeBillOfLading(fileDirectory);
     const [audits, deliveryRows] = await Promise.all([

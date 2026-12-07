@@ -236,7 +236,7 @@ export function useUpdateDelivery(
         ...trip,
         lines: saved.lines.map(line => {
           const change = requested?.find(input => input.id === line.id);
-          return change ? { ...line, deliveredWetMassKg: change.wetMassKg, moistureContentPercent: change.moisturePercent ?? line.moistureContentPercent } : line;
+          return change ? { ...line, deliveredWetMassKg: change.deliveredWetMassKg, moistureContentPercent: change.moisturePercent ?? line.moistureContentPercent } : line;
         }),
         updatedAt: new Date(),
       });

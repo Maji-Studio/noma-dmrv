@@ -23,6 +23,7 @@
  * snapshot. The appliers are pure: they stamp the bin ids onto an already
  * resolved chain and attach the bins it references.
  */
+import { CHAIN_HREFS } from "@/config/chain-hrefs";
 import { PURE_BIOCHAR_LABEL } from "@/config/product-labels";
 import { db, type DbTransaction } from "@/db";
 import {
@@ -377,7 +378,7 @@ export async function loadLineageBinFactsWithExecutor(
 
   const linesByTrip: Record<string, ChainDeliveryLine[]> = {};
   for (const { deliveryId, order, ...line } of deliveryRows) {
-    (linesByTrip[deliveryId] ??= []).push({ ...line, order: { ...order, href: "/orders" } });
+    (linesByTrip[deliveryId] ??= []).push({ ...line, order: { ...order, href: CHAIN_HREFS.order } });
   }
   return {
     bins,
@@ -485,8 +486,7 @@ function withProductBin(product: ChainBiocharProductLineage, facts: LineageBinFa
 function withDeliveryBin<T extends Pick<ChainDeliveryLineage, "id">>(delivery: T, facts: LineageBinFacts, matches: (line: ChainDeliveryLine) => boolean) {
   const lines = facts.deliveryLines[delivery.id] ?? [];
   const sourceBinId = lines.find(matches)?.binId ?? null;
-  const massDryKg = lines.some(line => line.dryKg == null) ? null : lines.reduce((sum, line) => sum + (line.dryKg ?? 0), 0);
-  return { ...delivery, lines, sourceBinId, deliveredWetMassKg: lines.reduce((sum, line) => sum + line.wetKg, 0), massDryKg };
+  return { ...delivery, lines, sourceBinId };
 }
 
 /** A run block with its feedstock bins, draws, output bin and (for a product slice) source bin. */

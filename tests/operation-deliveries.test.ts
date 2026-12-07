@@ -41,7 +41,7 @@ afterEach(async () => {
 });
 function input(f: Fixture, changes: Record<string, unknown> = {}) {
   const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey;
-  return { ...facts, lines: [{ ...f.input.lines[0], wetMassKg: WET_KG }], ...changes };
+  return { ...facts, lines: [{ ...f.input.lines[0], deliveredWetMassKg: WET_KG }], ...changes };
 }
 const rows = (f: Fixture) => db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
 const movements = (f: Fixture) => db.select().from(binMovements).where(and(eq(binMovements.organizationId, f.ctx.organizationId), eq(binMovements.outputKind, "delivery")));
@@ -127,7 +127,7 @@ describe("delivery record on the runner with one connection", { timeout: SUITE_T
     expect(await rows(f)).toHaveLength(1);
     expect(await movements(f)).toHaveLength(1);
     expect(await db.select().from(activityEvents).where(apiActivityWhere(f.ctx.organizationId))).toHaveLength(1);
-    await expect(runOperation(recordDelivery, f.ctx, { ...facts, lines: [{ ...facts.lines[0], wetMassKg: WET_KG + 1 }] }, options))
+    await expect(runOperation(recordDelivery, f.ctx, { ...facts, lines: [{ ...facts.lines[0], deliveredWetMassKg: WET_KG + 1 }] }, options))
       .rejects.toMatchObject({ code: "idempotency_key_reused" });
   });
 

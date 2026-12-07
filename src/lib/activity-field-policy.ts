@@ -239,7 +239,7 @@ export const activityFieldPolicies: Record<string, ActivityEntityPolicy> = {
     deliveryDate: "value",
     status: "value",
     customerLocationId: { link: "customer_location" },
-    lines: "name",
+    lines: "value",
     distanceKmOverride: "value",
     distanceSource: "value",
     distanceNote: "name",

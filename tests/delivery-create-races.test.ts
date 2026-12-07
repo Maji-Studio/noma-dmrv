@@ -80,7 +80,7 @@ describe("delivery create races on separate connections", { timeout: 15000 }, ()
   it("two creates cannot overdraw one bin", async () => {
     const f = await fixture();
     await db.update(orders).set({ quantityKg: 3000 }).where(eq(orders.id, f.order.id));
-    const write = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, idempotencyKey: randomUUID(), lines: [{ ...f.input.lines[0], wetMassKg: 700 }] }));
+    const write = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, idempotencyKey: randomUUID(), lines: [{ ...f.input.lines[0], deliveredWetMassKg: 700 }] }));
     const [a, b] = await race(write, write);
     expect(a).toHaveProperty("value"); expect(b).toMatchObject({ error: { code: "insufficient_stock" } });
   });

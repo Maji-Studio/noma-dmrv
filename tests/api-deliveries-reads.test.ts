@@ -200,12 +200,12 @@ describe("delivery REST reads", { timeout: READ_TIMEOUT_MS }, () => {
       massKg: 1000, moistureContentPercent: 10, waterAddedKg: 0, idempotencyKey: randomUUID(),
       composition: { ingredients: [{ formulationIngredientId: a.ingredient.id, feedstockTypeId: a.ingredientType.id, massKg: 200, moistureContentPercent: 60 }] },
     });
-    const posted = await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: AT, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, wetMassKg: WET_KG, moisturePercent: 20 }] });
+    const posted = await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: AT, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, deliveredWetMassKg: WET_KG, moisturePercent: 20 }] });
     const response = await get(posted.delivery.id);
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual(representDelivery({ ...posted.delivery, lines: posted.delivery.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));
     expect(posted.allocations.length).toBeGreaterThan(0);
-    await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: LATER, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, wetMassKg: WET_KG, moisturePercent: 20 }] });
+    await runOperationInProcess(recordDelivery, a.ctx, { vehicleId: a.vehicle.id, deliveredAt: LATER, customerLocationId: a.location.id, lines: [{ orderId: first.lines[0].orderId, storageLocationId: a.bin.id, deliveredWetMassKg: WET_KG, moisturePercent: 20 }] });
     const afterPosting = await get(posted.delivery.id);
     expect(afterPosting.headers.get("etag")).toBe(response.headers.get("etag"));
     expect((await afterPosting.json()).data).toEqual(representDelivery({ ...posted.delivery, lines: posted.delivery.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }));

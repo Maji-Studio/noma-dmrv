@@ -48,7 +48,7 @@ describe("delivery create in the caller transaction", () => {
   });
   it("refuses one gram over the order remainder without inserting a delivery", async () => {
     const f = await fixture();
-    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], wetMassKg: 100.001 }] }))).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["lines", 0, "wetMassKg"], meta: { measure: "order_remaining_wet", availableWetKg: 100, requestedWetKg: 100.001, unit: "kg" } }] });
+    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], deliveredWetMassKg: 100.001 }] }))).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["lines", 0, "deliveredWetMassKg"], meta: { measure: "order_remaining_wet", availableWetKg: 100, requestedWetKg: 100.001, unit: "kg" } }] });
     expect(await db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId))).toEqual([]);
   });
   it("refuses future instants and accepts exactly the injected clock", async () => {
@@ -104,12 +104,12 @@ describe("delivery reference refusals and replay", () => {
   it("returns total-solids shortage metadata", async () => {
     const f = await fixture();
     await db.update(orders).set({ quantityKg: 2000 }).where(eq(orders.id, f.order.id));
-    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], wetMassKg: 1000.001 }] }))).rejects.toMatchObject({ code: "insufficient_stock", issues: [{ path: ["lines", 0, "wetMassKg"], meta: { measure: "total_solids", availableSolidsKg: 800, unit: "kg" } }] });
+    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], deliveredWetMassKg: 1000.001 }] }))).rejects.toMatchObject({ code: "insufficient_stock", issues: [{ path: ["lines", 0, "deliveredWetMassKg"], meta: { measure: "total_solids", availableSolidsKg: 800, unit: "kg" } }] });
   });
   it("reports a forced custom-code collision at /code", async () => {
     const f = await fixture();
-    await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, code: "DL-COLLISION", lines: [{ ...f.input.lines[0], wetMassKg: 10 }] }));
-    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, code: "DL-COLLISION", idempotencyKey: randomUUID(), lines: [{ ...f.input.lines[0], wetMassKg: 10 }] }))).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["code"] }] });
+    await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, code: "DL-COLLISION", lines: [{ ...f.input.lines[0], deliveredWetMassKg: 10 }] }));
+    await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, code: "DL-COLLISION", idempotencyKey: randomUUID(), lines: [{ ...f.input.lines[0], deliveredWetMassKg: 10 }] }))).rejects.toMatchObject({ code: "conflict", issues: [{ path: ["code"] }] });
   });
   it("returns the same basis and allocations as a rolled-back preview", async () => {
     const f = await fixture();
@@ -138,7 +138,7 @@ describe("timed delivery allocation", () => {
   }
   it("draws a mixed bin pro rata including ingredient solids", async () => {
     const f = await twoProducts("mix");
-    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], wetMassKg: 300 }] }));
+    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], deliveredWetMassKg: 300 }] }));
     expect(result.allocations).toMatchObject([
       { layerId: f.product.id, solidsKg: 160, dryBiocharKg: 144, wetKg: 200, policy: "pro_rata" },
       { layerId: f.second.id, solidsKg: 80, dryBiocharKg: 72, wetKg: 100, policy: "pro_rata" },
@@ -147,7 +147,7 @@ describe("timed delivery allocation", () => {
   });
   it("returns every stored allocation field for a fractional multi-layer draw", async () => {
     const f = await twoProducts("mix");
-    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], wetMassKg: 100.001, moisturePercent: 23.4567 }] }));
+    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], deliveredWetMassKg: 100.001, moisturePercent: 23.4567 }] }));
     const stored = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, result.delivery.lines[0].id));
     expect(stored).toHaveLength(2);
     const tuples = stored.map(row => ({ deliveryLineId: row.deliveryLineId, layerId: row.biocharProductId, code: row.basisSnapshot.code,
@@ -166,7 +166,7 @@ describe("timed delivery allocation", () => {
   it("keeps operator order, a partial final layer and solids-weighted moisture", async () => {
     const f = await twoProducts("split");
     const sources = [{ layerId: f.second.id, moisturePercent: 50 }, { layerId: f.product.id, moisturePercent: 20 }];
-    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], sources, wetMassKg: 900 }] }));
+    const result = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], sources, deliveredWetMassKg: 900 }] }));
     expect(result.allocations).toMatchObject([
       { layerId: f.second.id, dryBiocharKg: 360, solidsKg: 400, wetKg: 800, moisturePercent: 50, policy: "operator_order" },
       { layerId: f.product.id, dryBiocharKg: 72, solidsKg: 80, wetKg: 100, moisturePercent: 20, policy: "operator_order" },
@@ -246,7 +246,7 @@ it("rolls back every posting side effect on late stock refusal and stale basis",
     db.select().from(transportLegs).where(eq(transportLegs.organizationId, f.ctx.organizationId)),
   ]);
   const before = await snapshot();
-  for (const change of [{ lines: [{ ...f.input.lines[0], wetMassKg: 1000.001 }] }, { basisFingerprint: "stale" }, { deliveredAt: "2026-09-11T12:00:00Z" }]) {
+  for (const change of [{ lines: [{ ...f.input.lines[0], deliveredWetMassKg: 1000.001 }] }, { basisFingerprint: "stale" }, { deliveredAt: "2026-09-11T12:00:00Z" }]) {
     await expect(db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, ...change }))).rejects.toHaveProperty("code");
     expect(await snapshot()).toEqual(before);
   }

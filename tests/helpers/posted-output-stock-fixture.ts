@@ -36,12 +36,12 @@ export async function productInput(f: PostedStockParents, changes: Partial<Creat
 export async function postProduct(f: PostedStockParents, changes: Partial<CreateBiocharProductInput> = {}) {
   return createBiocharProduct(f.ctx, await productInput(f, changes));
 }
-type StockLine = { orderId: string; storageLocationId: string; wetMassKg: number; moisturePercent: number };
+type StockLine = { orderId: string; storageLocationId: string; deliveredWetMassKg: number; moisturePercent: number };
 export async function deliveryInput(f: Awaited<ReturnType<typeof postedStockFixture>>, wetMassKg: number, moisturePercent = 0, additionalLines: StockLine[] = []) {
-  const inputs = [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg, moisturePercent }, ...additionalLines];
+  const inputs = [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: wetMassKg, moisturePercent }, ...additionalLines];
   const previews = await Promise.all(inputs.map(line => previewOutputStock(f.ctx, {
     facilityId: f.facility.id, storageLocationId: line.storageLocationId, occurredAt: STOCK_TIME,
-    kind: "delivery", wetMassKg: line.wetMassKg, moisturePercent: line.moisturePercent,
+    kind: "delivery", wetMassKg: line.deliveredWetMassKg, moisturePercent: line.moisturePercent,
   })));
   const lines = inputs.map((line, position) => additionalLines.length
     ? { ...line, basisFingerprint: previews[position].basisFingerprint } : line);

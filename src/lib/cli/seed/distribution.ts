@@ -62,7 +62,7 @@ export async function seedDistribution(infra: Infrastructure, counts: SeedCounts
     idempotencyKey: randomUUID(),
     driverId: infra.driver.id, vehicleId: infra.vehicle.id, status: "delivered",
     lines: [{ orderId: order.id, storageLocationId: infra.productBin.id, basisFingerprint: preview.basisFingerprint,
-      wetMassKg: SHIPMENT.wetMassKg, moisturePercent: SHIPMENT.moisturePercent }],
+      deliveredWetMassKg: SHIPMENT.wetMassKg, moisturePercent: SHIPMENT.moisturePercent }],
   }), facilityId, code: "" }));
   counts.add("deliveries");
   return delivery;

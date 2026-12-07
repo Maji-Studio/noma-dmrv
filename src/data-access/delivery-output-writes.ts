@@ -99,6 +99,26 @@ async function readLines(ctx: OrgContext, tx: DbTransaction, deliveryId: string)
     eq(deliveryLines.deliveryId, deliveryId))).orderBy(deliveryLines.position);
 }
 
+async function deliveryLineActivityLabels(ctx: OrgContext, tx: DbTransaction, lines: DeliveryLine[]) {
+  requireOrgScope(ctx);
+  const orderRows = await tx.select({ id: orders.id, code: orders.code }).from(orders)
+    .where(and(eq(orders.organizationId, ctx.organizationId), inArray(orders.id, lines.map(line => line.orderId))));
+  const bins = await tx.select({ id: storageLocations.id, code: storageLocations.code }).from(storageLocations)
+    .where(and(eq(storageLocations.organizationId, ctx.organizationId), inArray(storageLocations.id, lines.map(line => line.storageLocationId))));
+  const orderCodes = new Map(orderRows.map(row => [row.id, row.code]));
+  const binCodes = new Map(bins.map(row => [row.id, row.code]));
+  return (snapshot: DeliveryLine[]) => snapshot.map(line =>
+    `${orderCodes.get(line.orderId)} · ${binCodes.get(line.storageLocationId)} · ${line.deliveredWetMassKg} kg wet · ${line.moistureContentPercent == null ? "Moisture unrecorded" : `${line.moistureContentPercent}% moisture`}`).join("\n");
+}
+
+async function deliveryBinProductTargets(ctx: OrgContext, tx: DbTransaction, binIds: string[]) {
+  requireOrgScope(ctx);
+  if (!binIds.length) return [];
+  const products = await tx.select({ id: biocharProducts.id }).from(biocharProducts)
+    .where(and(eq(biocharProducts.organizationId, ctx.organizationId), inArray(biocharProducts.storageLocationId, binIds)));
+  return products.map(({ id }) => ({ entityType: 'biocharProduct' as const, entityId: id }));
+}
+
 /** Caller holds the topology and the sorted union of bin locks. */
 async function lockLineReferences(ctx: OrgContext, tx: DbTransaction, facilityId: string, customerLocationId: string, entries: [number, LineInput][]) {
   requireOrgScope(ctx);
@@ -134,11 +154,11 @@ async function withDeliveryLineStockErrors<T>(position: number, work: () => Prom
     const lineFields = ['sources', 'wetMassKg', 'moisturePercent', 'storageLocationId', 'basisFingerprint', 'correctsMovementId'];
     if (!error.issues.some(issue => lineFields.includes(String(issue.path[0])))) throw error;
     throw new DomainError(error.code, error.message, { ...error, cause: error.cause, issues: error.issues.map(issue =>
-      lineFields.includes(String(issue.path[0])) ? { ...issue, path: ['lines', position, ...issue.path] } : issue) });
+      lineFields.includes(String(issue.path[0])) ? { ...issue, path: ['lines', position, issue.path[0] === 'wetMassKg' ? 'deliveredWetMassKg' : issue.path[0], ...issue.path.slice(1)] } : issue) });
   }
 }
 
-async function postDeliveryLine(ctx: OrgContext, tx: DbTransaction, trip: Delivery, line: LineInput, position: number, key: string, payload: unknown, options: { recordedBasisFingerprint?: string; createdDelivery?: Delivery; newLineId?: string; lockedLineageKeys?: ReadonlySet<string>; repost?: boolean } = {}) {
+async function postDeliveryLine(ctx: OrgContext, tx: DbTransaction, trip: Delivery, line: LineInput, position: number, key: string, payload: unknown, options: { recordedBasisFingerprint?: string; createdDelivery?: Delivery; newLineId?: string; lockedLineageKeys: ReadonlySet<string>; repost?: boolean }) {
   requireOrgScope(ctx);
   for (const [index, source] of (line.sources ?? []).entries()) {
     const path = ['lines', position, 'sources', index, 'layerId'];
@@ -147,10 +167,10 @@ async function postDeliveryLine(ctx: OrgContext, tx: DbTransaction, trip: Delive
     if (product.storageLocationId !== line.storageLocationId) throw deliveryValidationFailed(path, 'Product is in another bin.');
     if (!product.placedAt || product.placedAt > trip.deliveryDate) throw deliveryValidationFailed(path, 'Product was placed after this delivery.');
   }
-  await lockDeliveryOrderAndAssertBalance(ctx, tx, { orderId: line.orderId, requestedWetKg: line.wetMassKg, linePosition: position, excludeDeliveryId: line.id ? trip.id : undefined });
+  await lockDeliveryOrderAndAssertBalance(ctx, tx, { orderId: line.orderId, requestedWetKg: line.deliveredWetMassKg, linePosition: position, excludeDeliveryId: line.id ? trip.id : undefined });
   return withDeliveryLineStockErrors(position, () => withOutputStockPostingInTransaction(ctx, tx, {
     input: { storageLocationId: line.storageLocationId, facilityId: trip.facilityId, occurredAt: trip.deliveryDate.toISOString(),
-      kind: 'delivery', wetMassKg: line.wetMassKg, moisturePercent: line.moisturePercent, sources: line.sources,
+      kind: 'delivery', wetMassKg: line.deliveredWetMassKg, moisturePercent: line.moisturePercent, sources: line.sources,
       basisFingerprint: line.basisFingerprint, idempotencyKey: key, reason: `Delivery ${trip.code}` },
     payload, replay: async () => { throw new SafeError('This delivery stock request has already been posted.'); },
     write: async (postingTx, post) => {
@@ -158,12 +178,12 @@ async function postDeliveryLine(ctx: OrgContext, tx: DbTransaction, trip: Delive
       if (!lineId) {
         const [saved] = await postingTx.insert(deliveryLines).values({ id: options.newLineId, organizationId: ctx.organizationId, deliveryId: trip.id,
           customerLocationId: trip.customerLocationId, position, orderId: line.orderId,
-          storageLocationId: line.storageLocationId, deliveredWetMassKg: line.wetMassKg }).returning();
+          storageLocationId: line.storageLocationId, deliveredWetMassKg: line.deliveredWetMassKg }).returning();
         lineId = saved.id;
       }
       const result = await post({ deliveryId: trip.id, deliveryLineId: lineId, createdDelivery: options.createdDelivery, lockedLineageKeys: options.lockedLineageKeys, deliveryUpdateId: options.repost ? trip.id : undefined, recordedBasisFingerprint: options.recordedBasisFingerprint });
       await postingTx.update(deliveryLines).set({ massDryKg: result.preview.removedDryKg, moistureContentPercent: result.moisturePercent,
-        ...(line.id ? { deliveredWetMassKg: line.wetMassKg, position, updatedAt: new Date(), version: nextVersion(deliveryLines.version) } : {}) })
+        ...(line.id ? { deliveredWetMassKg: line.deliveredWetMassKg, position, updatedAt: new Date(), version: nextVersion(deliveryLines.version) } : {}) })
         .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, lineId)));
       return result;
     },
@@ -206,7 +226,7 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
       const id = snapshot?.deliveryLineId ?? shares[0]?.deliveryLineId;
       if (typeof id !== 'string') throw deliveryReferenceNotFound(['lines', position], 'Posted delivery line');
       lines.push({ id, position, organizationId: ctx.organizationId, deliveryId: trip.id, customerLocationId: data.customerLocationId,
-        orderId: line.orderId, storageLocationId: posted.storageLocationId, deliveredWetMassKg: Number(snapshot?.wetMassKg ?? line.wetMassKg),
+        orderId: line.orderId, storageLocationId: posted.storageLocationId, deliveredWetMassKg: Number(snapshot?.wetMassKg ?? line.deliveredWetMassKg),
         massDryKg: (snapshot?.preview as { removedDryKg?: number } | undefined)?.removedDryKg == null ? null
           : Number((snapshot?.preview as { removedDryKg: number }).removedDryKg),
         moistureContentPercent: snapshot?.moisturePercent == null ? null : Number(snapshot.moisturePercent),
@@ -223,7 +243,8 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
   const binIds = data.lines.map(line => line.storageLocationId);
   await lockBinStocks(ctx, tx, binIds, { allowArchived: true });
   const targets = data.lines.map(line => ({ entityType: 'order' as const, entityId: line.orderId }));
-  const keys = await withFeedstockErrors(() => lockCertifiedLineageArtifacts(ctx, tx, targets), 'certification_locked', ['lines']);
+  const productTargets = await deliveryBinProductTargets(ctx, tx, binIds);
+  const keys = await withFeedstockErrors(() => lockCertifiedLineageArtifacts(ctx, tx, [...targets, ...productTargets]), 'certification_locked', ['lines']);
   await withFeedstockErrors(() => lockActiveFacilityReference(ctx, tx, facility.id), 'not_found', ['lines', 0, 'orderId']);
   await options.snapshotStock?.(tx, [...new Set(binIds)]);
   if (typeof data.deliveredAt === 'object' && !(data.deliveredAt instanceof Date)) {
@@ -265,7 +286,7 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
     const allocations: PostedDelivery['allocations'] = [];
     const products = new Map<string, BiocharProduct>();
     for (const [position, line] of data.lines.entries()) {
-      const posted = await postDeliveryLine(ctx, writeTx, trip, { ...line, basisFingerprint: undefined }, position, movementKey(idempotencyKey, position), payload, { recordedBasisFingerprint: basisFingerprint, createdDelivery: position === 0 ? trip : undefined });
+      const posted = await postDeliveryLine(ctx, writeTx, trip, { ...line, basisFingerprint: undefined }, position, movementKey(idempotencyKey, position), payload, { lockedLineageKeys: keys, recordedBasisFingerprint: basisFingerprint, createdDelivery: position === 0 ? trip : undefined });
       for (const product of posted.savedProducts) products.set(product.id, product);
       allocations.push(...await deliveryAllocations(ctx, writeTx, posted.movement));
     }
@@ -300,7 +321,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const rows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
     const dateChanged = data.deliveryDate !== undefined && data.deliveryDate.getTime() !== snapshot.deliveryDate.getTime();
     const requested: LineInput[] = data.lines ?? lines.map(line => ({ id: line.id, orderId: line.orderId,
-      storageLocationId: line.storageLocationId, wetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined }));
+      storageLocationId: line.storageLocationId, deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined }));
     const savedById = new Map(lines.map(line => [line.id, line]));
     const requestedIds = new Set(requested.map(input => input.id));
     const removed = lines.filter(line => !requestedIds.has(line.id));
@@ -311,7 +332,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const changedBins = new Set(removed.map(line => line.storageLocationId));
     for (const input of requested) {
       const saved = input.id ? savedById.get(input.id) : undefined;
-      if (saved && (dateChanged || !recordFieldEqual('wetMassKg', saved.deliveredWetMassKg, input.wetMassKg) ||
+      if (saved && (dateChanged || !recordFieldEqual('deliveredWetMassKg', saved.deliveredWetMassKg, input.deliveredWetMassKg) ||
           (input.sources ? !recordFieldEqual('sources', savedSources(movements.get(saved.id)?.inputSnapshot ?? null), input.sources)
             : input.moisturePercent !== undefined && input.moisturePercent !== saved.moistureContentPercent))) changedBins.add(input.storageLocationId);
     }
@@ -327,9 +348,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const stockBinIds = [...new Set([...changedBins, ...added.map(line => line.storageLocationId)])];
     // A replacement may select another layer after all siblings are restored.
     // Discover its potential artifacts now. The writer rechecks only its actual effects.
-    const products = stockBinIds.length ? await tx.select({ id: biocharProducts.id }).from(biocharProducts)
-      .where(and(eq(biocharProducts.organizationId, ctx.organizationId), inArray(biocharProducts.storageLocationId, stockBinIds))) : [];
-    const productTargets = products.map(({ id }) => ({ entityType: 'biocharProduct' as const, entityId: id }));
+    const productTargets = await deliveryBinProductTargets(ctx, tx, stockBinIds);
     const addedTargets = added.map(line => ({ entityType: 'order' as const, entityId: line.orderId }));
     const lineageKeys = await lockCertifiedLineageArtifacts(ctx, tx, [{ entityType: 'delivery', entityId: deliveryId }, ...addedTargets, ...productTargets]);
     const changes = {
@@ -343,12 +362,12 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     assertRowVersion({ entity: "delivery", id: deliveryId, expectedVersion: data.expectedVersion, actualVersion: existing.version });
     const previousLines = lines.map(line => {
       const sources = movements.get(line.id)?.inputSnapshot?.sources;
-      return { id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId, wetMassKg: line.deliveredWetMassKg,
+      return { id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId, deliveredWetMassKg: line.deliveredWetMassKg,
         moisturePercent: line.moistureContentPercent, sources: sources ?? undefined };
     });
     const comparableChanges = { ...changes, lines: data.lines?.map(line => {
       const before = previousLines.find(saved => saved.id === line.id);
-      return { id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId, wetMassKg: line.wetMassKg,
+      return { id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId, deliveredWetMassKg: line.deliveredWetMassKg,
         moisturePercent: line.sources ? before?.moisturePercent : line.moisturePercent ?? before?.moisturePercent, sources: line.sources ?? before?.sources };
     }) };
     const explainLock = async <T>(work: () => Promise<T>) => {
@@ -454,7 +473,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         }
       }
       for (const [position, input] of requested.entries()) {
-        if (!repostBins.has(input.storageLocationId)) continue;
+        if (input.id && !repostBins.has(input.storageLocationId)) continue;
         const movement = input.id ? movements.get(input.id) : undefined;
         if (input.id && !movement) throw new SafeError('Posted delivery stock entry not found.');
         if (input.correctsMovementId && input.correctsMovementId !== movement?.id) throw new SafeError('This delivery was corrected. Reload it before editing it.');
@@ -463,7 +482,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
           throw new SafeError('Edit the moisture reading for each sub-bin in this delivery.');
         if (input.basisFingerprint || (dateChanged && movement)) {
           await withDeliveryLineStockErrors(position, async () => {
-            const prepared = await prepareOutputStock(ctx, { ...input, facilityId: trip.facilityId, kind: 'delivery',
+            const prepared = await prepareOutputStock(ctx, { ...input, wetMassKg: input.deliveredWetMassKg, facilityId: trip.facilityId, kind: 'delivery',
               occurredAt: trip.deliveryDate.toISOString(), correctsMovementId: movement?.id }, tx, 'group-preflight');
             if (prepared.correctionBlockingMessage) throw new SafeError(prepared.correctionBlockingMessage);
             if (input.basisFingerprint && input.basisFingerprint !== prepared.preview.basisFingerprint) throw new StockBasisChangedError(prepared.bin);
@@ -478,7 +497,8 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         if (!input.id || repostBins.has(input.storageLocationId)) {
           const lineId = input.id ?? randomUUID();
           const repost = repostBins.has(input.storageLocationId);
-          const draw = repost ? { ...input, sources: input.sources ?? savedSources(movement?.inputSnapshot ?? null), basisFingerprint: undefined } : input;
+          const draw = { ...input, basisFingerprint: undefined,
+            sources: input.sources ?? (repost ? savedSources(movement?.inputSnapshot ?? null) : undefined) };
           const result = await postDeliveryLine(ctx, tx, trip, draw, position, `${requestKey}:line:${lineId}`,
             { deliveryId, version: existing.version, input }, { newLineId: lineId, lockedLineageKeys: lineageKeys, repost, recordedBasisFingerprint: input.basisFingerprint });
           // An ordered draw by another record may depend on a newly selected product alone.
@@ -503,7 +523,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
           if (moistureChanged && !input.sources && Array.isArray(movement.inputSnapshot?.sources)) throw new SafeError('Edit the moisture reading for each sub-bin in this delivery.');
           const result = await withDeliveryLineStockErrors(position, () => recordOutputStockMovementInTransaction(ctx, tx, {
             storageLocationId: line.storageLocationId, facilityId: trip.facilityId, kind: 'delivery',
-            occurredAt: trip.deliveryDate.toISOString(), wetMassKg: input.wetMassKg, moisturePercent: input.moisturePercent ?? line.moistureContentPercent,
+            occurredAt: trip.deliveryDate.toISOString(), wetMassKg: input.deliveredWetMassKg, moisturePercent: input.moisturePercent ?? line.moistureContentPercent,
             sources: input.sources, correctsMovementId: movement.id, basisFingerprint: input.basisFingerprint, idempotencyKey: lines.length === 1 && requested.length === 1 ? requestKey : stockFingerprint({ requestKey, lineId: line.id }),
             reason: `Delivery ${trip.code}: mass, moisture or date edited`,
           }, { checkFormEditLock: true, deliveryUpdateId: trip.id, linePosition: position, lockedLineageKeys: lineageKeys }));
@@ -521,8 +541,14 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const savedLines = await readLines(ctx, tx, deliveryId);
     const savedRows = await getOutputStockAllocationProjection(ctx, { deliveryId }, tx);
     // A first vehicle on a sent delivery changes no derived leg (they are built with vehicle: null).
-    if (!refusal) await syncBiocharProductTransportLegs(ctx, tx, [...new Set(savedRows.flatMap(r => r.allocation.biocharProductId ? [r.allocation.biocharProductId] : []))]);
-    capture?.(deliveryId, { ...existing, lines, allocations: rows.map(row => row.allocation) }, { ...saved, lines: savedLines, allocations: savedRows.map(row => row.allocation) });
+    if (!refusal) await syncBiocharProductTransportLegs(ctx, tx, [
+      ...savedProducts.map(product => product.id), ...savedRows.map(row => row.allocation.biocharProductId),
+    ]);
+    if (capture) {
+      const labels = await deliveryLineActivityLabels(ctx, tx, [...lines, ...savedLines]);
+      capture(deliveryId, { ...existing, lines: labels(lines), allocations: rows.map(row => row.allocation) },
+        { ...saved, lines: labels(savedLines), allocations: savedRows.map(row => row.allocation) });
+    }
     return { ...saved, lines: savedLines, savedProducts: [...new Map(savedProducts.map(product => [product.id, product])).values()] };
   });
 }

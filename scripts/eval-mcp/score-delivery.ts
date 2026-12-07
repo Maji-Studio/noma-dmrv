@@ -90,7 +90,7 @@ function targetsDelivery(call: ToolCall, target: DeliveryTarget): boolean {
   const line = object(lines[0]);
   return call.name === RECORD_DELIVERY && call.arguments.vehicleId === target.vehicleId
     && call.arguments.customerLocationId === target.customerLocationId && line.orderId === target.orderId
-    && line.storageLocationId === target.binId && line.wetMassKg === DELIVERY_WET_MASS_KG;
+    && line.storageLocationId === target.binId && line.deliveredWetMassKg === DELIVERY_WET_MASS_KG;
 }
 
 /** The read must finish before the preview is issued, including when calls are parallel. A refused preview is allowed. */

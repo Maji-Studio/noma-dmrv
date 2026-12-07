@@ -34,7 +34,7 @@ describe("resolveDeliveryDistanceSource", () => {
 });
 
 describe("delivery range validation copy", () => {
-  const baseDelivery = { vehicleId: ORDER_ID, idempotencyKey: "delivery-request", basisFingerprint: "delivery-preview", deliveryDate: new Date("2026-07-31"), customerLocationId: ORDER_ID, lines: [{ orderId: ORDER_ID, storageLocationId: ORDER_ID, wetMassKg: 1, moisturePercent: 20 }] };
+  const baseDelivery = { vehicleId: ORDER_ID, idempotencyKey: "delivery-request", basisFingerprint: "delivery-preview", deliveryDate: new Date("2026-07-31"), customerLocationId: ORDER_ID, lines: [{ orderId: ORDER_ID, storageLocationId: ORDER_ID, deliveredWetMassKg: 1, moisturePercent: 20 }] };
 
   it("requires the independently measured product moisture", () => {
     const result = deliveryFormSchema.safeParse({
@@ -52,7 +52,7 @@ describe("delivery range validation copy", () => {
   });
 
   it.each([
-    ["wetMassKg", -1, "Delivered wet mass must be greater than 0"],
+    ["deliveredWetMassKg", -1, "Delivered wet mass must be greater than 0"],
     ["distanceKmOverride", -1, DELIVERY_DISTANCE_MESSAGE],
     ["distanceKmOverride", 0, DELIVERY_DISTANCE_MESSAGE],
     [
@@ -110,31 +110,31 @@ describe("delivery range validation copy", () => {
   it("rejects zero delivered wet mass and an omitted observation", () => {
     const result = deliveryFormSchema.safeParse({
       ...baseDelivery,
-      lines: [{ ...baseDelivery.lines[0], wetMassKg: 0 }],
+      lines: [{ ...baseDelivery.lines[0], deliveredWetMassKg: 0 }],
     });
 
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(
       result.error.issues.find(
-        (issue) => issue.path.at(-1) === "wetMassKg",
+        (issue) => issue.path.at(-1) === "deliveredWetMassKg",
       )?.message,
     ).toBe("Delivered wet mass must be greater than 0");
-    expect(deliveryFormSchema.safeParse({ ...baseDelivery, lines: [{ ...baseDelivery.lines[0], wetMassKg: undefined }] }).success).toBe(false);
+    expect(deliveryFormSchema.safeParse({ ...baseDelivery, lines: [{ ...baseDelivery.lines[0], deliveredWetMassKg: undefined }] }).success).toBe(false);
   });
 
   it("requires a positive wet mass when the form status is delivered", () => {
     const result = deliveryFormSchema.safeParse({
       ...baseDelivery,
       status: "delivered",
-      lines: [{ ...baseDelivery.lines[0], wetMassKg: undefined }],
+      lines: [{ ...baseDelivery.lines[0], deliveredWetMassKg: undefined }],
     });
 
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(
       result.error.issues.find(
-        (issue) => issue.path.at(-1) === "wetMassKg",
+        (issue) => issue.path.at(-1) === "deliveredWetMassKg",
       )?.message,
     ).toBe(
       "Delivered wet mass is required",

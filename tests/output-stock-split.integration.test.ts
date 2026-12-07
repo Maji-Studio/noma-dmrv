@@ -72,7 +72,7 @@ describe("split bin draws in PostgreSQL", () => {
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
     expect(preview.blockingMessage).toBeNull();
     expect(preview.removedDryKg).toBe(393.75);
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 500, sources }] });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 500, sources }] });
     const [saved] = await db.select().from(deliveryLines).where(eq(deliveryLines.id, delivery.lines[0].id));
     // Overall moisture is 1 − solids ÷ wet = 1 − 393.75 ÷ 500.
     expect(saved).toMatchObject({ massDryKg: 393.75, moistureContentPercent: 21.25 });
@@ -124,7 +124,7 @@ describe("split bin draws in PostgreSQL", () => {
     const f = await splitBin();
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 25 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 500, sources }] });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 500, sources }] });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(393.75, 6);
     await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 100, fieldSizeHa: 1, evidenceMethod: "location" });
@@ -150,7 +150,7 @@ describe("split bin draws in PostgreSQL", () => {
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 60 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 375.001, sources });
     expect(preview.blockingMessage).toBeNull();
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: 375.001, sources }] });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 375.001, sources }] });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(300, 6);
     // P1's solids round to zero grams, but its wet gram and reading are still saved and traced.

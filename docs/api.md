@@ -568,9 +568,11 @@ MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
 PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
+Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the trip identifier and now returns balances for each line. Stock movement history includes both the line and parent trip UUID. PATCH replaces the complete ordered list when supplied. Dry runs that include lines return 422 at `/lines`.
+
 Create records one finished-product delivery, distinct from feedstock intake.
 Send one destination `customerLocationId` and one line per distinct order. Each
-line supplies `orderId`, `storageLocationId`, `wetMassKg` and measured moisture
+line supplies `orderId`, `storageLocationId`, `deliveredWetMassKg` and measured moisture
 or source readings. All orders share the facility and destination. Each line
 draws from a product bin holding its order's formulation. See
 [Customers and orders](#customers-and-orders-on-rest-and-mcp) for lock ordering
@@ -590,7 +592,7 @@ the fingerprint from the plan actually posted; committed API responses expose
 the allocations without the fingerprint or stock effects. A stale optional fingerprint
 returns 409 `stock_basis_changed` with a fresh dry-run `preview` containing
 `basisFingerprint`, `stockEffects` and `allocations` when that preview succeeds.
-Each allocation has `deliveryLineId`, `layerId`, product `code`, `dryBiocharKg`, `solidsKg`,
+Committed allocations identify the saved line by `deliveryLineId`. Dry-run and stale-basis preview allocations identify the requested line by zero-based `position` and `orderId`. Each allocation has `layerId`, product `code`, `dryBiocharKg`, `solidsKg`,
 `wetKg`, `moisturePercent` and `policy`, in draw order. Stored dry and wet
 allocation masses have 3 decimal places, moisture up to 6, and exact rational
 solids truncate to 12. Sums can differ from the line's 3 decimal place dry

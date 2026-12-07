@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { eventInstantSchema } from "./event-instant";
-import { expectedVersionSchema, requiredPositiveMassKgSchema, requiredNumber, storedPercentSchema, uuidSchema } from "./helpers";
+import { expectedVersionSchema, requiredPositiveMassKgSchema, pipeToCanonicalNumber, requiredNumber, storedPercentSchema, uuidSchema } from "./helpers";
 import { DELIVERED_WET_MASS_MIN_KG, DELIVERED_WET_MASS_RANGE_MESSAGE } from "@/lib/delivery-wet-mass";
 import { orderedSourceSchema, MAX_STOCK_ENTRY_ITEMS } from "./output-stock";
 import { DISTANCE_NOTE_MAX_LENGTH, optionalDistanceSource } from "./distance-source";
@@ -19,14 +19,14 @@ const metadata = {
 };
 
 const newDeliveryLineInput = z.strictObject({
-  orderId: uuidSchema().describe("Order UUID. The order determines the shipping facility and formulation."),
+  orderId: uuidSchema("Select an order.").describe("Order UUID. The order determines the shipping facility and formulation."),
   storageLocationId: uuidSchema().describe("Source product bin UUID, in the order facility and holding its formulation."),
-  wetMassKg: requiredPositiveMassKgSchema(
+  deliveredWetMassKg: requiredPositiveMassKgSchema(
     "Delivered wet mass is required", "Delivered wet mass must be a number", "Delivered wet mass must be greater than 0",
     { value: DELIVERED_WET_MASS_MIN_KG, message: DELIVERED_WET_MASS_RANGE_MESSAGE },
   ).describe("Delivered wet product mass in kilograms."),
-  moisturePercent: requiredNumber("Biochar product moisture is required", "Enter a valid biochar product moisture percentage")
-    .pipe(storedPercentSchema().min(0, "Moisture content must be 0% or more").lt(100, "Moisture must be below 100%")).optional().describe("Measured water as percent of wet mass. Required without sources. Ignored when sources are sent; each source carries its own reading and the server stores the overall moisture."),
+  moisturePercent: pipeToCanonicalNumber(requiredNumber("Biochar product moisture is required", "Enter a valid biochar product moisture percentage"),
+    storedPercentSchema().min(0, "Moisture content must be 0% or more").lt(100, "Moisture must be below 100%")).optional().describe("Measured water as percent of wet mass. Required without sources. Ignored when sources are sent; each source carries its own reading and the server stores the overall moisture."),
   sources: z.array(orderedSourceSchema.strict().extend({
     layerId: uuidSchema().describe("Product layerId from get_bin_stock."),
   })).min(1).max(MAX_STOCK_ENTRY_ITEMS)

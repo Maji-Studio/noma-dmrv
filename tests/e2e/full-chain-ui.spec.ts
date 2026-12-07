@@ -570,7 +570,7 @@ test.describe("Full Chain UI Smoke Test", () => {
       await selectEntityById(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
       await selectEntityById(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
 
-      await page.fill('input[name="lines.0.wetMassKg"]', "95");
+      await page.fill('input[name="lines.0.deliveredWetMassKg"]', "95");
       await fillStockMoisture(page, "delivery", "10");
 
       await page.locator('[role="dialog"]').locator('button:has-text("Create delivery")').click();

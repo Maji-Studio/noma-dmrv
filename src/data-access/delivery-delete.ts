@@ -45,9 +45,10 @@ export async function deleteDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
   const lock = recordLocks.delivery({ removals: [], dependents: await readRecordDependents(ctx, tx, { entityType: 'delivery', entityId: deliveryId }) });
   if (lock.level !== 'open') throw new DomainError('certification_locked', withRecordLockGuidance('This delivery cannot be deleted.', lock));
   const activityScopes = await resolveWriteActivityScopes(ctx, tx, 'delivery', deliveryId);
-  await reverseDeliveryLines(ctx, tx, existing, lines);
+  const restored = await reverseDeliveryLines(ctx, tx, existing, lines);
   await retireDocumentsForEntities(ctx, tx, [{ entityType: 'delivery', entityId: deliveryId, activityScopes }], source);
   await tx.delete(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId)));
+  await syncBiocharProductTransportLegs(ctx, tx, [...new Set(restored.map(product => product.id))]);
   capture?.(deliveryId, { ...existing, lines, allocations: rows.map(row => row.allocation) }, null);
   return { delivery: existing, activityScopes };
 }
@@ -82,10 +83,8 @@ export async function reverseDeliveryLines(ctx: OrgContext, tx: DbTransaction, t
     if (productIds.length) {
       const bump = tx.update(biocharProducts).set({ version: nextVersion(biocharProducts.version), updatedAt: new Date() })
         .where(and(eq(biocharProducts.organizationId, ctx.organizationId), inArray(biocharProducts.id, productIds)));
-      if (edit) restoredProducts.push(...await bump.returning());
-      else await bump;
+      restoredProducts.push(...await bump.returning());
     }
-    await syncBiocharProductTransportLegs(ctx, tx, productIds);
   }
   return restoredProducts;
 }

@@ -482,7 +482,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(case.body["lines"][0]["orderId"], FIXTURE_ID)
         self.assertEqual(case.body["lines"][0]["storageLocationId"], PRODUCT_BIN_ID)
         self.assertEqual(case.body["vehicleId"], FIXTURE_ID)
-        self.assertEqual(case.body["lines"][0]["wetMassKg"], 0.1)
+        self.assertEqual(case.body["lines"][0]["deliveredWetMassKg"], 0.1)
         self.assertEqual(case.body["lines"][0]["moisturePercent"], 10)
         delivered = datetime.fromisoformat(case.body["deliveredAt"])
         self.assertIsNotNone(delivered.utcoffset())

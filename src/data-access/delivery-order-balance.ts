@@ -108,7 +108,7 @@ export async function assertDeliveryWithinOrderBalance(
   );
   if (isStockOverdraw(params.requestedWetKg, availableKg)) {
     throw deliveryBalanceExceeded(publishOrderBalanceKg(subtract(decimal(params.orderQuantityKg), decimal(allocatedWetKg))), params.requestedWetKg,
-      params.linePosition === undefined ? undefined : ["lines", params.linePosition, "wetMassKg"]);
+      params.linePosition === undefined ? undefined : ["lines", params.linePosition, "deliveredWetMassKg"]);
   }
 }
 

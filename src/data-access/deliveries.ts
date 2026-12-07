@@ -5,7 +5,7 @@
 
 import { deliveryTripLoad } from "./delivery-trip-load";
 import { getDeliveryProofCounts } from "./delivery-proof";
-import { db } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import {
   customerLocations,
   customers,
@@ -169,11 +169,11 @@ export function activeDeliveriesCondition(columns: DeliveryColumnAvailability): 
   return columns.archivedAt ? [isNull(deliveries.archivedAt)] : [];
 }
 
-async function readDeliveryContents(ctx: OrgContext, ids: string[]) {
+async function readDeliveryContents(ctx: OrgContext, tx: DbTransaction, ids: string[]) {
   requireOrgScope(ctx);
   const contents = new Map<string, { lines: DeliveryLine[]; codes: string[] }>();
   if (!ids.length) return contents;
-  const rows = await db.select({ line: deliveryLines, code: orders.code }).from(deliveryLines)
+  const rows = await tx.select({ line: deliveryLines, code: orders.code }).from(deliveryLines)
     .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
     .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.deliveryId, ids)))
     .orderBy(deliveryLines.position);
@@ -273,56 +273,58 @@ export async function getDeliveries(
 
   const orderFn = sortOrder === "desc" ? desc : asc;
 
-  // Count total for pagination
-  // org-scope-ok: whereClause includes the active organization predicate.
-  const [{ totalCount }] = await db
-    .select({ totalCount: count() })
-    .from(deliveries)
-    .where(whereClause);
+  return db.transaction(async tx => {
+    // Count total for pagination
+    // org-scope-ok: whereClause includes the active organization predicate.
+    const [{ totalCount }] = await tx
+      .select({ totalCount: count() })
+      .from(deliveries)
+      .where(whereClause);
 
-  const total = Number(totalCount);
-  const totalPages = Math.ceil(total / pageSize);
-  const offset = (page - 1) * pageSize;
+    const total = Number(totalCount);
+    const totalPages = Math.ceil(total / pageSize);
+    const offset = (page - 1) * pageSize;
 
-  // Get deliveries with related entity names
-  const deliveryList = await db
-    .select({
-      ...getDeliveryBaseSelection(deliveryColumns),
-      facilityName: facilities.name,
-      customerName: customers.name,
-      destinationName: customerLocations.name,
-      facilityGpsLatitude: facilities.gpsLatitude,
-      facilityGpsLongitude: facilities.gpsLongitude,
-      destinationGpsLatitude: customerLocations.gpsLatitude,
-      destinationGpsLongitude: customerLocations.gpsLongitude,
-      driverName: drivers.name,
-      vehicleName: vehicles.name,
-      transportEvidenceDocumentCount: transportEvidenceDocumentCount(
-        ctx.organizationId,
-        "delivery",
-        "deliveryId",
-      ),
-    })
-    .from(deliveries)
-    .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
-    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
-    .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
-    .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
-    .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
-    .where(whereClause)
-    .orderBy(orderFn(sortColumn), orderFn(deliveries.code), orderFn(deliveries.id))
-    .limit(pageSize)
-    .offset(offset);
+    // Get deliveries with related entity names
+    const deliveryList = await tx
+      .select({
+        ...getDeliveryBaseSelection(deliveryColumns),
+        facilityName: facilities.name,
+        customerName: customers.name,
+        destinationName: customerLocations.name,
+        facilityGpsLatitude: facilities.gpsLatitude,
+        facilityGpsLongitude: facilities.gpsLongitude,
+        destinationGpsLatitude: customerLocations.gpsLatitude,
+        destinationGpsLongitude: customerLocations.gpsLongitude,
+        driverName: drivers.name,
+        vehicleName: vehicles.name,
+        transportEvidenceDocumentCount: transportEvidenceDocumentCount(
+          ctx.organizationId,
+          "delivery",
+          "deliveryId",
+        ),
+      })
+      .from(deliveries)
+      .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
+      .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+      .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
+      .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
+      .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
+      .where(whereClause)
+      .orderBy(orderFn(sortColumn), orderFn(deliveries.code), orderFn(deliveries.id))
+      .limit(pageSize)
+      .offset(offset);
 
-  const deliveryIds = deliveryList.map(delivery => delivery.id);
-  const [contents, proofCounts] = await Promise.all([readDeliveryContents(ctx, deliveryIds), getDeliveryProofCounts(ctx, deliveryIds)]);
-  return {
-    items: deliveryList.map((delivery) => ({ ...delivery, lines: contents.get(delivery.id)?.lines ?? [], orderCode: contents.get(delivery.id)?.codes.join(", ") ?? null, ...effectiveDeliveryDistance(delivery), proofOfDeliveryCount: proofCounts.get(delivery.id) ?? 0 })),
-    total,
-    page,
-    pageSize,
-    totalPages,
-  };
+    const deliveryIds = deliveryList.map(delivery => delivery.id);
+    const [contents, proofCounts] = await Promise.all([readDeliveryContents(ctx, tx, deliveryIds), getDeliveryProofCounts(ctx, deliveryIds, tx)]);
+    return {
+      items: deliveryList.map((delivery) => ({ ...delivery, lines: contents.get(delivery.id)?.lines ?? [], orderCode: contents.get(delivery.id)?.codes.join(", ") ?? null, ...effectiveDeliveryDistance(delivery), proofOfDeliveryCount: proofCounts.get(delivery.id) ?? 0 })),
+      total,
+      page,
+      pageSize,
+      totalPages,
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 /**
@@ -335,66 +337,68 @@ export async function getDeliveryWithRelations(
   requireOrgScope(ctx);
   const deliveryColumns = await getDeliveryColumnAvailability();
 
-  // Get delivery with related data
-  const [deliveryRow] = await db
-    .select({
-      ...getDeliveryBaseSelection(deliveryColumns),
-      customerName: customers.name,
-      destinationName: customerLocations.name,
-      facilityGpsLatitude: facilities.gpsLatitude,
-      facilityGpsLongitude: facilities.gpsLongitude,
-      destinationGpsLatitude: customerLocations.gpsLatitude,
-      destinationGpsLongitude: customerLocations.gpsLongitude,
-      facilityCode: facilities.code,
-      facilityName: facilities.name,
-      driverName: drivers.name,
-      vehicleName: vehicles.name,
-      vehicleIdentifier: vehicles.identifier,
-      transportEvidenceDocumentCount: transportEvidenceDocumentCount(
-        ctx.organizationId,
-        "delivery",
-        "deliveryId",
-      ),
-    })
-    .from(deliveries)
-    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
-    .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
-    .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
-    .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
-    .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
-    .where(and(eq(deliveries.id, deliveryId), eq(deliveries.organizationId, ctx.organizationId)));
+  return db.transaction(async tx => {
+    // Get delivery with related data
+    const [deliveryRow] = await tx
+      .select({
+        ...getDeliveryBaseSelection(deliveryColumns),
+        customerName: customers.name,
+        destinationName: customerLocations.name,
+        facilityGpsLatitude: facilities.gpsLatitude,
+        facilityGpsLongitude: facilities.gpsLongitude,
+        destinationGpsLatitude: customerLocations.gpsLatitude,
+        destinationGpsLongitude: customerLocations.gpsLongitude,
+        facilityCode: facilities.code,
+        facilityName: facilities.name,
+        driverName: drivers.name,
+        vehicleName: vehicles.name,
+        vehicleIdentifier: vehicles.identifier,
+        transportEvidenceDocumentCount: transportEvidenceDocumentCount(
+          ctx.organizationId,
+          "delivery",
+          "deliveryId",
+        ),
+      })
+      .from(deliveries)
+      .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+      .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
+      .leftJoin(facilities, and(eq(deliveries.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
+      .leftJoin(drivers, and(eq(deliveries.driverId, drivers.id), eq(drivers.organizationId, ctx.organizationId)))
+      .leftJoin(vehicles, and(eq(deliveries.vehicleId, vehicles.id), eq(vehicles.organizationId, ctx.organizationId)))
+      .where(and(eq(deliveries.id, deliveryId), eq(deliveries.organizationId, ctx.organizationId)));
 
-  if (!deliveryRow) {
-    throw new SafeError("Delivery not found");
-  }
+    if (!deliveryRow) {
+      throw new SafeError("Delivery not found");
+    }
 
-  const contents = (await readDeliveryContents(ctx, [deliveryId])).get(deliveryId);
-  return {
-    ...deliveryRow,
-    ...effectiveDeliveryDistance(deliveryRow),
-    lines: contents?.lines ?? [],
-    orderCode: contents?.codes.join(", ") ?? null,
-    facility: deliveryRow.facilityId
-      ? {
-          id: deliveryRow.facilityId,
-          code: deliveryRow.facilityCode ?? "",
-          name: deliveryRow.facilityName ?? "",
-        }
-      : null,
-    driver: deliveryRow.driverId
-      ? {
-          id: deliveryRow.driverId,
-          name: deliveryRow.driverName ?? "",
-        }
-      : null,
-    vehicle: deliveryRow.vehicleId
-      ? {
-          id: deliveryRow.vehicleId,
-          name: deliveryRow.vehicleName ?? "",
-          identifier: deliveryRow.vehicleIdentifier ?? "",
-        }
-      : null,
-  };
+    const contents = (await readDeliveryContents(ctx, tx, [deliveryId])).get(deliveryId);
+    return {
+      ...deliveryRow,
+      ...effectiveDeliveryDistance(deliveryRow),
+      lines: contents?.lines ?? [],
+      orderCode: contents?.codes.join(", ") ?? null,
+      facility: deliveryRow.facilityId
+        ? {
+            id: deliveryRow.facilityId,
+            code: deliveryRow.facilityCode ?? "",
+            name: deliveryRow.facilityName ?? "",
+          }
+        : null,
+      driver: deliveryRow.driverId
+        ? {
+            id: deliveryRow.driverId,
+            name: deliveryRow.driverName ?? "",
+          }
+        : null,
+      vehicle: deliveryRow.vehicleId
+        ? {
+            id: deliveryRow.vehicleId,
+            name: deliveryRow.vehicleName ?? "",
+            identifier: deliveryRow.vehicleIdentifier ?? "",
+          }
+        : null,
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 // ============================================

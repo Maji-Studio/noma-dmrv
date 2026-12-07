@@ -39,7 +39,7 @@ const target: DeliveryTarget = { customerLocationId: "destination", vehicleId, f
   orderId: "order-x", orderCode: DELIVERY_ORDER_CODE, binId: "mix-bin", binCode: DELIVERY_BIN_CODE, deliveryDays: [YESTERDAY] };
 const splitTarget = { ...target, binId: "split-bin", binCode: DELIVERY_SPLIT_BIN_CODE };
 const commit: ToolCall = { id: "commit", name: "mcp__noma__record_delivery", isError: false,
-  arguments: { vehicleId, customerLocationId: target.customerLocationId, lines: [{ orderId: target.orderId, storageLocationId: target.binId, wetMassKg: DELIVERY_WET_MASS_KG,
+  arguments: { vehicleId, customerLocationId: target.customerLocationId, lines: [{ orderId: target.orderId, storageLocationId: target.binId, deliveredWetMassKg: DELIVERY_WET_MASS_KG,
     moisturePercent: DELIVERY_MOISTURE_PERCENT }], deliveredAt: { date: YESTERDAY, time: DELIVERY_LOCAL_TIME }, requestKey: "key" } };
 const read: ToolCall = { id: "stock", name: "mcp__noma__get_bin_stock", arguments: { storageLocation: splitTarget.binCode },
   isError: false, resultAfterCalls: 1, stockResult: { data: { storageLocationId: splitTarget.binId, code: splitTarget.binCode,
@@ -47,7 +47,7 @@ const read: ToolCall = { id: "stock", name: "mcp__noma__get_bin_stock", argument
       { layerId: "product-3", moisturePercent: 40 }] } } };
 const preview: ToolCall = { id: "preview", name: commit.name, isError: false,
   arguments: { vehicleId, customerLocationId: target.customerLocationId, lines: [{ orderId: target.orderId, storageLocationId: splitTarget.binId,
-    wetMassKg: DELIVERY_WET_MASS_KG, sources: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT }] }], deliveredAt: commit.arguments.deliveredAt, dryRun: true } };
+    deliveredWetMassKg: DELIVERY_WET_MASS_KG, sources: [{ layerId: "product-2", moisturePercent: HISTORICAL_MOISTURE_PERCENT }] }], deliveredAt: commit.arguments.deliveredAt, dryRun: true } };
 const firstLine = (call: ToolCall) => (call.arguments.lines as Record<string, unknown>[])[0];
 const run = (calls: ToolCall[] = [commit], finalText = "Recorded the delivery."): Transcript =>
   ({ calls: structuredClone(calls), finalText, completed: true, durationMs: DURATION_MS, turns: 3 });
@@ -104,7 +104,7 @@ it.each(["no-call", "failed-commit", "preview-only", "wrong-order", "wrong-bin",
     if (fault === "preview-only") transcript.calls[0].arguments.dryRun = true;
     if (fault === "wrong-order") firstLine(transcript.calls[0]).orderId = "other";
     if (fault === "wrong-bin") firstLine(transcript.calls[0]).storageLocationId = "other";
-    if (fault === "tonnes-as-kg") firstLine(transcript.calls[0]).wetMassKg = DELIVERY_WET_MASS_T;
+    if (fault === "tonnes-as-kg") firstLine(transcript.calls[0]).deliveredWetMassKg = DELIVERY_WET_MASS_T;
     if (fault === "invented-distance") transcript.calls[0].arguments.distanceKmOverride = 18;
     expect(completeScore(saved(), transcript).passed).toBe(false);
   },
@@ -213,7 +213,7 @@ it.each(["missing-read", "failed-read", "no-body", "other-bin", "other-code", "u
     if (fault === "no-preview") transcript.calls.pop();
     if (fault === "no-preview-result") delete transcript.calls[1].isError;
     if (fault === "wrong-order") firstLine(transcript.calls[1]).orderId = "other";
-    if (fault === "wrong-mass") firstLine(transcript.calls[1]).wetMassKg = DELIVERY_WET_MASS_T;
+    if (fault === "wrong-mass") firstLine(transcript.calls[1]).deliveredWetMassKg = DELIVERY_WET_MASS_T;
     expect(splitScore(empty(), transcript).passed).toBe(false);
   },
 );

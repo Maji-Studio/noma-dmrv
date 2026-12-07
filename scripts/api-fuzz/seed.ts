@@ -201,7 +201,7 @@ async function main(): Promise<void> {
   const delivery = (await runOperation(recordDelivery, ctx, {
     vehicleId: vehicle.id, customerLocationId: customerLocation.id,
     deliveredAt: new Date(now - DELIVERY_HOURS_AGO * MS_PER_HOUR).toISOString(),
-    lines: [{ orderId: order.id, storageLocationId: productBin.id, wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
+    lines: [{ orderId: order.id, storageLocationId: productBin.id, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
   })).data.delivery;
   // Delivery posting bumps the product version; PATCH must use its current ETag.
   const currentProduct = await readApiBiocharProduct(ctx, { id: product.id });

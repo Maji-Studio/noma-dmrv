@@ -184,7 +184,7 @@ describe("Removal delivery transport", () => {
           moisturePercent: MOISTURE_PERCENT,
         });
         const [order] = await db.select().from(orders).where(eq(orders.id, fixture.orderId));
-        const laterDelivery = await createDelivery(ctx, { vehicleId: fixture.vehicleId, facilityId: fixture.facilityId, code: `DL-FROZEN-${idempotencyKey.toUpperCase()}`, deliveryDate: deliveredAt, distanceKmOverride: LATER_DISTANCE_KM, basisFingerprint: preview.basisFingerprint, idempotencyKey, customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId, wetMassKg: HALF_WET_KG, moisturePercent: MOISTURE_PERCENT }] });
+        const laterDelivery = await createDelivery(ctx, { vehicleId: fixture.vehicleId, facilityId: fixture.facilityId, code: `DL-FROZEN-${idempotencyKey.toUpperCase()}`, deliveryDate: deliveredAt, distanceKmOverride: LATER_DISTANCE_KM, basisFingerprint: preview.basisFingerprint, idempotencyKey, customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId, deliveredWetMassKg: HALF_WET_KG, moisturePercent: MOISTURE_PERCENT }] });
         let laterApplicationId: string | null = null;
         try {
           const laterApplication = await createTestApplication(ctx, {

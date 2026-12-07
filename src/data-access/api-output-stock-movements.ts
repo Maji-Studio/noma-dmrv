@@ -71,11 +71,11 @@ function movementFields(ctx: OrgContext) {
     productionRunIds: allocationIds(ctx, "production_run_id"),
     biocharProductIds: allocationIds(ctx, "biochar_product_id"),
     targetBiocharProductId: allocationLink(ctx, "target_biochar_product_id"),
-    deliveryLineId: allocationLink(ctx, "delivery_line_id"),
-    deliveryId: sql<string | null>`(
+    deliveryLineId: sql<string | null>`coalesce((${allocationLink(ctx, "delivery_line_id")})::text, "bin_movements"."input_snapshot"->>'deliveryLineId')`,
+    deliveryId: sql<string | null>`coalesce((
       select line.delivery_id from delivery_lines line
       where line.organization_id = ${ctx.organizationId} and line.id = ${allocationLink(ctx, "delivery_line_id")}
-    )`,
+    )::text, "bin_movements"."input_snapshot"->>'deliveryId')`,
     createdAt: binMovements.createdAt,
     cursorCreatedAt: lookupCursorCreatedAt(binMovements.createdAt),
   };

@@ -320,7 +320,7 @@ describe("existing order continuation under an archived customer", { timeout: TI
     });
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(customerOps.archiveCustomer, f.ctx, { customerId: f.customer.id, expectedVersion: 1 });
-    const delivery = (await runOperation(recordDelivery, f.ctx, { vehicleId: f.vehicle.id, deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: 20, moisturePercent: 20 }] })).data.delivery;
+    const delivery = (await runOperation(recordDelivery, f.ctx, { vehicleId: f.vehicle.id, deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 20, moisturePercent: 20 }] })).data.delivery;
     const application = (await runOperation(recordApplication, f.ctx, {
       deliveryLineId: delivery.lines[0].id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,
       gpsLatitude: f.location.gpsLatitude, gpsLongitude: f.location.gpsLongitude, soilTemperatureC: null,

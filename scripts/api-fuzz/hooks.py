@@ -229,7 +229,7 @@ def after_load_schema(ctx, schema):
         SEEDED_CREATE_BODIES["POST /deliveries"] = {
             "customerLocationId": customer_location, "vehicleId": vehicle_id,
             "deliveredAt": (datetime.now(timezone.utc) - SEEDED_DELIVERY_AGE).isoformat(timespec="seconds"),
-            "lines": [{"orderId": order_id, "storageLocationId": product_bin, "wetMassKg": SEEDED_DELIVERY_WET_MASS_KG,
+            "lines": [{"orderId": order_id, "storageLocationId": product_bin, "deliveredWetMassKg": SEEDED_DELIVERY_WET_MASS_KG,
                        "moisturePercent": SEEDED_BIOCHAR_MOISTURE_PERCENT}],
         }
     if vehicle_id:

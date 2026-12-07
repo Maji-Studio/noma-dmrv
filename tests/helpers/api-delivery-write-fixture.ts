@@ -35,7 +35,7 @@ export async function createApiDeliveryWriteFixture() {
 }
 export type ApiDeliveryWriteFixture = Awaited<ReturnType<typeof createApiDeliveryWriteFixture>>;
 export function deliveryInput(f: ApiDeliveryWriteFixture, extra: Record<string, unknown> = {}) {
-  return { vehicleId: f.vehicle.id, customerLocationId: f.location.id, deliveredAt: DELIVERY_AT, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, wetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }], ...extra };
+  return { vehicleId: f.vehicle.id, customerLocationId: f.location.id, deliveredAt: DELIVERY_AT, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }], ...extra };
 }
 function request(method: string, path: string, credential: string, body: unknown, headers: Record<string, string>) {
   return new Request(`http://localhost:3100/api/v1${path}`, { method, headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });

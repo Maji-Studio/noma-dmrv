@@ -159,11 +159,11 @@ it.each([
   ["sources", "Refresh the source stock."],
   // Stock posting names on a delivery edit: a future posting date and a cleared load mass.
   ["occurredAt", "Date and time cannot be in the future. Enter a time at or before now."],
-  ["wetMassKg", "Enter the wet mass."],
+  ["deliveredWetMassKg", "Enter the wet mass."],
 ])("shows the operation's %s refusal beside the delivery field", async (path, message) => {
   const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
   const onSubmit = vi.fn((_data, onRefusal) => {
-    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["wetMassKg", "sources", "moisturePercent"].includes(path) ? ["lines", 0, path] : [path], code: path === "wetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
+    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["deliveredWetMassKg", "sources", "moisturePercent"].includes(path) ? ["lines", 0, path] : [path], code: path === "deliveredWetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
@@ -197,7 +197,7 @@ it("refuses a typed zero override with the server's message", async () => {
 it("reports a handled mass refusal and focuses its field", async () => {
   const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
   const onSubmit = vi.fn((_data, onRefusal) => {
-    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["lines", 0, "wetMassKg"], code: "conflict", message: "Only 100 kg remains on this order." }] }), "Delivery was not saved. Try again.")).toBeNull();
+    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["lines", 0, "deliveredWetMassKg"], code: "conflict", message: "Only 100 kg remains on this order." }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
@@ -225,7 +225,7 @@ it("refreshes a missing snapshot after a nested repair without discarding the de
   expect(parentSave).not.toHaveBeenCalled();
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(parentSave).toHaveBeenCalledWith(
-    expect.objectContaining({ lines: [expect.objectContaining({ wetMassKg: 125 })] }), expect.any(Function), 4,
+    expect.objectContaining({ lines: [expect.objectContaining({ deliveredWetMassKg: 125 })] }), expect.any(Function), 4,
   ));
 });
 

@@ -221,7 +221,7 @@ describe("certification lineage guards", () => {
     await withLineageFixture(async (fixture) => {
       await expect(
         updateDelivery(makeTestOrgContext(TEST_USER_ID), fixture.deliveryId, { vehicleId: fixture.vehicleId, expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "deliveries", fixture.deliveryId),
-          lines: [{ ...savedLineInput((await db.select().from(deliveryLines).where(eq(deliveryLines.id, fixture.deliveryLineId)))[0]), wetMassKg: 301 }],
+          lines: [{ ...savedLineInput((await db.select().from(deliveryLines).where(eq(deliveryLines.id, fixture.deliveryLineId)))[0]), deliveredWetMassKg: 301 }],
         }),
       ).rejects.toThrow(LOCKED_COPY);
     }, "ghgStatement");

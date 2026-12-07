@@ -8,9 +8,11 @@ const UNCHANGED_FIELDS = [
 ] as const satisfies readonly (keyof Delivery)[];
 
 /** Accept exactly one fill-only write, never silently advance past another edit. */
-export function deliveryAfterDistanceFill(opened: Delivery, refreshed?: Delivery): Delivery {
+export function deliveryAfterDistanceFill<T extends Delivery & { lines: { id: string; version: number }[] }>(opened: T, refreshed?: T): T {
   if (!refreshed || opened.recordedDistanceKm != null || refreshed.recordedDistanceKm == null ||
       refreshed.version !== opened.version + 1 ||
+      opened.lines.length !== refreshed.lines.length ||
+      !opened.lines.every((line, i) => line.id === refreshed.lines[i].id && line.version === refreshed.lines[i].version) ||
       !UNCHANGED_FIELDS.every(key => JSON.stringify(opened[key]) === JSON.stringify(refreshed[key]))) {
     return opened;
   }

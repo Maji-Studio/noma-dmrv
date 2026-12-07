@@ -349,6 +349,10 @@ output stays readable and must get output on its next save.
   All other values pass through unchanged, including representable denormals and values that overflow float4.
 - Over-precision now fails loudly with a Postgres `numeric field overflow` rather than rounding silently.
 
+## Delivery trips and lines
+
+`delivery_lines` stores `order_id`, `storage_location_id`, `delivered_wet_mass_kg`, `moisture_content_percent` and `mass_dry_kg`. Composite foreign keys bind the line to its trip and order in the same organization and customer location. Migration 0181 creates one line for each existing trip and moves application and allocation references to that line.
+
 ## Schema Shape
 
 Facilities and supplier/customer locations store required GPS coordinates and

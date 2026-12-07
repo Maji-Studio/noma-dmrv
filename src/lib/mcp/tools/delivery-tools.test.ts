@@ -26,7 +26,7 @@ const row = { id: ID, code: "DL-1", version: 2, facilityId: ID, customerLocation
   archivedAt: null, createdAt: CLOCK, updatedAt: CLOCK };
 const allocations = [{ deliveryLineId: ID, layerId: ID, code: "BP-1", dryBiocharKg: 80, solidsKg: 80, wetKg: MASS_KG, moisturePercent: 20, policy: "fifo" }];
 const previewAllocations = [{ position: 0, orderId: ID, layerId: ID, code: "BP-1", dryBiocharKg: 80, solidsKg: 80, wetKg: MASS_KG, moisturePercent: 20, policy: "fifo" }];
-const create = { vehicleId: ID, customerLocationId: ID, deliveredAt: CLOCK, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: MASS_KG, moisturePercent: 20 }] };
+const create = { vehicleId: ID, customerLocationId: ID, deliveredAt: CLOCK, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: MASS_KG, moisturePercent: 20 }] };
 const target = { vehicleId: ID, deliveryId: ID, expectedVersion: row.version };
 const context = { ctx: apiKeyContext({ credentialId: "credential", organizationId: "org", userId: "user" }), deadlineAt: 0,
   requestId: "request", instance: "/api/mcp", headers: new Headers() } as unknown as ApiRouteContext;
@@ -80,7 +80,7 @@ it("retains the stale representation and order balance metadata in MCP errors", 
   let caught: unknown;
   try { await tool("update_delivery").execute(context, { ...target, requestKey: "write" }); } catch (error) { caught = error; }
   expect(await toolFailure(caught, context, "update_delivery")).toMatchObject({ isError: true, structuredContent: { code: "stale_version", current: row } });
-  expect(await toolFailure(deliveryBalanceExceeded(0, MASS_KG, ["lines", 0, "wetMassKg"]), context, "record_delivery")).toMatchObject({ isError: true, structuredContent: { code: "conflict", issues: [{ pointer: "/lines/0/wetMassKg", code: "conflict", meta: { measure: "order_remaining_wet", availableWetKg: 0, requestedWetKg: MASS_KG, unit: "kg" } }] } });
+  expect(await toolFailure(deliveryBalanceExceeded(0, MASS_KG, ["lines", 0, "deliveredWetMassKg"]), context, "record_delivery")).toMatchObject({ isError: true, structuredContent: { code: "conflict", issues: [{ pointer: "/lines/0/deliveredWetMassKg", code: "conflict", meta: { measure: "order_remaining_wet", availableWetKg: 0, requestedWetKg: MASS_KG, unit: "kg" } }] } });
 });
 it("returns the same stale-basis preview including allocations without claiming a fallback key", async () => {
   mocks.run.mockRejectedValueOnce(new DomainError("stock_basis_changed", "Stock changed."));

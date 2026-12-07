@@ -450,7 +450,7 @@ describe("derived transport-leg transaction boundaries", () => {
       kind: "delivery", facilityId: facility.id, storageLocationId: source.storageLocationId,
       occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0,
     });
-    const delivery = await createDelivery(ctx, { vehicleId, code: `DL-RET-${tag}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00Z"), distanceKmOverride: DELIVERY_DISTANCE_KM, distanceSource: "document", basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: location.id, lines: [{ orderId: order.id, storageLocationId: source.storageLocationId, wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0 }] });
+    const delivery = await createDelivery(ctx, { vehicleId, code: `DL-RET-${tag}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00Z"), distanceKmOverride: DELIVERY_DISTANCE_KM, distanceSource: "document", basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: location.id, lines: [{ orderId: order.id, storageLocationId: source.storageLocationId, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0 }] });
     created.deliveryIds.push(delivery.id);
     const [leg] = await db.select({ id: transportLegs.id }).from(transportLegs).where(and(
       eq(transportLegs.organizationId, ctx.organizationId),
@@ -562,7 +562,7 @@ describe("derived transport-leg transaction boundaries", () => {
     const sources = await Promise.all([firstProduct, secondProduct].map(product => preparePureOutputProductFixture(db, product.id)));
     async function postDelivery(index: number, orderId: string) {
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: facility.id, storageLocationId: sources[index].storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: 100, moisturePercent: 0 });
-      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: [firstLocation, secondLocation][index].id, lines: [{ orderId, storageLocationId: sources[index].storageLocationId, wetMassKg: 100, moisturePercent: 0 }] });
+      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: [firstLocation, secondLocation][index].id, lines: [{ orderId, storageLocationId: sources[index].storageLocationId, deliveredWetMassKg: 100, moisturePercent: 0 }] });
       created.deliveryIds.push(delivery.id);
       return delivery;
     }

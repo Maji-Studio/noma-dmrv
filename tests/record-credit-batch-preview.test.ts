@@ -116,7 +116,7 @@ async function previewThenSaveDelivery(f: Fixture) {
   const binOnly = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw: null });
   const preview = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw });
   const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", ...draw });
-  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }] });
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }] });
   const saved = await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id });
   return { binOnly, preview, saved, delivery };
 }

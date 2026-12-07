@@ -237,8 +237,8 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
         if (siblings.length > 1) throw new SafeError('Change the trip date on the delivery.');
       }
       savedDeliveries.push(...await tx.update(deliveries).set({ deliveryDate, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id))).returning());
+      await syncBiocharProductTransportLegs(ctx, tx, [...productIds]);
     }
-    await syncBiocharProductTransportLegs(ctx, tx, [...productIds]);
   }
   if (productIds.size) savedProducts.push(...await tx.update(biocharProducts)
     .set({ version: nextVersion(biocharProducts.version), updatedAt: new Date() })

@@ -140,7 +140,7 @@ test.describe("Application + Credit Batch UI CRUD", () => {
     await selectFirstEntity(page, "Order");
     await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
     await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-    await page.fill('input[name="lines.0.wetMassKg"]', "10000");
+    await page.fill('input[name="lines.0.deliveredWetMassKg"]', "10000");
     await fillStockMoisture(page, "delivery", "10");
 
     await page.locator('[role="dialog"]').locator('button:has-text("Create delivery")').click();

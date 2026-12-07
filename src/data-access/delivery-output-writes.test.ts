@@ -26,13 +26,14 @@ import { createDeliveryInTransaction, updateDeliveryInTransaction } from "./deli
 const ID = "00000000-0000-4000-8000-000000000001";
 const PRODUCT_VERSION = 2;
 const ctx = { organizationId: "org", userId: "operator", orgRole: "admin" as const, isPlatformAdmin: false };
-const input = { code: "DL-001", facilityId: ID, deliveryDate: new Date("2026-09-14T12:00:00.000Z"), basisFingerprint: "basis", idempotencyKey: "request", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: 100, moisturePercent: 10 }] };
+const input = { code: "DL-001", facilityId: ID, deliveryDate: new Date("2026-09-14T12:00:00.000Z"), basisFingerprint: "basis", idempotencyKey: "request", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: 100, moisturePercent: 10 }] };
 const delivery = { vehicleId: ID, id: ID, code: input.code, facilityId: ID, version: 1, deliveryDate: input.deliveryDate, customerLocationId: ID };
 const savedLine = { id: "line", orderId: ID, storageLocationId: ID, massDryKg: 90, deliveredWetMassKg: 100, moistureContentPercent: 10 };
 const savedProducts = [{ id: "product", version: PRODUCT_VERSION }];
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.lockArtifacts.mockResolvedValue(new Set(["locked"]));
   mocks.holders.mockResolvedValue([]);
   mocks.projection.mockResolvedValue([]);
   mocks.post.mockResolvedValue({ preview: { removedDryKg: 90, allocations: [{ layerId: "product" }] }, moisturePercent: 10, savedProducts, movement: { id: "movement" } });
@@ -88,10 +89,10 @@ it("refuses a held line's mass change with the same message as a date change", a
   const message = await date.catch(error => error.message);
   const lines = [
     { ...input.lines[0], id: line.id },
-    { ...input.lines[0], id: otherLine.id, orderId: otherLine.id, wetMassKg: 90 },
+    { ...input.lines[0], id: otherLine.id, orderId: otherLine.id, deliveredWetMassKg: 90 },
   ];
   await expect(update({ ...changes, lines })).rejects.toMatchObject({
-    code: "certification_locked", message, issues: [{ path: ["lines", 1, "wetMassKg"] }],
+    code: "certification_locked", message, issues: [{ path: ["lines", 1, "deliveredWetMassKg"] }],
   });
   expect(mocks.set).not.toHaveBeenCalled();
 });
@@ -134,15 +135,16 @@ it.each(["unclaimed", "claimed", "reserved", "expired", "already assigned", "oth
 
 describe("delivery creation saved product rows", () => {
   it("returns the stock posting's bumped rows with the saved delivery without extra reads", async () => {
-    const tx = transaction([[{ id: ID, facilityId: ID }], [{ id: ID, timezone: "UTC" }], [{ id: ID }], [{ id: ID, facilityId: ID, formulationId: "recipe", customerLocationId: ID }], [{ id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" }], [{ id: ID }], [], [savedLine]]);
+    const tx = transaction([[{ id: ID, facilityId: ID }], [{ id: ID, timezone: "UTC" }], [{ id: "product" }], [{ id: ID }], [{ id: ID, facilityId: ID, formulationId: "recipe", customerLocationId: ID }], [{ id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" }], [{ id: ID }], [], [savedLine]]);
     mocks.posting.mockImplementation((_ctx, _tx, posting) => posting.write(tx, mocks.post));
-    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: input.lines[0].wetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...delivery, lines: [savedLine], savedProducts });
-    expect(mocks.post).toHaveBeenCalledWith({ deliveryId: delivery.id, deliveryLineId: savedLine.id, createdDelivery: delivery, recordedBasisFingerprint: "basis" });
+    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: input.lines[0].deliveredWetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...delivery, lines: [savedLine], savedProducts });
+    expect(mocks.post).toHaveBeenCalledWith({ deliveryId: delivery.id, deliveryLineId: savedLine.id, createdDelivery: delivery, lockedLineageKeys: new Set(["locked"]), recordedBasisFingerprint: "basis" });
     const posting = mocks.posting.mock.calls[0][2];
     expect(posting.input.reason).toBe("Delivery DL-001");
     expect(posting.payload).not.toHaveProperty("code");
     expect(posting.payload).not.toHaveProperty("reason");
-    expect(mocks.select).toHaveBeenCalledTimes(8);
+    expect(mocks.select).toHaveBeenCalledTimes(9);
+    expect(mocks.lockArtifacts).toHaveBeenCalledWith(ctx, tx, [{ entityType: "order", entityId: ID }, { entityType: "biocharProduct", entityId: "product" }]);
     expect(mocks.sync).toHaveBeenCalledWith(ctx, tx, [savedProducts[0].id]);
   });
 
@@ -150,7 +152,7 @@ describe("delivery creation saved product rows", () => {
     const order = { id: ID, facilityId: ID, formulationId: "recipe", customerLocationId: ID };
     const secondOrder = { ...order, id: "00000000-0000-4000-8000-000000000002" };
     const bin = { id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" };
-    const tx = transaction([[order], [{ id: ID, timezone: "UTC" }], [{ id: ID }], [order, secondOrder], [bin]]);
+    const tx = transaction([[order], [{ id: ID, timezone: "UTC" }], [{ id: "product" }], [{ id: ID }], [order, secondOrder], [bin]]);
     mocks.assertLineages.mockImplementation((_ctx, _tx, _keys, checks: { target: { entityId: string } }[]) => {
       if (checks.some(({ target }) => target.entityId === secondOrder.id)) throw new DomainError("certification_locked", "Order is locked.");
     });
@@ -164,7 +166,7 @@ describe("delivery creation saved product rows", () => {
   it("identifies the line and source field when the posting engine refuses source selection", async () => {
     const order = { id: ID, facilityId: ID, formulationId: "recipe", customerLocationId: ID };
     const bin = { id: ID, facilityId: ID, type: "product_bin", formulationId: "recipe" };
-    const tx = transaction([[order], [{ id: ID, timezone: "UTC" }], [{ id: ID }], [order], [bin], [{ id: ID }], [{ id: ID, storageLocationId: ID, placedAt: input.deliveryDate }]]);
+    const tx = transaction([[order], [{ id: ID, timezone: "UTC" }], [{ id: "product" }], [{ id: ID }], [order], [bin], [{ id: ID }], [{ id: ID, storageLocationId: ID, placedAt: input.deliveryDate }]]);
     const message = "Only a split bin takes a sub-bin order.";
     mocks.posting.mockRejectedValue(new DomainError("validation_failed", message, {
       issues: [{ path: ["sources"], code: "validation_failed", message }],
@@ -193,7 +195,7 @@ describe("delivery creation saved product rows", () => {
     mocks.replay.mockResolvedValue({ id: "movement", storageLocationId: ID, createdAt: input.deliveryDate,
       inputSnapshot: { deliveryId: delivery.id, deliveryLineId: original.id, wetMassKg: 100, moisturePercent: 10,
         preview: { allocations: [], removedDryKg: 90 } } });
-    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: input.lines[0].wetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...delivery, lines: [original], savedProducts: [] });
+    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: input.lines[0].deliveredWetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...delivery, lines: [original], savedProducts: [] });
     expect(mocks.select).toHaveBeenCalledTimes(2);
     expect(mocks.post).not.toHaveBeenCalled();
   });

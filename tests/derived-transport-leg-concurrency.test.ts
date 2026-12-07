@@ -186,7 +186,7 @@ describe(
       const source = await preparePureOutputProductFixture(db, productId);
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: fixture.facilityId, storageLocationId: source.storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: massKg, moisturePercent: 0 });
       const [order] = await db.select().from(orders).where(eq(orders.id, fixture.orderId));
-      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-${codeSuffix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, facilityId: fixture.facilityId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), idempotencyKey: crypto.randomUUID(), basisFingerprint: preview.basisFingerprint, status: "delivered", distanceKmOverride, distanceSource: distanceKmOverride === undefined ? null : "manual", customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId: source.storageLocationId, moisturePercent: 0, wetMassKg: massKg }] });
+      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-${codeSuffix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, facilityId: fixture.facilityId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), idempotencyKey: crypto.randomUUID(), basisFingerprint: preview.basisFingerprint, status: "delivered", distanceKmOverride, distanceSource: distanceKmOverride === undefined ? null : "manual", customerLocationId: order.customerLocationId, lines: [{ orderId: fixture.orderId, storageLocationId: source.storageLocationId, moisturePercent: 0, deliveredWetMassKg: massKg }] });
       created.deliveryIds.push(delivery.id);
       return delivery;
     }

@@ -42,9 +42,9 @@ it("creates a delivery with allocations, an upload warning, Location and the GET
 it("creates and reads two orders on one trip, then removes the second using If-Match", async () => {
   const second = await insertReadOrder(a, `OR-SECOND-${a.tag}`);
   const [first] = deliveryInput(a).lines;
-  const trip = await saved(a, { lines: [first, { ...first, orderId: second.id, wetMassKg: 25 }] });
+  const trip = await saved(a, { lines: [first, { ...first, orderId: second.id, deliveredWetMassKg: 25 }] });
   expect(trip.data.lines).toMatchObject([
-    { orderId: a.order.id, position: 0, deliveredWetMassKg: first.wetMassKg, massDryKg: 72 },
+    { orderId: a.order.id, position: 0, deliveredWetMassKg: first.deliveredWetMassKg, massDryKg: 72 },
     { orderId: second.id, position: 1, deliveredWetMassKg: 25, massDryKg: 18 },
   ]);
   expect(await read(a, trip.data.id)).toEqual(trip);
@@ -105,7 +105,7 @@ describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, (
     expect(replay.headers.get("etag")).toBe(first.headers.get("etag"));
     expect(replay.headers.get("location")).toBe(first.headers.get("location"));
     expect(await replay.text()).toBe(original);
-    await problem(await post(a, deliveryInput(a, { lines: [{ ...input.lines[0], wetMassKg: 101 }] }), key), 422, "idempotency_key_reused");
+    await problem(await post(a, deliveryInput(a, { lines: [{ ...input.lines[0], deliveredWetMassKg: 101 }] }), key), 422, "idempotency_key_reused");
     expect((await post(a, input, key, "", a.secondWriteKey)).status).toBe(201);
     expect((await post(b, deliveryInput(b), key)).status).toBe(201);
     expect(await rows(a)).toHaveLength(2);

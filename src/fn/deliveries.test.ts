@@ -27,7 +27,7 @@ it("keeps operation issue paths and preserves every DomainError option", async (
     ],
   });
   mocks.run.mockRejectedValue(original);
-  const failed = await createDeliveryFn({ code: "", vehicleId: ID, facilityId: ID, status: "delivered", deliveryDate: new Date("2026-09-14T12:00:00Z"), basisFingerprint: "old", idempotencyKey: "request", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, wetMassKg: 100, moisturePercent: 20 }] }).catch((error: unknown) => error);
+  const failed = await createDeliveryFn({ code: "", vehicleId: ID, facilityId: ID, status: "delivered", deliveryDate: new Date("2026-09-14T12:00:00Z"), basisFingerprint: "old", idempotencyKey: "request", customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: 100, moisturePercent: 20 }] }).catch((error: unknown) => error);
   expect(failed).toBeInstanceOf(DomainError);
   expect(failed).toMatchObject({ ...original, issues: [
     { ...original.issues[0], path: ["deliveredAt"] },

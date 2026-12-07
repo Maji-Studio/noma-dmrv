@@ -33,7 +33,7 @@ const id = "00000000-0000-4000-8000-000000000001";
 const ctx: OrgContext = { userId: "user", organizationId: "org", orgRole: "admin", isPlatformAdmin: false };
 const common = { facilityId: id, storageLocationId: id, idempotencyKey: "stable-key", basisFingerprint: "stale-basis", moistureContentPercent: 20 };
 const product = { ...common, formulationId: id, placedAt: "2026-09-15T12:00:00.000Z", sourceBiocharStorageLocationId: id, status: "testing" as const, massKg: 100, waterAddedKg: 0, densityKgM3: null };
-const delivery = { ...common, code: "DL-001", vehicleId: id, customerLocationId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, lines: [{ orderId: id, storageLocationId: id, wetMassKg: 100, moisturePercent: 20 }] };
+const delivery = { ...common, code: "DL-001", vehicleId: id, customerLocationId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, lines: [{ orderId: id, storageLocationId: id, deliveredWetMassKg: 100, moisturePercent: 20 }] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -194,7 +194,7 @@ describe("delivery action field mapping and partial notes", () => {
   };
   it.each([
     ["occurredAt", "deliveryDate", () => new DomainError("validation_failed", "Date and time cannot be in the future. Enter a time at or before now.", { issues: [{ path: ["occurredAt"], code: "validation_failed", message: "Date and time cannot be in the future. Enter a time at or before now." }] }), "Date and time cannot be in the future. Enter a time at or before now."],
-    ["wetMassKg", "lines.0.wetMassKg", clearedMassError, "Enter the wet mass."],
+    ["wetMassKg", "lines.0.deliveredWetMassKg", clearedMassError, "Enter the wet mass."],
   ])("sends the posting path %s on an edit and the form maps it to %s", async (path, field, makeError, message) => {
     // Stock posting names these two paths; the update action does not rename them.
     mocks.update.mockRejectedValueOnce(makeError());

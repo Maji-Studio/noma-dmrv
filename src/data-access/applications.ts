@@ -13,7 +13,7 @@ import { and, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNul
 import { getApplicationAllocationShares, type ApplicationAllocationShare } from "./delivery-allocation-provenance";
 import { getMixBinHeldApplicationIds } from "./mix-bin-credit-hold";
 import { applicationEvidenceGapCountSql } from "./application-evidence-sql";
-import { inDeliveryCreditBatchLineage } from "./credit-batch-lineage-filter";
+import { inApplicationCreditBatchLineage } from "./credit-batch-lineage-filter";
 import { facilityTimestampDateExpr } from "./output-stock-dates";
 import { requireOrgScope } from "./utils";
 import { applicationSiteDefaultsQuery } from "./application-site-defaults";
@@ -108,10 +108,10 @@ export async function getApplications(
   }
   if (options?.creditBatchId) {
     conditions.push(
-      inDeliveryCreditBatchLineage(
+      inApplicationCreditBatchLineage(
         ctx,
         options.creditBatchId,
-        deliveries.id,
+        applications.id,
       ),
     );
   }
@@ -251,7 +251,7 @@ export async function getApplicationDeliveryOptions(
 /** One application's recorded source, including facility-cascade archives. Never authorizes writes. */
 export async function getLinkedApplicationDelivery(ctx: OrgContext, applicationId: string): Promise<(ApplicationDeliveryOptionData & { facilityTimezone: string | null }) | null> {
   requireOrgScope(ctx);
-  const linkedDelivery = db.select({ deliveryId: applications.deliveryLineId }).from(applications)
+  const linkedDelivery = db.select({ deliveryLineId: applications.deliveryLineId }).from(applications)
     .where(and(eq(applications.id, applicationId), eq(applications.organizationId, ctx.organizationId)));
   const archivedFacility = db.select({ id: facilities.id }).from(facilities).where(and(
     eq(facilities.organizationId, ctx.organizationId), isNotNull(facilities.archivedAt),
@@ -308,7 +308,7 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
       .orderBy(desc(deliveries.deliveryDate), deliveries.id, deliveryLines.position),
     db
       .select({
-        deliveryId: applications.deliveryLineId,
+        deliveryLineId: applications.deliveryLineId,
         totalAppliedKg: numericAggregate(
           sql<number>`coalesce(sum(${applications.biocharAppliedTons}) * ${KG_PER_TONNE}, 0)`,
         ),
@@ -323,14 +323,14 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
       .groupBy(applications.deliveryLineId),
   ]);
 
-  const appliedByDeliveryId = new Map(
-    appliedRows.map((row) => [row.deliveryId, row])
+  const appliedByLineId = new Map(
+    appliedRows.map((row) => [row.deliveryLineId, row])
   );
 
-  return rawDeliveries.map((delivery) => {
-    const applied = appliedByDeliveryId.get(delivery.id);
+  return rawDeliveries.map((line) => {
+    const applied = appliedByLineId.get(line.id);
     return {
-      ...delivery,
+      ...line,
       alreadyAppliedWetKg: applied?.totalAppliedKg ?? 0,
       alreadyAppliedDryKg: applied?.totalAppliedDryKg ?? 0,
     };

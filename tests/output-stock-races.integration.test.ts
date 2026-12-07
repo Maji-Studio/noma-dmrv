@@ -58,7 +58,7 @@ async function postedTruck() {
   const input = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: '2026-09-14T12:00:00.000Z',
     kind: 'delivery' as const, wetMassKg: 1000, moisturePercent: 30 };
   const preview = await previewOutputStock(f.ctx, input);
-  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-RACE-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, wetMassKg: input.wetMassKg, moisturePercent: input.moisturePercent }] });
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-RACE-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date('2026-09-14T12:00:00.000Z'), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: input.wetMassKg, moisturePercent: input.moisturePercent }] });
   const [allocation] = await db.select().from(outputStockAllocations)
     .where(and(eq(outputStockAllocations.organizationId, f.ctx.organizationId), eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id)));
   return { ...f, product, delivery, input, movementId: allocation.movementId };

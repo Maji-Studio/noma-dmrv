@@ -193,8 +193,8 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
     { setup: "formulation", code: "validation_failed", pointer: "/lines/0/storageLocationId" },
     { setup: "mix", code: "validation_failed", pointer: "/lines/0/sources" },
     { setup: "moisture", code: "validation_failed", pointer: "/lines/0/moisturePercent" },
-    { setup: "balance", code: "conflict", pointer: "/lines/0/wetMassKg" },
-    { setup: "stock", code: "insufficient_stock", pointer: "/lines/0/wetMassKg" },
+    { setup: "balance", code: "conflict", pointer: "/lines/0/deliveredWetMassKg" },
+    { setup: "stock", code: "insufficient_stock", pointer: "/lines/0/deliveredWetMassKg" },
     { setup: "future", code: "validation_failed", pointer: "/deliveredAt" },
     { setup: "archived", code: "not_found", pointer: "/lines/0/orderId" },
   ];
@@ -207,10 +207,10 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
       if (setup === "formulation") await db.update(storageLocations).set({ formulationId: f.pure.id }).where(and(eq(storageLocations.organizationId, f.ctx.organizationId), eq(storageLocations.id, f.bin.id)));
       if (setup === "mix") changes = { sources: [{ layerId: f.product.id, moisturePercent: 20 }] };
       if (setup === "moisture") changes = { moisturePercent: undefined };
-      if (setup === "balance") changes = { wetMassKg: EXCESS_WET_KG };
+      if (setup === "balance") changes = { deliveredWetMassKg: EXCESS_WET_KG };
       if (setup === "stock") {
         await db.update(orders).set({ quantityKg: LARGE_ORDER_KG }).where(and(eq(orders.organizationId, f.ctx.organizationId), eq(orders.id, f.order.id)));
-        changes = { wetMassKg: SHORTAGE_WET_KG };
+        changes = { deliveredWetMassKg: SHORTAGE_WET_KG };
       }
       if (setup === "future") changes = { deliveredAt: "2099-09-14T12:00:00Z" };
       if (setup === "archived") await archiveReadOrder(f, f.order.id);

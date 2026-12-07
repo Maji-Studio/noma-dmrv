@@ -27,7 +27,7 @@ export async function seedApplicationFixture(caseId: ApplicationCaseId, now = ne
       DELIVERY_LOCAL_TIME, timeZone).toISOString();
     const { delivery } = await runOperationInProcess(recordDeliveryForUi, fixture.ctx, {
       code: overCapacity ? "DL-Y" : "DL-X", customerLocationId: fixture.locationId, vehicleId: fixture.target.vehicleId,
-      deliveredAt, lines: [{ orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, wetMassKg: remainingWetMassKg, moisturePercent: DELIVERY_MOISTURE_PERCENT }],
+      deliveredAt, lines: [{ orderId: fixture.target.orderId, storageLocationId: fixture.target.binId, deliveredWetMassKg: remainingWetMassKg, moisturePercent: DELIVERY_MOISTURE_PERCENT }],
     }, { activitySource: "script" });
     const [site] = await db.select().from(customerLocations).where(eq(customerLocations.id, fixture.locationId));
     if (site.gpsLatitude == null || site.gpsLongitude == null) throw new Error("Application fixture needs site GPS.");

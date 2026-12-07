@@ -117,7 +117,7 @@ it.each(['none', 'removal'] as const)('free fields use the same In use and Sent 
       await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, distanceNote: 'Reference corrected' })).rejects.toMatchObject({ code: 'certification_locked' });
       await expect(runOperationInProcess(updateOrder, ctx, { orderId: order.id, expectedVersion: order.version, code: `${order.code}-EDIT` })).rejects.toMatchObject({ code: 'certification_locked' });
     }
-    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, lines: [{ ...savedLineInput(line), wetMassKg: 1 }] })).rejects.toMatchObject({ code: 'certification_locked' });
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, lines: [{ ...savedLineInput(line), deliveredWetMassKg: 1 }] })).rejects.toMatchObject({ code: 'certification_locked' });
   }, blocking);
 });
 

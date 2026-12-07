@@ -224,7 +224,7 @@ const parityCases = {
   record_application: { deliveryLineId: absent, applicationDate: "2026-09-01", appliedWetMassKg: 1, fieldSizeHa: 1, evidenceMethod: "location", gpsLatitude: 0, gpsLongitude: 0 },
   update_application: version("applicationId"), delete_application: version("applicationId"),
   request_document_upload: { ownerType: "feedstock", ownerId: absent, documentType: "weighbridge_ticket", fileName: "parity.pdf", contentType: "application/pdf", sizeBytes: DOCUMENT_BYTES.length, sha256: DOCUMENT_SHA256 },
-  record_delivery: { vehicleId: absent, customerLocationId: absent, deliveredAt: instant, lines: [{ orderId: absent, storageLocationId: absent, wetMassKg: 1, moisturePercent: 10 }] },
+  record_delivery: { vehicleId: absent, customerLocationId: absent, deliveredAt: instant, lines: [{ orderId: absent, storageLocationId: absent, deliveredWetMassKg: 1, moisturePercent: 10 }] },
   update_delivery: { ...version("deliveryId"), vehicleId: absent },
   record_order: { facilityId: absent, customerId: absent, customerLocationId: absent, formulationId: absent, orderDate: "2026-09-01", quantityKg: 1 },
   update_order: version("orderId"), delete_order: version("orderId"),
