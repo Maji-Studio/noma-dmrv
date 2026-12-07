@@ -1,3 +1,4 @@
+import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
 import { readProductionSourceManifest } from "@/lib/certification/production-source-manifest";
 import { startSubmissionRegistryAttempt } from "./submission-attempt-start";
 import { ATTEMPT_SUMMARY_OPERATION } from "@/lib/certification/submission-attempts";
@@ -431,6 +432,7 @@ async function submitRemovalCore(
     },
     guard: mappingGuard,
     policy: REMOVAL_SUBMISSION_CLAIM_POLICY,
+    requireResume: draftResendsStoredSnapshot(ctx.latestSubmission),
     tentativeInputs: initialBuild,
     hashOf: (inputs) => payloadHash(inputs.semanticPayload),
     mirrorDocumentIds: candidateDocumentIds,
