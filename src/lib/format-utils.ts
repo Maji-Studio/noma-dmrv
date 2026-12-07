@@ -20,6 +20,7 @@ import { MISSING_VALUE, UNREADABLE_DATE, UNREADABLE_TIME } from "@/lib/copy-util
 import { formatFacilityTime, formatUtcDate, parseLocalDateString, SHORT_MONTH_NAMES } from "@/lib/date-utils";
 
 export const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MINUS_SIGN = "−";
 const DATE_FORMAT = "MMM d, yyyy";
 const TIME_FORMAT = "HH:mm";
 const DATE_TIME_FORMAT = `MMM d, yyyy, ${TIME_FORMAT}`;
@@ -306,7 +307,7 @@ export function formatCo2e(
       })
     : roundedMagnitude.toLocaleString();
   const suffix = unit ?? (inTonnes ? "t CO₂e" : "kg CO₂e");
-  const sign = signed && roundedMagnitude !== 0 ? (kg > 0 ? "+" : "−") : "";
+  const sign = signed && roundedMagnitude !== 0 ? (kg > 0 ? "+" : MINUS_SIGN) : "";
   return `${sign}${magnitude}${suffix ? ` ${suffix}` : ""}`;
 }
 
@@ -319,11 +320,11 @@ export function formatCo2ePreview(kg: number): string {
   // `+ 0` turns a rounded -0 into 0, so a negative value that rounds away prints "0 kg CO₂e".
   const rounded = Number(kg.toFixed(CO2E_PREVIEW_KG_FRACTION_DIGITS)) + 0;
   // A value that only rounds up to 1,000 kg reads as the tonne it is shown as.
-  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its U+2212 sign kept.
-  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? "−" : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
+  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its sign kept.
+  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? MINUS_SIGN : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
   if (kg > 0 && rounded < CO2E_PREVIEW_MIN_KG) return `<${CO2E_PREVIEW_MIN_KG.toLocaleString(undefined, { minimumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
   const magnitude = Math.abs(rounded).toLocaleString(undefined, { maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS });
-  return `${rounded < 0 ? "−" : ""}${magnitude} kg CO₂e`;
+  return `${rounded < 0 ? MINUS_SIGN : ""}${magnitude} kg CO₂e`;
 }
 
 /**

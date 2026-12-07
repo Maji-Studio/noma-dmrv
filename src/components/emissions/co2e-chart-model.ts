@@ -47,12 +47,9 @@ export interface Co2eChartModel {
 }
 
 /** Why the net can only be lower, in the words of the reason lines: components without figures, delivery trips the preview cannot place, or both. */
-function netLowerCause(balance: Co2eBalance): string {
-  if (!balance.netIsUpperBound) return "";
-  const components = balance.notInPreviewCount > 0 || balance.incompleteCount > 0 || balance.blankCount > 0;
-  const trips = balance.displacedTripGaps.length > 0 || balance.unownedTrips.missingVehicle > 0 || balance.unownedTrips.unmappedType > 0;
-  const causes = [components && "components are still missing figures", trips && "delivery trips are not in the preview"].filter(Boolean);
-  return `. Some ${causes.join(" and some ")}, so the net can only be lower`;
+function netLowerCause({ netLowerCauses }: Co2eBalance): string {
+  const causes = [netLowerCauses.components && "components are still missing figures", netLowerCauses.trips && "delivery trips are not in the preview"].filter(Boolean);
+  return causes.length ? `. Some ${causes.join(" and some ")}, so the net can only be lower` : "";
 }
 
 /** Detail for the selected column, shared by the chart and the rows. */

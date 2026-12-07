@@ -518,6 +518,35 @@ describe("unowned delivery trips in the reason line", () => {
   });
 });
 
+describe("net caption cause for unowned delivery trips", () => {
+  const stored = { tonnes: 4, gap: null };
+  const unowned = (missingVehicle: number, unmappedType: number, figure: typeof power.total | null = power.total) => makeLine({
+    ...power, componentId: "delivery", total: figure, automaticFigure: figure,
+    records: { source: "deliveries", count: 1, figure, unownedDeliveryCounts: { missingVehicle, unmappedType } },
+  });
+  const caption = (balance: ReturnType<typeof buildCo2eBalance>) =>
+    co2eCaptionDetail(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.find((column) => column.kind === "end")!, balance);
+  const TRIPS = "CO₂e stored less the previewed emissions. Some delivery trips are not in the preview, so the net can only be lower.";
+
+  it.each([
+    ["no vehicle", 1, 0],
+    ["an unmapped vehicle type", 0, 1],
+  ])("names trips only when the only cause is a trip with %s", (_name, missingVehicle, unmappedType) => {
+    const balance = buildCo2eBalance([unowned(missingVehicle, unmappedType)], stored);
+    expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+    expect(caption(balance)).toBe(TRIPS);
+  });
+
+  it("names both when an unowned trip comes with a component that has no reading", () => {
+    const unread = makeLine({ ...power, componentId: "unread", total: power.total, automaticFigure: power.total,
+      records: { source: "productionRuns", count: 2, figure: power.total, hasMissingReadings: true } });
+    const balance = buildCo2eBalance([unowned(1, 0), unread], stored);
+    expect(balance.netLowerCauses).toEqual({ components: true, trips: true });
+    expect(balance.netIsUpperBound).toBe(true);
+    expect(caption(balance)).toContain("Some components are still missing figures and some delivery trips are not in the preview");
+  });
+});
+
 describe("isBlankRequiredLine", () => {
   const delivery = makeLine({
     componentId: "delivery-transport", state: "empty", blocker: undefined,

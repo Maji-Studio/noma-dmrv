@@ -100,7 +100,9 @@ export interface Co2eBalance {
   unownedTrips: { missingVehicle: number; unmappedType: number };
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
-  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. */
+  /** Why the net can only be lower: components without figures, delivery trips the preview cannot place, or both. */
+  netLowerCauses: { components: boolean; trips: boolean };
+  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
   netIsUpperBound: boolean;
 }
 
@@ -155,6 +157,9 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     }
     groups.set(line.groupKey, group);
   }
+  const trips = displacedTripGaps.length > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0;
+  const gapSteps = [...groups.values()].flatMap((group) => [...group.lines.filter((step) => step.incomplete), ...group.notInPreview]);
+  const netLowerCauses = { components: blankCount > 0 || gapSteps.some(stepHasComponentCause), trips };
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
   const hasPreview = sum.previewedLines > 0;
   return {
@@ -176,8 +181,21 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     blankCount,
     unownedTrips,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
-    netIsUpperBound: displacedTripGaps.length > 0 || sum.missing.length > 0 || sum.incomplete.length > 0 || blankCount > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0,
+    netLowerCauses,
+    netIsUpperBound: netLowerCauses.components || netLowerCauses.trips,
   };
+}
+
+/**
+ * A line that is incomplete or left out of the preview names components unless
+ * its only reason is a delivery trip with no vehicle or no component (those are
+ * trips). A line with no identifiable reason counts as components.
+ */
+function stepHasComponentCause(step: Co2eLineStep): boolean {
+  const otherFloor = step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry;
+  if (otherFloor) return true;
+  if (step.kg === null && gapReason(step.line) !== null) return true;
+  return !(step.missingVehicle || step.unmappedTrips);
 }
 
 /** A group's amount is a floor when a line has records without a reading or a component is left out of the preview. */
