@@ -49,4 +49,8 @@ describe("getCreditBatchFailedContributorRuns", () => {
       throw ROLLBACK;
     })).rejects.toBe(ROLLBACK);
   });
+
+  it("reads in its own snapshot when the caller passes no transaction", async () => {
+    expect(await getCreditBatchFailedContributorRuns(ctx, crypto.randomUUID())).toEqual([]);
+  });
 });

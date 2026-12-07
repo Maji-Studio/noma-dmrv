@@ -8,7 +8,7 @@
  * floor and the net an upper bound; figures stay plain and the one reason
  * line (`balanceSentence`) says what is missing.
  */
-import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
+import type { ApplicationCo2eStoredPreview, CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
 import type { DisplacedTripGap as ReadModelDisplacedTripGap } from "@/lib/read-models/batches-emission-lines";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { co2eFloorReasons, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview, type Co2eFloorReasons } from "@/lib/certification/emission-co2e-preview";
@@ -43,6 +43,8 @@ export interface NotInRemoval {
   tonnes: number | null;
   /** A read-only batch says "not in any Removal": no Removal can take them. */
   readOnly: boolean;
+  /** No Removal holds any application: there is no stored side, so no net. */
+  allOutside: boolean;
 }
 
 /** What the batch page knows about the stored side of the net: the figure, or why there is none. */
@@ -55,16 +57,29 @@ export interface Co2eStored {
   notInRemoval?: NotInRemoval | null;
 }
 
+/**
+ * The stored side of the net: only applications a Removal holds (#1779). With
+ * none held there is no stored side: a 0 kg column would make a negative net
+ * the rest state of every new batch, so the balance shows the emissions alone.
+ * The gap names the held applications' missing inputs; a batch-wide gate (no
+ * per-application results) keeps the batch's own list.
+ */
 export function co2eStoredOf(batch: {
-  co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "missingInputs" | "heldCo2eStoredTonnes" | "notInRemoval"> | null;
+  co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "missingInputs" | "heldCo2eStoredTonnes" | "notInRemoval">
+    & { applicationResults?: readonly Pick<ApplicationCo2eStoredPreview, "applicationId" | "missingInputs">[] } | null;
 }, { readOnly = false }: { readOnly?: boolean } = {}): Co2eStored {
   const preview = batch.co2eStoredPreview;
   const outside = preview?.notInRemoval;
+  const outsideIds = new Set(outside?.applicationIds ?? []);
+  const results = preview?.applicationResults ?? [];
+  const held = results.filter((result) => !outsideIds.has(result.applicationId));
+  const allOutside = results.length > 0 && held.length === 0;
+  const missing = results.length === 0 ? preview?.missingInputs ?? [] : [...new Set(held.flatMap((result) => result.missingInputs))];
   return {
-    tonnes: preview?.heldCo2eStoredTonnes ?? null,
-    gap: carbonEstimateGap(preview?.missingInputs ?? []),
+    tonnes: allOutside ? null : preview?.heldCo2eStoredTonnes ?? null,
+    gap: allOutside ? null : carbonEstimateGap(missing),
     notInRemoval: outside && outside.applicationIds.length > 0
-      ? { applicationIds: outside.applicationIds, tonnes: outside.co2eStoredTonnes, readOnly }
+      ? { applicationIds: outside.applicationIds, tonnes: outside.co2eStoredTonnes, readOnly, allOutside }
       : null,
   };
 }

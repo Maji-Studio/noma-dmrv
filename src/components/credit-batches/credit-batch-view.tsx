@@ -244,18 +244,16 @@ function CreditBatchRunsContent({
   );
 }
 
-/** The batch's failed contributor read; idle and empty for an archived batch. */
+/** The batch's Failed contributor runs, archived batches included, with the read's loading and error state. */
 export interface FailedContributorRuns {
   runs: readonly CreditBatchProductionRunOption[];
   isLoading: boolean;
   error: Error | null;
 }
 
-const NO_FAILED_RUNS: FailedContributorRuns = { runs: [], isLoading: false, error: null };
-
 interface CreditBatchSheetSectionsOptions extends CreditBatchRunsContentProps {
   /** Failed runs that count in the batch: claimed inputs include them (#1779). */
-  failedContributorRuns?: FailedContributorRuns;
+  failedContributorRuns: FailedContributorRuns;
   /** Removal/GHG lifecycle summary; undefined while loading or unavailable. */
   healthSummary?: CreditBatchHealthSummary;
   isHealthLoading: boolean;
@@ -294,7 +292,7 @@ export function creditBatchSheetSections({
   lateRuns = [],
   onEditMissingRuns,
   readOnly = false,
-  failedContributorRuns = NO_FAILED_RUNS,
+  failedContributorRuns,
 }: CreditBatchSheetSectionsOptions): DetailPanelSection[] {
   const removalId = creditBatch.productionEmissionsClaimedByRemovalId ?? healthSummary?.removalId ?? null;
   const removalCode = creditBatch.productionEmissionsClaimedByRemovalId

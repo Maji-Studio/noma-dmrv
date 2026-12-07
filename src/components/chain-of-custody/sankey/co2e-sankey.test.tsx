@@ -164,7 +164,7 @@ describe("storedColumnRecords (#1779)", () => {
   const record = (id: string) => ({ id, kind: "application" as const, code: id.toUpperCase(), name: null, massKg: 1 });
   const applied = { key: "applied", kind: "end", label: "Applied", massKg: 2, top: 2, bottom: 0, basis: "dry", stage: null,
     recordKind: "application", records: [record("a1"), record("a2")], note: "" } as unknown as WaterfallItem;
-  const outside = (applicationIds: string[]) => ({ notInRemoval: { applicationIds, tonnes: 1, readOnly: false } });
+  const outside = (applicationIds: string[]) => ({ notInRemoval: { applicationIds, tonnes: 1, readOnly: false, allOutside: false } });
 
   it("lists only the applications a Removal holds while others are left out", () => {
     expect(storedColumnRecords(applied, outside(["a2"]))?.records.map((entry) => entry.id)).toEqual(["a1"]);
@@ -174,5 +174,32 @@ describe("storedColumnRecords (#1779)", () => {
     expect(storedColumnRecords(applied, outside(["a1", "a2"]))?.records).toEqual([]);
     expect(storedColumnRecords(applied, { notInRemoval: null })).toBe(applied);
     expect(storedColumnRecords(null, outside(["a1"]))).toBeNull();
+  });
+});
+
+describe("Co2eSankey with an application in no Removal (#1779)", () => {
+  const unheld = { co2eStoredTonnes: 0.5, missingInputs: [], heldCo2eStoredTonnes: 0,
+    notInRemoval: { applicationIds: ["a1"], co2eStoredTonnes: 0.5 }, applicationResults: [{ applicationId: "a1", missingInputs: [] }] };
+
+  it("names the left-out application in the empty state when nothing is recorded", () => {
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: unheld } };
+    mocks.lines = { ...mocks.lines, data: [] };
+    renderSankey();
+    expect(screen.getByText("No emissions recorded yet")).toBeTruthy();
+    expect(screen.getByText(/1 application \(500 kg CO₂e stored\) is not in a Removal yet\./)).toBeTruthy();
+  });
+
+  it("says why the stored column has no records when none of its applications is in a Removal", () => {
+    mocks.width = 400;
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { ...unheld, heldCo2eStoredTonnes: 1, applicationResults: [] } } };
+    const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
+    mocks.lines = { ...mocks.lines, data: [makeLine({ componentId: "diesel", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never)] };
+    const applied = { key: "applied", kind: "end", label: "Applied", massKg: 1, top: 1, bottom: 0, basis: "dry", stage: null, recordKind: "application",
+      records: [{ id: "a1", kind: "application", code: "AP-1", name: null, massKg: 1 }], note: "" } as unknown as WaterfallItem;
+    render(<Co2eSankey batchId="cb" facilityId="fac" applied={applied} />);
+    fireEvent.click(screen.getAllByRole("button", { name: /^CO₂e stored in Removals/ })[0]);
+    expect(screen.queryByText("No records behind this column")).toBeNull();
+    expect(screen.getByText("No application in a Removal")).toBeTruthy();
+    expect(screen.getAllByText(/1 application \(500 kg CO₂e stored\) is not in a Removal yet\./).length).toBeGreaterThan(1);
   });
 });

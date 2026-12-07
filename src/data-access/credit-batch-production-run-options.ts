@@ -137,20 +137,26 @@ export async function getLinkedCreditBatchMembers(ctx: OrgContext, creditBatchId
   ));
 }
 
+const FAILED_CONTRIBUTOR_SNAPSHOT = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+
 /**
  * The Failed runs whose production inputs count in this batch (ADR 0020,
  * 2026-11-25), from the same contributor source the Removal sends. The side
  * sheet adds them to the members' claimed inputs (#1779). An archived batch
  * (its facility archived) reads its archived runs, as the linked member read
- * does. The hydration re-applies the Failed status so a run that changed
- * status between the two reads is not shown as claimed.
+ * does. Both reads run in one read-only repeatable-read snapshot unless the
+ * caller passes its own transaction; the hydration keeps the Failed status filter.
  */
 export async function getCreditBatchFailedContributorRuns(
   ctx: OrgContext,
   creditBatchId: string,
-  executor: DbTransaction | typeof db = db,
+  executor?: DbTransaction,
 ): Promise<CreditBatchProductionRunOption[]> {
   requireOrgScope(ctx);
+  // One snapshot: the contributor resolution and the hydration see the same runs.
+  if (!executor) {
+    return db.transaction((tx) => getCreditBatchFailedContributorRuns(ctx, creditBatchId, tx), FAILED_CONTRIBUTOR_SNAPSHOT);
+  }
   const [batch] = await executor.select({ archivedAt: creditBatches.archivedAt }).from(creditBatches)
     .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchId)));
   if (!batch) return [];

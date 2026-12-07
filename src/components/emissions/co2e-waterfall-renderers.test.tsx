@@ -9,6 +9,7 @@ import { buildCo2eBalance } from "./co2e-balance-model";
 import { buildChartModel } from "./co2e-chart-model";
 import { Co2eWaterfallChart, chartFits, valueLines } from "./co2e-waterfall-chart";
 import { Co2eWaterfallRows } from "./co2e-waterfall-rows";
+import { Co2eWaterfall } from "./co2e-waterfall";
 import { makeLine } from "./emission-line-test-fixtures";
 
 afterEach(cleanup);
@@ -160,4 +161,11 @@ it("keeps a chart of 13 columns with one partial step at the same width as a com
   let width = FIT_WIDTH_STEP;
   while (!chartFits(complete, width)) width += FIT_WIDTH_STEP;
   expect(chartFits(partial, width)).toBe(true);
+});
+
+it("names applications in no Removal in the empty state on the Emissions tab (#1779)", () => {
+  const balance = buildCo2eBalance([], { tonnes: null, gap: null, notInRemoval: { applicationIds: ["a1"], tonnes: 0.5, readOnly: false, allOutside: true } });
+  render(<Co2eWaterfall balance={balance} selection={null} onSelect={onSelect} />);
+  expect(screen.getByText("No emissions recorded yet")).toBeTruthy();
+  expect(screen.getByText(/1 application \(500 kg CO₂e stored\) is not in a Removal yet\./)).toBeTruthy();
 });

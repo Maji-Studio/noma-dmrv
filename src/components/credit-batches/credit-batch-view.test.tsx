@@ -95,6 +95,7 @@ async function openedCarbonEstimate(options: Parameters<typeof creditBatchSheetS
 }
 
 const baseOptions = {
+  failedContributorRuns: { runs: [], isLoading: false, error: null },
   productionRuns: [],
   isLoadingRuns: false,
   runsError: null,
@@ -245,6 +246,7 @@ describe("credit batch production-run preview", () => {
     } as CreditBatchWithRelations;
     const sections = creditBatchSheetSections({
       creditBatch,
+      failedContributorRuns: { runs: [], isLoading: false, error: null },
       productionRuns: [
         makeRun("running", 2),
         makeRun("complete", 3),
