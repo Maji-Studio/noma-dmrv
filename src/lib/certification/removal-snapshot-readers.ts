@@ -26,6 +26,14 @@ export function readTransportDeliveryIds(snapshot: unknown): string[] | undefine
   return parsed.data.semantic?.transportDeliveryIds;
 }
 
+/** Older snapshots may omit the feedstock trip identities. */
+export function readTransportFeedstockIds(snapshot: unknown): string[] | undefined {
+  if (!snapshot || typeof snapshot !== "object" || !Object.hasOwn(snapshot, "transportFeedstockIds")) return undefined;
+  const parsed = z.object({ transportFeedstockIds: z.array(z.string().min(1)) }).safeParse(snapshot);
+  if (!parsed.success) throw new SafeError("The saved feedstock transport could not be read. Ask support to check the Removal.");
+  return parsed.data.transportFeedstockIds;
+}
+
 export interface ResolvedFixedInput {
   removalTemplateComponentId: string;
   inputKey: string;

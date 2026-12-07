@@ -21,7 +21,7 @@ import { listLinkedFeedstockTrips, getTransportLegsForEntities } from "@/data-ac
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadCountedFailedTransportOwners } from "./production-source-manifest";
-import { getCompletedFeedstockTransportOwnersAtSubmission, getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
+import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
 import { SafeError } from "@/lib/errors";
 
 type AutomaticOptions = {
@@ -46,16 +46,8 @@ export async function loadBatchesEmissionAutomaticFacts(
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true });
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
   const live = Object.values(contributors).flatMap(batch => batch.failedContributors);
-  const replay = await replayArchivedBatchContributors(ctx, options.useArchivedSubmission ? batchRows : [], live, executor,
-    options.useArchivedSubmission ? {
-      facilityIds: unique(batchRows.map(batch => batch.facilityId)),
-      materialIntakeIds: Object.values(rollups).flatMap(({ lineageFacts }) => lineageFacts.runs.flatMap(run => run.feedstocks.map(stock => stock.id))),
-    } : undefined);
-  const archivedIntakes = unique([...replay.sentTransport].flatMap(([id, sent]) =>
-    rollups[id].lineageFacts.runs.flatMap(run => run.feedstocks.flatMap(stock =>
-      sent.feedstockIds?.has(stock.id) === false ? [] : [stock.id]))));
-  const archivedOwners = archivedIntakes.length ? await getCompletedFeedstockTransportOwnersAtSubmission(ctx, archivedIntakes,
-    [...replay.sentTransport.values()].map(sent => sent.submittedAt), executor) : undefined;
+  const replay = await replayArchivedBatchContributors(ctx, options.useArchivedSubmission ? Object.values(rollups) : [],
+    live, executor, options.useArchivedSubmission);
   const owners = await loadCountedFailedTransportOwners(ctx, replay.liveRuns, executor,
     options.removalId !== undefined ? options.removalId : await loadBatchProductionRelativeRemovals(ctx, batchRows, executor));
   const batches = ids.map((id) => {
@@ -63,16 +55,14 @@ export async function loadBatchesEmissionAutomaticFacts(
     if (!lineage) throw new SafeError("Credit batch accounting could not be loaded");
     const deliveries = [...new Map(Object.values(lineage.runForwards ?? {}).flat()
       .flatMap(product => product.deliveries.map(delivery => [delivery.id, delivery] as const))).values()];
-    const sent = replay.sentTransport.get(id);
-    const historicalOwners = sent && archivedOwners?.get(sent.submittedAt.getTime());
-    const materialRuns = lineage.runs.map(run => ({ ...run, feedstocks: run.feedstocks.map(stock => {
-      const owner = sent ? historicalOwners?.get(stock.id) : stock.ownsTransport ? run.id : undefined;
-      return { id: stock.id, ownsTransport: sent?.feedstockIds?.has(stock.id) !== false &&
-        replay.transportOwner(stock.id, owner) === run.id };
-    }) }));
+    const materialRuns = lineage.runs.map(run => ({ ...run, feedstocks: run.feedstocks.map(stock => ({
+      id: stock.id, ownsTransport: replay.transportOwner(stock.id, stock.ownsTransport ? run.id : undefined, id) === run.id,
+    })) }));
     const failed = replay.runs.filter(run => run.creditBatchId === id);
     const emissionRuns = [...materialRuns, ...failed
-      .map(run => ({ id: run.runId, feedstocks: run.feedstockIds.map(feedstockId => ({ id: feedstockId, ownsTransport: replay.transportOwner(feedstockId, owners.get(feedstockId)) === run.runId })) }))];
+      .map(run => ({ id: run.runId, feedstocks: run.feedstockIds.map(feedstockId => ({
+        id: feedstockId, ownsTransport: replay.transportOwner(feedstockId, owners.get(feedstockId), id) === run.runId,
+      })) }))];
     return { id, lineage, deliveries, emissionRuns, failed };
   });
   const runIds = unique(batches.flatMap(({ emissionRuns }) => emissionRuns.map((run) => run.id)));

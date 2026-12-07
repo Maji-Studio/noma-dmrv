@@ -48,7 +48,7 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
     loadDeliveryRemovalOwnership(ctx, facilityId, executor),
   ]);
   const live = await loadRunEmissionContributors(ctx, runRows.map(({ run }) => run.id), executor);
-  const replay = await replayArchivedBatchContributors(ctx, Object.values(rollups).map(({ batch }) => batch), live, executor);
+  const replay = await replayArchivedBatchContributors(ctx, Object.values(rollups), live, executor);
   for (const contributor of replay.runs) {
     if (contributor.creditBatchId) batchByRun.set(contributor.runId, contributor.creditBatchId);
   }

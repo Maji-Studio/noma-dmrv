@@ -13,6 +13,7 @@ import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { buildEnergyBreakdown } from "@/lib/energy/attribution";
 import { aggregateProductionRuns, enrichWithTransportLegs } from "@/lib/isometric/utils/aggregation";
+import { NOT_YET } from "@/types/emission-allocation";
 import { withLineageFixture } from "./helpers/certification-lineage-fixture";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
@@ -177,7 +178,7 @@ it("loads counted snapshots once for batches with distinct claiming Removals", a
   })).rejects.toBe(ROLLBACK);
 });
 
-it("replays only the sent failed run for archived component and Allocation totals", async () => {
+it.each(["legacy", "sent"] as const)("replays the archived failed run in Emissions and Allocation with a %s snapshot", async (snapshot) => {
   await expect(db.transaction(async tx => {
     const ctx = makeTestOrgContext();
     const f = await failedRunFixture(tx);
@@ -193,7 +194,7 @@ it("replays only the sent failed run for archived component and Allocation total
     expect(manifest.failedContributors.map(run => run.runId)).toEqual([f.run.id]);
     await tx.insert(certificationSubmissions).values({ ...f.org, provider: "isometric", submissionType: "removal",
       localEntityType: "removal", localEntityId: sender.id, version: 1, status: "submitted", submittedAt: new Date(),
-      payloadSnapshot: { productionSourceManifest: manifest } });
+      payloadSnapshot: { productionSourceManifest: manifest, ...(snapshot === "sent" ? { transportFeedstockIds: [f.stock.id] } : {}) } });
     await tx.update(creditBatches).set({ archivedAt, productionEmissionsClaimedByRemovalId: sender.id }).where(eq(creditBatches.id, batchId));
     await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.id, f.run.id));
     const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { useArchivedSubmission: true }, tx))[batchId];
@@ -209,8 +210,15 @@ it("replays only the sent failed run for archived component and Allocation total
   })).rejects.toBe(ROLLBACK);
 });
 
-it("shows the whole feedstock trip sent by a completed run's batch after facility archive", async () => {
-  await withLineageFixture(async ({ batchId, facilityId, feedstockId, productionRunId, removalId }) => {
+it.each([
+  { scenario: "archive after send", archiveBeforeSubmission: false, earlierBatch: "none", snapshot: "sent" },
+  { scenario: "archive before ledger finalization", archiveBeforeSubmission: true, earlierBatch: "none", snapshot: "sent" },
+  { scenario: "earlier run batched after send", archiveBeforeSubmission: false, earlierBatch: "unclaimed", snapshot: "sent" },
+  { scenario: "earlier run in another batch claimed by the sender", archiveBeforeSubmission: false, earlierBatch: "claimed", snapshot: "sent" },
+  { scenario: "intake omitted from the sent snapshot", archiveBeforeSubmission: false, earlierBatch: "none", snapshot: "omitted" },
+  { scenario: "legacy snapshot without intake IDs", archiveBeforeSubmission: true, earlierBatch: "none", snapshot: "legacy" },
+] as const)("agrees on archived completed-run transport with $scenario", async ({ archiveBeforeSubmission, earlierBatch, snapshot }) => {
+  await withLineageFixture(async ({ batchId, facilityId, feedstockId, productionRunId, removalId, feedstockTypeId, productionProcessId }) => {
     await expect(db.transaction(async tx => {
       const ctx = makeTestOrgContext();
       const organizationId = TEST_ORG_ID;
@@ -229,23 +237,54 @@ it("shows the whole feedstock trip sent by a completed run's batch after facilit
         projectId: "test-project", supplierRefId: removalId,
       });
       expect(sent.quantity.magnitude).toBe(ARCHIVED_TRIP_TONNE_KM);
+      const submittedAt = new Date("2026-06-17");
+      const archivedAt = new Date(archiveBeforeSubmission ? "2026-06-16" : "2026-07-01");
       const submission = { organizationId, provider: "isometric", submissionType: "removal", localEntityType: "removal", localEntityId: removalId } as const;
+      const payloadSnapshot = {
+        ...(snapshot === "legacy" ? {} : { transportFeedstockIds: snapshot === "sent" ? [feedstockId] : [] }),
+        ...(snapshot === "omitted" ? {} : { transport: { datapointBodies: [{ rtcId: "transport-component", inputKey: "mass_distance", body: sent }] } }),
+      };
       await tx.insert(certificationSubmissions).values([
-        { ...submission, version: 1, status: "submitted", submittedAt: new Date("2026-06-17"),
-          externalId: `archive-trip-${removalId}`, payloadSnapshot: { transportFeedstockIds: [feedstockId],
-            transport: { datapointBodies: [{ rtcId: "transport-component", inputKey: "mass_distance", body: sent }] } } },
+        { ...submission, version: 1, status: "submitted", submittedAt, externalId: `archive-trip-${removalId}`, payloadSnapshot },
         { ...submission, version: 2, status: "draft", payloadSnapshot: { transportFeedstockIds: [] } },
       ]);
-      const archivedAt = new Date("2026-07-01");
+      let expectedOwner = snapshot === "omitted" ? NOT_YET : batchId;
+      let expectedRun = snapshot === "omitted" ? undefined : productionRunId;
+      if (earlierBatch !== "none") {
+        const earlierEnd = new Date("2026-06-12T12:00:00Z");
+        const attachedAt = new Date(earlierBatch === "claimed" ? "2026-06-13" : "2026-06-18");
+        const [otherBatch] = await tx.insert(creditBatches).values({ organizationId, facilityId, feedstockTypeId, productionProcessId,
+          code: `CB-EARLIER-${batchId}`, startDate: "2026-06-01", endDate: "2026-06-12", archivedAt,
+          productionEmissionsClaimedByRemovalId: earlierBatch === "claimed" ? removalId : null,
+        }).returning({ id: creditBatches.id });
+        const [otherRun] = await tx.insert(productionRuns).values({ ...complete, id: undefined, code: `PR-EARLIER-${batchId}`,
+          startTime: new Date("2026-06-12T08:00:00Z"), endTime: earlierEnd, outputPostedAt: earlierEnd, archivedAt,
+        }).returning({ id: productionRuns.id });
+        await tx.insert(creditBatchProductionRuns).values({ organizationId, creditBatchId: otherBatch.id,
+          productionRunId: otherRun.id, createdAt: attachedAt });
+        await tx.insert(productionRunFeedstocks).values({ organizationId, productionRunId: otherRun.id,
+          feedstockId, wetMassUsedKg: ARCHIVED_TRIP_LOAD_KG });
+        await tx.update(creditBatches).set({ startDate: "2026-06-13" }).where(eq(creditBatches.id, batchId));
+        if (earlierBatch === "claimed") {
+          expectedOwner = otherBatch.id;
+          expectedRun = otherRun.id;
+        }
+      }
       await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, facilityId));
       await tx.update(creditBatches).set({ archivedAt, productionEmissionsClaimedByRemovalId: removalId }).where(eq(creditBatches.id, batchId));
       await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.id, productionRunId));
       await tx.update(feedstocks).set({ archivedAt }).where(eq(feedstocks.id, feedstockId));
       const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { useArchivedSubmission: true }, tx))[batchId];
-      expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(legs.length);
+      const expectedMagnitude = expectedOwner === batchId ? sent.quantity.magnitude : 0;
+      expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(expectedOwner === batchId ? legs.length : 0);
       expect(facts.automaticFigures["feedstock-transport"]).toEqual({
-        magnitude: String(sent.quantity.magnitude), unit: "km * tonne",
+        magnitude: String(expectedMagnitude), unit: "km * tonne",
       });
+      const allocation = await getEmissionAllocation(ctx, { creditBatchId: batchId }, tx);
+      const trip = allocation.records.find(record => record.id === feedstockId);
+      expect(trip?.parts.filter(part => part.fraction > 0)).toMatchObject([{ key: expectedOwner, fraction: 1 }]);
+      expect(trip?.feedstock?.firstRun?.id).toBe(expectedRun);
+      expect(trip?.feedstock?.tonneKm).toBe(sent.quantity.magnitude);
       const live = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
       expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(0);
       throw ROLLBACK;
