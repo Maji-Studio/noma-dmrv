@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateCreditBatchData } from "@/schemas/credit-batches";
 import { entityKeys } from "./entity-query-keys";
+import { invalidateCertificationReadiness } from "./stale-reads";
 import { useUpdateCreditBatch } from "./use-credit-batches";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));
@@ -45,5 +46,13 @@ describe("useUpdateCreditBatch", () => {
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toContainEqual(entityKeys.listPrefix("creditBatch"));
     expect(keys).toContainEqual(entityKeys.detailPrefix("creditBatch"));
+  });
+
+  it("refreshes the facility's Emissions lines and overview after an edit", async () => {
+    mocks.update.mockResolvedValueOnce({ success: true, data: row });
+    await act(async () => {
+      await mutation.mutateAsync({ creditBatchId: row.id, expectedVersion: 1, name: row.name } as UpdateCreditBatchData);
+    });
+    expect(invalidateCertificationReadiness).toHaveBeenCalledWith(client, expect.objectContaining({ removalFacilityId: row.facilityId }));
   });
 });

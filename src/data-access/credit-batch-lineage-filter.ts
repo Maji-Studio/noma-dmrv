@@ -2,16 +2,19 @@ import { db } from "@/db";
 import {
   biocharProductSourceAllocations,
   creditBatchProductionRuns,
+  creditBatches,
 } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import {
   and,
   eq,
   exists,
+  or,
   sql,
   type SQL,
   type SQLWrapper,
 } from "drizzle-orm";
+import { failedRunEmissionBatchCondition } from "./failed-run-emission-predicate";
 import { requireOrgScope } from "./utils";
 
 /**
@@ -84,6 +87,32 @@ export function inCreditBatchProductionRuns(
         ),
       ),
   );
+}
+
+/**
+ * Every run that contributes to a batch's emissions: its members plus the failed
+ * runs whose end day falls in the batch window (same rule as the contributor map).
+ */
+export function inCreditBatchEmissionContributors(
+  ctx: OrgContext,
+  creditBatchId: string,
+  productionRunId: SQLWrapper,
+): SQL {
+  requireOrgScope(ctx);
+
+  return or(
+    inCreditBatchProductionRuns(ctx, creditBatchId, productionRunId),
+    exists(
+      db
+        .select({ value: sql`1` })
+        .from(creditBatches)
+        .where(and(
+          eq(creditBatches.id, creditBatchId),
+          eq(creditBatches.organizationId, ctx.organizationId),
+          failedRunEmissionBatchCondition(ctx),
+        )),
+    ),
+  )!;
 }
 
 /** Source runs with positive net posted dry mass, netted separately per product/run. */

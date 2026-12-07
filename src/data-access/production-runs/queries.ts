@@ -40,7 +40,7 @@ import type { OrgContext } from "@/lib/auth/server";
 import { type Executor, requireOrgScope } from "../utils";
 import { SafeError } from "@/lib/errors";
 import { productionRunDateExpr } from "./date-expr";
-import { inCreditBatchProductionRuns } from "../credit-batch-lineage-filter";
+import { inCreditBatchEmissionContributors } from "../credit-batch-lineage-filter";
 import type { ProductionRunFilterData } from "@/schemas/production-runs";
 import type {
   ProductionRunFeedstockWithDetails,
@@ -102,7 +102,7 @@ export async function getProductionRuns(
 
   if (creditBatchId) {
     conditions.push(
-      inCreditBatchProductionRuns(ctx, creditBatchId, productionRuns.id),
+      inCreditBatchEmissionContributors(ctx, creditBatchId, productionRuns.id),
     );
   }
 

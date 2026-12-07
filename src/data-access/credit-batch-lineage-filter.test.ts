@@ -1,10 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { PgSelectBase, QueryBuilder } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
-import { creditBatches } from "@/db/schema";
+import { creditBatches, productionRuns } from "@/db/schema";
 import { makeTestOrgContext } from "../../tests/helpers/test-org";
 import { getBiocharProducts } from "./biochar-products";
-import { inCreditBatchLineage } from "./credit-batch-lineage-filter";
+import { inCreditBatchEmissionContributors, inCreditBatchLineage } from "./credit-batch-lineage-filter";
 
 // Compile real Drizzle queries without creating a database connection.
 vi.mock("@/db", async () => {
@@ -78,5 +78,16 @@ describe("credit batch product lineage SQL", () => {
   it("requires an organization scope before building lineage SQL", () => {
     expect(() => inCreditBatchLineage({ ...ctx, organizationId: "" }, BATCH_ID, PRODUCT_ID))
       .toThrow("Unauthorized");
+  });
+
+  it("lists failed contributors beside the batch members", () => {
+    const query = new QueryBuilder().select({ id: productionRuns.id }).from(productionRuns)
+      .where(inCreditBatchEmissionContributors(ctx, BATCH_ID, productionRuns.id)).toSQL();
+
+    expect(query.sql).toContain('"credit_batch_production_runs"."production_run_id" = "production_runs"."id"');
+    expect(query.sql).toContain(" or exists (select 1 from \"credit_batches\"");
+    expect(query.sql).toContain('"production_runs"."status" = $');
+    expect(query.params).toContain("failed");
+    expect(query.params).toContain(BATCH_ID);
   });
 });

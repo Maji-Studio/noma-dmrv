@@ -242,8 +242,10 @@ export function useUpdateCreditBatch() {
       });
       // A rename changes the picker label (name and dates) in the by-id and option caches.
       invalidateEntityTypeQueries(queryClient, "creditBatch");
+      // The edit can move the window or type, so the facility's Emissions lines and overview totals are stale.
       invalidateCertificationReadiness(queryClient, {
         creditBatchPreviews: true,
+        removalFacilityId: result.success ? result.data?.facilityId : undefined,
       });
       if (result.success && result.data) {
         queryClient.setQueryData(creditBatchKeys.detail(result.data.id), (old: object | undefined) => old ? { ...old, ...result.data } : old);
