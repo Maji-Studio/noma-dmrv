@@ -67,6 +67,7 @@ STORAGE_SECRET_ACCESS_KEY="op://Environment Variables/noma-dmrv env staging/STOR
 # -----------------------------------------------------------------------------
 FONTS_S3_ACCESS_KEY_ID="op://Environment Variables/noma-dmrv env staging/FONTS_S3_ACCESS_KEY_ID"
 FONTS_S3_SECRET_ACCESS_KEY="op://Environment Variables/noma-dmrv env staging/FONTS_S3_SECRET_ACCESS_KEY"
+FONTS_S3_BUCKET="op://Environment Variables/noma-dmrv env staging/FONTS_S3_BUCKET"
 
 # -----------------------------------------------------------------------------
 # Geo / Maps (map integration — ADR 0009)

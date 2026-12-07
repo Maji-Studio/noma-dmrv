@@ -406,7 +406,7 @@ keys under the environment's storage prefix.
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
 `DO_BACKUP_SPACE_REGION`). It points at the `maji` Space with its own key,
-separate from the app's `noma` Space, so one bad bulk delete in the app Space
+separate from the app's `noma` and `noma-staging` Spaces, so one bad bulk delete in an app Space
 cannot reach the backups. The key is the former staging app key: revoking it
 breaks the nightly run and blocks resets, so replace it in this item first.
 Moving backups to another Space is an edit of this item after copying

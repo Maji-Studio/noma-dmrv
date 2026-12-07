@@ -954,7 +954,7 @@ paths against empty databases and checks schema drift) ·
 storage round-trip and [browser CORS](./storage.md#cors-deployed-buckets) in staging and production) ·
 `claude.yml` and `.coderabbit.yaml` (AI review).
 
-Change `noma` CORS in the DigitalOcean control panel. Use `pnpm storage:cors` to check the rule.
+Change CORS on the `noma` and `noma-staging` Spaces in the DigitalOcean control panel. Use `pnpm storage:cors` to check the rule.
 `pnpm storage:cors --apply` requires CORS admin permission. The app keys lack it.
 
 `ci.yml`, `e2e.yml` and `migration-gate.yml` also run on `merge_group`, so
