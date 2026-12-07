@@ -14,7 +14,7 @@ import type {
   ThousandYearDurabilityLedgerModel,
   ThousandYearLedgerBatch,
 } from "./durability-types";
-import { FACILITY_NOT_FOUND, formatCount, MISSING_VALUE } from "@/lib/copy-utils";
+import { FACILITY_NOT_FOUND, formatCount, MISSING_VALUE, pluralize } from "@/lib/copy-utils";
 
 const COL = {
   ref: 24,
@@ -148,11 +148,14 @@ function claimBand(model: ThousandYearDurabilityLedgerModel): ReactElement {
       styles.claimBody,
       {},
       claimCell(
-        "Credit batches",
+        pluralize(model.batches.length, "Credit batch", "Credit batches"),
         String(model.batches.length),
         styles.claimCellFirst,
       ),
-      claimCell("Complete replicates", String(model.totalReplicates)),
+      claimCell(
+        pluralize(model.totalReplicates, "Complete replicate"),
+        String(model.totalReplicates),
+      ),
       claimCell(
         "Product mass",
         `${mass(totalMass)} kg`,

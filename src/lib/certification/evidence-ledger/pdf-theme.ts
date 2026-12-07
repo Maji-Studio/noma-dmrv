@@ -21,7 +21,7 @@ import {
 } from "react";
 import { Path, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { NOMA_MARK_PATH, NOMA_MARK_VIEWBOX } from "@/lib/noma-mark";
-import { prepareEvidenceLedgerFonts } from "./fonts";
+import { registerEvidenceLedgerFonts } from "./fonts";
 
 // ── Tokens ───────────────────────────────────────────────────────────────────
 /**
@@ -302,8 +302,8 @@ export function mastheadWordmark(organizationName: string): ReactElement {
   return wordmarkWithSub(`dMRV · ${organizationName.toUpperCase()}`);
 }
 
-/** Prepare the bundled fonts, then render a ledger Document to a PDF buffer. */
+/** Register the bundled fonts, then render a ledger Document to a PDF buffer. */
 export async function renderLedgerToBuffer(doc: ReactElement): Promise<Buffer> {
-  await prepareEvidenceLedgerFonts();
+  registerEvidenceLedgerFonts();
   return renderToBuffer(doc as Parameters<typeof renderToBuffer>[0]);
 }

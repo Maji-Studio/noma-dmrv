@@ -11,13 +11,12 @@
  * first test renders a transport ledger so a semicolon reaches the comma
  * before any layout does.
  *
- * Keep this in its own file: Vitest isolates modules per file, so fontkit's
- * cache starts empty here regardless of what other ledger tests render. The
- * tests share that cache and run in order.
+ * Keep this test alone in its own file: Vitest isolates modules per file, so
+ * fontkit's cache starts empty here, and no other render can reach the comma
+ * first and mask the regression.
  */
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { Font } from "@react-pdf/renderer";
 import type { Sample, TransportLeg } from "@/db/schema";
 import { buildLedgerModel } from "@/lib/certification/evidence-ledger/build-model";
 import { buildDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-build-model";
@@ -116,68 +115,5 @@ describe("evidence ledger fonts across renders", () => {
     expect(twoHundred).toContain(
       "per measured production batch, representative of the full range of physical characteristics",
     );
-  });
-
-  it("keeps every character of a ligature whose glyph also has its own code point", async () => {
-    // DM Sans draws "arrow_up" as the ↑ glyph. If that glyph were cached for
-    // the ↑ character alone, the eight characters would count as one.
-    const destinationName = "North arrow_up terrace, coffee block beside the river";
-    const bytes = await renderEvidenceLedgerPdf(buildLedgerModel({
-      ...common,
-      legsByCategory: { feedstock: [], biochar: [{ ...transportLeg, destinationName }], sample: [] },
-      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
-    }));
-    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
-    try {
-      const content = await (await (await task.promise).getPage(1)).getTextContent();
-      const text = content.items.flatMap((item) => ("str" in item ? [item.str] : [])).join("").replace(/\s+/g, "");
-      expect(text).toContain(destinationName.replace(/\s+/g, ""));
-      expect(text).not.toContain("↑");
-    } finally {
-      await task.destroy();
-    }
-  });
-
-  it("copies an accented i as i, not as a dotless ı", async () => {
-    // DM Sans swaps i for ı before a combining accent; the ı glyph must keep
-    // the i it came from, or "Río" copies out of the PDF as "Rı́o".
-    const destinationName = "Río field";
-    const bytes = await renderEvidenceLedgerPdf(buildLedgerModel({
-      ...common,
-      legsByCategory: { feedstock: [], biochar: [{ ...transportLeg, destinationName }], sample: [] },
-      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
-    }));
-    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
-    try {
-      const content = await (await (await task.promise).getPage(1)).getTextContent();
-      const text = content.items.flatMap((item) => ("str" in item ? [item.str] : [])).join("").normalize("NFC");
-      expect(text).toContain(destinationName);
-      expect(text).not.toContain("ı");
-    } finally {
-      await task.destroy();
-    }
-  });
-
-  it("leaves no glyph without code points in the font cache after rendering", async () => {
-    await renderEvidenceLedgerPdf(buildLedgerModel({
-      ...common,
-      legsByCategory: { feedstock: [], biochar: [transportLeg], sample: [] },
-      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
-    }));
-    // Tripwire for a fontkit upgrade: the guard in fonts.ts wraps these members.
-    const cached: Array<{ codePoints: number[] }> = [];
-    for (const family of ["DM Sans", "DM Mono"]) {
-      for (const source of Font.getRegisteredFonts()[family].sources) {
-        const font = source.data as unknown as {
-          _glyphs: Record<number, { codePoints: number[] } | undefined>;
-          _getBaseGlyph: unknown;
-        } | null;
-        expect(font).not.toBeNull();
-        expect(typeof font!._getBaseGlyph).toBe("function");
-        for (const glyph of Object.values(font!._glyphs)) if (glyph) cached.push(glyph);
-      }
-    }
-    expect(cached.length).toBeGreaterThan(0);
-    expect(cached.filter((glyph) => glyph.codePoints.length === 0)).toEqual([]);
   });
 });

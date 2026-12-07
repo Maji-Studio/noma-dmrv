@@ -80,11 +80,17 @@ describe("200-year durability claim head", () => {
       );
       // The label prints letter-spaced ("E L I G I B I L I T Y").
       const labelEnd = items.find((item) => item.str.replace(/\s+/g, "") === "ELIGIBILITY");
-      const rightStart = items.find((item) => item.str.startsWith("pooled"));
+      const rightStart = items.find((item) => item.str.startsWith("judged"));
+      const reference = items.find((item) => item.str.includes("§3"));
       expect(labelEnd).toBeDefined();
       expect(rightStart).toBeDefined();
+      expect(reference).toBeDefined();
       expect(rightStart!.y).toBe(labelEnd!.y);
       expect(rightStart!.x).toBeGreaterThan(labelEnd!.right);
+      // The text wraps beside the label; the table reference stays on one line.
+      const referenceLine = items.filter((item) => item.y === reference!.y).map((item) => item.str).join(" ");
+      expect(referenceLine.replace(/\s+/g, " ")).toContain("§3 Table 2");
+      expect(reference!.x).toBeGreaterThan(labelEnd!.right);
     } finally {
       await task.destroy();
     }

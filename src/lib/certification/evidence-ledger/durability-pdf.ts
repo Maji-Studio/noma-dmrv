@@ -209,7 +209,8 @@ function verdictRow(batch: LedgerBatch, isLast: boolean): ReactElement {
 function eligibilityBand(model: DurabilityLedgerModel): ReactElement {
   const head = v(styles.claimHead, {},
     t(styles.claimHeadLabel, "Prepared for submission: durability eligibility"),
-    t(styles.claimHeadEq, "pooled replicate mean · §3 Table 2"),
+    // No-break spaces keep "§3 Table 2" together when the text wraps.
+    t(styles.claimHeadEq, "judged on the pooled replicate mean · §3\u00a0Table\u00a02"),
   );
   const colHead = v(styles.verdictColHead, {},
     t([styles.verdictColLabel, { flex: 1 }], "Credit batch"),

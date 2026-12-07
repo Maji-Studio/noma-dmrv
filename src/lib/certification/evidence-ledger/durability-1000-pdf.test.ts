@@ -106,11 +106,12 @@ function withCounts(batchCount: number, replicatesPerBatch: number) {
 
 describe("renderThousandYearDurabilityLedgerPdf", () => {
   it.each([
-    { batchCount: 1, replicates: 1, evidenceSet: /1batch·1replicate(?!s)/, tag: /CB-26-0011REPLICATE(?!S)/, footer: /LEDGER·1BATCH(?!ES)/ },
-    { batchCount: 2, replicates: 3, evidenceSet: /2batches·6replicates/, tag: /CB-26-0013REPLICATES/, footer: /LEDGER·2BATCHES/ },
-  ])("counts $batchCount batch(es) of $replicates replicate(s) with the right noun", async ({ batchCount, replicates, evidenceSet, tag, footer }) => {
+    { batchCount: 1, replicates: 1, evidenceSet: /1batch·1replicate(?!s)/, claim: [/CREDITBATCH(?!ES)/, /COMPLETEREPLICATE(?!S)/], tag: /CB-26-0011REPLICATE(?!S)/, footer: /LEDGER·1BATCH(?!ES)/ },
+    { batchCount: 2, replicates: 3, evidenceSet: /2batches·6replicates/, claim: [/CREDITBATCHES/, /COMPLETEREPLICATES/], tag: /CB-26-0013REPLICATES/, footer: /LEDGER·2BATCHES/ },
+  ])("counts $batchCount batch(es) of $replicates replicate(s) with the right noun", async ({ batchCount, replicates, evidenceSet, claim, tag, footer }) => {
     const text = await compactText(await renderThousandYearDurabilityLedgerPdf(withCounts(batchCount, replicates)));
     expect(text).toMatch(evidenceSet);
+    for (const label of claim) expect(text).toMatch(label);
     expect(text).toMatch(tag);
     expect(text).toMatch(footer);
   });

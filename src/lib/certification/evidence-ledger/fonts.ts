@@ -37,7 +37,7 @@ const FAMILIES = [
 
 /**
  * The fontkit 2.0 TTFFont members the cache guard wraps. `_glyphs` and
- * `_getBaseGlyph` are internal; tests/evidence-ledger-font-cache.test.ts
+ * `_getBaseGlyph` are internal; tests/evidence-ledger-font-text.test.ts
  * fails if a fontkit upgrade changes them.
  */
 type GlyphCachingFont = {
@@ -47,25 +47,10 @@ type GlyphCachingFont = {
 };
 
 let registered = false;
-let fontsPrepared: Promise<void> | null = null;
-const guardedFonts = new WeakSet<object>();
-
-function registerEvidenceLedgerFonts(): void {
-  if (registered) return;
-
-  for (const family of FAMILIES) Font.register(family);
-
-  // The ledger has long org names and GPS strings; the default hyphenation
-  // callback would insert soft hyphens mid-token. Disable it so wrapping
-  // happens on whitespace only (matches the HTML mockup's word-wrap).
-  Font.registerHyphenationCallback((word) => [word]);
-
-  registered = true;
-}
 
 /**
- * Register the fonts, load them and guard fontkit's glyph cache, once per
- * process.
+ * Register the fonts with react-pdf, once per process, with each source's
+ * load wrapped to guard fontkit's glyph cache.
  *
  * fontkit keeps one glyph object per glyph id, with the code points it was
  * first created with, and react-pdf's line breaking counts characters through
@@ -76,30 +61,44 @@ function registerEvidenceLedgerFonts(): void {
  * its line breaks drift into the middle of words ("then f" / "loors").
  *
  * The guard builds such a glyph fresh and keeps it out of the cache, so every
- * layout sees the glyphs a fresh process would.
+ * layout sees the glyphs a fresh process would. react-pdf still loads only the
+ * faces a document uses, and the guard is in place before layout reads one.
  */
-export function prepareEvidenceLedgerFonts(): Promise<void> {
-  registerEvidenceLedgerFonts();
-  fontsPrepared ??= loadAndGuardFonts().catch((error: unknown) => {
-    fontsPrepared = null;
-    throw error;
-  });
-  return fontsPrepared;
+export function registerEvidenceLedgerFonts(): void {
+  if (registered) return;
+
+  for (const family of FAMILIES) {
+    Font.register(family);
+    for (const source of Font.getRegisteredFonts()[family.family].sources) guardOnLoad(source);
+  }
+
+  // The ledger has long org names and GPS strings; the default hyphenation
+  // callback would insert soft hyphens mid-token. Disable it so wrapping
+  // happens on whitespace only (matches the HTML mockup's word-wrap).
+  Font.registerHyphenationCallback((word) => [word]);
+
+  registered = true;
 }
 
-async function loadAndGuardFonts(): Promise<void> {
-  for (const { family } of FAMILIES) {
-    for (const source of Font.getRegisteredFonts()[family].sources) {
-      // react-pdf keeps a rejected load for good; clear it so a later
-      // render can retry a transient read failure.
-      await source.load().catch((error: unknown) => {
+type FontSource = ReturnType<typeof Font.getFont>;
+
+function guardOnLoad(source: FontSource): void {
+  const load = source.load.bind(source);
+  source.load = () =>
+    load().then(
+      () => {
+        if (source.data) keepCodePointlessGlyphsUncached(source.data as unknown as GlyphCachingFont);
+      },
+      (error: unknown) => {
+        // react-pdf keeps a rejected load for good; clear it so a later
+        // render can retry a transient read failure.
         source.loadResultPromise = null;
         throw error;
-      });
-      if (source.data) keepCodePointlessGlyphsUncached(source.data as unknown as GlyphCachingFont);
-    }
-  }
+      },
+    );
 }
+
+const guardedFonts = new WeakSet<object>();
 
 function keepCodePointlessGlyphsUncached(font: GlyphCachingFont): void {
   if (guardedFonts.has(font)) return;
