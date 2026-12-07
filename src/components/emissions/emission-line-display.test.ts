@@ -26,6 +26,8 @@ import {
   isRecordsGap,
   recordsHref,
   runsNotListedNote,
+  EMISSIONS_RUN_LINK_MAX_IDS,
+  openRecordsLabel,
   recordsText,
   recordsFigureText,
   recordsMassNote,
@@ -535,17 +537,26 @@ describe("recordsMassNote", () => {
     expect(recordsMassNote(makeLine(), { figure: kg("1") })).toBeNull();
   });
 
-  it("opens the batch members past the exact-id cap, and says when failed runs are not listed", () => {
+  it("keeps the full ids link past 100 runs, up to the URL budget", () => {
     const ids = { facilityId: "fac", creditBatchId: "cb" };
-    const many = Array.from({ length: 101 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
-    const members = { ...RUNS, count: 101, runIds: many, failedRunCount: 0 };
+    const uuids = (count: number) => Array.from({ length: count }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    const hundredAndOne = { ...RUNS, count: 101, runIds: uuids(101), failedRunCount: 1 };
+    expect(recordsHref(hundredAndOne, ids)).toBe(`/production-runs?facility=fac&ids=${uuids(101).join("%2C")}`);
+    expect(runsNotListedNote(hundredAndOne)).toBeNull();
+    expect(recordsHref({ ...hundredAndOne, runIds: uuids(EMISSIONS_RUN_LINK_MAX_IDS) }, ids)).toContain("ids=");
+  });
+
+  it("opens the batch members past the URL budget, and says when failed runs are not listed", () => {
+    const ids = { facilityId: "fac", creditBatchId: "cb" };
+    const many = Array.from({ length: EMISSIONS_RUN_LINK_MAX_IDS + 1 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+    const members = { ...RUNS, count: many.length, runIds: many, failedRunCount: 0 };
     const withFailed = { ...members, failedRunCount: 1 };
     expect(recordsHref(members, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
     expect(recordsHref(withFailed, ids)).toBe("/production-runs?facility=fac&creditBatch=cb");
     expect(runsNotListedNote(members)).toBeNull();
     expect(runsNotListedNote(withFailed)).toBe("1 failed run is counted but not listed.");
     expect(runsNotListedNote({ ...withFailed, failedRunCount: 2 })).toBe("2 failed runs are counted but not listed.");
-    expect(runsNotListedNote({ ...withFailed, runIds: many.slice(0, 100) })).toBeNull();
-    expect(recordsHref({ ...withFailed, runIds: many.slice(0, 100) }, ids)).toContain("ids=");
+    expect(openRecordsLabel(withFailed)).toBe("Open credit batch members");
+    expect(openRecordsLabel(members)).toBe("Open production runs");
   });
 });

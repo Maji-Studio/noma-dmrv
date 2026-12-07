@@ -29,7 +29,7 @@ import {
   isRecordsGap,
   lineRecords,
   lineTotalText,
-  openSourceLabel,
+  openRecordsLabel,
   recordsHref,
   recordsText,
   recordsSourceText,
@@ -144,7 +144,7 @@ export function RecordsSourceLink({ records, scope, className, readOnly = false 
   const link = (
     <Link
       href={single?.href ?? recordsHref(records, scope)}
-      aria-label={`${text}. ${note ? `${note} ` : ""}${single?.label ?? openSourceLabel(records.source)}`}
+      aria-label={`${text}. ${note ? `${note} ` : ""}${single?.label ?? openRecordsLabel(records)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
         (status || note) && INLINE_HIT_AREA,

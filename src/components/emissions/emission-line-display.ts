@@ -15,7 +15,6 @@ import type { QuantityKind } from "@/lib/isometric/template-observations/types";
 import { MISSING_VALUE, pluralize } from "@/lib/copy-utils";
 import { formatCo2ePreview } from "@/lib/format-utils";
 import { facilityListHref } from "@/lib/dashboard-links";
-import { EXACT_ID_FILTER_MAX } from "@/lib/exact-id-filter";
 import { recordHref } from "@/lib/record-links";
 import { entryFieldName, isDecimal } from "@/schemas/emission-entry-form";
 
@@ -411,12 +410,18 @@ export function countedOnHref(creditBatchId: string, facilityId: string): string
 }
 
 /**
+ * Most run ids a line's link carries in the URL (about 6 KB). The runs list chunks `ids` into
+ * server requests of EXACT_ID_FILTER_MAX, so it lists them all.
+ */
+export const EMISSIONS_RUN_LINK_MAX_IDS = 150;
+
+/**
  * Where the records are made. Runs link to the exact ones the line counted (failed contributors
- * included); past what the list can take, the batch's members, with a note when failed runs are left out.
+ * included); past the URL budget, the batch's members, with a note when failed runs are left out.
  */
 export function recordsHref(records: LineRecords, ids: { facilityId: string; creditBatchId: string }): string {
-  if (records.source === "productionRuns" && records.runIds?.length && records.runIds.length <= EXACT_ID_FILTER_MAX) {
-    return facilityListHref("/production-runs", ids.facilityId, records.runIds);
+  if (records.source === "productionRuns" && records.runIds?.length && records.runIds.length <= EMISSIONS_RUN_LINK_MAX_IDS) {
+    return facilityListHref("/production-runs", ids.facilityId, records.runIds, EMISSIONS_RUN_LINK_MAX_IDS);
   }
   const params = new URLSearchParams({ facility: ids.facilityId });
   if (records.source !== "transportLegs") params.set("creditBatch", ids.creditBatchId);
@@ -424,11 +429,16 @@ export function recordsHref(records: LineRecords, ids: { facilityId: string; cre
   return `${path}?${params.toString()}`;
 }
 
-/** "2 failed runs are counted but not listed.": the run list opens the batch's members when the count is past the exact-id cap. */
+/** "2 failed runs are counted but not listed.": the run list opens the batch's members when the count is past the URL budget. */
 export function runsNotListedNote(records: LineRecords): string | null {
   const failed = records.failedRunCount ?? 0;
-  if (records.source !== "productionRuns" || failed === 0 || (records.runIds?.length ?? 0) <= EXACT_ID_FILTER_MAX) return null;
+  if (records.source !== "productionRuns" || failed === 0 || (records.runIds?.length ?? 0) <= EMISSIONS_RUN_LINK_MAX_IDS) return null;
   return `${countWords(failed, "failed run is", "failed runs are")} counted but not listed.`;
+}
+
+/** The records action's label: the members fallback says it opens the batch's members, not the counted runs. */
+export function openRecordsLabel(records: LineRecords): string {
+  return runsNotListedNote(records) ? "Open credit batch members" : openSourceLabel(records.source);
 }
 
 /* ---------- entries ---------- */

@@ -32,7 +32,7 @@ import {
   isCalculatedByRegistry,
   isTotalMissing,
   lineTotalText,
-  openSourceLabel,
+  openRecordsLabel,
   recordsHref,
   valueEntries,
   type EmissionEntry,
@@ -284,7 +284,7 @@ function RowMenu({ line, scope, actions }: { line: EmissionLine; scope: Emission
   const entry = actions.readOnly ? null : entryMenuItem(line, actions.form);
   const upstream = records ? (
     <DropdownMenu.Item key="open" render={<Link href={recordsHref(records, scope)} />}>
-      {openSourceLabel(records.source)}
+      {openRecordsLabel(records)}
     </DropdownMenu.Item>
   ) : null;
   const setup = line.state === "needsSetup" && !actions.readOnly ? (
