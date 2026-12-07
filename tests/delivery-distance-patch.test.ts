@@ -8,7 +8,7 @@ import { getDeliveryWithRelations, getDeliveries } from "@/data-access/deliverie
 import { updateCustomerLocation } from "./helpers/customer-location-operations";
 import { archiveFacility } from "@/data-access/facilities";
 import { customerLocations, orders, transportLegs } from "@/db/schema";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
+import { aggregateTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import { createDeliveryFixture } from "./helpers/delivery-create-fixture";
 import { cleanupOutputStockFixture } from "./helpers/output-stock-cleanup";
 
@@ -62,7 +62,7 @@ describe("delivery distance PATCH", () => {
     const legs = await db.select().from(transportLegs).where(eq(transportLegs.organizationId, f.ctx.organizationId));
     expect(legs).toHaveLength(1);
     expect(legs[0].distanceKm).toBe(20);
-    expect(countedRoundTripKm(legs[0].distanceKm!)).toBe(40);
+    expect(aggregateTransportMassDistance(legs, "Biochar").massDistanceTonneKm).toBe(2);
     saved = await db.transaction(tx => updateDeliveryInTransaction(f.ctx, tx, saved.id, { vehicleId: f.vehicle.id, expectedVersion: saved.version, distanceKmOverride: 40 }));
     expect(saved).toMatchObject({ distanceKmOverride: 40, distanceSource: "manual" });
   });

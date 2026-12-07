@@ -37,13 +37,13 @@ describe("location facility distances", () => {
     const f = await fixture();
     const { delivery } = await db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, f.input));
     expect(delivery.recordedDistanceKm).toBeNull();
-    const legs = await loadBiocharDeliveryTransportLegs(f.ctx, [{ deliveryId: delivery.id, loadMassKg: 100 }]);
+    const legs = await loadBiocharDeliveryTransportLegs(f.ctx, { deliveryIds: [delivery.id] });
     expect(deliveryDistanceBlockerMessage({ deliveryCode: delivery.code, deliveryStatus: delivery.status, distanceKmOverride: null, recordedDistanceKm: legs[0].distanceKm })?.message).toContain("no positive transport distance");
     const links = await getTransportDistanceFixLinks(f.ctx, [], [delivery.id]);
     expect(links.get(delivery.id)).toBe(`/customers?facility=${f.facility.id}&customer=${f.customer.id}&mode=edit&location=${f.location.id}`);
     await updateCustomerLocation(f.ctx, f.location.id, { expectedVersion: f.location.version,
       facilityDistances: [{ facilityId: f.facility.id, distanceKm: 25, distanceSource: "manual" }] });
-    const repaired = await loadBiocharDeliveryTransportLegs(f.ctx, [{ deliveryId: delivery.id, loadMassKg: 100 }]);
+    const repaired = await loadBiocharDeliveryTransportLegs(f.ctx, { deliveryIds: [delivery.id] });
     expect(repaired[0].distanceKm).toBe(25);
     expect(deliveryDistanceBlockerMessage({ deliveryCode: delivery.code, deliveryStatus: delivery.status, distanceKmOverride: null, recordedDistanceKm: repaired[0].distanceKm })).toBeNull();
   });

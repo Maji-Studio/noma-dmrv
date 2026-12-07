@@ -97,13 +97,14 @@ it("publishes time shapes, source grounding and the conditional key rule", () =>
     expect(JSON.stringify(published)).toContain("Required unless dryRun is true");
     expect(toolOutputSchema(candidate.output)["~standard"].jsonSchema.output({ target: "draft-2020-12" }).type).toBe("object");
     expect(candidate.description).not.toMatch(/[–—]/);
+    expect(candidate.description).not.toContain("round trip");
   }
   const record = tool("record_delivery");
   expect(record.input.safeParse({ ...create, deliveredAt: { date: "2026-09-14", time: "14:00" } }).success).toBe(true);
   expect(record.input.safeParse({ ...create, deliveredAt: "2026-09-14T14:00:00" }).success).toBe(false);
   expect(JSON.stringify(toToolSchema(record.input)["~standard"].jsonSchema.input({ target: "draft-2020-12" }))).toContain("Product layerId from get_bin_stock");
-  for (const text of ["log_feedstock_delivery", "find_orders", "get_order_balance", "remaining wet kg", "find_storage_locations", "type=product_bin", "formulationId", "get_bin_stock", "sub-bins", "wet kg", "percent of wet mass", "one-way km", "round trip", "above 0", "Omit distanceKmOverride", "deducts from the product bin", "Without sources", "drawOrder", "stockEffects", "allocations", "basisFingerprint", "order facility's zone", "{ date, time }", "cannot be in the future", "Never invent moisture readings", "ask the operator", "ignored when sources", "including ingredient solids", "recorded reading"]) expect(record.description).toContain(text);
-  for (const text of ["metadata only", "code, driver, vehicle and distance", "Mass, moisture and time", "corrections made in the app", "expectedVersion"]) expect(tool("update_delivery").description).toContain(text);
+  for (const text of ["log_feedstock_delivery", "find_orders", "get_order_balance", "remaining wet kg", "find_storage_locations", "type=product_bin", "formulationId", "get_bin_stock", "sub-bins", "wet kg", "percent of wet mass", "Distances are one-way km.", "above 0", "Omit distanceKmOverride", "deducts from the product bin", "Without sources", "drawOrder", "stockEffects", "allocations", "basisFingerprint", "order facility's zone", "{ date, time }", "cannot be in the future", "Never invent moisture readings", "ask the operator", "ignored when sources", "including ingredient solids", "recorded reading"]) expect(record.description).toContain(text);
+  for (const text of ["metadata only", "code, driver, vehicle and distance", "Mass, moisture and time", "corrections made in the app", "expectedVersion", "Distance is one-way km."]) expect(tool("update_delivery").description).toContain(text);
 });
 
 it("keeps historical bill of lading warnings on replay", async () => {

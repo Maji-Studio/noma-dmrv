@@ -8,10 +8,11 @@ import { logger } from "@/lib/log";
 import { sanitizeErrorMessage } from "@/lib/log/sanitize";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
+  GHG_STATEMENT_SYNC_OPERATION,
   ISOMETRIC_PROVIDER,
 } from "@/lib/isometric/utils/constants";
 
-export const GHG_STATEMENT_SYNC_OPERATION = "ghg_statement:sync";
+export { GHG_STATEMENT_SYNC_OPERATION };
 
 export function getGhgStatementLastSyncedAt(
   ctx: OrgContext,

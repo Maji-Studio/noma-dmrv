@@ -55,7 +55,7 @@ async function build(current: EntryObservation, batchCode: string, kind: "value"
       preprocessingFuelLiters: 0, electricityKwh: 0, samples: [] }],
     lineages: [{ application: { id: "application", applicationDate: new Date("2026-01-03") },
       delivery: { id: "delivery" }, productionRun: { id: "run" }, feedstocks: [], warnings: [] }],
-    attributionByRunId: new Map([["run", 1]]), transportLegs: { feedstock: [], biochar: [], sample: [] },
+    attributionByRunId: new Map([["run", 1]]), runSummary: { runCount: 1, totalBiocharOutputKg: 1200, appliedDryKg: 1200 }, transportLegs: { feedstock: [], biochar: [], sample: [] },
     batchesWithSamples: [], memberBatches: [{ id: "batch", code: batchCode }],
     memberBatchClaims: [{ creditBatchId: "batch", claimedByRemovalId: null, productionRunIds: ["run"], applicationIds: ["application"] }],
     lineSources,

@@ -1,5 +1,6 @@
+import { lateEntryRows } from "@/lib/certification/late-entry-list";
 import { batchAutomaticFigures } from "@/lib/certification/batch-automatic-figures";
-import { co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
+import { co2eFloorReasons, hasValuesToReview, co2ePreviewKg, lineCo2eKg, sumBatchCo2ePreview } from "@/lib/certification/emission-co2e-preview";
 import { deriveEmissionEntryFacts } from "@/lib/certification/emission-entry-facts";
 import { balanceSentence, buildCo2eBalance, netPreviewLine, notInPreviewReason } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail } from "@/components/emissions/co2e-chart-model";
@@ -19,12 +20,13 @@ import type { EntryObservation } from "@/lib/certification/emission-entry-rules"
 
 vi.mock("@/data-access/emission-entries", () => ({ listEmissionEntriesForBatches: vi.fn() }));
 vi.mock("@/data-access/emission-line-comments", () => ({ listEmissionLineCommentsForBatches: vi.fn() }));
-vi.mock("@/data-access/removal-template-observations", () => ({ getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
+vi.mock("@/data-access/removal-template-observations", () => ({ getLatestObservedComponentNames: vi.fn(), getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
 vi.mock("@/data-access/batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: vi.fn() }));
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
-import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
+import { getLatestObservedComponentNames, getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
+import { removalTemplatesSettingsHref } from "@/lib/certification/links";
 import { buildBatchEmissionLines, loadBatchesEmissionLines } from "./batches-emission-lines";
 
 const ctx = makeTestOrgContext();
@@ -38,9 +40,9 @@ const observation: EntryObservation & { id: string } = {
   lineSources: { electricity: { scope: "operating", entryPolicy: "additive", origin: "reviewed" } },
 };
 const batches = [
-  { id: "ready", removalTemplateId: "template" },
-  { id: "unread", removalTemplateId: "unread-template" },
-  { id: "unpinned", removalTemplateId: null },
+  { id: "ready", facilityId: "facility", removalTemplateId: "template" },
+  { id: "unread", facilityId: "facility", removalTemplateId: "unread-template" },
+  { id: "unpinned", facilityId: "facility", removalTemplateId: null },
 ];
 const stored = { id: "stored", creditBatchId: "unread", observationId: "previous" };
 
@@ -70,7 +72,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { sourcesByBatch: { ready: observation.lineSources } });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, templatesByBatch: { ready: observation }, excludeDisplacedTrips: true });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -89,7 +91,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { sourcesByBatch: {} });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, templatesByBatch: {}, excludeDisplacedTrips: true });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -104,7 +106,7 @@ it("keeps incomplete observations ready with templateNotFullyRead on their lines
 });
 
 it("loads comments once in bulk only when requested and isolates them by batch", async () => {
-  const inputs = [batches[0], { id: "sibling", removalTemplateId: "template" }];
+  const inputs = [batches[0], { id: "sibling", facilityId: "facility", removalTemplateId: "template" }];
   const comment = { id: "comment", creditBatchId: "ready", componentId: "electricity", body: "Context", version: 1,
     updatedAt: new Date("2026-10-15T00:00:00Z"), updatedBy: "user-id" };
   vi.mocked(listEmissionLineCommentsForBatches).mockResolvedValue([comment] as never);
@@ -127,7 +129,7 @@ it("derives different template pins independently", async () => {
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([
     observation, { ...observation, id: "other-observation", externalTemplateId: "other-template", definition: { groups: [] } },
   ] as never);
-  const results = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", removalTemplateId: "other-template" }]);
+  const results = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", facilityId: "facility", removalTemplateId: "other-template" }]);
   expect(results.get("ready")).toMatchObject({ status: "ready", lines: [expect.objectContaining({ componentId: "electricity" })] });
   expect(results.get("sibling")).toEqual({ status: "ready", lines: [], storedEntries: [] });
 });
@@ -143,7 +145,7 @@ it("exposes the factor from each batch's own template enrichment", async () => {
   second.externalTemplateId = "other-template";
   second.enrichment.electricity.intensity = { unit: "kgCO2e / MWh", fixedValue: 800 };
   vi.mocked(getLatestTemplateObservations).mockResolvedValue([first, second] as never);
-  const result = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", removalTemplateId: second.externalTemplateId }]);
+  const result = await loadBatchesEmissionLines(ctx, [batches[0], { id: "sibling", facilityId: "facility", removalTemplateId: second.externalTemplateId }]);
   expect(result.get("ready")).toMatchObject({ status: "ready", lines: [{ co2eFactor: {
     magnitude: "500.0", unit: "gCO2e / kWh", inputUnit: "kWh", inputKind: "energy", kgPerInputUnit: 0.5,
   } }] });
@@ -206,8 +208,8 @@ it.each(["proposed", "unassigned", "missing"] as const)("bounds the net while a 
   expect(sumBatchCo2ePreview(pending)).toMatchObject({ kg: 20, previewedLines: 1, missing: ["electricity"] });
   const balance = buildCo2eBalance(pending, stored);
   expect(balance.groups[0].notInPreview).toMatchObject([{ componentId: "electricity", kg: null }]);
-  expect(balanceSentence(balance)).toBe("1 t CO₂e stored, less at least 20 kg CO₂e from 1 component. One component's automatic source needs review, so the net can only be lower.");
-  expect(netPreviewLine(balance)).toBe("at most 980 kg after emissions (preview)");
+  expect(balanceSentence(balance)).toBe("1 t CO₂e stored, less 20 kg CO₂e from 1 component. One component's automatic source needs review, so the net can only be lower.");
+  expect(netPreviewLine(balance)).toBe("980 kg after emissions (preview)");
   const gapOnly = buildCo2eBalance([unresolved], stored);
   const reason = "The component's automatic source needs review.";
   expect(balanceSentence(gapOnly)).toBe(reason);
@@ -386,6 +388,11 @@ it.each([
   expect(margin.records?.producedDryMass).toEqual(produced);
   expect(margin.total).toEqual({ magnitude: "400", unit: "kg" });
   expect(co2ePreviewKg(margin, margin.total)).toBe(40);
+  const zero = { magnitude: "0", unit: "kg" };
+  const zeroLine = buildBatchEmissionLines(template, [], new Map(), {
+    ...automatic, automaticFigures: { "safety-margin": zero }, applicationNotHeld: ["application"],
+  }).find(line => line.componentId === "margin");
+  expect(zeroLine?.records).toMatchObject({ figure: zero, producedDryMass: produced });
   expect(sumBatchCo2ePreview(lines)).toMatchObject({ kg: 60, previewedLines: 2, missing: [], incomplete: [] });
 });
 
@@ -395,6 +402,45 @@ it("avoids all reads for an empty set", async () => {
   expect(listEmissionEntriesForBatches).not.toHaveBeenCalled();
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
   expect(loadBatchesEmissionAutomaticFacts).not.toHaveBeenCalled();
+});
+
+it.each(["receiver", "reportedIn"])("moves an entry to its %s batch even when each tab is read alone", async kind => {
+  const carryingBatch = { creditBatchId: "sibling", code: "CB-002" };
+  const destination = { removalId: "removal", removalCode: "RM-002", creditBatchCodes: ["CB-002"], creditBatchIds: ["sibling"], anotherCreditBatch: true };
+  const entry = { id: "late", occurredOn: "2026-06-10", creditBatchId: "ready", observationId: observation.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValueOnce([entry] as never).mockResolvedValueOnce([]);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, carryingBatch, creditBatchCode: "CB-001", entryObservation: observation,
+    carry: { receiver: kind === "receiver" ? destination : null, waitingReason: null }, reportedIn: kind === "reportedIn" ? destination : null }] as never);
+  for (const id of ["ready", "sibling"]) {
+    const result = (await loadBatchesEmissionLines(ctx, [{ ...batches[0], id }])).get(id)!;
+    assert(result.status === "ready");
+    expect(result.lines[0].total).toEqual({ magnitude: id === "ready" ? "0" : "120", unit: "kWh" });
+    expect(lateEntryRows(result.lines, "facility").map(row => [row.id, row.total])).toEqual(
+      id === "ready" ? [["late", { magnitude: "120", unit: "kWh" }]] : [],
+    );
+    expect(result.lines[0].entries[0].countedOn).toEqual(id === "ready" ? carryingBatch : undefined);
+  }
+});
+
+it.each([true, false])("preserves the recorded reading and previews a waiting entry according to its late status (%s)", async waitingAfterClaim => {
+  const template = structuredClone(observation);
+  template.definition.groups[0].components[0].inputs.push({
+    key: "intensity", type: "fixed", quantityKind: "energy_carbon_emission_factor", fixedDatapointId: "factor",
+  });
+  template.enrichment.electricity.intensity = { unit: "kgCO2e / kWh", fixedValue: "0.5" };
+  const entry = { id: "waiting", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value",
+    values: [{ inputKey: "electricity_use", magnitude: "120", unit: "kWh" }], documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim,
+    carry: { receiver: null, waitingReason: waitingAfterClaim ? "noDraft" : null } }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const [line] = result.lines;
+  expect(line.entries[0].values).toEqual(entry.values);
+  expect(line.total).toEqual({ magnitude: waitingAfterClaim ? "0" : "120", unit: "kWh" });
+  expect(lineCo2eKg(line)).toBe(waitingAfterClaim ? 0 : 60);
 });
 
 it("exposes carry destinations, revisions, waiting reasons and actual senders on the existing batch lines", async () => {
@@ -531,4 +577,77 @@ it("offers Replace in the correction window only for a set Isometric holds a fil
   expect(listDocumentUploadsForDocuments).toHaveBeenCalledWith(ctx, "isometric", ["sent-file", "new-file"]);
   expect(result.lines[0].lineFile).toMatchObject({ locked: false, canReplace: true,
     documents: [{ id: "sent-file", sent: true }, { id: "new-file", sent: false }] });
+});
+
+it("keeps both waiting meter readings as detail and uses zero for their contribution", async () => {
+  const template = structuredClone(observation);
+  const keys = ["initial_readout", "final_readout"];
+  template.definition.groups[0].components[0].inputs = keys.map(key => ({ key, type: "monitored", quantityKind: "energy" }));
+  template.enrichment.electricity = Object.fromEntries(keys.map(key => [key, { unit: "kWh" }]));
+  template.lineSources.electricity.entryPolicy = "single";
+  const values = keys.map((inputKey, index) => ({ inputKey, unit: "kWh", magnitude: String(index + 1) }));
+  const entry = { id: "meter", creditBatchId: "ready", observationId: template.id, componentId: "electricity", kind: "value", values, documentCount: 1 };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([template] as never);
+  vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([entry] as never);
+  vi.mocked(loadBatchEmissionEntryCarry).mockResolvedValue([{ ...entry, waitingAfterClaim: true }] as never);
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready")!;
+  assert(result.status === "ready");
+  const zero = { magnitude: "0", unit: "kWh" };
+  expect(result.lines[0]).toMatchObject({ total: zero, entries: [{ total: zero, recordedTotal: null, values }] });
+});
+
+it("keeps the local MWh total and the stopped incoming kWh review facts", () => {
+  const current = structuredClone(observation);
+  current.id = "current";
+  current.enrichment.electricity.electricity_use = { unit: "MWh" };
+  const previous = new Map([[observation.id, observation], [current.id, current]]);
+  const stored = [current, observation].map(obs => ({
+    id: obs.id, observationId: obs.id, componentId: "electricity", kind: "value", documentCount: 1,
+    values: [{ inputKey: "electricity_use", magnitude: "2", unit: obs === current ? "MWh" : "kWh" }],
+  }));
+  const [local, incoming] = deriveEmissionEntryFacts(stored as never, current, previous);
+  const [line] = buildBatchEmissionLines(current, [local, { ...incoming, carriedFromBatchId: "origin", carriedFromBatchCode: "CB-origin" }], previous, { automaticFigures: {} });
+  expect(line.total).toEqual({ magnitude: "2", unit: "MWh" });
+  expect(line.entries[1]).toMatchObject({ counts: false, unitMismatch: true, recordedTotal: { unit: "kWh", magnitude: "2" } });
+  expect(hasValuesToReview(line)).toBe(true);
+  expect(co2eFloorReasons(line).needsReentry).toBe(true);
+});
+
+it("loads a removed trip component name only when requested without adding a task line", async () => {
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, definition: { groups: [] }, lineSources: {} }] as never);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
+    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired" }],
+  }, sibling: { automaticFigures: {}, sentDeliveryTrips: [] } });
+  vi.mocked(getLatestObservedComponentNames).mockResolvedValue(new Map([["retired", "Truck transport"]]));
+  const bulk = await loadBatchesEmissionLines(ctx, [batches[0], { ...batches[0], id: "sibling" }], { comments: true });
+  expect(getLatestObservedComponentNames).not.toHaveBeenCalled();
+  expect(bulk.get("ready")).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ tripCount: 1,
+    fact: "Delivery DL-1's trip was sent to Isometric on a delivery transport component, which the Removal template no longer has.",
+  }] });
+  expect(bulk.get("sibling")).toEqual({ status: "ready", lines: [], storedEntries: [] });
+  const results = await loadBatchesEmissionLines(ctx, [batches[0]], { componentNames: "historical" });
+  const result = results.get("ready");
+  expect(getLatestObservedComponentNames).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", "template", ["retired"]);
+  expect(result).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ componentId: "retired", tripCount: 1, eligible: false,
+    fact: "Delivery DL-1's trip was sent to Isometric on Truck transport, which the Removal template no longer has.",
+    instruction: "Add Truck transport back to the template in Isometric, or ask Isometric support.",
+    href: removalTemplatesSettingsHref("facility"),
+  }] });
+});
+
+it("marks a retained delivery line whose sent trips the preview leaves out", async () => {
+  const owner = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleTypes: ["truck"] } as const;
+  // The component is still in the template but cannot take deliveries any more: its monitored input is gone.
+  const truck = { id: "truck", displayName: "Truck transport", description: null, blueprintKey: "mass_distance_based_ci_emissions",
+    inputs: [{ key: "new_mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }] };
+  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, enrichment: {},
+    definition: { groups: [{ id: "transport", key: "biochar-transport", displayName: "Transport", description: "", components: [truck] }] },
+    lineSources: { truck: owner } }] as never);
+  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
+    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "truck" }],
+  } });
+  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready");
+  expect(result).toMatchObject({ status: "ready", displacedTripGaps: [{ componentId: "truck", eligible: false }] });
+  const line = result?.status === "ready" ? result.lines.find(item => item.componentId === "truck") : undefined;
+  expect(line?.records).toMatchObject({ source: "deliveries", count: 0, displacedTrips: true });
 });

@@ -90,3 +90,43 @@ it("previews the batch delivery load at the transport factor", () => {
   expect(lineCo2eKg(line)).toBe(96);
   expect(sumBatchCo2ePreview([line])).toEqual({ kg: 96, previewedLines: 1, countedLines: 1, missing: [], incomplete: [] });
 });
+
+it("keeps stale incoming values in preview coverage even when review belongs to the origin", () => {
+  const stale = { ...entry, counts: false, carriedFromBatchId: "origin" };
+  const known = { ...electricity, total: automaticFigure, state: "filled" as const, entries: [stale] };
+  const unknown = { ...known, componentId: "manual", automaticFigure: null, total: null, state: "empty" as const };
+  const origin = { ...known, state: "needsReview" as const,
+    entries: [{ ...entry, counts: false, countedOn: { creditBatchId: "receiver", code: "CB-2" } }] };
+  expect(hasValuesToReview(origin)).toBe(true);
+  expect(sumBatchCo2ePreview([origin])).toMatchObject({ kg: 1.5, incomplete: [], missing: [] });
+  expect(sumBatchCo2ePreview([{ ...origin, automaticFigure: null, total: null }]).countedLines).toBe(0);
+  expect(sumBatchCo2ePreview([known, unknown])).toEqual({
+    kg: 1.5, previewedLines: 1, countedLines: 2, missing: ["manual"], incomplete: ["electricity"],
+  });
+});
+
+it.each([{ countedOn: { creditBatchId: "receiver", code: "CB-2" } }, { waitingAfterClaim: true }])(
+  "treats an ownership zero as complete without a factor (%j)", disposition => {
+    const total = { magnitude: "0", unit: "kWh" };
+    const origin = { ...electricity, componentId: "origin", total, automaticFigure: null, co2eFactor: null,
+      entries: [{ ...entry, ...disposition, total }] };
+    expect(sumBatchCo2ePreview([electricity, origin])).toMatchObject({ kg: 2.5, missing: [], incomplete: [] });
+    expect(sumBatchCo2ePreview([{ ...origin, entries: [...origin.entries, entry] }]).missing).toEqual(["origin"]);
+    expect(sumBatchCo2ePreview([{ ...origin, records: { count: 1, hasMissingReadings: true } }]).missing).toEqual(["origin"]);
+  },
+);
+
+it("keeps delivery trips counted on another batch exact without a factor", () => {
+  const zero = { magnitude: "0", unit: "km * tonne" };
+  const trip = { key: "trip", recordKind: "delivery" as const, recordId: "trip", label: "DL-1",
+    date: "2026-06-15", figure: zero, creditBatchId: "carrier", code: "CB-1" };
+  const line = { ...noSources, componentId: "truck", co2eFactor: null, automaticFigure: zero, total: zero,
+    records: { source: "deliveries" as const, count: 0, tripsCountedOn: [trip] } };
+  expect(sumBatchCo2ePreview([electricity, line])).toEqual({
+    kg: 2.5, previewedLines: 2, countedLines: 2, missing: [], incomplete: [],
+  });
+  for (const local of [{ count: 1 }, { hasMissingReadings: true }, { notHeld: ["other"] }]) {
+    expect(lineCo2eKg({ ...line, records: { ...line.records, ...local } })).toBeNull();
+  }
+  expect(lineCo2eKg({ ...line, entries: [entry] })).toBeNull();
+});

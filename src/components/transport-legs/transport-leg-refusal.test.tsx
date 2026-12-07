@@ -25,7 +25,7 @@ vi.mock("@/components/forms", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/components/forms")>(),
   PositionPicker: () => null,
   DistanceCalcField: ({ onDistanceChange }: { onDistanceChange: (km: number, source: "manual") => void }) => (
-    <input aria-label="Distance" onChange={(event) => onDistanceChange(Number(event.target.value), "manual")} />
+    <input aria-label="One-way distance" onChange={(event) => onDistanceChange(Number(event.target.value), "manual")} />
   ),
 }));
 
@@ -72,7 +72,7 @@ describe("TransportLegsEditor refused create", () => {
   const openAndSubmit = () => {
     const view = render(<TransportLegsEditor entityType="sample" entityId="sample-1" />);
     fireEvent.click(screen.getByRole("button", { name: /Add transport leg/ }));
-    fireEvent.change(screen.getByLabelText("Distance"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("One-way distance"), { target: { value: "10" } });
     fireEvent.change(loadMass(view.container), { target: { value: "100" } });
     fireEvent.submit(view.container.querySelector("form")!);
     return view;

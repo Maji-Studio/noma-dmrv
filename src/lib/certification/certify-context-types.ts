@@ -3,6 +3,7 @@ import type { BatchEntityReadinessIssue } from "@/lib/certification/batch-health
 import type { EntryCorrectionState } from "@/lib/certification/removal-entry-correction";
 import type { RemovalEntryContributions } from "@/lib/certification/removal-emission-contributions";
 import type { loadRemovalEntryContext } from "./removal-entry-context";
+import type { ObservedEntryRevision } from "./removal-entry-snapshot";
 import type { BatchEmissionLine } from "@/lib/certification/emission-lines";
 import type { RemovalAdvisory } from "@/lib/certification/removal-blockers";
 import type { SubmissionLineageBlocker } from "@/lib/certification/submission-readiness";
@@ -123,6 +124,8 @@ export interface RemovalSubmissionContext extends Omit<RemovalCertifyContext, "e
   /** Datapoints fixed in the template, for the compiled review's value column. */
   fixedInputValues?: readonly FixedInputValue[];
   correctionWindowOpen?: boolean;
+  /** Member entry fingerprints for the claim check. Empty for contexts without entries. */
+  observedMemberEntries?: ObservedEntryRevision[];
   removalEntryContext?: Omit<NonNullable<Awaited<ReturnType<typeof loadRemovalEntryContext>>>, "batchFacts">;
   lineages: ChainOfCustodyData[];
   runs: ProductionRunForCertification[];

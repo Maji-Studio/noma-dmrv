@@ -14,7 +14,7 @@ export const requireLocationUpdateField = (parentKey: "supplierId" | "customerId
 ] as const;
 export const partyFacilityDistanceInput = z.strictObject({
   facilityId: uuidSchema().describe("Facility identifier in this Organization, UUID; archived facilities cannot be newly referenced."),
-  distanceKm: z.number().min(LOCATION_DISTANCE_MIN_KM).max(LOCATION_DISTANCE_MAX_KM).nullable().describe(`One-way distance in km from ${LOCATION_DISTANCE_MIN_KM} to ${LOCATION_DISTANCE_MAX_KM}; null removes the pair. The server counts the round trip.`),
+  distanceKm: z.number().min(LOCATION_DISTANCE_MIN_KM).max(LOCATION_DISTANCE_MAX_KM).nullable().describe(`One-way distance in km from ${LOCATION_DISTANCE_MIN_KM} to ${LOCATION_DISTANCE_MAX_KM}; null removes the pair.`),
   distanceSource: z.enum(distanceSources).describe("Distance evidence: map_estimate is a mapped route, manual is operator-entered, document is documented evidence."),
 });
 const fields = {

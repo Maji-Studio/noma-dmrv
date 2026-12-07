@@ -30,6 +30,7 @@ import { EmissionEntryFormPanel } from "./emission-entry-form-panel";
 import type { EntryFormMode } from "./manual-entry-form";
 import { EmissionLineList, lineRowId } from "./emission-line-list";
 import { buildCo2eBalance, type Co2eStored } from "./co2e-balance-model";
+import { useCanManageTemplates } from "./template-permission";
 import { GroupFilterLine } from "./co2e-group-filter-line";
 import { Co2eWaterfall, type Co2eSelection } from "./co2e-waterfall";
 import {
@@ -54,7 +55,7 @@ type UndoState = { id: number; line: EmissionLine; entry: EmissionEntry; version
 type EntryTarget = { line: EmissionLine; entry: EmissionEntry };
 
 export function batchKpis(lines: EmissionLine[], timeZone: string, today: string): BatchKpis {
-  const entries = lines.flatMap(valueEntries);
+  const entries = lines.flatMap(valueEntries).filter(entry => !entry.carriedFromBatchId);
   const month = today.slice(0, MONTH_PREFIX_LENGTH);
   return {
     open: lines.filter(isOpen).length,
@@ -115,7 +116,8 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const restoreEntry = useRestoreEmissionEntry(scope);
   const lines = linesQuery.data ?? [];
   const formLine = form ? (lines.find((line) => line.componentId === form.componentId) ?? null) : null;
-  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored) : null;
+  const canManageTemplates = useCanManageTemplates();
+  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored, linesQuery.displacedTripGaps) : null;
   const selectedGroup = balance?.groups.find((group) => group.key === selection?.groupKey);
   const selectedStepExists =
     selectedGroup?.lines.some((step) => step.componentId === selection?.key)
@@ -224,7 +226,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
             <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
-          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
+          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} withFix={canManageTemplates} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
           <div
             className="flex flex-col gap-12"

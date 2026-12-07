@@ -61,12 +61,11 @@ const delivery: AllocationRecord = {
   detail: { kind: "deliveryTransport", wetKg: 5000, oneWayKm: 36 },
   quantities: [{ value: 360, unit: "t·km", label: "Transport" }],
   parts: [
-    { key: BATCH_A, fraction: 0.6, basis: [{ kind: "load", label: "CB-26-001", kg: 3000 }] },
-    { key: BATCH_B, fraction: 0.4, basis: [{ kind: "load", label: "CB-26-002", kg: 2000 }] },
+    { key: BATCH_A, fraction: 1, basis: [{ kind: "load", label: "CB-26-001", kg: 3000 }] },
+    { key: BATCH_B, fraction: 0, basis: [{ kind: "load", label: "CB-26-002", kg: 2000 }] },
   ],
-  removalParts: [{ key: REMOVAL_1, fraction: 0.5, basis: [{ kind: "slice", label: "RM-26-001", kg: 2500 }] },
-    { key: NOT_YET, fraction: 0.5, basis: [{ kind: "notYet", label: "DL-26-001", kg: 2500 }] }],
-  basisWord: "biochar on the load",
+  removalParts: [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "wouldClaim", label: "RM-26-001", kg: 5000, recordId: "dl-1" }] }],
+  basisWord: "the first batch of the sending Removal with biochar on the load",
 };
 
 const manual: AllocationRecord = {
@@ -75,7 +74,7 @@ const manual: AllocationRecord = {
   quantities: [{ value: null, unit: "kWh", label: "Electricity" }],
   parts: [{ key: BATCH_A, fraction: 1, basis: [{ kind: "recordedOnBatch", label: "component-9", kg: null }] }],
   removalParts: [{ key: REMOVAL_1, fraction: 1, basis: [{ kind: "claim", label: "component-9", kg: null }] }],
-  basisWord: "the batch it was recorded on",
+  basisWord: "the batch that counts it",
 };
 
 export function allocationFixture(): EmissionAllocation {
@@ -97,7 +96,7 @@ const DELIVERY_TONNE_KM = 100;
 
 /**
  * A busy batch: many feedstock deliveries CB-26-001 carries whole, a few not
- * yet allocated, plus the base fixture's split biochar delivery and runs. The
+ * yet allocated, plus the base fixture's shared biochar load and runs. The
  * Flow view's reason to exist: forty records, still one row.
  */
 export function manyDeliveriesFixture(): EmissionAllocation {

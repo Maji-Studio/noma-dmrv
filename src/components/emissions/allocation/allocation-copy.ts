@@ -12,11 +12,11 @@ export const GROUP_COPY: Record<GroupKey, { title: string; rule: string }> = {
   },
   deliveryTransport: {
     title: "Biochar delivery transport",
-    rule: "A biochar delivery is split by the biochar mass each credit batch has on the load.",
+    rule: "A biochar delivery's whole transport goes to one credit batch: of the batches of the Removal that sends it, the one that starts first with biochar on the load. Other batches on the load show 0. A delivery no Removal holds is not yet allocated.",
   },
   manual: {
     title: "Manual entries",
-    rule: "A manual entry is recorded on one credit batch and stays with it in full.",
+    rule: "A manual entry counts on the credit batch it was recorded on. If a Removal of another credit batch sends it, it counts on that Removal's first credit batch instead. After the batch's production claim is sent, a late entry stays unallocated until a Removal takes it.",
   },
 };
 
@@ -25,7 +25,7 @@ const REMOVAL_RULES: Record<GroupKey, string> = {
   feedstockTransport: "A feedstock delivery's whole transport goes with the Removal that claims the production of the batch whose first completed run drew from it. Lost mass never counts.",
   production: "A production run goes with the Removal that claims the production of its credit batch.",
   deliveryTransport: "A biochar delivery's whole transport goes with the first Removal that sends its transport. Later Removals count none of it.",
-  manual: "A manual entry goes with the Removal that sends it for its credit batch.",
+  manual: "A manual entry goes with the Removal that sends it, whichever credit batch it was recorded on.",
 };
 
 export function groupRule(group: GroupKey, surface: "batch" | "removal"): string {

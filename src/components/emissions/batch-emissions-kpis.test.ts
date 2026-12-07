@@ -10,3 +10,12 @@ describe("batchKpis in an archived facility's zone", () => {
     expect(batchKpis(lines, "UTC", "2026-10-01").entriesThisMonth).toBe(0);
   });
 });
+
+it("counts a carried entry as activity only on the batch where it was recorded", () => {
+  const createdAt = new Date("2026-10-02T12:00:00Z");
+  const local = makeEntry({ createdAt });
+  const incoming = makeEntry({ createdAt, carriedFromBatchId: "origin", carriedFromBatchCode: "CB-1" });
+  const kpis = (entry: typeof local) => batchKpis([makeLine({ entries: [entry] })], "UTC", "2026-10-02");
+  expect(kpis(local)).toMatchObject({ entriesThisMonth: 1, lastEntryAt: createdAt });
+  expect(kpis(incoming)).toMatchObject({ entriesThisMonth: 0, lastEntryAt: null });
+});

@@ -8,7 +8,7 @@ import { SEQUESTRATION_COMPONENT_INPUT_BINDINGS } from "@/lib/isometric/transfor
 import { CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR } from "@/lib/isometric/storage-blueprints";
 
 const PRE_NORMALIZATION_MAPPING_REVISION =
-  "0f93d5c2ae1e489d942b25658e12a5059333a8c7a22b618a565aaebd07cbf05d";
+  "93b7772dfe7c451391b8bb43968fd2ea4be2ae1f02bc7511007f2e0a9b886837";
 
 describe("Isometric payload hash", () => {
   it("keeps GHG statement semantic hashes stable across property ordering", () => {

@@ -7,6 +7,9 @@ type Coverage = { status: "direct" } | { status: "runner"; operations: string[] 
 // Explicit inventory includes wrappers, cascades and derived writers. Discovery
 // below scans the whole data-access tree so new modules cannot bypass it.
 const ACTIVITY_COVERAGE = {
+  "detach-synced-ghg-drafts.ts": {
+    detachSyncedGhgDrafts: { status: "direct" },
+  },
   "emission-line-files.ts": {
     getOrCreateEmissionLineFile: { status: "exempt", reason: "The anchor is internal ownership bookkeeping; the document writer records file activity." },
     replaceEmissionLineFiles: { status: "direct" },

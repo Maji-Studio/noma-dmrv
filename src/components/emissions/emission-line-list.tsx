@@ -238,6 +238,7 @@ function LineRow({ line, showGroup, scope, actions, expanded, editingComment, un
                 line={line}
                 ids={scope}
                 onEntries={() => !expanded && actions.toggle(line)}
+                readOnly={actions.readOnly}
                 emptyAction={!actions.readOnly && !addEntryRefusal(line) ? <AddEntryLink line={line} onAdd={() => actions.form(line, { kind: "add" })} /> : undefined}
               />
             )}
@@ -322,7 +323,7 @@ function RowMenu({ line, scope, actions }: { line: EmissionLine; scope: Emission
 /** Add manual entry, or Edit manual entry on a one-entry line that holds its entry. */
 function entryMenuItem(line: EmissionLine, onForm: LineActions["form"]): ReactNode {
   if (line.entryPolicy === "none" || line.state === "needsSetup") return null;
-  const single = line.entryPolicy === "single" ? valueEntries(line)[0] : undefined;
+  const single = line.entryPolicy === "single" ? valueEntries(line).find(entry => !entry.carriedFromBatchId) : undefined;
   if (single) {
     return <DropdownMenu.Item key="entry" onClick={() => onForm(line, { kind: "edit", entry: single })}>Edit manual entry</DropdownMenu.Item>;
   }

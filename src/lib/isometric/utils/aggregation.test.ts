@@ -47,7 +47,7 @@ describe("aggregateTransportMassDistance", () => {
     expect(result.warning).toBeNull();
   });
 
-  it("counts every leg's one-way distance twice (round trip)", () => {
+  it("counts each leg's one-way distance once", () => {
     const result = aggregateTransportMassDistance(
       [
         leg("00000000-0000-0000-0000-000000000001", {
@@ -62,14 +62,13 @@ describe("aggregateTransportMassDistance", () => {
       "Feedstock",
     );
 
-    // (100 km × 2) × 0.05 t + (200 km × 2) × 0.1 t = 10 + 40 = 50 t·km
-    expect(result.massDistanceTonneKm).toBeCloseTo(50, 6);
+    // 100 km × 0.05 t + 200 km × 0.1 t = 25 t·km
+    expect(result.massDistanceTonneKm).toBeCloseTo(25, 6);
     expect(result.warning).toBeNull();
   });
 
-  it("counts a leg the Mafinga seed used to set one way as a round trip", () => {
+  it("uses the one-way distance for the seeded Mafinga delivery", () => {
     // The seeded coffee farm delivery: 240 km one way, 800 kg dry biochar.
-    // It used to count 240 km; every leg now counts 480 km.
     const result = aggregateTransportMassDistance(
       [
         leg("00000000-0000-0000-0000-000000000001", {
@@ -81,8 +80,8 @@ describe("aggregateTransportMassDistance", () => {
       "Biochar",
     );
 
-    // (240 km × 2) × 0.8 t = 384 t·km, not the one-way 192 t·km
-    expect(result.massDistanceTonneKm).toBeCloseTo(384, 6);
+    // 240 km × 0.8 t = 192 t·km
+    expect(result.massDistanceTonneKm).toBeCloseTo(192, 6);
     expect(result.warning).toBeNull();
   });
 
@@ -118,7 +117,7 @@ describe("aggregateTransportMassDistance", () => {
   ])("aggregates mixed vehicle records with advisories: %j", (overrides) => {
     const legs = [leg("01", { isDerived: true }), leg("02", { isDerived: true, ...overrides })];
     const result = aggregateTransportMassDistance(legs, "Feedstock");
-    expect(result.massDistanceTonneKm).toBe(4);
+    expect(result.massDistanceTonneKm).toBe(2);
     expect(result.warning).toBeNull();
     expect(transportVehicleAdvisories(legs, "Feedstock")).toEqual([
       ...(overrides.vehicleType ? ["Feedstock transport uses more than one vehicle type. Check that the removal template's transport factor covers every vehicle used."] : []),

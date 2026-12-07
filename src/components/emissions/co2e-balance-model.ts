@@ -4,18 +4,18 @@
  * CO₂e preview at the template's fixed factor (`lineCo2eKg`,
  * `sumBatchCo2ePreview`), gives the net preview. Nothing is estimated here:
  * a line with recorded activity that cannot be converted is named "not in preview" in
- * its group. Missing or incomplete components make the emissions a floor
- * and the net an upper bound ("at most").
+ * its group. Missing, incomplete or blank components make the emissions a
+ * floor and the net an upper bound; figures stay plain and the one reason
+ * line (`balanceSentence`) says what is missing.
  */
 import type { CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
+import type { DisplacedTripGap as ReadModelDisplacedTripGap } from "@/lib/read-models/batches-emission-lines";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { co2eFloorReasons, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview, type Co2eFloorReasons } from "@/lib/certification/emission-co2e-preview";
-import { CO2E_PREVIEW_KG_FRACTION_DIGITS, CO2E_TONNES_MAX_FRACTION_DIGITS, formatCo2ePreview } from "@/lib/format-utils";
+import { formatCo2ePreview } from "@/lib/format-utils";
 import { countingValueEntryCount, type EmissionLine } from "./emission-line-display";
 
 const KG_PER_TONNE = 1000;
-const KG_DISPLAY_INCREMENT = 10 ** -CO2E_PREVIEW_KG_FRACTION_DIGITS;
-const TONNE_DISPLAY_INCREMENT_KG = KG_PER_TONNE / 10 ** CO2E_TONNES_MAX_FRACTION_DIGITS;
 const PERCENT = 100;
 export const NOT_IN_PREVIEW_LABEL = "Not in preview";
 const UNRESOLVED_SOURCE_REASON = "The component's automatic source needs review.";
@@ -24,6 +24,17 @@ const UNMAPPED_TRIP_REASON = "A delivery's vehicle type has no component. Map it
 const NO_FLOOR_REASONS: Co2eFloorReasons = {
   missingVehicle: false, unmappedTrips: false, missingReading: false, awaitingConfirmation: false, needsReentry: false, stoppedEntry: false,
 };
+
+/**
+ * A current component the Removal needs that has nothing recorded. Mirrors the
+ * rule in `deriveBatchEmissionLines` without its `entriesCanSubmit` gate, which
+ * the batch tab may not have: the blocker alone would miss an empty component
+ * with an automatic source (delivery transport with no trips).
+ */
+export function isBlankRequiredLine(line: Pick<EmissionLine, "state" | "contract" | "blocker"> & { removedFromTemplate?: boolean }): boolean {
+  return !line.removedFromTemplate && line.state === "empty"
+    && (line.blocker?.code === "lineHasNoSource" || (line.contract?.scope === "operating" && line.contract.entryPolicy !== "none"));
+}
 
 /** What the batch page knows about CO₂e stored: the figure, or why there is none. */
 export interface Co2eStored {
@@ -62,14 +73,17 @@ export interface Co2eGroupStep extends Co2eFloorReasons {
   notInPreview: Co2eLineStep[];
 }
 
+type DisplacedTripGap = Pick<ReadModelDisplacedTripGap, "componentId" | "tripCount" | "fact" | "instruction" | "href" | "eligible">;
+
 export interface Co2eBalance {
+  displacedTripGaps: readonly DisplacedTripGap[];
   storedKg: number | null;
   storedGap: string | null;
   groups: Co2eGroupStep[];
   emissionsKg: number;
   previewedLines: number;
   hasPreview: boolean;
-  /** Previewed lines plus lines with activity that could not be previewed. */
+  /** Previewed lines plus lines with activity that could not be previewed. Sent trips on a displaced component are not lines: see `displacedTripGaps`. */
   countedLines: number;
   notInPreviewCount: number;
   unresolvedSourceCount: number;
@@ -80,13 +94,17 @@ export interface Co2eBalance {
   awaitingConfirmationCount: number;
   needsReentryCount: number;
   stoppedEntryCount: number;
+  /** Current, non-removed lines the Removal needs that have nothing recorded: a blank component, not a confirmed zero. */
+  blankCount: number;
+  /** Sent delivery trips with no vehicle, and trips whose vehicle type has no component. Each trip counts once. */
+  unownedTrips: { missingVehicle: number; unmappedType: number };
   /** Stored less the previewed emissions; null without a stored figure or without any previewed emission line. */
   netKg: number | null;
-  /** True when a recorded line has an incomplete or missing preview: the net can only be lower. */
+  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. */
   netIsUpperBound: boolean;
 }
 
-export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
+export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored, displacedTripGaps: readonly DisplacedTripGap[] = []): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
   const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
@@ -95,8 +113,17 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   let awaitingConfirmationCount = 0;
   let needsReentryCount = 0;
   let stoppedEntryCount = 0;
+  let blankCount = 0;
+  const unownedTrips = { missingVehicle: 0, unmappedType: 0 };
   for (const line of lines) {
-    if (!countsInBatchCo2ePreview(line)) continue;
+    // A line with records (even without readings) is a preview gap, not a blank component.
+    if (!countsInBatchCo2ePreview(line)) {
+      if (isBlankRequiredLine(line)) blankCount++;
+      continue;
+    }
+    // The same trips are counted on every delivery component, so take the largest count, not the sum.
+    unownedTrips.missingVehicle = Math.max(unownedTrips.missingVehicle, line.records?.unownedDeliveryCounts?.missingVehicle ?? 0);
+    unownedTrips.unmappedType = Math.max(unownedTrips.unmappedType, line.records?.unownedDeliveryCounts?.unmappedType ?? 0);
     const kg = lineCo2eKg(line);
     const incomplete = incompleteIds.has(line.componentId);
     // A complete zero needs no step. Keep a recorded zero when it is only a floor.
@@ -131,6 +158,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
   const hasPreview = sum.previewedLines > 0;
   return {
+    displacedTripGaps,
     storedKg,
     storedGap: storedKg === null ? stored.gap : null,
     groups: [...groups.values()],
@@ -145,8 +173,10 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     awaitingConfirmationCount,
     needsReentryCount,
     stoppedEntryCount,
+    blankCount,
+    unownedTrips,
     netKg: storedKg === null || !hasPreview ? null : storedKg - sum.kg,
-    netIsUpperBound: sum.missing.length > 0 || sum.incomplete.length > 0,
+    netIsUpperBound: displacedTripGaps.length > 0 || sum.missing.length > 0 || sum.incomplete.length > 0 || blankCount > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0,
   };
 }
 
@@ -167,44 +197,25 @@ export function stepNote(step: Co2eLineStep | Co2eGroupStep): string | null {
     step.missingVehicle && MISSING_VEHICLE_REASON, step.unmappedTrips && UNMAPPED_TRIP_REASON].filter(Boolean).join(" ") || null;
 }
 
-type Co2eBound = "lower" | "upper";
-
-/** Format a preview amount at the displayed precision, preserving its bound when present. */
-export function co2eText(kg: number, bound?: Co2eBound): string {
-  if (!bound) return formatCo2ePreview(kg);
-  const roundsAwayFromZero = bound === "lower" ? kg < 0 : kg > 0;
-  const absKg = Math.abs(kg);
-  const inTonnes = absKg >= KG_PER_TONNE ||
-    (roundsAwayFromZero && absKg > KG_PER_TONNE - KG_DISPLAY_INCREMENT);
-  if (inTonnes) {
-    // Round at tonne precision in kg first, before division can erase a fractional kg.
-    const round = bound === "lower" ? Math.floor : Math.ceil;
-    const tonnes = round(kg / TONNE_DISPLAY_INCREMENT_KG) * TONNE_DISPLAY_INCREMENT_KG / KG_PER_TONNE;
-    return `${tonnes.toLocaleString(undefined, { maximumFractionDigits: CO2E_TONNES_MAX_FRACTION_DIGITS })} t CO₂e`;
-  }
-  const amount = kg.toLocaleString(undefined, {
-    maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS,
-    roundingMode: bound === "lower" ? "floor" : "ceil",
-    signDisplay: "negative",
-  });
-  return `${amount} kg CO₂e`;
+/** Format a preview amount at the displayed precision. */
+export function co2eText(kg: number): string {
+  return formatCo2ePreview(kg);
 }
 
 /** The figure without its unit label: "4.278 t", "302.3 kg". */
-export function co2eAmount(kg: number, bound?: Co2eBound): string {
-  return co2eText(kg, bound).replace(" CO₂e", "");
+export function co2eAmount(kg: number): string {
+  return co2eText(kg).replace(" CO₂e", "");
 }
 
 /**
  * The signed contribution of a component or group in the balance's direction.
- * A partial amount (some records have no reading) reads "at least 4.2 kg".
+ * A partial amount reads like any other; the reason line says it is partial.
  */
 export function co2eContributionText(
   kg: number,
   balance: Pick<Co2eBalance, "storedKg">,
-  { short = false, partial = false }: { short?: boolean; partial?: boolean } = {},
+  { short = false }: { short?: boolean } = {},
 ): string {
-  if (partial) return `at least ${(short ? co2eAmount : co2eText)(Math.abs(kg), "lower")}`;
   const contribution = balance.storedKg === null ? kg : -kg;
   const amount = (short ? co2eAmount : co2eText)(Math.abs(contribution));
   return contribution < 0 ? `−${amount}` : amount;
@@ -215,22 +226,24 @@ export function co2eContributionText(
  * the net after emissions, or the emissions alone when there is no stored
  * figure. Null when no component has a preview yet (nothing to say).
  */
-export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound" | "emissionsKg" | "hasPreview">): string | null {
-  if (!balance.hasPreview) return null;
+export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "emissionsKg" | "hasPreview" | "displacedTripGaps">): string | null {
+  if (!balance.hasPreview) {
+    const trips = displacedTripCount(balance);
+    if (trips === 0) return null;
+    return trips === 1 ? "One sent delivery trip is not in the preview" : `${trips} sent delivery trips are not in the preview`;
+  }
   const figure = netText(balance) ?? emissionsText(balance);
   return figure === null ? null : `${figure.replace(" CO₂e", "")} ${balance.netKg === null ? "emissions" : "after emissions"} (preview)`;
 }
 
-/** The net figure with its bound: "at most 4.278 t CO₂e" when lines are left out. */
-export function netText(balance: Pick<Co2eBalance, "netKg" | "netIsUpperBound">): string | null {
-  if (balance.netKg === null) return null;
-  return balance.netIsUpperBound ? `at most ${co2eText(balance.netKg, "upper")}` : co2eText(balance.netKg);
+/** The net figure: "4.278 t CO₂e". Plain even when lines are left out; `balanceSentence` says what is missing. */
+export function netText(balance: Pick<Co2eBalance, "netKg">): string | null {
+  return balance.netKg === null ? null : co2eText(balance.netKg);
 }
 
-/** The previewed emissions with their bound: "at least 302.3 kg CO₂e" when lines are left out. */
-export function emissionsText(balance: Pick<Co2eBalance, "emissionsKg" | "netIsUpperBound" | "hasPreview">): string | null {
-  if (!balance.hasPreview) return null;
-  return balance.netIsUpperBound ? `at least ${co2eText(balance.emissionsKg, "lower")}` : co2eText(balance.emissionsKg);
+/** The previewed emissions: "302.3 kg CO₂e". Plain even when lines are left out. */
+export function emissionsText(balance: Pick<Co2eBalance, "emissionsKg" | "hasPreview">): string | null {
+  return balance.hasPreview ? co2eText(balance.emissionsKg) : null;
 }
 
 /** Share of CO₂e stored the emissions take, as a whole percent ("7%"), or "<1%". */
@@ -281,6 +294,23 @@ function pushManualEntryReasons(reasons: string[], balance: Pick<Co2eBalance, "a
   }
 }
 
+/** Blank required components, in the sentence's "N components have ..." form. */
+function pushBlankReason(reasons: string[], balance: Pick<Co2eBalance, "blankCount">): void {
+  if (balance.blankCount) reasons.push(`${componentsHave(balance.blankCount, { first: reasons.length === 0 })} nothing recorded yet`);
+}
+
+/** Trips left out because no vehicle or no component takes them, as "N delivery trips have ..." reasons. */
+function pushUnownedTripReasons(reasons: string[], balance: Pick<Co2eBalance, "unownedTrips">): void {
+  for (const [count, what] of [
+    [balance.unownedTrips.missingVehicle, "no vehicle"],
+    [balance.unownedTrips.unmappedType, "a vehicle type with no component"],
+  ] as const) {
+    if (!count) continue;
+    const first = reasons.length === 0;
+    reasons.push(count === 1 ? `${first ? "One" : "1"} delivery trip has ${what}` : `${count} delivery trips have ${what}`);
+  }
+}
+
 function noPreviewSentence(balance: Co2eBalance): string {
   let missingReadings = 0;
   let conversionGaps = 0;
@@ -301,6 +331,8 @@ function noPreviewSentence(balance: Co2eBalance): string {
   }
   if (otherGaps) reasons.push(`${componentsHave(otherGaps, { first: reasons.length === 0 })} no preview`);
   pushManualEntryReasons(reasons, balance);
+  pushBlankReason(reasons, balance);
+  pushUnownedTripReasons(reasons, balance);
   return [
     reasons.length ? `${reasons.join(" and ")}.` : null,
     unresolvedSourceCount === 1 ? UNRESOLVED_SOURCE_REASON : null,
@@ -308,9 +340,25 @@ function noPreviewSentence(balance: Co2eBalance): string {
   ].filter(Boolean).join(" ");
 }
 
+/** The delivery trips sent on a component the template can no longer take them on, as a reason in the sentence. */
+function displacedTripsReason(balance: Pick<Co2eBalance, "displacedTripGaps">, { first }: { first: boolean }): string | null {
+  const trips = displacedTripCount(balance);
+  if (trips === 0) return null;
+  return trips === 1 ? `${first ? "One" : "1"} delivery trip is not in this preview` : `${trips} delivery trips are not in this preview`;
+}
+
+function displacedTripCount(balance: Pick<Co2eBalance, "displacedTripGaps">): number {
+  return balance.displacedTripGaps.reduce((total, gap) => total + gap.tripCount, 0);
+}
+
+/** Nothing recorded and no sent trip left out: the empty state. A gap alone is not empty, though `countedLines` stays 0. */
+export function isEmptyBalance(balance: Pick<Co2eBalance, "countedLines" | "displacedTripGaps">): boolean {
+  return balance.countedLines === 0 && balance.displacedTripGaps.length === 0;
+}
+
 /** One sentence under the net figure: how it is made, in the batch's own numbers. */
 export function balanceSentence(balance: Co2eBalance): string | null {
-  if (balance.countedLines === 0) return "No emissions recorded yet.";
+  if (isEmptyBalance(balance)) return "No emissions recorded yet.";
   if (!balance.hasPreview) return noPreviewSentence(balance);
   const emissions = emissionsText(balance);
   if (emissions === null) return null;
@@ -326,6 +374,10 @@ export function balanceSentence(balance: Co2eBalance): string | null {
     reasons.push(`${componentCountText(unresolvedSourceCount)} have automatic sources that need review`);
   }
   pushManualEntryReasons(reasons, balance);
+  pushBlankReason(reasons, balance);
+  pushUnownedTripReasons(reasons, balance);
+  const trips = displacedTripsReason(balance, { first: reasons.length === 0 });
+  if (trips) reasons.push(trips);
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;

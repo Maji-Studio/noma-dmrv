@@ -49,27 +49,26 @@ export interface EmissionBatchScope {
 }
 
 export function useBatchEmissionLines(scope: EmissionBatchScope | null) {
-  return useQuery({
+  const query = useQuery({
     queryKey: scope
       ? creditBatchKeys.emissionLines(scope.facilityId, scope.creditBatchId)
       : creditBatchKeys.emissionLines("", ""),
-    queryFn: async (): Promise<EmissionLine[]> => {
+    queryFn: async () => {
       const result = unwrapEntry(await getBatchEmissionLinesFn(scope!));
       if (result.status === "blocked") {
         throw new EmissionLinesBlockedError(removalTemplateBlocker(result.blocker));
       }
-      return result.lines;
+      return { lines: withoutRegistryCalculatedLines(result.lines), displacedTripGaps: result.displacedTripGaps };
     },
     // Other reads may write the missing observation, so this blocker can clear on retry.
     retry: (failureCount, error) => failureCount < EMISSION_LINES_RETRY_LIMIT &&
       (!isEmissionLinesBlocked(error) || error.blocker.code === "templateNotFullyRead"),
     enabled: !!scope,
-    // Every display reads the lines without the one Isometric calculates.
-    select: withoutRegistryCalculatedLines,
     // Records come from runs, legs, deliveries and applications edited on
     // other pages; refetch on every visit rather than wiring all of them here.
     staleTime: 0,
   });
+  return { ...query, data: query.data?.lines, displacedTripGaps: query.data?.displacedTripGaps };
 }
 
 function useEntryMutation<TInput, TData>(scope: EmissionBatchScope, run: (input: TInput) => Promise<ActionResult<TData>>) {

@@ -24,8 +24,11 @@ export async function assertComponentFileClaimFresh(ctx: OrgContext, tx: DbTrans
   const current = new Map<string, number>();
   const observations = await getLatestTemplateObservations(ctx, "isometric", batches.flatMap(batch => batch.removalTemplateId ?? []), tx);
   const byTemplate = new Map(observations.map(observation => [observation.externalTemplateId, observation]));
-  const sourcesByBatch = Object.fromEntries(batches.map(batch => [batch.id, byTemplate.get(batch.removalTemplateId ?? "")?.lineSources ?? {}]));
-  const automatic = await loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId, sourcesByBatch }, tx);
+  const templatesByBatch = Object.fromEntries(batches.flatMap(batch => {
+    const template = byTemplate.get(batch.removalTemplateId ?? "");
+    return template ? [[batch.id, template]] : [];
+  }));
+  const automatic = await loadBatchesEmissionAutomaticFacts(ctx, ids, { removalId, templatesByBatch }, tx);
   for (const batch of batches) {
     const observation = byTemplate.get(batch.removalTemplateId ?? "");
     if (!observation) continue;

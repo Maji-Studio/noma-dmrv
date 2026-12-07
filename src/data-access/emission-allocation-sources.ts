@@ -1,7 +1,6 @@
-import { canTransferProductionReservation, isIsometricRemovalSubmission } from "@/lib/certification/production-reservation-policy";
+import { emissionEntryCounts } from "@/lib/certification/emission-entry-rules";
+import { loadDeliveryClaims } from "./delivery-removal-ownership";
 import type { db, DbTransaction } from "@/db";
-import { and, eq, inArray } from "drizzle-orm";
-import { certificationSubmissions, deliveries } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
 import type { AllocationDeliveryFact, AllocationManualFact } from "@/lib/certification/emission-allocation-facts";
@@ -31,25 +30,10 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
     }
   }
   const ids = [...new Set([...loads.keys(), ...sliceDeliveryIds])];
-  if (!ids.length) return [];
-  const rows = await reader.select({ delivery: deliveries, reservation: {
-    provider: certificationSubmissions.provider,
-    submissionType: certificationSubmissions.submissionType,
-    localEntityType: certificationSubmissions.localEntityType,
-    localEntityId: certificationSubmissions.localEntityId,
-    status: certificationSubmissions.status,
-    lockedAt: certificationSubmissions.lockedAt,
-    metadata: certificationSubmissions.metadata,
-  } }).from(deliveries)
-    .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
-      eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
-    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids)));
-  const legs = await loadBiocharDeliveryTransportLegs(ctx, rows.map(({ delivery }) => ({ deliveryId: delivery.id, loadMassKg: delivery.deliveredWetMassKg })), reader);
+  const rows = await loadDeliveryClaims(ctx, ids, reader);
+  const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: rows.map(({ row }) => row.id) }, reader);
   const byId = new Map(legs.map(leg => [leg.id, leg]));
-  const now = Date.now();
-  return rows.map(({ delivery: row, reservation }) => ({ claimedBy: row.transportClaimedByRemovalId,
-    hasReservation: !!row.transportReservedBySubmissionId && !canTransferProductionReservation(reservation ?? undefined, now),
-    reservedBy: reservation && isIsometricRemovalSubmission(reservation) ? reservation.localEntityId : null,
+  return rows.map(({ row, ...claim }) => ({ ...claim,
     id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
     vehicleType: byId.get(row.id)?.vehicleType ?? null,
     wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
@@ -58,18 +42,21 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
 
 /** Entries retain their recorded batch even while their template needs reconfirmation. */
 export async function loadAllocationManualEntries(
-  ctx: OrgContext, batchIds: string[], facilityId: string, reader: typeof db | DbTransaction,
+  ctx: OrgContext, batches: readonly { id: string; removalTemplateId: string | null }[], facilityId: string, reader: typeof db | DbTransaction,
 ): Promise<AllocationManualFact[]> {
   requireOrgScope(ctx);
+  const pins = new Map(batches.map(batch => [batch.id, batch.removalTemplateId]));
+  const batchIds = [...pins.keys()];
   const entries = await listEmissionEntriesForBatches(ctx, batchIds, reader);
   if (!entries.length) return [];
   const [current, previous, carry, contenders, reservations] = await Promise.all([
-    getLatestTemplateObservations(ctx, "isometric", [...new Set(entries.map(entry => entry.removalTemplateId))], reader),
+    getLatestTemplateObservations(ctx, "isometric", [...new Set([...entries.map(entry => entry.removalTemplateId), ...batches.flatMap(batch => batch.removalTemplateId ?? [])])], reader),
     getTemplateObservationsByIds(ctx, entries.map(entry => entry.observationId), reader),
-    loadFacilityEmissionEntryCarry(ctx, facilityId, reader, undefined, { ownedBatchIds: batchIds }),
+    loadFacilityEmissionEntryCarry(ctx, facilityId, reader, undefined, { ownedBatchIds: batchIds, includeClaimedBatchDrafts: true }),
     listEmissionEntryDraftContenders(ctx, batchIds, reader),
     loadEmissionEntryReservations(ctx, entries.flatMap(entry => entry.sendReservedBySubmissionId ? [entry.sendReservedBySubmissionId] : []), reader),
   ]);
+  const byTemplate = new Map(current.map(observation => [observation.externalTemplateId, observation]));
   const nowMs = Date.now();
   const owners = new Map(entries.map(entry => {
     const carried = carry.entries.find(fact => fact.id === entry.id);
@@ -81,7 +68,13 @@ export async function loadAllocationManualEntries(
     };
     const removalId = removalEntryOwner(fact, contenders) ?? carried?.carry.receiver?.removalId ??
       (entry.kind === "zero" && fact.reservationKnownInactive ? entry.confirmedForRemovalId : null);
-    return [entry.id, { removalId, pending: !entry.sentByRemovalId }] as const;
+    const receiverId = carried?.carryingBatch?.creditBatchId;
+    const receiver = receiverId && byTemplate.get(pins.get(receiverId) ?? "");
+    const stoppedOnReceiver = receiverId && (!receiver ||
+      !emissionEntryCounts(carried.entryObservation, receiver, entry.componentId).counts);
+    return [entry.id, { removalId, pending: !entry.sentByRemovalId,
+      stoppedOnBatchId: stoppedOnReceiver ? receiverId : undefined,
+      countingBatchId: carried?.waitingAfterClaim || stoppedOnReceiver ? null : receiverId ?? entry.creditBatchId }] as const;
   }));
   return buildAllocationManualFacts(entries, current, previous).map(entry => ({ ...entry, ...owners.get(entry.id) }));
 }

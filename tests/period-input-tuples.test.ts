@@ -190,6 +190,7 @@ describe("buildCreateDatapointRequest scope-conflict SafeError", () => {
     weightedOrganicCarbonPercent: 0,
     weightedHToCorgRatio: 0,
     weightedOToCorgRatio: 0,
+    heldSliceDryMassKg: 1,
     totalBiocharDryMassKg: 1,
     totalFeedstockDryMassKg: 1,
     totalStartupDieselLitres: 0,

@@ -45,8 +45,9 @@ describe("TransportRoutePreview", () => {
     expect(mocks.fetchEnabled).toEqual([]);
     expect(rendered).toContain("Mafinga Facility");
     expect(rendered).toContain("Demo coffee field");
-    expect(rendered).toContain("Road · 240 km one way");
-    expect(rendered).toContain("480 km round trip");
+    expect(rendered).toContain("Road");
+    expect(rendered).toContain("240 km one way");
+    expect(rendered).not.toContain("480 km");
     expect(rendered).toContain("Load: 400 kg");
     expect(rendered).not.toContain("Add transport leg");
     expect(html).not.toContain("Actions for leg");

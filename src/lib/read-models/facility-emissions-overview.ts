@@ -39,7 +39,7 @@ export async function loadFacilityEmissionsOverview(
   const { batches, timezone } = await loadFacilityEmissionsOverviewScope(ctx, facilityId);
   if (!batches.length) return { batches: [] };
   // Match the batch Emissions tab: attach comments before filtering handled lines.
-  const displayByBatch = await loadBatchesEmissionLines(ctx, batches, { comments: true });
+  const displayByBatch = await loadBatchesEmissionLines(ctx, batches.map((batch) => ({ ...batch, facilityId })), { comments: true });
   // Compare local calendar months, including the timestamp's year and zone offset.
   const month = formatFacilityDate(new Date(), timezone).slice(0, MONTH_PREFIX_LENGTH);
   return { batches: batches.map((batch) => {

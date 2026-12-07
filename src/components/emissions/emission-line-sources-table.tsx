@@ -10,17 +10,23 @@
 "use client";
 
 import { PencilSimpleIcon } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ServerError } from "@/components/forms/server-error";
 import { Button } from "@/components/ui";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
+import { formatDayString } from "@/lib/format-utils";
+import { recordHref } from "@/lib/record-links";
+import { INLINE_HIT_AREA } from "@/components/ui/touch-target";
 import { cn } from "@/lib/utils";
+import { entryFigures } from "@/lib/certification/late-entry-figures";
 import { EntryEvidence, ICON, RecordsSourceLink, entryAmount, lineBodyModel, useEntryActions } from "./emission-line-body-parts";
 import { ExplanationInfo } from "@/components/ui/explanation-info";
-import { CO2E_SEPARATOR, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, type EmissionEntry, type EmissionLine, type LineRecords } from "./emission-line-display";
+import { CO2E_SEPARATOR, NOT_HELD, NOT_HELD_READ_ONLY, formatFigure, hasRecordsFigure, recordsMassNote, isCalculatedByRegistry, isCountedElsewhere, isRecordsGap, recordsFigureText, splitCo2ePreview, withCo2ePreview, WAITING_GROUP_KEYS, type EmissionEntry, type EmissionLine, type LineRecords, type WaitingGroupKey } from "./emission-line-display";
+import { CountedOnCaption, CountedOnLink, SOURCE_ICON } from "./emission-source-chips";
+import { LateEntryStatus, WaitStatus } from "./late-entry-status";
 import { EntryMenu, entryDateText, stoppedEntryMessage, useStoppedEntry } from "./emission-ledger-entries";
 import { MENU_PULL, NAME_INSET, QUIET_REASON, TABLE_ROW } from "./emission-line-grid";
-import { LateEntryStatus } from "./late-entry-status";
 import { LineFileDialogs, LineFileEvidence, useLineFileSlot, type LineFile } from "./emission-line-file-slot";
 import type { EntryFormMode } from "./manual-entry-form";
 
@@ -35,10 +41,57 @@ const DETAIL_CELL = cn("col-span-2 col-start-1 row-start-2 min-w-0 pb-10 md:col-
 const DIVIDER = "[border-top:var(--row-divider)]";
 const RECORDS_DATE = "Whole credit batch";
 
-/** One records row per counting batch, so each link is its own target; any other source is one row. */
-function recordRows(records: LineRecords): LineRecords[] {
-  if (!isCountedElsewhere(records) || !records.countedOn) return [records];
-  return records.countedOn.map((batch) => ({ ...records, countedOn: [batch] }));
+type CountedOnTrip = NonNullable<LineRecords["tripsCountedOn"]>[number];
+interface RecordRow {
+  key: string;
+  records: LineRecords;
+  /** The trip a Counted on row stands for; absent on the batch's own and status rows. */
+  trip?: CountedOnTrip;
+  /** A waiting-group row: it stands for specific records, so its Date stays empty. */
+  status?: boolean;
+  /** The row that holds the credit batch's proof file: the first one that is not a Counted on row. */
+  holdsFile: boolean;
+}
+
+/** The waiting groups cleared, so a row keeps only the ones it stands for. */
+const CLEARED_WAITING = Object.fromEntries(WAITING_GROUP_KEYS.map(key => [key, undefined]));
+
+/**
+ * What the credit batch's Removals send, row by row (#1749): the batch's own row (its figure once, and any missing reading),
+ * then a zero row for records no Removal holds, a zero row for deliveries whose Removals cannot send them, a zero row for deliveries awaiting the first send, then one zero row per trip another batch carries.
+ * A batch that counts the records but has no trip for them still gets its own Counted on row, so every counting batch stays linked.
+ * With no local figure the first status row stands in as the own row and keeps the produced caption.
+ */
+function recordRows(records: LineRecords, zeroUnit: string): RecordRow[] {
+  const zero = { magnitude: "0", unit: records.figure?.unit ?? zeroUnit };
+  const tripBatchIds = new Set((records.tripsCountedOn ?? []).map(trip => trip.creditBatchId));
+  const trips = [
+    ...(records.tripsCountedOn ?? []).map(trip => ({ key: trip.key, batch: trip, trip })),
+    ...(records.countedOn ?? []).filter(batch => !tripBatchIds.has(batch.creditBatchId)).map(batch => ({ key: `batch-${batch.creditBatchId}`, batch, trip: undefined })),
+  ];
+  const statuses = WAITING_GROUP_KEYS.map(key => ({ key, ids: records[key] })).filter(status => status.ids?.length);
+  if (!statuses.length && !trips.length) return [{ key: "own", records, holdsFile: true }];
+  const base = { ...records, ...CLEARED_WAITING, countedOn: undefined, tripsCountedOn: undefined };
+  const hasOwn = records.count > 0 || !!records.hasMissingReadings;
+  const own: RecordRow[] = hasOwn ? [{ key: "own", records: base, holdsFile: true }] : [];
+  const statusRows: RecordRow[] = statuses.map((status, index) => ({
+    key: status.key,
+    status: true,
+    records: {
+      ...base, count: 0, figure: zero, hasMissingReadings: false,
+      ...Object.fromEntries(WAITING_GROUP_KEYS.map((key: WaitingGroupKey) => [key, key === status.key ? status.ids : undefined])),
+      // The produced caption belongs to the batch's own row.
+      ...(hasOwn || index > 0 ? { producedDryMass: undefined } : {}),
+    },
+    holdsFile: !hasOwn && index === 0,
+  }));
+  const tripRows: RecordRow[] = trips.map(({ key, batch, trip }) => ({
+    key: `trip-${key}`,
+    trip,
+    holdsFile: false,
+    records: { ...base, count: 0, hasMissingReadings: false, figure: trip?.figure ?? zero, countedOn: [batch] },
+  }));
+  return [...own, ...statusRows, ...tripRows];
 }
 
 interface SourcesTableProps {
@@ -54,6 +107,8 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
   const { records } = model;
   const entryCount = model.values.length + model.stopped.length;
   const groupLabel = entryCount > 1 ? "Manual entries" : "Manual entry";
+  // One (i) per line, from the whole line's records, on the first records row.
+  const hint = records ? recordsMassNote(line, records)?.hint ?? null : null;
   return (
     <div role="table" aria-label={`Sources of ${line.displayName}`} className="flex flex-col">
       <div role="row" className={cn(TABLE_ROW, "body-small font-medium text-[var(--color-text-secondary)]")}>
@@ -63,8 +118,8 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
         <span role="columnheader" className="col-start-2 row-start-1 pb-6 text-right md:col-start-4">Amount</span>
         <span role="columnheader" className="col-start-3 row-start-1 md:col-start-5"><span className="sr-only">Actions</span></span>
       </div>
-      {records && recordRows(records).map((rowRecords, index) => (
-        <RecordsRow key={rowRecords.countedOn?.[0]?.creditBatchId ?? index} line={line} records={rowRecords} scope={scope} readOnly={readOnly} />
+      {records && recordRows(records, line.unit ?? "").map((row, index) => (
+        <RecordsRow key={row.key} line={line} row={row} scope={scope} readOnly={readOnly} hint={index === 0 ? hint : null} />
       ))}
       {model.values.map((entry, index) => (
         <EntryRow
@@ -73,7 +128,7 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
           entry={entry}
           scope={scope}
           groupLabel={index === 0 ? groupLabel : null}
-          readOnly={readOnly}
+          readOnly={readOnly || !!entry.carriedFromBatchId}
           onEdit={() => onForm({ kind: "edit", entry })}
           onDelete={() => onDeleteEntry(line, entry)}
         />
@@ -85,8 +140,8 @@ export function SourcesTable({ line, scope, model, readOnly = false, onForm, onD
           entry={entry}
           scope={scope}
           groupLabel={!model.values.length && index === 0 ? groupLabel : null}
-          canEnterAgain={model.takesEntries && !readOnly}
-          readOnly={readOnly}
+          canEnterAgain={model.takesEntries && !readOnly && !entry.carriedFromBatchId}
+          readOnly={readOnly || !!entry.carriedFromBatchId}
           onEnterAgain={() => onForm({ kind: "again", entry })}
           onDelete={() => onDeleteEntry(line, entry)}
         />
@@ -128,11 +183,14 @@ function AmountText({ text, figureNote }: { text: string; figureNote?: string | 
   );
 }
 
-/** A records row. A component with a proof setting of one file per credit batch holds that file here, like an entry holds its own. */
-function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; records: LineRecords; scope: EmissionBatchScope; readOnly: boolean }) {
+/** A records row. A component with a proof setting of one file per credit batch holds that file on the row that is not a Counted on row. */
+function RecordsRow({ line, row, scope, readOnly, hint }: { line: EmissionLine; row: RecordRow; scope: EmissionBatchScope; readOnly: boolean; hint: string | null }) {
+  const { records, trip } = row;
   // Counted elsewhere: the file belongs to the batch that counts the records.
-  const lineFile = isCountedElsewhere(records) ? null : line.lineFile;
-  const note = hasRecordsFigure(records) ? recordsMassNote(line, records) : null;
+  const lineFile = row.holdsFile && !isCountedElsewhere(records) ? line.lineFile : null;
+  const note = recordsMassNote(line, records);
+  // Status rows stand for specific records, not the whole batch: their Date stays empty.
+  const dateText = trip ? formatDayString(trip.date) : row.status ? "" : RECORDS_DATE;
   const amount = (
     <span role="cell" className={cn(AMOUNT_CELL, isRecordsGap(records) && "text-[var(--color-text-tertiary)]", isCalculatedByRegistry(records) && QUIET_REASON)}>
       <AmountText text={hasRecordsFigure(records) ? withCo2ePreview(line, records.figure) : recordsFigureText(records)} figureNote={note?.inline} />
@@ -141,15 +199,34 @@ function RecordsRow({ line, records, scope, readOnly }: { line: EmissionLine; re
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <span role="cell" className={SOURCE_CELL}>
-        <span className="flex flex-wrap items-center gap-x-4">
-          <RecordsSourceLink records={records} scope={scope} className="self-start" />
-          {note && <ExplanationInfo title={line.displayName} hint={note.hint} />}
+        <span className="flex flex-wrap items-center gap-x-8">
+          {trip ? <TripSource trip={trip} records={records} scope={scope} /> : <RecordsSourceLink records={records} scope={scope} className="self-start" readOnly={readOnly} />}
+          {hint && <ExplanationInfo title={line.displayName} hint={hint} />}
         </span>
-        <span className="body-small text-[var(--color-text-secondary)] md:hidden">{RECORDS_DATE}</span>
+        {dateText && <span className="body-small text-[var(--color-text-secondary)] md:hidden">{dateText}</span>}
       </span>
-      <span role="cell" className={DATE_CELL}>{RECORDS_DATE}</span>
+      <span role="cell" className={DATE_CELL}>{dateText}</span>
       {lineFile ? <RecordsFileCells line={line} lineFile={lineFile} scope={scope} readOnly={readOnly} amount={amount} /> : amount}
     </div>
+  );
+}
+
+/** A trip another credit batch carries: its own record (delivery code or feedstock leg) as a link, beside the batch that counts it. */
+function TripSource({ trip, records, scope }: { trip: CountedOnTrip; records: LineRecords; scope: EmissionBatchScope }) {
+  const SourceIcon = SOURCE_ICON[records.source];
+  return (
+    <span className="inline-flex min-h-24 min-w-0 max-w-full flex-wrap items-baseline gap-x-8 gap-y-20 body-small text-[var(--color-text-primary)]">
+      <span className="inline-flex min-w-0 items-baseline gap-6">
+        <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
+        <Link
+          href={recordHref(trip.recordKind, trip.recordId, { facilityId: scope.facilityId })}
+          className={cn("min-w-0 [overflow-wrap:anywhere] underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current", INLINE_HIT_AREA)}
+        >
+          {trip.label}
+        </Link>
+      </span>
+      <CountedOnLink batch={trip} facilityId={scope.facilityId} wrap />
+    </span>
   );
 }
 
@@ -187,6 +264,12 @@ function EntrySource({ groupLabel, dateText, muted }: { groupLabel: string | nul
   );
 }
 
+/** "Recorded on CB-…": where a carried-in entry was made. */
+function RecordedOn({ entry, facilityId }: { entry: EmissionEntry; facilityId: string }) {
+  if (!entry.carriedFromBatchId) return null;
+  return <CountedOnCaption batch={{ creditBatchId: entry.carriedFromBatchId, code: entry.carriedFromBatchCode }} facilityId={facilityId} prefix="Recorded on" />;
+}
+
 function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }: {
   line: EmissionLine;
   entry: EmissionEntry;
@@ -205,7 +288,10 @@ function EntryRow({ line, entry, scope, groupLabel, readOnly, onEdit, onDelete }
       <span role="cell" className={DATE_CELL}>{dateText}</span>
       <span role="cell" className={DETAIL_CELL}>
         <EntryEvidence entry={entry} filePolicy={line.filePolicy} scope={scope} actions={actions} readOnly={readOnly} />
-        <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} />
+        {entry.countedOn && <CountedOnCaption batch={entry.countedOn} facilityId={scope.facilityId} />}
+        <RecordedOn entry={entry} facilityId={scope.facilityId} />
+        {/* The elected batch is named above, so the destination line names the Removal alone. */}
+        <LateEntryStatus entry={entry} facilityId={scope.facilityId} className="pt-4" readOnly={readOnly} withDestination={!entry.carriedFromBatchId} withBatches={!entry.countedOn} />
       </span>
       <span role="cell" className={AMOUNT_CELL}>
         {figures.map((figure) => <AmountText key={figure} text={figure} />)}
@@ -231,13 +317,19 @@ function StoppedRow({ line, entry, scope, groupLabel, canEnterAgain, readOnly, o
 }) {
   const { confirmEntry, confirming, error } = useStoppedEntry(line, entry, scope);
   const dateText = entryDateText(line, entry);
-  const { figures } = entryAmount(entry);
+  // The recorded reading stays visible, struck through: a waiting or Counted on entry's total is its 0 here, so show the readings themselves.
+  const figures = entry.countedOn || entry.waitingAfterClaim
+    ? entry.values.map(({ magnitude, unit }) => formatFigure({ magnitude, unit }))
+    : entryFigures(entry).map(formatFigure);
   return (
     <div role="row" className={cn(TABLE_ROW, DIVIDER)}>
       <EntrySource groupLabel={groupLabel} dateText={dateText} muted />
       <span role="cell" className={cn(DATE_CELL, "text-[var(--color-text-tertiary)]")}>{dateText}</span>
       <span role="cell" className={cn(DETAIL_CELL, "flex flex-col items-start gap-8")}>
         <span className="body-caption text-[var(--st-wait)]">{stoppedEntryMessage(entry, canEnterAgain, readOnly)}</span>
+        {entry.countedOn && <CountedOnCaption batch={entry.countedOn} facilityId={scope.facilityId} />}
+        <RecordedOn entry={entry} facilityId={scope.facilityId} />
+        {entry.waitingAfterClaim && <WaitStatus text={readOnly ? NOT_HELD_READ_ONLY : NOT_HELD} lateEntry />}
         {!readOnly && entry.canConfirm && <Button size="small" variant="primary" busy={confirming} onClick={() => void confirmEntry()}>Confirm</Button>}
         {!readOnly && !entry.canConfirm && canEnterAgain && <Button size="small" variant="primary" onClick={onEnterAgain}>Enter again</Button>}
         {error && <ServerError message={error} />}

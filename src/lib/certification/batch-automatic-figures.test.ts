@@ -7,9 +7,12 @@ function run(values: Partial<ProductionRunForCertification>): ProductionRunForCe
 }
 it("keeps absent facts null, including sample transport, and recorded zero non-null", () => {
   const { automaticFigures: absent } = batchAutomaticFigures([run({})], emptyLegs);
-  expect(Object.values(absent).every((figure) => figure === null)).toBe(true);
+  const { "biochar-dry-mass": dry, "safety-margin": margin, ...other } = absent;
+  expect(dry).toBeNull();
+  expect(margin).toEqual(dry);
+  expect(Object.values(other).every(figure => figure === null)).toBe(true);
   expect(batchAutomaticFigures([run({ electricityKwh: 0 })], emptyLegs).automaticFigures["run-electricity"]).toEqual({ magnitude: "0", unit: "kWh" });
-  expect(Object.values(batchAutomaticFigures([], emptyLegs).automaticFigures).every((figure) => figure === null)).toBe(true);
+  expect(batchAutomaticFigures([], emptyLegs).automaticFigures).toEqual(absent);
 });
 it("includes all run values unscaled, including preprocessing in genset", () => {
   const { automaticFigures: figures } = batchAutomaticFigures([
@@ -21,7 +24,7 @@ it("includes all run values unscaled, including preprocessing in genset", () => 
   expect(figures["run-genset-diesel"]).toEqual({ magnitude: "20", unit: "L" });
 });
 
-it("maps active transport categories through the existing round-trip aggregators", () => {
+it("maps active transport categories using one-way distances", () => {
   const leg: TransportLegsByCategory["feedstock"][number] = {
     id: "leg", entityId: "feedstock", entityType: "feedstock", organizationId: "org", version: 1,
     createdAt: new Date("2026-10-01"), updatedAt: new Date("2026-10-01"),
@@ -31,8 +34,8 @@ it("maps active transport categories through the existing round-trip aggregators
     distanceKm: 10, loadMassKg: 1000, transportMethodType: "road", calculationMethodType: "distance_based",
   };
   const { automaticFigures: figures } = batchAutomaticFigures([], { feedstock: [leg], biochar: [{ ...leg, distanceKm: 20 }], sample: [{ ...leg, loadMassKg: 10 }] });
-  expect(figures["feedstock-transport"]).toEqual({ magnitude: "20", unit: "km * tonne" });
-  expect(figures["delivery-transport"]).toEqual({ magnitude: "40", unit: "km * tonne" });
+  expect(figures["feedstock-transport"]).toEqual({ magnitude: "10", unit: "km * tonne" });
+  expect(figures["delivery-transport"]).toEqual({ magnitude: "20", unit: "km * tonne" });
   expect(figures["sample-transport"]).toBeNull();
 });
 
@@ -96,7 +99,7 @@ it("adds failed inputs exactly while ignoring stale positive failed output", () 
       failed: { feedstockMassDryKg: "0.002", biocharDryMassKg: "999" } }, legs: {},
   }, [failed], [2, 3]);
   expect(figures["feedstock-dry-mass"]?.magnitude).toBe("9007199254740993.003");
-  expect(figures["biochar-dry-mass"]?.magnitude).toBe("10");
+  expect(figures["biochar-dry-mass"]?.magnitude).toBe("5");
   expect(figures["safety-margin"]?.magnitude).toBe("5");
   expect(figures["run-electricity"]?.magnitude).toBe("0.3");
   expect(figures["run-genset-diesel"]?.magnitude).toBe("7");

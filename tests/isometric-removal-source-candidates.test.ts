@@ -316,6 +316,19 @@ describe("Removal source candidate discovery", () => {
             metadata: {
               kind: "transport_evidence_ledger",
               removalId: "removal-1",
+              componentId: "truck", groupKey: "biochar-transport",
+              contentHash: "transport-hash",
+            },
+          },
+          {
+            id: "trike-ledger",
+            documentType: "pdf",
+            uploadStatus: "uploaded",
+            fileUrl: null,
+            metadata: {
+              kind: "transport_evidence_ledger",
+              removalId: "removal-1",
+              componentId: "trike", groupKey: "biochar-transport",
               contentHash: "transport-hash",
             },
           },
@@ -358,9 +371,11 @@ describe("Removal source candidate discovery", () => {
     expect(candidates.map((candidate) => candidate.documentId)).toEqual([
       "durability-ledger",
       "transport-ledger",
+      "trike-ledger",
     ]);
     expect(candidates.flatMap((candidate) => candidate.binding?.nomaRole ?? [])).toEqual([
       "durability_evidence_ledger",
+      "transport_evidence_ledger",
       "transport_evidence_ledger",
     ]);
   });

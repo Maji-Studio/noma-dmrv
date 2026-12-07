@@ -84,7 +84,6 @@ function legCards(
       details: [
         { label: "Coordinates", value: formatCoordinates(destination) },
         { label: "One way", value: formatDistanceKm(leg.oneWayKm) },
-        { label: "Counted", value: formatDistanceKm(leg.countedKm) },
         ...(leg.sourceLabel ? [{ label: "Source", value: leg.sourceLabel }] : []),
       ],
     },

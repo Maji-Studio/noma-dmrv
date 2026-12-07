@@ -14,7 +14,6 @@
 import { format } from "date-fns/format";
 import { isValid } from "date-fns/isValid";
 import { parseISO } from "date-fns/parseISO";
-import { countedRoundTripKm } from "@/lib/calculations/round-trip";
 import { MASS_KG_STORAGE_DECIMALS } from "@/config/numeric-storage";
 import { MASS_KG_FORMAT_OPTIONS } from "@/lib/mass-precision";
 import { MISSING_VALUE, UNREADABLE_DATE, UNREADABLE_TIME } from "@/lib/copy-utils";
@@ -319,7 +318,8 @@ export function formatCo2e(
 export function formatCo2ePreview(kg: number): string {
   const rounded = Number(kg.toFixed(CO2E_PREVIEW_KG_FRACTION_DIGITS));
   // A value that only rounds up to 1,000 kg reads as the tonne it is shown as.
-  if (rounded >= KG_PER_TONNE) return formatCo2e(Math.max(kg, KG_PER_TONNE));
+  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its sign kept.
+  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? "-" : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
   if (kg > 0 && rounded < CO2E_PREVIEW_MIN_KG) return `<${CO2E_PREVIEW_MIN_KG.toLocaleString(undefined, { minimumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
   return `${rounded.toLocaleString(undefined, { maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
 }
@@ -358,43 +358,14 @@ export function formatDistanceKm(km: number | null | undefined): string {
 }
 
 /**
- * A leg's one-way distance with the round trip it counts in emissions, e.g.
- * "240 km one way · 480 km round trip counted". Every leg counts its round
- * trip (`@/lib/calculations/round-trip`), so wherever a leg distance is shown
- * the counted figure sits beside what the operator entered.
+ * A leg's one-way distance, e.g. "240 km one way". The stored distance is what
+ * every calculation uses, per the #1767 decision
+ * (docs/archive/2026-12-04-transport-one-way.md).
  */
 export function formatLegDistanceKm(oneWayKm: number | null | undefined): string {
   if (oneWayKm == null) return MISSING_VALUE.notRecorded;
-  return `${formatDistanceKm(oneWayKm)} one way · ${formatRoundTripKm(oneWayKm)}`;
+  return `${formatDistanceKm(oneWayKm)} one way`;
 }
-
-/**
- * The compact pair for chips and rails where the full sentence does not fit:
- * "240 km · 480 km counted". Pair it with `formatLegDistanceKm` as the
- * accessible name so screen readers still hear "one way" and "round trip".
- */
-export function formatLegDistanceCompactKm(oneWayKm: number | null | undefined): string {
-  if (oneWayKm == null) return MISSING_VALUE.notRecorded;
-  return `${formatDistanceKm(oneWayKm)} · ${formatDistanceKm(countedRoundTripKm(oneWayKm))} counted`;
-}
-
-/** Just the counted part, "480 km round trip counted", for a one-way figure shown elsewhere. */
-export function formatRoundTripKm(oneWayKm: number): string {
-  return `${formatDistanceKm(countedRoundTripKm(oneWayKm))} round trip counted`;
-}
-
-/** Static cue for a one-way distance field: the counted round trip once a value exists. */
-export function oneWayDistanceCue(
-  oneWayKm: number | null | undefined,
-  emptyCue: string,
-): string {
-  return oneWayKm != null && Number.isFinite(oneWayKm) && oneWayKm > 0
-    ? formatRoundTripKm(oneWayKm)
-    : emptyCue;
-}
-
-export const ONE_WAY_EACH_DELIVERY_CUE = "One way. Each delivery counts the round trip.";
-export const ONE_WAY_CUE = "One way";
 
 export const BYTES_PER_KB = 1024;
 export const BYTES_PER_MB = 1024 * 1024;

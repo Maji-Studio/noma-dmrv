@@ -31,7 +31,7 @@ it("quick-add shows only its active facility and preserves explicit clearing", (
   const onChange = vi.fn();
   renderToStaticMarkup(<PartyFacilityDistances facility={facilities[1]} value={[]} onChange={onChange} idPrefix="distance" locationPoint={null} />);
   expect(captured.rows).toHaveLength(1);
-  expect(captured.rows[0].label).toBe("Distance to Second plant");
+  expect(captured.rows[0].label).toBe("One-way distance to Second plant");
   captured.rows[0].onDistanceChange(null, null);
   expect(onChange).toHaveBeenCalledWith([{ facilityId: "second", distanceKm: null, distanceSource: "manual" }]);
 });
@@ -59,14 +59,14 @@ it("merges a delayed estimate into the current form value without reverting anot
   ]);
 });
 
-it("uses saved per-facility CERT status while the draft changes and shows the counted round trip", () => {
+it("uses saved per-facility CERT status while the draft changes and shows no counted cue", () => {
   renderToStaticMarkup(<PartyFacilityDistances isEditMode
     savedValue={[{ facilityId: "first", distanceKm: 20, distanceSource: "manual" }]}
     value={[{ facilityId: "second", distanceKm: 30, distanceSource: "manual" }]}
     onChange={vi.fn()} idPrefix="distance" locationPoint={null} />);
   expect(captured.rows.map(row => row.certifyStatus)).toEqual(["satisfied", "missing"]);
   expect(captured.rows.every(row => row.certifyRequired)).toBe(true);
-  expect(captured.rows[1].cue).toBe("60 km round trip counted");
+  expect(captured.rows[1].cue).toBeUndefined();
 });
 
 it("keeps create chips neutral and excludes archived contextual facilities", () => {

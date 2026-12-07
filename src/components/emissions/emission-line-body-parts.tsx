@@ -11,10 +11,10 @@ import Link from "next/link";
 import { ArrowUpRightIcon, ClockIcon, FileIcon, PlusIcon, WarningIcon } from "@phosphor-icons/react/dist/ssr";
 import { ServerError } from "@/components/forms/server-error";
 import { Button, Notice } from "@/components/ui";
-import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
+import { INLINE_HIT_AREA, PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
 import type { EmissionBatchScope } from "@/hooks/use-emission-entries";
 import { removalTemplateSetupHref, removalTemplatesSettingsHref, DECIDE_LINES_LINK_LABEL, OPEN_REMOVAL_TEMPLATES_LINK_LABEL } from "@/lib/certification/links";
-import { entryFileMissing } from "@/lib/certification/emission-entry-evidence";
+import { localEntryFileMissing } from "@/lib/certification/emission-entry-evidence";
 import { entryFigures } from "@/lib/certification/late-entry-figures";
 import type { FilePolicy } from "@/lib/isometric/template-observations/file-policies";
 import { cn } from "@/lib/utils";
@@ -31,17 +31,22 @@ import {
   lineTotalText,
   openSourceLabel,
   recordsHref,
+  recordsText,
   recordsSourceText,
+  recordsStatusText,
+  waitingRecordLink,
   stoppedEntries,
   valueEntries,
   withCo2ePreview,
   type EmissionEntry,
+  type EmissionFigure,
   type EmissionLine,
   type LineRecords,
 } from "./emission-line-display";
 import type { EntryMenuItem } from "./emission-ledger-entries";
 import { CENTRED_HIT_AREA } from "@/components/ui/touch-target";
 import { CountedOnLink, SOURCE_ICON } from "./emission-source-chips";
+import { WaitStatus } from "./late-entry-status";
 
 export const ICON = 14;
 
@@ -119,7 +124,7 @@ export function AddEntryLink({ line, onAdd, className }: { line: EmissionLine; o
 }
 
 /** "3 production runs" as the link to them, with the source icon (counted elsewhere: the first counting batch, so pass one batch per row); a source that holds nothing reads in warning ink. */
-export function RecordsSourceLink({ records, scope, className }: { records: LineRecords; scope: EmissionBatchScope; className?: string }) {
+export function RecordsSourceLink({ records, scope, className, readOnly = false }: { records: LineRecords; scope: EmissionBatchScope; className?: string; readOnly?: boolean }) {
   const SourceIcon = SOURCE_ICON[records.source];
   if (isCountedElsewhere(records)) {
     return (
@@ -131,15 +136,18 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
   }
   const gap = isRecordsGap(records);
   const text = recordsSourceText(records);
+  const status = recordsStatusText(records, readOnly);
   const split = text.lastIndexOf(" ") + 1;
-  return (
+  const single = waitingRecordLink(records, scope.facilityId);
+  const link = (
     <Link
-      href={recordsHref(records, scope)}
-      aria-label={`${text}. ${openSourceLabel(records.source)}`}
+      href={single?.href ?? recordsHref(records, scope)}
+      aria-label={`${text}. ${single?.label ?? openSourceLabel(records.source)}`}
       className={cn(
         "inline-flex min-h-24 items-baseline gap-6 body-small underline decoration-[color:var(--color-border-primary)] underline-offset-4 hover:decoration-current",
+        status && INLINE_HIT_AREA,
         gap ? "text-[var(--st-wait)]" : "text-[var(--color-text-primary)]",
-        className,
+        !status && className,
       )}
     >
       <SourceIcon size={ICON} aria-hidden="true" className="shrink-0 self-center" />
@@ -153,6 +161,13 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
       </span>
     </Link>
   );
+  if (!status) return link;
+  return (
+    <span className={cn("flex flex-wrap items-baseline gap-x-12", className)}>
+      {link}
+      <WaitStatus text={status} />
+    </span>
+  );
 }
 
 /**
@@ -163,9 +178,15 @@ export function RecordsSourceLink({ records, scope, className }: { records: Line
 /** An entry's figures; pass the line to add the CO₂e preview to a counting one-figure entry. */
 export function entryAmount(entry: EmissionEntry, line?: Pick<EmissionLine, "co2eFactor" | "contract">): { figures: string[]; detail: string | null } {
   const [first] = entry.values;
+  const total = (figure: EmissionFigure) => (line ? withCo2ePreview(line, figure) : formatFigure(figure));
+  // Another credit batch counts it, or no Removal holds it yet: this batch counts 0.
+  if (entry.countedOn || entry.waitingAfterClaim) {
+    const recorded = entry.waitingAfterClaim ? entry.values.map(({ magnitude, unit }) => formatFigure({ magnitude, unit })).join(", ") : null;
+    return { figures: [entry.total ? total(entry.total) : "0"], detail: recorded ? `${recorded} recorded` : null };
+  }
   if (entry.total && entry.values.length === 1) {
     const md = first?.massDistanceDetail;
-    return { figures: [line ? withCo2ePreview(line, entry.total) : formatFigure(entry.total)], detail: md ? `${formatFigure(md.mass)} × ${formatFigure(md.distance)}` : null };
+    return { figures: [total(entry.total)], detail: md ? `${formatFigure(md.mass)} × ${formatFigure(md.distance)}` : null };
   }
   return { figures: entryFigures(entry).map(formatFigure), detail: null };
 }
@@ -236,7 +257,8 @@ export function EntryEvidence({ entry, filePolicy, scope, actions, className, re
   readOnly?: boolean;
 }) {
   const { files, countText } = useEntryFiles(entry);
-  const missing = entryFileMissing(filePolicy, entry);
+  // A carried-in entry is the origin batch's: the receiver cannot add its file, and "Recorded on" links to the origin.
+  const missing = localEntryFileMissing(filePolicy, entry);
   const noFiles = entry.documentCount === 0;
   return (
     <div className={cn("flex flex-col gap-2", className)}>

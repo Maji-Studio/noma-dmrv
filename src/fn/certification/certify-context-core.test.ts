@@ -1,6 +1,8 @@
 vi.mock("@/data-access/credit-batch-emission-contributors", () => ({ loadBatchEmissionContributors: vi.fn(async () => ({})) }));
 vi.mock("@/lib/certification/removal-correction-core", () => ({ loadRemovalEntryCorrection: vi.fn(async () => ({ windowOpen: false, correctionNeeded: false, changedComponentIds: [], message: null })) }));
 import { beforeEach, expect, it, vi } from "vitest";
+import { deriveRemovalReadiness } from "@/lib/certification/readiness";
+import { toRemovalReadinessFacts } from "@/lib/certification/readiness-facts";
 import { collectFutureDatedMeasurements } from "@/lib/certification/future-dated-measurements";
 
 import fixture from "../../../tests/fixtures/isometric/sandbox-template-2026-10-15.json";
@@ -86,6 +88,40 @@ it.each([
   }
 });
 
+it("accepts a recorded delivery leg for readiness when a manual entry supplies the transport value", async () => {
+  const template = structuredClone(fixture) as GhgEntryTemplate;
+  template.groups = template.groups.filter(group => group.key === "biochar-transport");
+  const componentId = template.groups[0].components[0].id;
+  const facility = facts(template);
+  const observation = facility.templatesById[template.id]!.observation!;
+  observation.lineSources[componentId] = { scope: "operating", origin: "reviewed", entryPolicy: "additive" };
+  observation.enrichment[componentId] = { mass_distance: { unit: "tonne * km" } };
+  const value = { magnitude: "6", unit: "km * tonne" };
+  const batch = { ...scope.memberBatches[0], startDate: "2026-09-01" };
+  const emissionFacts = { batchFacts: { [batch.id]: {
+    productionReservationSubmissionId: "claimed", previousObservations: new Map(), automaticFigures: {},
+    entries: [{ id: "manual-entry", creditBatchId: batch.id, componentId, observationId: observation.id,
+      heldForRemovalId: scope.removalId, occurredOn: batch.startDate, contentRevision: 1, kind: "value",
+      lineRule: "additive", counts: true, hasEvidence: true, evidenceDocumentIds: ["document"],
+      values: [{ inputKey: "mass_distance", ...value }], total: value } as never],
+  } } };
+  vi.mocked(loadBatchEmissionContext).mockResolvedValueOnce(emissionFacts).mockResolvedValueOnce(emissionFacts);
+  const draft = { id: "claimed", status: "draft", payloadSnapshot: { frozenEntrySet: [] } } as never;
+  vi.mocked(getLatestSubmission).mockResolvedValueOnce(draft).mockResolvedValueOnce(draft);
+  vi.mocked(resolveScopeForRemoval).mockResolvedValue({ ...scope, memberBatches: [batch] });
+  vi.mocked(loadFacilityCertifierFacts).mockResolvedValue(facility);
+  const options = { claimedSubmissionId: "claimed" };
+  const frozen = await loadRemovalSubmissionContext(ctx, "removal-1", options);
+  expect(frozen.removalEntryContext?.contributions.entrySet).toEqual([]);
+  const result = await loadRemovalSubmissionContext(ctx, "removal-1", { ...options, liveEntrySelection: true });
+  expect(result.removalEntryContext?.contributions.inputs).toContainEqual({ componentId, inputKey: "mass_distance", value });
+  const readiness = toRemovalReadinessFacts(result);
+  expect(readiness.requiredTransport).toContainEqual(expect.objectContaining({ category: "biochar", count: 1 }));
+  expect(deriveRemovalReadiness(readiness).reasons).not.toContain("Missing biochar transport legs");
+  const withoutLeg = { ...readiness, requiredTransport: readiness.requiredTransport.map(bucket => ({ ...bucket, count: 0 })) };
+  expect(deriveRemovalReadiness(withoutLeg).reasons).toContain("Missing biochar transport legs");
+});
+
 it.each([false, true])("threads explicit submission enrichment freshness to facility facts (%s)", async (refreshEnrichment) => {
   vi.mocked(resolveScopeForRemoval).mockResolvedValue(scope);
   vi.mocked(loadFacilityCertifierFacts).mockResolvedValue(facts(fixture as GhgEntryTemplate));
@@ -127,9 +163,12 @@ it.each([new Date(0), new Date()])("loads context, Empty lines and overview afte
   vi.mocked(getLatestSubmission).mockResolvedValue({ id: "crashed", status: "draft", lockedAt, metadata: null,
     payloadSnapshot: { frozenEntrySet: [{ entryId: "entry", contentRevision: 1 }] } } as never);
   vi.mocked(loadBatchEmissionContext).mockResolvedValue({ batchFacts: { "batch-1": { entries: [{ id: "entry", componentId: "removed-line", creditBatchId: "batch-1",
-    kind: "value", contentRevision: 2, counts: false, values: [], evidenceDocumentIds: [], occurredOn: "2026-01-02" }],
+    kind: "value", contentRevision: 2, version: 3, heldForRemovalId: null, counts: false, values: [], evidenceDocumentIds: [], occurredOn: "2026-01-02" }],
     previousObservations: new Map(), automaticFigures: {} } } } as never);
-  await expect(loadRemovalSubmissionContext(ctx, "removal-1")).resolves.toMatchObject({ latestSubmission: { id: "crashed" } });
+  await expect(loadRemovalSubmissionContext(ctx, "removal-1")).resolves.toMatchObject({
+    latestSubmission: { id: "crashed" },
+    observedMemberEntries: [{ entryId: "entry", contentRevision: 2, version: 3, heldForRemovalId: null }],
+  });
   await expect(loadRemovalEmptyLines(ctx, "removal-1")).resolves.toMatchObject({ editable: true, batches: expect.any(Array) });
   await expect(loadCertificationOverview(scope.facilityId)).resolves.toMatchObject({ success: true, data: { removals: [{ removalId: scope.removalId }] } });
 });

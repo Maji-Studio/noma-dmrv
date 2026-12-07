@@ -47,6 +47,7 @@ import {
   getGhgStatementSubmissionForFacility,
   listGhgStatementsForFacility,
 } from "@/data-access/certifier-ghg-statements";
+import { appendSyncEvent, getCertifierProjectByFacility, upsertCertifierProject } from "@/data-access/certification";
 import { db } from "@/db";
 import {
   certificationSubmissions,
@@ -57,10 +58,16 @@ import {
   GHG_STATEMENT_LEDGER_SUBMISSION_TYPE,
 } from "@/db/schema/certification";
 import { facilities } from "@/db/schema/facilities";
-import { organizations } from "@/db/schema";
+import { documents } from "@/db/schema/documentation";
+import { activityEvents, organizations } from "@/db/schema";
+import { reconcileGhgStatementsForFacility } from "@/fn/certification/ghg-statement-reconciliation";
 import { reconcileGhgStatementsFromRegistry } from "@/fn/certification/ghg-statement-sync";
 import * as authServer from "@/lib/auth/server";
 import type { OrgContext } from "@/lib/auth/server";
+import {
+  SUBMISSION_EXTERNAL_MUTATIONS,
+  SUBMISSION_METADATA_KEYS,
+} from "@/lib/certification/submission-metadata";
 import { GHG_STATEMENT_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import {
   installFakeRegistry,
@@ -148,6 +155,7 @@ afterAll(async () => {
   await db
     .delete(certifierProjects)
     .where(inArray(certifierProjects.facilityId, createdFacilityIds));
+  await db.delete(activityEvents).where(inArray(activityEvents.facilityId, createdFacilityIds));
   await db.delete(facilities).where(inArray(facilities.id, createdFacilityIds));
   await db.delete(organizations).where(eq(organizations.id, OTHER_ORG_ID));
 });
@@ -496,4 +504,147 @@ describe("registry sync after a shared project is re-pointed", () => {
       data: { reconciledCount: 0, warningCount: 1, skippedCount: 1 },
     });
   });
+});
+
+describe("switching projects after syncing a draft GHG Statement", () => {
+  const ctx = makeTestOrgContext();
+
+  async function syncDraft() {
+    const facilityId = await createFacility(TEST_ORG_ID, "Switch");
+    const mapping = {
+      facilityId,
+      provider: "isometric" as const,
+      externalFacilityId: `fcl_test_${facilityId}`,
+      externalProjectId: `prj_demo_${facilityId}`,
+    };
+    await upsertCertifierProject(ctx, mapping);
+    const remote = registry.seedGhgStatement({
+      projectId: mapping.externalProjectId,
+      endOn: REPORTING_PERIOD_END,
+      ghgEntryIds: ["rmv_only_in_the_registry"],
+    });
+    const synced = await reconcileGhgStatementsForFacility(ctx, facilityId);
+    expect(synced.reconciledCount).toBe(1);
+    const [mirror] = await listGhgStatementsForFacility(ctx, facilityId);
+    const submission = await getGhgStatementSubmissionForFacility(ctx, { facilityId, externalId: remote.id });
+    expect(submission).toMatchObject({ localEntityId: mirror.id, status: "submitted" });
+    return { mapping, remote, mirror, ledgerId: submission!.id, rebind: () => upsertCertifierProject(ctx, {
+      ...mapping, externalProjectId: `prj_real_${facilityId}`,
+    }) };
+  }
+
+  it("detaches the imported draft and saves the new mapping without a registry write", async () => {
+    const { mapping, mirror, remote, rebind } = await syncDraft();
+    try {
+      await rebind();
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
+        externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
+      });
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
+      expect(await db.select({ id: certificationSubmissions.id }).from(certificationSubmissions)
+        .where(eq(certificationSubmissions.localEntityId, mirror.id))).toEqual([]);
+      expect(await db.select({ action: activityEvents.action }).from(activityEvents)
+        .where(eq(activityEvents.entityId, mirror.id))).toContainEqual({ action: "deleted" });
+      expect(registry.ghgStatements).toContainEqual(remote);
+      expect(registry.requests.every((request) => request.method === "GET")).toBe(true);
+    } finally {
+      await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
+    }
+  });
+
+  it("detaches the imported draft when the ledger records no external mutation", async () => {
+    const { mapping, mirror, ledgerId, rebind } = await syncDraft();
+    try {
+      await db.update(certificationSubmissions).set({
+        metadata: sql`${certificationSubmissions.metadata} || jsonb_build_object(
+          ${SUBMISSION_METADATA_KEYS.externalMutation}::text,
+          ${SUBMISSION_EXTERNAL_MUTATIONS.none}::text
+        )`,
+      }).where(eq(certificationSubmissions.id, ledgerId));
+
+      await rebind();
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
+        externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
+      });
+      expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
+      expect(await db.select({ id: certificationSubmissions.id }).from(certificationSubmissions)
+        .where(eq(certificationSubmissions.id, ledgerId))).toEqual([]);
+    } finally {
+      await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
+    }
+  });
+
+  it("keeps an imported draft when it has since been submitted to a verifier", async () => {
+    const { mapping, mirror, remote, rebind } = await syncDraft();
+    // A verifier return changes the remote status back to DRAFT, while Noma
+    // retains the earlier submission timestamp across registry refreshes.
+    await db.update(certificationSubmissions).set({
+      metadata: sql`metadata || jsonb_build_object('submittedToVerifierAt', now())`,
+    }).where(eq(certificationSubmissions.localEntityId, mirror.id));
+
+    await expect(rebind()).rejects.toThrow(/Cannot change certifier project/);
+    expect(await getGhgStatementSubmissionForFacility(ctx, {
+      facilityId: mapping.facilityId, externalId: remote.id,
+    })).toMatchObject({ localEntityId: mirror.id });
+  });
+
+  it("retains the draft when an external verifier report was attached to its ledger row", async () => {
+    const { mapping, remote, mirror, ledgerId, rebind } = await syncDraft();
+    const [report] = await db.insert(documents).values({
+      organizationId: TEST_ORG_ID,
+      entityType: "ghgStatement",
+      entityId: ledgerId,
+      documentType: "pdf",
+      fileName: "statement.pdf",
+      fileUrl: "https://example.com/statement.pdf",
+      metadata: { kind: "external_ghg_statement_report" },
+    }).returning({ id: documents.id });
+    try {
+      await expect(rebind()).rejects.toThrow(/Cannot change certifier project/);
+      expect(await getGhgStatementSubmissionForFacility(ctx, {
+        facilityId: mapping.facilityId, externalId: remote.id,
+      })).toMatchObject({ id: ledgerId, localEntityId: mirror.id });
+    } finally {
+      await db.delete(documents).where(eq(documents.id, report.id));
+    }
+  });
+
+  it("retains the draft when an earlier outbound verifier request failed", async () => {
+    const { mapping, remote, mirror, rebind } = await syncDraft();
+    await appendSyncEvent(ctx, {
+      provider: "isometric", entityType: "ghgStatement", entityId: mirror.id,
+      operation: "ghg_statement:submit", status: "failed",
+    });
+
+    await expect(rebind()).rejects.toThrow(/Cannot change certifier project/);
+    expect(await getGhgStatementSubmissionForFacility(ctx, {
+      facilityId: mapping.facilityId, externalId: remote.id,
+    })).toMatchObject({ localEntityId: mirror.id });
+  });
+
+  it.each(["removal", "ghgStatement"] as const)(
+    "retains the mapping and its imported draft alongside a submitted %s",
+    async (kind) => {
+      const { mapping, remote, mirror, rebind } = await syncDraft();
+      const owner = { facilityId: mapping.facilityId, organizationId: TEST_ORG_ID };
+      const [submitted] = kind === "removal"
+        ? await insertRemovalFixture(db, owner)
+        : await db.insert(certifierGhgStatements).values({
+          ...owner, reportingPeriodEndOn: COLLIDING_REPORTING_PERIOD_END,
+        }).returning();
+      await db.insert(certificationSubmissions).values({
+        organizationId: TEST_ORG_ID, provider: "isometric", localEntityType: kind,
+        localEntityId: submitted.id, submissionType: kind === "removal" ? "removal" : GHG_STATEMENT_SUBMISSION_TYPE,
+        status: "submitted", externalId: `external_${submitted.id}`,
+        // A genuine operator-created statement can also still be DRAFT in Isometric.
+        metadata: kind === "ghgStatement" ? { remoteStatus: "DRAFT" } : null,
+      });
+
+      await expect(rebind()).rejects.toThrow(/Cannot change certifier project/);
+      expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+      expect(await getGhgStatementSubmissionForFacility(ctx, {
+        facilityId: mapping.facilityId, externalId: remote.id,
+      })).toMatchObject({ localEntityId: mirror.id });
+    },
+  );
 });

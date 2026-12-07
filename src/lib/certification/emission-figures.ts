@@ -2,7 +2,6 @@ import type { AutomaticSourceId } from "@/lib/isometric/template-observations/ca
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 import { canonicalDecimal } from "@/lib/isometric/template-observations/units";
 import { DomainError } from "@/lib/domain-errors";
-import { ROUND_TRIP_DISTANCE_FACTOR } from "@/lib/calculations/round-trip";
 
 export interface EmissionFigure { magnitude: string; unit: string }
 export const UNIT_MISMATCH_COPY = { detail: "Emissions values use different units.", instruction: "Use the same unit before adding them." };
@@ -50,10 +49,10 @@ export function sumFigures(figures: EmissionFigure[]): EmissionFigure | null {
 
 export function batchTransportFigure(legs: TransportLegsByCategory["biochar"], source: "delivery-transport" | "feedstock-transport", exact?: Record<string, string | null>) {
   const values: EmissionFigure[] = legs.map((leg) => {
-    // Biochar legs are projections of allocated delivery loads, not persisted legs.
+    // Intake legs can have exact stored masses. Delivery legs carry the whole recorded load.
     const mass = exact && Object.hasOwn(exact, leg.id) ? exact[leg.id] : leg.loadMassKg;
     return {
-      magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), multiplyEntryDecimals(String(leg.distanceKm), String(ROUND_TRIP_DISTANCE_FACTOR))),
+      magnitude: multiplyEntryDecimals(multiplyEntryDecimals(String(mass ?? 0), KG_TO_TONNES), String(leg.distanceKm)),
       unit: SOURCE_UNITS[source],
     };
   });

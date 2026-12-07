@@ -26,8 +26,8 @@ describe("streamSummary, per-stream owner shares", () => {
   it("gives this page's figure and percent, and keeps a split delivery whole", () => {
     const { data, focus } = onBatch(BATCH_A);
     const summary = streamSummary(stream("delivery"), data.records, focus);
-    expect([summary.mine, summary.minePercent]).toEqual([216, 60]);
-    expect(summary.slices.map((slice) => [slice.owner.key, slice.percent])).toEqual([[BATCH_A, 60], [BATCH_B, 40]]);
+    expect([summary.mine, summary.minePercent]).toEqual([360, 100]);
+    expect(summary.slices.map((slice) => [slice.owner.key, slice.percent])).toEqual([[BATCH_A, 100]]);
     expect(summary.slices.reduce((sum, slice) => sum + slice.percent, 0)).toBe(100);
   });
 

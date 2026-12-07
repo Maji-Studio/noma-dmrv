@@ -71,6 +71,10 @@ export const SOURCE_FACTS = {
     provenance: "Sample organic carbon, applied-mass weighted",
     repairDestination: "labSamples",
   },
+  heldSliceDryMassKg: {
+    provenance: "Dry mass of held application slices",
+    repairDestination: "applications",
+  },
   totalBiocharDryMassKg: {
     provenance: "Attribution-scaled dry applied biochar mass",
     repairDestination: "applications",
@@ -328,7 +332,7 @@ const SAFETY_MARGIN_COMPONENT = "Safety margin";
 // stays PROJECT-scope per ADR 0005/0018.
 export const SAFETY_MARGIN_CARVE_OUT: ComponentDisambiguationRule = {
   name: "safety-margin-carve-out",
-  sources: { [SAFETY_MARGIN_COMPONENT]: "totalBiocharDryMassKg" },
+  sources: { [SAFETY_MARGIN_COMPONENT]: "heldSliceDryMassKg" },
 };
 
 // The one durability input a credit batch's mass evidence supports; every
@@ -496,7 +500,7 @@ export const SEMANTIC_BINDING_CATALOG: SemanticBindingCatalog = {
         },
         "biochar-transport": {
           strategy: "aggregated-datapoint",
-          source: "totalBiocharDryMassKg",
+          source: "heldSliceDryMassKg",
           bucket: "delivery",
         },
       },
@@ -561,12 +565,11 @@ export const SEMANTIC_BINDING_CATALOG: SemanticBindingCatalog = {
         // PROJECT-scope.
         miscellaneous: {
           strategy: "aggregated-datapoint",
-          source: "totalBiocharDryMassKg",
+          source: "heldSliceDryMassKg",
           disambiguation: SAFETY_MARGIN_CARVE_OUT,
           bucket: "stored",
           projectScopeCategory: "miscellaneous",
-          // The safety-margin deduction multiplies the SAME biochar mass the
-          // sequestration claim uses, so the same mass evidence justifies it.
+          // The safety-margin deduction multiplies the held slices' dry mass, evidenced by inventory.
           // Optional: the two legacy templates declare an empty
           // `miscellaneous` group.
           evidence: [{ role: "inventory", optional: true, component: SAFETY_MARGIN_COMPONENT }],

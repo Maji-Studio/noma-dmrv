@@ -23,16 +23,16 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 const workflows = [
-  { file: "storage-health.yml", check: "smoke", environment: "staging" },
+  { file: "storage-health.yml", check: "smoke", environment: "staging and production" },
   { file: "isometric-health.yml", check: "ping", environment: "staging / Isometric sandbox" },
   { file: "e2e-live.yml", check: "playwright-live", environment: "ephemeral CI / Isometric sandbox" },
 ];
 const notifier = load(readFileSync(new URL("../.github/workflows/health-failure-notify.yml", import.meta.url), "utf8")) as Workflow;
 
-function enabled(job: Job, event: string, results = ["success", "skipped"], force = false, repairCors = false) {
+function enabled(job: Job, event: string, results = ["success", "skipped"], force = false) {
   const expression = job.if!.replace(/^\$\{\{\s*|\s*\}\}$/g, "").replaceAll("needs.*.result", "results");
   return runInNewContext(expression, {
-    github: { event_name: event }, inputs: { force_failure: force, repair_cors: repairCors }, results,
+    github: { event_name: event }, inputs: { force_failure: force }, results,
     always: () => true, contains: (values: string[], value: string) => values.includes(value),
   });
 }
@@ -99,8 +99,9 @@ describe.each(workflows)("$file health notifications", ({ file, check, environme
   });
 
   if (file === "storage-health.yml") {
-    it("keeps failed CORS repair dispatches quiet", () => {
-      expect(enabled(notification, "workflow_dispatch", ["failure", "skipped"], false, true)).toBe(false);
+    it("exposes only the failure probe input and keeps normal manual failures quiet", () => {
+      expect(Object.keys(workflow.on.workflow_dispatch!.inputs)).toEqual(["force_failure"]);
+      expect(enabled(notification, "workflow_dispatch", ["failure", "skipped"])).toBe(false);
     });
   }
 

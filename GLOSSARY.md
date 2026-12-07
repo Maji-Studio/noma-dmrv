@@ -712,11 +712,9 @@ _Avoid_: treating the override as the primary distance value.
 ### Geography & transport
 
 **Transport distance**:
-The one-way road distance (km) of a **transport leg**. Every leg counts
-its round trip, twice this distance, in Isometric's distance-based transport
-equation, because the vehicle returns empty. A distance computed from coordinates
-by the map's routing service is an **estimate** — modeled from a road
-graph, not the hauled distance on a bill of lading or weigh ticket. It
+The one-way road distance (km) of a **transport leg**. Transport calculations
+use this distance directly, once; no return leg is added. The map's routing service uses coordinates and a road graph to
+produce an **estimate** of the hauled distance. It
 is a *suggested default*, always operator-editable, and in the same
 measured-vs-derived family as an **emission estimate**. Document-backed
 distances (bill of lading, weigh ticket) are the authoritative form.
