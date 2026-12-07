@@ -51,6 +51,9 @@ export const MASS_MOISTURE_LABELS = {
   finalMoisture: "Final moisture",
 } as const;
 
+/** A run's output is not always biochar: a failed run's output is Uncarbonized, so run surfaces say "Output". */
+export const RUN_OUTPUT_LABEL = "Output";
+
 export const WET_MASS_FIELD_LABEL = "Wet mass (kg)";
 export const DRY_MASS_FIELD_LABEL = "Dry mass (kg)";
 export const MOISTURE_FIELD_LABEL = "Moisture (%)";

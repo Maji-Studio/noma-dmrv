@@ -73,7 +73,7 @@ import {
 } from "@/schemas/production-runs";
 import type { ProductionRunWithRelations } from "@/data-access/production-runs";
 import { MISSING_VALUE } from "@/lib/copy-utils";
-import { formatMoisturePercent, MASS_MOISTURE_LABELS, qualifyMassLabel } from "@/lib/mass-moisture";
+import { formatMoisturePercent, MASS_MOISTURE_LABELS, qualifyMassLabel, RUN_OUTPUT_LABEL } from "@/lib/mass-moisture";
 import { ILLUSTRATION_SIZE, ReactorArt } from "@/components/ui/illustrations";
 
 // ============================================
@@ -128,14 +128,14 @@ function createColumns(
     },
     {
       accessorKey: "biocharOutputKg",
-      header: "Biochar wet mass",
+      header: qualifyMassLabel(MASS_MOISTURE_LABELS.wet, RUN_OUTPUT_LABEL),
       cell: ({ row }) => (
         <span className="font-mono">{formatMassKg(row.original.biocharOutputKg)}</span>
       ),
     },
     {
       accessorKey: "biocharDryMassKg",
-      header: "Biochar dry mass",
+      header: qualifyMassLabel(MASS_MOISTURE_LABELS.dry, RUN_OUTPUT_LABEL),
       cell: ({ row }) => (
         <span className="font-mono">{formatMassKg(row.original.biocharDryMassKg)}</span>
       ),
@@ -148,7 +148,7 @@ function createColumns(
     },
     {
       accessorKey: "biocharMoisturePercent",
-      header: qualifyMassLabel(MASS_MOISTURE_LABELS.moisture, "Biochar"),
+      header: qualifyMassLabel(MASS_MOISTURE_LABELS.moisture, RUN_OUTPUT_LABEL),
       cell: ({ row }) => (
         <span className="font-mono">{formatMoisturePercent(row.original.biocharMoisturePercent)}</span>
       ),

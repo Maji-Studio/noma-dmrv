@@ -332,7 +332,7 @@ export async function enrichStorageLocationRows(
               pr.created_at,
               pr.biochar_output_kg,
               pr.biochar_dry_mass_kg,
-              'Biochar produced',
+              CASE WHEN pr.status = 'failed' THEN 'Uncarbonized output' ELSE 'Biochar produced' END,
               0::bigint,
               'production:' || pr.id::text
             FROM production_runs pr WHERE pr.organization_id = ${ctx.organizationId} AND pr.biochar_storage_location_id IN (${storageLocationIdsSql})

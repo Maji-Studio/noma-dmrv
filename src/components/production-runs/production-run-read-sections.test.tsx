@@ -46,6 +46,15 @@ describe("productionRunSheetSections", () => {
     expect(fields("failed").some((f) => f.certifyRequired)).toBe(false);
   });
 
+  it("labels the output mass and moisture Output for every run status", () => {
+    for (const status of ["complete", "failed"]) {
+      const labels = productionRunSheetSections({ ...run, status } as unknown as ProductionRunWithRelations, []).find((s) => s.title === "Output")!.fields.map((f) => f.label);
+      expect(labels).toContain("Output wet mass (kg)");
+      expect(labels).toContain("Output moisture (%)");
+      expect(labels.some((l) => /biochar (wet|dry) mass|biochar moisture/i.test(String(l)))).toBe(false);
+    }
+  });
+
   it("orders Run setup like the form: status, reason, reactor, operator", () => {
     const labels = productionRunSheetSections(run, [])[0].fields.map((f) => f.label);
     expect(labels.slice(0, 4)).toEqual(["Status", "Cancellation reason", "Reactor", "Operator"]);
