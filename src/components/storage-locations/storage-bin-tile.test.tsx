@@ -38,6 +38,14 @@ describe('archived storage board tile', () => {
     await act(async () => renderer.unmount());
     preview.mockReturnValue({ data: undefined, error: undefined });
   });
+  it('names the dry figure of an Uncarbonized bin dry mass, not dry biochar', async () => {
+    preview.mockReturnValue({ data: { beforeDryKg: 90, beforeEstimatedWetKg: 200 }, error: undefined } as never);
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<StorageBinTile bin={{ ...bin, archivedAt: null, uncarbonized: true, productInventory: { formulationNames: [] } } as never} actions={[]} onView={vi.fn()} onReconcile={vi.fn()} />); });
+    expect(renderer.root.findByType(SecondaryFigure).props).toMatchObject({ label: 'Dry mass', value: '90 kg' });
+    await act(async () => renderer.unmount());
+    preview.mockReturnValue({ data: undefined, error: undefined });
+  });
   it('never calls a bin with positive wet stock empty, even when its dry biochar rounds to zero', async () => {
     preview.mockReturnValue({ data: { beforeDryKg: 0, beforeEstimatedWetKg: 3 }, error: undefined } as never);
     let renderer!: ReactTestRenderer;

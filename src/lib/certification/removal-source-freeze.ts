@@ -2,6 +2,7 @@ import { isComponentEvidenceRole } from "@/lib/isometric/semantic-binding-catalo
 import { getMetadataValue, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { NomaEvidenceRole } from "@/lib/certification/removal-source-bindings";
+import { draftTakesEvidenceRefresh, REMOVAL_SUBMISSION_CLAIM_POLICY } from "@/lib/isometric/utils/submission-claim";
 import { readRemovalCandidateSources } from "./removal-snapshot-readers";
 import type { CandidateSourceDocument } from "./source-candidates";
 
@@ -28,6 +29,16 @@ function followsCurrentManifest(candidate: CandidateSourceDocument): boolean {
 }
 
 /**
+ * True when the latest submission is a draft that the claim resumes from its stored
+ * snapshot, ledgers included. A draft that takes a reviewed evidence refresh uses
+ * current ledgers instead.
+ */
+export function draftResendsStoredSnapshot(latestSubmission: CertificationSubmissionRow | null): boolean {
+  return latestSubmission?.status === "draft" &&
+    !draftTakesEvidenceRefresh(latestSubmission, REMOVAL_SUBMISSION_CLAIM_POLICY);
+}
+
+/**
  * A blocking Removal submission freezes its operator evidence tuple, not just
  * document IDs. Draft retries preserve reviewed operator uploads and ledgers.
  * A terminal claim may use freshly generated ledgers. Entry and component files follow
@@ -49,11 +60,11 @@ export function filterCandidateSourcesForSubmissionLifecycle(
 
   const frozenCandidates = readRemovalCandidateSources(latestSubmission);
   if (latestSubmission.status === "draft") {
-    const refreshed = getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
-    if (!refreshed) return [
+    if (draftResendsStoredSnapshot(latestSubmission)) return [
       ...frozenCandidates.filter((candidate) => !isComponentEvidence(candidate)),
       ...candidates.filter((candidate) => isComponentEvidence(candidate)),
     ];
+    const refreshed = getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
     const reviewed = readRemovalCandidateSources({ ...latestSubmission, payloadSnapshot: { semantic: { candidateSources: refreshed } } });
     return [
       ...reviewed.filter((candidate) => !followsCurrentManifest(candidate)),

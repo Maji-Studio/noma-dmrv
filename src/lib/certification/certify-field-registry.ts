@@ -1,3 +1,4 @@
+import { MASS_MOISTURE_LABELS, qualifyMassLabel, RUN_OUTPUT_LABEL } from "@/lib/mass-moisture";
 import { sourceFactAvailable } from "@/lib/isometric/template-observations/catalog-sources";
 import {
   TRANSPORT_CATEGORIES,
@@ -160,13 +161,13 @@ export const CERTIFY_FIELD_REGISTRY: Record<
     },
     {
       key: "biocharOutputKg",
-      label: "Biochar wet mass",
+      label: qualifyMassLabel(MASS_MOISTURE_LABELS.wet, RUN_OUTPUT_LABEL),
       kind: "entered",
       mappings: [mapping("totalBiocharDryMassKg")],
     },
     {
       key: "biocharMoisturePercent",
-      label: "Biochar moisture",
+      label: qualifyMassLabel(MASS_MOISTURE_LABELS.moisture, RUN_OUTPUT_LABEL),
       kind: "entered",
       mappings: [mapping("totalBiocharDryMassKg")],
     },
