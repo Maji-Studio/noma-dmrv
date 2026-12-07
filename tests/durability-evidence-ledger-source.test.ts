@@ -250,7 +250,8 @@ describe("ensureDurabilityEvidenceLedgerSourceFromContext", () => {
     );
   });
 
-  it("leaves the durability ledger alone while the latest submission is a plain draft", async () => {
+  // Both the empty-model path and the direct retirement (no soil reference) stop for a plain draft.
+  it.each([true, false])("leaves the durability ledger alone while the latest submission is a plain draft (soil reference: %s)", async (hasSoilReference) => {
     vi.mocked(buildDurabilityLedgerModel).mockReturnValueOnce({ batches: [] } as never);
     vi.mocked(getLatestSubmission).mockResolvedValueOnce({
       status: "draft",
@@ -258,7 +259,7 @@ describe("ensureDurabilityEvidenceLedgerSourceFromContext", () => {
     } as never);
 
     const result = await ensureDurabilityEvidenceLedgerSourceFromContext(
-      makeTestOrgContext(USER), REMOVAL, context({ durabilityOption: "200_year", hasSoilReference: true }),
+      makeTestOrgContext(USER), REMOVAL, context({ durabilityOption: "200_year", hasSoilReference }),
     );
 
     expect(result).toEqual({ status: "skipped", reason: "draft-resends-snapshot" });

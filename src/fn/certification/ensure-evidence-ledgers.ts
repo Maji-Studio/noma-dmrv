@@ -16,6 +16,9 @@ import type { OrgContext } from "@/lib/auth/server";
 import { SafeError } from "@/lib/errors";
 import type { Logger } from "@/lib/log";
 import type { RemovalSubmissionContext } from "@/lib/certification/certify-context-core";
+import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
+import { SUBMISSION_CHANGED_WHILE_PREPARING } from "@/lib/certification/interrupted-removal-copy";
+import { DRAFT_RESENDS_SNAPSHOT_REASON } from "./evidence-ledger-core";
 import { ensureDurabilityEvidenceLedgerSourceFromContext } from "./durability-evidence-ledger";
 import { ensureTransportEvidenceLedgerSourceFromContext } from "./evidence-ledger";
 
@@ -33,8 +36,14 @@ export async function ensureEvidenceLedgersFromContext(
   for (const ledger of LEDGERS) {
     try {
       const result = await ledger.run(orgCtx, removalId, ctx);
+      const statuses = Array.isArray(result) ? result : [result];
+      // The core found a plain draft under its lock that this send did not prepare from.
+      if (!draftResendsStoredSnapshot(ctx.latestSubmission) &&
+        statuses.some(item => item.status === "skipped" && item.reason === DRAFT_RESENDS_SNAPSHOT_REASON)) {
+        throw new SafeError(SUBMISSION_CHANGED_WHILE_PREPARING);
+      }
       log.info(
-        { ledger: ledger.name, ledgerStatuses: (Array.isArray(result) ? result : [result]).map(item => item.status) },
+        { ledger: ledger.name, ledgerStatuses: statuses.map(item => item.status) },
         "evidence ledger ensured",
       );
     } catch (err) {

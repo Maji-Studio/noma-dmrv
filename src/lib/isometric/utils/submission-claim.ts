@@ -86,6 +86,12 @@ export type SubmissionClaim =
   | { kind: "blocked-rejected-with-external" }
   | { kind: "invalid-changed-hash" };
 
+/** A draft the claim turns into a new reviewed-evidence version instead of resuming. */
+export function draftTakesEvidenceRefresh(latest: Pick<SubmissionClaimRow, "externalId" | "metadata">, policy: SubmissionClaimPolicy): boolean {
+  return Boolean(policy.allowEvidenceRefresh) && !latest.externalId && canRefreshSubmissionEvidence(latest.metadata) &&
+    Array.isArray(getMetadataValue(latest.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates));
+}
+
 export function decideSubmissionClaim(
   input: SubmissionClaimInput,
 ): SubmissionClaim {
@@ -112,8 +118,7 @@ export function decideSubmissionClaim(
       if (!canReclaimInterrupted && now - lockedAtMs < lockTtlMs) {
         return { kind: "blocked-in-flight" };
       }
-      if (policy.allowEvidenceRefresh && !latest.externalId && canRefreshSubmissionEvidence(latest.metadata) &&
-        Array.isArray(getMetadataValue(latest.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates))) {
+      if (draftTakesEvidenceRefresh(latest, policy)) {
         return { kind: "create-new-version", nextVersion: latest.version + 1, supersedePreviousId: latest.id, reason: "evidence-refresh" };
       }
       return {

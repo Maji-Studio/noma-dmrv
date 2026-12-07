@@ -2,6 +2,7 @@ import { isComponentEvidenceRole } from "@/lib/isometric/semantic-binding-catalo
 import { getMetadataValue, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { NomaEvidenceRole } from "@/lib/certification/removal-source-bindings";
+import { draftTakesEvidenceRefresh, REMOVAL_SUBMISSION_CLAIM_POLICY } from "@/lib/isometric/utils/submission-claim";
 import { readRemovalCandidateSources } from "./removal-snapshot-readers";
 import type { CandidateSourceDocument } from "./source-candidates";
 
@@ -28,12 +29,13 @@ function followsCurrentManifest(candidate: CandidateSourceDocument): boolean {
 }
 
 /**
- * True when the latest submission is a draft that a retry resends from its stored
- * snapshot, ledgers included. A reviewed evidence refresh takes current ledgers instead.
+ * True when the latest submission is a draft that the claim resumes from its stored
+ * snapshot, ledgers included. A draft that takes a reviewed evidence refresh uses
+ * current ledgers instead.
  */
 export function draftResendsStoredSnapshot(latestSubmission: CertificationSubmissionRow | null): boolean {
   return latestSubmission?.status === "draft" &&
-    !getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
+    !draftTakesEvidenceRefresh(latestSubmission, REMOVAL_SUBMISSION_CLAIM_POLICY);
 }
 
 /**

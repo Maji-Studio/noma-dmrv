@@ -57,6 +57,7 @@ import {
 } from "./production-claim-gate";
 import { includesProductionInputs } from "@/lib/certification/production-claim-policy";
 import { ensureEvidenceLedgersFromContext } from "./ensure-evidence-ledgers";
+import { SUBMISSION_CHANGED_WHILE_PREPARING } from "@/lib/certification/interrupted-removal-copy";
 import {
   readRemovalBiocharApplicationIntents,
   readRemovalFixedInputs,
@@ -122,7 +123,7 @@ const REMOVAL_CLAIM_BLOCKED_MESSAGES: Record<ClaimBlockedReason, string> = {
   "invalid-changed-hash":
     "This Removal changed while the submission was being prepared. Reload and try again.",
   "state-changed":
-    "The submission changed while preparing the Removal. Reload and try again.",
+    SUBMISSION_CHANGED_WHILE_PREPARING,
 };
 
 export interface SubmitRemovalArgs {

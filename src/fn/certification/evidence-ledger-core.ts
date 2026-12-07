@@ -186,7 +186,8 @@ async function withRemovalLedgerSerialization<T>(
   }
 }
 
-const DRAFT_RESENDS_SNAPSHOT: EnsureLedgerResult = { status: "skipped", reason: "draft-resends-snapshot" };
+export const DRAFT_RESENDS_SNAPSHOT_REASON = "draft-resends-snapshot";
+const DRAFT_RESENDS_SNAPSHOT: EnsureLedgerResult = { status: "skipped", reason: DRAFT_RESENDS_SNAPSHOT_REASON };
 
 /** Read under the Removal ledger lock, so a send that loaded its context earlier still sees a new draft. */
 async function latestDraftResendsSnapshot(
