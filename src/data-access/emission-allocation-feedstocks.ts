@@ -19,7 +19,7 @@ type Reader = Pick<typeof db, "select" | "selectDistinct">;
  */
 export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: string, runIds: string[], timezone: string, reader: Reader,
   batchByRun: ReadonlyMap<string, string>, relativeRemovals: ReadonlyMap<string, string | null>,
-  transportOwner: (feedstockId: string) => string | undefined) {
+  visibleRemovalIds: ReadonlySet<string>, transportOwner: (feedstockId: string) => string | undefined) {
   requireOrgScope(ctx);
   const links = runIds.length ? await reader.select({ feedstockId: productionRunFeedstocks.feedstockId }).from(productionRunFeedstocks)
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.productionRunId, runIds))) : [];
@@ -55,11 +55,12 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
     const relativeDraw = first ?? draws.find(row => row.runId === physicalOwners.get(stock.id));
     const relativeBatch = relativeDraw?.creditBatchId;
     const candidates = countedRemovals.get(stock.id);
-    const snapshots = [...(candidates?.values() ?? [])];
+    const snapshots = [...(candidates?.values() ?? [])].filter(snapshot => visibleRemovalIds.has(snapshot.removalId));
     const sent = snapshots.filter(snapshot => !snapshot.pending).sort((a, b) => a.removalId.localeCompare(b.removalId));
     const relative = relativeBatch && relativeRemovals.get(relativeBatch);
-    const countedOwner = sent.find(snapshot => snapshot.removalId === relative) ?? sent[0] ?? (relative ? candidates?.get(relative) : undefined)
-      ?? (snapshots.length === 1 ? snapshots[0] : undefined);
+    const countedOwner = candidates?.size && !snapshots.length ? null
+      : sent.find(snapshot => snapshot.removalId === relative) ?? sent[0]
+        ?? snapshots.find(snapshot => snapshot.removalId === relative) ?? (snapshots.length === 1 ? snapshots[0] : undefined);
     const runsByBatch: Record<string, string[]> = {};
     for (const draw of draws) {
       if (!draw.creditBatchId) continue;

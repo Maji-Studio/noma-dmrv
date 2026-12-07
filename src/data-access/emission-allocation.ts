@@ -69,10 +69,11 @@ export async function getEmissionAllocation(ctx: OrgContext, input: EmissionAllo
   // Members follow the exact lineage selection, including incomplete member runs.
   const runs = runRows.filter(({ run }) => batchByRun.has(run.id) || ((run.status === COMPLETED_PRODUCTION_RUN_STATUS || run.status === FAILED_PRODUCTION_RUN_STATUS) && !run.archivedAt));
   const { removals, deliveryMemberships } = ownership;
+  const visibleRemovalIds = new Set(removals.map(removal => removal.id));
   const [production, feedstocks, deliveries, manual] = await Promise.all([
     loadAllocationProductionClaims(ctx, batchRows, executor),
     loadAllocationFeedstocks(ctx, facilityId, runs.map(({ run }) => run.id), facility.timezone, executor, batchByRun, relativeRemovals,
-      id => replay.transportOwner(id, owners.get(id))),
+      visibleRemovalIds, id => replay.transportOwner(id, owners.get(id))),
     loadAllocationDeliveries(ctx, batches.map(batch => ({ ...batch, lineageFacts: rollups[batch.id].lineageFacts })), executor, facility.timezone,
       deliveryMemberships.flatMap(row => row.deliveryId ?? [])),
     loadAllocationManualEntries(ctx, batchRows, facilityId, executor),

@@ -7,7 +7,8 @@ export interface AllocationFeedstockFact {
   date: string;
   binId: string;
   binName: string;
-  countedOwner?: { removalId: string; pending: boolean };
+  /** Null means retained snapshots block recounting and their Removals have no Allocation column. */
+  countedOwner?: { removalId: string; pending: boolean } | null;
   usage: FeedstockDeliveryUsage;
   legs: { id: string; oneWayKm: number; loadKg: number | null }[];
   /** Resolved by the existing ownership seam, not inferred from physical losses. */

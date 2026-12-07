@@ -3,13 +3,13 @@ import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
 import { NOT_YET } from "@/types/emission-allocation";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
-import { creditBatches, certificationSubmissions } from "@/db/schema";
+import { creditBatches, certificationSubmissions, certifierRemovals } from "@/db/schema";
 import { insertRemovalFixture } from "./helpers/removal-fixture";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { productionRuns, storageLocations, creditBatchProductionRuns } from "@/db/schema";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { beforeAll, expect, it } from "vitest";
-import { db } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import { transportLegs } from "@/db/schema";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
@@ -18,6 +18,26 @@ import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
 
 const ROLLBACK = new Error("rollback failed figures fixture");
+const TRIP_DISTANCE_KM = 10;
+const TRIP_LOAD_KG = 1000;
+
+async function fixtureWithDeletedSnapshot(tx: DbTransaction,
+  sendEvidence: Pick<typeof certificationSubmissions.$inferInsert, "externalId" | "submittedAt">) {
+  const f = await failedRunFixture(tx);
+  const removals = await insertRemovalFixture(tx, [f.site, f.site]);
+  const [deleted, replacement] = removals.sort((a, b) => a.id.localeCompare(b.id));
+  const snapshot = { ...f.org, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+    payloadSnapshot: { transportFeedstockIds: [f.stock.id] } } as const;
+  // Mirror finalized deletion in the fixture transaction: the Removal is hard-deleted and its audit row keeps send evidence.
+  await tx.insert(certificationSubmissions).values({ ...snapshot, ...sendEvidence, localEntityId: deleted.id,
+    status: "rejected", metadata: { deletion: { deletedAt: new Date().toISOString() } } });
+  await tx.delete(certifierRemovals).where(and(eq(certifierRemovals.id, deleted.id),
+    eq(certifierRemovals.facilityId, f.site.facilityId), eq(certifierRemovals.organizationId, f.org.organizationId)));
+  await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
+    distanceKm: TRIP_DISTANCE_KM, loadMassKg: TRIP_LOAD_KG, transportMethodType: "road" });
+  return { f, deleted, replacement, snapshot };
+}
+
 beforeAll(() => ensureTestOrg());
 it("counts full failed production and transport with no material membership or stored mass", async () => {
   await expect(db.transaction(async tx => {
@@ -195,6 +215,47 @@ it("keeps the sent basis when the same Removal has a newer locked draft for the 
     const allocation = await getEmissionAllocation(makeTestOrgContext(), { removalId: holder.id }, tx);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.removalParts).toMatchObject([{ key: holder.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("allocates the trip to a live replacement when an interrupted Removal's snapshot was retained", async () => {
+  await expect(db.transaction(async tx => {
+    const { f, deleted, replacement, snapshot } = await fixtureWithDeletedSnapshot(tx, { externalId: crypto.randomUUID() });
+    const ctx = makeTestOrgContext();
+    await tx.insert(certificationSubmissions).values({ ...snapshot, localEntityId: replacement.id,
+      status: "submitted", submittedAt: new Date() });
+
+    const counted = await getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
+    expect(counted.get(f.stock.id)).toEqual(new Set([deleted.id, replacement.id]));
+    const allocation = await getEmissionAllocation(ctx, { removalId: replacement.id }, tx);
+    expect(allocation.removals.map(removal => removal.id)).toEqual([replacement.id]);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.quantities).toMatchObject([{ value: TRIP_DISTANCE_KM, unit: "t·km" }]);
+    expect(trip?.removalParts).toMatchObject([{ key: replacement.id, fraction: 1, basis: [{ kind: "claim" }] }]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
+it("leaves the trip unallocated when only a deleted Removal's sent snapshot counts it", async () => {
+  await expect(db.transaction(async tx => {
+    const { f, deleted, replacement } = await fixtureWithDeletedSnapshot(tx, { submittedAt: new Date() });
+    const ctx = makeTestOrgContext();
+    const batchId = f.batch!.id;
+    // Give the trip a production owner so the test detects a fallback to the batch claimant.
+    await tx.update(storageLocations).set({ uncarbonized: false }).where(eq(storageLocations.id, f.outputBin.id));
+    await tx.update(productionRuns).set({ status: "complete" }).where(eq(productionRuns.id, f.run.id));
+    await tx.insert(creditBatchProductionRuns).values({ ...f.org, creditBatchId: batchId, productionRunId: f.run.id });
+    await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: replacement.id }).where(eq(creditBatches.id, batchId));
+
+    const counted = await getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
+    expect(counted.get(f.stock.id)).toEqual(new Set([deleted.id]));
+    const allocation = await getEmissionAllocation(ctx, { removalId: replacement.id }, tx);
+    expect(allocation.removals.map(removal => removal.id)).toEqual([replacement.id]);
+    const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
+    expect(trip?.quantities).toMatchObject([{ value: TRIP_DISTANCE_KM, unit: "t·km" }]);
+    expect(trip?.parts).toMatchObject([{ key: batchId, fraction: 1 }]);
+    expect(trip?.removalParts).toMatchObject([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });
