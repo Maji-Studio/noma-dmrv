@@ -41,7 +41,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
         canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) &&
-          (!latest || latest.status === "draft" || (latest.status === "rejected" && !latest.externalId)),
+          (!latest || latest.status === "draft" || latest.status === "superseded" || (latest.status === "rejected" && !latest.externalId)),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
   const transportTemplates = new Map(templates.map(({ externalTemplateId, definition, lineSources }) => [externalTemplateId,
