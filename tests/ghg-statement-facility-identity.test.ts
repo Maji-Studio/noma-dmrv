@@ -82,6 +82,7 @@ const IN_WINDOW_COMPLETED_ON = "2026-03-15";
 const VERIFIER_SUBMITTED_AT = "2026-04-01T00:00:00.000Z";
 const CONCURRENCY_BARRIER_TIMEOUT_MS = 10_000;
 const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 
 const createdFacilityIds: string[] = [];
@@ -538,8 +539,10 @@ describe("switching projects after syncing a draft GHG Statement", () => {
 
   it("detaches the imported draft and saves the new mapping without a registry write", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
     try {
       await rebind();
+      expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch);
       expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject({
         externalProjectId: `prj_real_${mapping.facilityId}`, externalFacilityId: mapping.externalFacilityId,
       });
@@ -555,15 +558,17 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     }
   });
 
-  it("switches projects and removes the local draft when Isometric returns 404", async () => {
+  it("switches projects and removes the local draft when the project listing confirms the detail 404", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     registry.ghgStatements.splice(registry.ghgStatements.indexOf(remote), 1);
     const firstSwitchRequest = registry.requests.length;
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
     try {
       await expect(rebind()).resolves.toMatchObject({ externalProjectId: `prj_real_${mapping.facilityId}` });
       expect(registry.requests.slice(firstSwitchRequest)).toContainEqual(expect.objectContaining({
         method: "GET", path: `/ghg_statements/${remote.id}`,
       }));
+      expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
       expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([]);
       expect(await getGhgStatementSubmissionForFacility(ctx, {
         facilityId: mapping.facilityId, externalId: remote.id,
@@ -571,6 +576,32 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     } finally {
       await db.delete(certifierSyncEvents).where(eq(certifierSyncEvents.entityId, mirror.id));
     }
+  });
+
+  it.each([
+    { listing: "fails", listStatus: HTTP_SERVICE_UNAVAILABLE, code: "registry_unavailable", retryable: true },
+    { listing: "still contains the statement", listStatus: null, code: "registry_read_refused", retryable: false },
+  ])("refuses a switch after a detail 404 when the project listing $listing", async ({ listStatus, code, retryable }) => {
+    const { mapping, mirror, remote, rebind } = await syncDraft();
+    const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
+    const ledgerBefore = await getGhgStatementSubmissionForFacility(ctx, lookup);
+    const listRequestsBeforeSwitch = registry.requestCount("GET", "/ghg_statements");
+    registry.failNext(`GET /ghg_statements/${remote.id}`, "reject-before-commit", { status: HTTP_NOT_FOUND });
+    if (listStatus !== null) {
+      registry.failNext("GET /ghg_statements", "reject-before-commit", { status: listStatus });
+    } else {
+      registry.overrideListedGhgStatement(remote.id, {
+        status: "AWAITING_VERIFICATION", submitted_at: VERIFIER_SUBMITTED_AT,
+      });
+    }
+
+    await expect(rebind()).rejects.toMatchObject({
+      code, retryable, cause: expect.objectContaining({ status: listStatus ?? HTTP_NOT_FOUND }),
+    });
+    expect(registry.requestCount("GET", "/ghg_statements")).toBe(listRequestsBeforeSwitch + 1);
+    expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+    expect(await listGhgStatementsForFacility(ctx, mapping.facilityId)).toEqual([mirror]);
+    expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toEqual(ledgerBefore);
   });
 
   it("detaches the imported draft when the ledger records no external mutation", async () => {

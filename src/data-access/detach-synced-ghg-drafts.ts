@@ -19,7 +19,7 @@ import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source
 import { DomainError } from "@/lib/domain-errors";
 import { IsometricApiError, isRetryableIsometricReadError } from "@/lib/isometric/client";
 import { isMissingIsometricResource, loggableErrorName } from "@/lib/isometric/error-utils";
-import { getGhgStatement, type GhgStatement } from "@/lib/isometric/ghg-statements";
+import { getGhgStatement, listGhgStatementsForProject, type GhgStatement } from "@/lib/isometric/ghg-statements";
 import {
   GHG_STATEMENT_ENTITY_TYPE,
   GHG_STATEMENT_SUBMISSION_TYPE,
@@ -33,7 +33,7 @@ import { applyGhgRemoteState } from "./certifier-ghg-remote-state";
 import { requireOrgScope } from "./utils";
 
 const GHG_STATEMENT_DRAFT_STATUS = "DRAFT";
-// A null remote confirms the registry returned 404 for this external ID.
+// A null remote means a detail 404 was corroborated by the project listing.
 type RefreshedGhgDraft = { externalId: string; remote: GhgStatement | null };
 type RefreshedGhgDrafts = ReadonlyMap<string, RefreshedGhgDraft>;
 
@@ -139,6 +139,7 @@ export async function refreshDetachableGhgDrafts(
   const client = await resolveIsometricClient(ctx).catch((error: unknown) => {
     throw registryRefreshFailure(ctx, facilityId, error);
   });
+  let listedStatementIds: Promise<Set<string>> | undefined;
   const reads = await Promise.allSettled(mirrors.map(async (mirror) => {
     try {
       const remote = await getGhgStatement(client, mirror.externalId);
@@ -148,6 +149,9 @@ export async function refreshDetachableGhgDrafts(
       return [mirror, remote] as const;
     } catch (error) {
       if (!isMissingIsometricResource(error, null, mirror.externalId)) throw error;
+      listedStatementIds ??= listGhgStatementsForProject(client, externalProjectId)
+        .then((statements) => new Set(statements.map(({ id }) => id)));
+      if ((await listedStatementIds).has(mirror.externalId)) throw error;
       return [mirror, null] as const;
     }
   }));
