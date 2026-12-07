@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { productionRuns } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { creditBatches, facilities, productionRuns } from "@/db/schema";
 import { getCreditBatchFailedContributorRuns } from "@/data-access/credit-batch-production-run-options";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
@@ -32,6 +33,19 @@ describe("getCreditBatchFailedContributorRuns", () => {
     await expect(db.transaction(async (tx) => {
       const fixture = await failedRunFixture(tx, { endTime: "2026-04-01T12:00:00Z" });
       expect(await getCreditBatchFailedContributorRuns(ctx, fixture.batch!.id, tx)).toEqual([]);
+      throw ROLLBACK;
+    })).rejects.toBe(ROLLBACK);
+  });
+
+  it("still reads the failed run once the batch's facility is archived (#1779)", async () => {
+    await expect(db.transaction(async (tx) => {
+      const fixture = await failedRunFixture(tx);
+      const archivedAt = new Date("2026-06-01T00:00:00Z");
+      await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, fixture.site.facilityId));
+      await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.facilityId, fixture.site.facilityId));
+      await tx.update(creditBatches).set({ archivedAt }).where(eq(creditBatches.id, fixture.batch!.id));
+      const runs = await getCreditBatchFailedContributorRuns(ctx, fixture.batch!.id, tx);
+      expect(runs).toEqual([expect.objectContaining({ id: fixture.run.id, status: "failed", dieselOperationLiters: 2 })]);
       throw ROLLBACK;
     })).rejects.toBe(ROLLBACK);
   });

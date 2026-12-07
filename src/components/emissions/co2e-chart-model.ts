@@ -48,8 +48,12 @@ export interface Co2eChartModel {
 
 /** Detail for the selected column, shared by the chart and the rows. */
 export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
-  if (column.kind === "start") return "Carbon stored in the biochar this credit batch applied, before emissions.";
-  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components are still missing figures, so the net can only be lower" : ""}.`;
+  if (column.kind === "start") {
+    return balance.notInRemoval
+      ? "Carbon stored in the biochar this credit batch's Removals hold, before emissions."
+      : "Carbon stored in the biochar this credit batch applied, before emissions.";
+  }
+  if (column.kind === "end") return `${storedLabel(balance)} less the previewed emissions${balance.netIsUpperBound ? ". Some components are still missing figures, so the net can only be lower" : ""}.`;
   if (column.kind === "total") return "Every previewed component added up.";
 
   const [step] = column.lines;
@@ -58,7 +62,7 @@ export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): str
   const share = column.kind === "step" ? shareOfStored(column.kg, balance.storedKg) : null;
   const reason = column.kind === "gap" && step ? notInPreviewReason(step.line) : null;
   const note = column.kind === "step" && step ? stepNote(step) : null;
-  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of CO₂e stored.`, note, reason]
+  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of ${storedLabel(balance)}.`, note, reason]
     .filter(Boolean).join(" ");
 }
 

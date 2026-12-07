@@ -507,8 +507,8 @@ export function CreditBatchList({
   });
   const linkedMembers = useLinkedCreditBatchMembers(viewEntity?.id ?? "", archivedBatch);
   const runOptionsQuery = archivedBatch ? linkedMembers : formRunOptions;
-  // Failed runs count in the batch's claimed inputs; an archived batch has none to send.
-  const failedRunsQuery = useCreditBatchFailedContributorRuns(viewEntity?.id ?? "", !archivedBatch);
+  // Failed runs count in the batch's claimed inputs, archived batches included (the server reads their archived runs).
+  const failedRunsQuery = useCreditBatchFailedContributorRuns(viewEntity?.id ?? "");
   const memberRunIds = new Set(viewEntity?.productionRunIds ?? []);
   const displayedRuns = (runOptionsQuery.data ?? []).filter((run) => {
     if (memberRunIds.has(run.id)) return true;

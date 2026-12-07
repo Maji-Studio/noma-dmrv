@@ -20,47 +20,50 @@ function preview(results: ApplicationCo2eStoredPreview[]): WholeBatchCo2eStoredP
   };
 }
 
+const held = (id: string) => ({ id, removalId: `removal-${id}` });
+const unheld = (id: string) => ({ id, removalId: null });
+
 describe("splitStoredByRemoval", () => {
-  it("counts only applications a Removal holds on the net side and names the rest", () => {
-    const split = splitStoredByRemoval(preview([result("a1", 2), result("a2", 2)]), [
-      { id: "a1", removalId: "removal-1" },
-      { id: "a2", removalId: null },
-    ]);
-    expect(split.co2eStoredTonnes).toBe(4);
-    expect(split.heldCo2eStoredTonnes).toBe(2);
-    expect(split.notInRemoval).toEqual({ applicationCount: 1, co2eStoredTonnes: 2 });
+  it("sums each side from its own applications", () => {
+    const split = splitStoredByRemoval(preview([result("a1", 2.5), result("a2", 1), result("a3", 0.25)]), [held("a1"), unheld("a2"), held("a3")]);
+    expect(split.co2eStoredTonnes).toBe(3.75);
+    expect(split.heldCo2eStoredTonnes).toBe(2.75);
+    expect(split.notInRemoval).toEqual({ applicationIds: ["a2"], co2eStoredTonnes: 1 });
   });
 
-  it("keeps the whole figure when every application is in a Removal", () => {
-    const split = splitStoredByRemoval(preview([result("a1", 2), result("a2", 1.5)]), [
-      { id: "a1", removalId: "removal-1" },
-      { id: "a2", removalId: "removal-2" },
-    ]);
-    expect(split.heldCo2eStoredTonnes).toBe(3.5);
-    expect(split.notInRemoval).toEqual({ applicationCount: 0, co2eStoredTonnes: 0 });
+  it("keeps the held subtotal when only an application outside every Removal lacks a reading", () => {
+    const split = splitStoredByRemoval(preview([result("a1", 2), result("a2", null)]), [held("a1"), unheld("a2")]);
+    expect(split.co2eStoredTonnes).toBeNull();
+    expect(split.heldCo2eStoredTonnes).toBe(2);
+    expect(split.notInRemoval).toEqual({ applicationIds: ["a2"], co2eStoredTonnes: null });
+  });
+
+  it("has no held subtotal when a held application lacks a reading", () => {
+    const split = splitStoredByRemoval(preview([result("a1", null), result("a2", 1)]), [held("a1"), unheld("a2")]);
+    expect(split.heldCo2eStoredTonnes).toBeNull();
+    expect(split.notInRemoval).toEqual({ applicationIds: ["a2"], co2eStoredTonnes: 1 });
   });
 
   it("stores zero on the net side while no Removal holds an application", () => {
-    const split = splitStoredByRemoval(preview([result("a1", 2)]), [{ id: "a1", removalId: null }]);
+    const split = splitStoredByRemoval(preview([result("a1", 2)]), [unheld("a1")]);
     expect(split.heldCo2eStoredTonnes).toBe(0);
-    expect(split.notInRemoval).toEqual({ applicationCount: 1, co2eStoredTonnes: 2 });
+    expect(split.notInRemoval).toEqual({ applicationIds: ["a1"], co2eStoredTonnes: 2 });
   });
 
-  it("has no net-side figure while the whole batch figure is missing", () => {
-    const split = splitStoredByRemoval(preview([result("a1", 2), result("a2", null)]), [
-      { id: "a1", removalId: "removal-1" },
-      { id: "a2", removalId: null },
-    ]);
-    expect(split.co2eStoredTonnes).toBeNull();
+  it("keeps the whole figure when every application is in a Removal", () => {
+    const split = splitStoredByRemoval(preview([result("a1", 2), result("a2", 1.5)]), [held("a1"), held("a2")]);
+    expect(split.heldCo2eStoredTonnes).toBe(3.5);
+    expect(split.notInRemoval).toEqual({ applicationIds: [], co2eStoredTonnes: 0 });
+  });
+
+  it("has no figure on either side behind a batch-wide preview gate", () => {
+    const split = splitStoredByRemoval(preview([]), [held("a1"), unheld("a2")]);
     expect(split.heldCo2eStoredTonnes).toBeNull();
-    expect(split.notInRemoval).toEqual({ applicationCount: 1, co2eStoredTonnes: null });
+    expect(split.notInRemoval).toEqual({ applicationIds: ["a2"], co2eStoredTonnes: null });
   });
 
-  it("counts an application once when several of its slices sit in the batch", () => {
-    const split = splitStoredByRemoval(preview([result("a1", 2)]), [
-      { id: "a1", removalId: null },
-      { id: "a1", removalId: null },
-    ]);
-    expect(split.notInRemoval.applicationCount).toBe(1);
+  it("names an application once when several of its slices sit in the batch", () => {
+    const split = splitStoredByRemoval(preview([result("a1", 2)]), [unheld("a1"), unheld("a1")]);
+    expect(split.notInRemoval.applicationIds).toEqual(["a1"]);
   });
 });

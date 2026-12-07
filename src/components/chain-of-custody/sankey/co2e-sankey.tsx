@@ -56,10 +56,23 @@ function lineHref(batchId: string, facilityId: string, componentId: string): str
   return `${recordHref("creditBatch", batchId, { facilityId, tab: "emissions" })}&line=${encodeURIComponent(componentId)}`;
 }
 
+/**
+ * The applications behind the stored column: while some are in no Removal, only
+ * the held ones, since only they count on the stored side (#1779). The mass
+ * view's Applied column keeps every application.
+ */
+export function storedColumnRecords(applied: WaterfallItem | null, balance: Pick<Co2eBalance, "notInRemoval">): WaterfallItem | null {
+  const outside = balance.notInRemoval;
+  if (!applied || !outside) return applied;
+  const left = new Set(outside.applicationIds);
+  return { ...applied, records: applied.records.filter((record) => !left.has(record.id)) };
+}
+
 /** What stands behind a column: the applications behind CO₂e stored, a group's lines, the ledger behind the net. */
 function ColumnRecords({ column, balance, batchId, facilityId, applied, onSelect }: { column: Co2eColumn; balance: Co2eBalance; batchId: string; facilityId: string; applied: WaterfallItem | null; onSelect: (key: string) => void }) {
   if (column.kind === "start") {
-    return applied ? <RecordRows item={applied} facilityId={facilityId} /> : null;
+    const stored = storedColumnRecords(applied, balance);
+    return stored ? <RecordRows item={stored} facilityId={facilityId} /> : null;
   }
   if (column.kind === "end" || column.kind === "total") {
     return (
@@ -130,7 +143,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data), lines.displacedTripGaps)
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }), lines.displacedTripGaps)
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 

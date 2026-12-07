@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({ batchRefreshFailed: false, props: vi.fn(), ret
 
 vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
-    batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 } } },
+    batch: { id: "b1", facilityId: "f1", code: "CB-1", startDate: "2026-09-01", endDate: null, co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0 } } },
     batchRefreshFailed: state.batchRefreshFailed,
     retryBatch: state.retry,
     retryingBatch: false,

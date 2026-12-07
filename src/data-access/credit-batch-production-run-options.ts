@@ -25,6 +25,7 @@ import {
 import { feedstocks } from "@/db/schema/feedstock";
 import {
   COMPLETED_PRODUCTION_RUN_STATUS,
+  FAILED_PRODUCTION_RUN_STATUS,
   type ProductionRunStatus,
 } from "@/lib/production-runs/lifecycle";
 
@@ -139,7 +140,10 @@ export async function getLinkedCreditBatchMembers(ctx: OrgContext, creditBatchId
 /**
  * The Failed runs whose production inputs count in this batch (ADR 0020,
  * 2026-11-25), from the same contributor source the Removal sends. The side
- * sheet adds them to the members' claimed inputs (#1779).
+ * sheet adds them to the members' claimed inputs (#1779). An archived batch
+ * (its facility archived) reads its archived runs, as the linked member read
+ * does. The hydration re-applies the Failed status so a run that changed
+ * status between the two reads is not shown as claimed.
  */
 export async function getCreditBatchFailedContributorRuns(
   ctx: OrgContext,
@@ -147,10 +151,14 @@ export async function getCreditBatchFailedContributorRuns(
   executor: DbTransaction | typeof db = db,
 ): Promise<CreditBatchProductionRunOption[]> {
   requireOrgScope(ctx);
-  const contributors = await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true });
+  const [batch] = await executor.select({ archivedAt: creditBatches.archivedAt }).from(creditBatches)
+    .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchId)));
+  if (!batch) return [];
+  const includeArchived = batch.archivedAt != null;
+  const contributors = await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true, includeArchived });
   const runIds = (contributors[creditBatchId]?.failedContributors ?? []).map((run) => run.runId);
   if (runIds.length === 0) return [];
-  return readCreditBatchProductionRuns(ctx, inArray(productionRuns.id, runIds), executor);
+  return readCreditBatchProductionRuns(ctx, and(inArray(productionRuns.id, runIds), eq(productionRuns.status, FAILED_PRODUCTION_RUN_STATUS)), executor);
 }
 
 async function readCreditBatchProductionRuns(ctx: OrgContext, rowFilter: SQL | undefined, executor: DbTransaction | typeof db = db): Promise<CreditBatchProductionRunOption[]> {

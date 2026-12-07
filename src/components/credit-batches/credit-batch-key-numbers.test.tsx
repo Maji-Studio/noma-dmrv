@@ -10,15 +10,16 @@ const direct = makeLine({ componentId: "ch4", co2eFactor: null, total: { magnitu
 /** Every application in a Removal unless `held` says less (#1779). */
 const stored = (tonnes: number | null, held = tonnes, outside = 0) => ({
   co2eStoredTonnes: tonnes, missingInputs: [], heldCo2eStoredTonnes: held,
-  notInRemoval: { applicationCount: outside, co2eStoredTonnes: tonnes === null || held === null ? null : tonnes - held },
+  notInRemoval: { applicationIds: Array.from({ length: outside }, (_, index) => `a${index}`), co2eStoredTonnes: tonnes === null || held === null ? null : tonnes - held },
 });
 
 const state = vi.hoisted(() => ({
-  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[]; heldCo2eStoredTonnes: number | null; notInRemoval: { applicationCount: number; co2eStoredTonnes: number | null } },
+  preview: null as null | { co2eStoredTonnes: number | null; missingInputs: string[]; heldCo2eStoredTonnes: number | null; notInRemoval: { applicationIds: string[]; co2eStoredTonnes: number | null } },
   lines: { data: undefined } as { data?: unknown[]; error?: unknown; isError?: boolean },
   removalTemplateId: null as string | null,
   tab: "overview" as string,
   batchRefreshFailed: false,
+  readOnly: false,
   useLines: vi.fn(),
 }));
 
@@ -27,6 +28,7 @@ vi.mock("./credit-batch-page-context", () => ({
   useCreditBatchPage: () => ({
     tab: state.tab,
     batchRefreshFailed: state.batchRefreshFailed,
+    readOnly: state.readOnly ? { reason: "archived" } : undefined,
     batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, removalTemplateId: state.removalTemplateId },
     pageModel: undefined,
     pageModelError: null,
@@ -47,6 +49,7 @@ describe("CreditBatchKeyNumbers", () => {
     state.removalTemplateId = "template-1";
     state.tab = "overview";
     state.batchRefreshFailed = false;
+    state.readOnly = false;
     state.useLines.mockReset().mockImplementation((scope) => scope ? state.lines : {});
     state.preview = null;
     state.lines = { data: undefined };
@@ -76,8 +79,18 @@ describe("CreditBatchKeyNumbers", () => {
     state.lines = { data: [diesel] };
     const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
     expect(html).toContain("≈ 4.00 t CO₂e");
-    expect(html).toContain("1.73 t after emissions (preview)");
-    expect(html).toContain("1 application (2 t stored) is not in a Removal yet.");
+    expect(html).toContain("1.73 t in Removals after emissions (preview)");
+    expect(html).toContain("1 application (2 t CO₂e stored) is not in a Removal yet.");
+  });
+
+  it("names the left-out applications without a net, and drops yet on a read-only batch (#1779)", () => {
+    state.preview = { ...stored(null, null, 1), notInRemoval: { applicationIds: ["a0"], co2eStoredTonnes: null } };
+    state.lines = { data: [] };
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("1 application is not in a Removal yet.");
+    state.preview = stored(4, 2, 1);
+    state.lines = { data: [diesel] };
+    state.readOnly = true;
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("1 application (2 t CO₂e stored) is not in any Removal.");
   });
 
   it("leaves the net line to the headline on the Emissions tab", () => {

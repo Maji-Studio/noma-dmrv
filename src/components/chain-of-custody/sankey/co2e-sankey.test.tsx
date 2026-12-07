@@ -20,7 +20,8 @@ vi.mock("@/hooks/use-facility-context", () => ({ useFacilityContext: () => ({ ac
 vi.mock("@/hooks/use-organization-settings", () => ({ useOrganizationDefaults: () => ({ data: { viewerCanManage: mocks.canManage } }) }));
 vi.mock("./waterfall-parts", () => ({ useMeasuredWidth: () => [mocks.width, vi.fn()] }));
 
-import { Co2eSankey } from "./co2e-sankey";
+import { Co2eSankey, storedColumnRecords } from "./co2e-sankey";
+import type { WaterfallItem } from "./waterfall-model";
 
 const renderSankey = () => render(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
 const blocked = (code: RemovalTemplateBlockerCode) => {
@@ -118,7 +119,7 @@ describe("Co2eSankey displaced trip warnings", () => {
   const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
   const diesel = makeLine({ componentId: "diesel", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
   const withStored = (gaps: ReturnType<typeof gap>[], lines: unknown[]) => {
-    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationCount: 0, co2eStoredTonnes: 0 } } } };
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0 } } } };
     mocks.lines = { ...mocks.lines, data: lines, displacedTripGaps: gaps } as typeof mocks.lines;
     expect(buildCo2eBalance(lines as never, { tonnes: 4, gap: null }, gaps).displacedTripGaps).toHaveLength(gaps.length);
   };
@@ -156,5 +157,22 @@ describe("Co2eSankey displaced trip warnings", () => {
     expect(outer.className).toContain("overflow-auto");
     expect((outer.firstChild as HTMLElement).className).toContain("min-h-full");
     expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
+  });
+});
+
+describe("storedColumnRecords (#1779)", () => {
+  const record = (id: string) => ({ id, kind: "application" as const, code: id.toUpperCase(), name: null, massKg: 1 });
+  const applied = { key: "applied", kind: "end", label: "Applied", massKg: 2, top: 2, bottom: 0, basis: "dry", stage: null,
+    recordKind: "application", records: [record("a1"), record("a2")], note: "" } as unknown as WaterfallItem;
+  const outside = (applicationIds: string[]) => ({ notInRemoval: { applicationIds, tonnes: 1, readOnly: false } });
+
+  it("lists only the applications a Removal holds while others are left out", () => {
+    expect(storedColumnRecords(applied, outside(["a2"]))?.records.map((entry) => entry.id)).toEqual(["a1"]);
+  });
+
+  it("lists none when no Removal holds an application, and all when every one is held", () => {
+    expect(storedColumnRecords(applied, outside(["a1", "a2"]))?.records).toEqual([]);
+    expect(storedColumnRecords(applied, { notInRemoval: null })).toBe(applied);
+    expect(storedColumnRecords(null, outside(["a1"]))).toBeNull();
   });
 });

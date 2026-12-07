@@ -162,22 +162,23 @@ describe("buildCo2eStoredPreview", () => {
 
   it("counts only applications a Removal holds on the net side (#1779)", () => {
     const held = { ...application(), id: "application-1", removalId: "removal-1" };
-    const notHeld = { ...application(), id: "application-2", code: "Application 2", removalId: null };
+    const notHeld = { ...application(), id: "application-2", code: "Application 2", removalId: null, biocharAppliedTons: 1, biocharAppliedDryTons: 0.5 };
     const preview = buildCo2eStoredPreview(
       batch("1000_year"),
       "isometric",
-      { ...facts, applications: [held, notHeld], applicationIds: [held.id, notHeld.id], appliedWeightTons: 8 },
+      { ...facts, applications: [held, notHeld], applicationIds: [held.id, notHeld.id], appliedWeightTons: 5 },
       {
         ...chemistry,
         blueprint1000YearInputsComplete: true,
         blueprint1000YearReplicates: Array.from({ length: MINIMUM_REPLICATES_PER_BATCH }, () => ({ totalCarbonPercent: 78, inorganicCarbonPercent: 2, sReflectanceFraction: 0.9 })),
       },
     );
-    const [first, second] = preview.applicationResults;
-    expect(first.co2eStoredTonnes).toBeGreaterThan(0);
-    expect(preview.co2eStoredTonnes).toBeCloseTo((first.co2eStoredTonnes ?? 0) + (second.co2eStoredTonnes ?? 0));
-    expect(preview.heldCo2eStoredTonnes).toBeCloseTo(first.co2eStoredTonnes ?? 0);
-    expect(preview.notInRemoval).toEqual({ applicationCount: 1, co2eStoredTonnes: second.co2eStoredTonnes });
+    const stored = (id: string) => preview.applicationResults.find((result) => result.applicationId === id)?.co2eStoredTonnes ?? NaN;
+    expect(stored(held.id)).toBeCloseTo(stored(notHeld.id) * 4);
+    expect(preview.heldCo2eStoredTonnes).toBeCloseTo(stored(held.id));
+    expect(preview.notInRemoval.applicationIds).toEqual([notHeld.id]);
+    expect(preview.notInRemoval.co2eStoredTonnes).toBeCloseTo(stored(notHeld.id));
+    expect(preview.co2eStoredTonnes).toBeCloseTo(stored(held.id) + stored(notHeld.id));
   });
 
   it("retains the module re-verification gate for 200-year previews", () => {
