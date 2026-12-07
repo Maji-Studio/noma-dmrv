@@ -28,6 +28,15 @@ function followsCurrentManifest(candidate: CandidateSourceDocument): boolean {
 }
 
 /**
+ * True when the latest submission is a draft that a retry resends from its stored
+ * snapshot, ledgers included. A reviewed evidence refresh takes current ledgers instead.
+ */
+export function draftResendsStoredSnapshot(latestSubmission: CertificationSubmissionRow | null): boolean {
+  return latestSubmission?.status === "draft" &&
+    !getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
+}
+
+/**
  * A blocking Removal submission freezes its operator evidence tuple, not just
  * document IDs. Draft retries preserve reviewed operator uploads and ledgers.
  * A terminal claim may use freshly generated ledgers. Entry and component files follow
@@ -49,11 +58,11 @@ export function filterCandidateSourcesForSubmissionLifecycle(
 
   const frozenCandidates = readRemovalCandidateSources(latestSubmission);
   if (latestSubmission.status === "draft") {
-    const refreshed = getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
-    if (!refreshed) return [
+    if (draftResendsStoredSnapshot(latestSubmission)) return [
       ...frozenCandidates.filter((candidate) => !isComponentEvidence(candidate)),
       ...candidates.filter((candidate) => isComponentEvidence(candidate)),
     ];
+    const refreshed = getMetadataValue(latestSubmission.metadata, SUBMISSION_METADATA_KEYS.evidenceRefreshCandidates);
     const reviewed = readRemovalCandidateSources({ ...latestSubmission, payloadSnapshot: { semantic: { candidateSources: refreshed } } });
     return [
       ...reviewed.filter((candidate) => !followsCurrentManifest(candidate)),

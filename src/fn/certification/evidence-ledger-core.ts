@@ -190,7 +190,11 @@ interface DraftLedgerProtection {
   storageKeys: Set<string>;
 }
 
-async function listLedgerPriors(
+/**
+ * List prior ledgers of one kind and, under the Removal ledger lock, the ones the
+ * live draft snapshot still sends. Retirement never deletes those.
+ */
+async function loadLedgerPriorsAndDraftProtection(
   orgCtx: OrgContext,
   { kind, removalId, log }: Pick<RetireLedgerSourcesSpec, "kind" | "removalId" | "log">,
 ) {
@@ -261,7 +265,7 @@ export async function ensureLedgerSource(
     spec.kind,
     spec.log,
     async () => {
-      const { priors, protection } = await listLedgerPriors(orgCtx, spec);
+      const { priors, protection } = await loadLedgerPriorsAndDraftProtection(orgCtx, spec);
 
       return ensureLedgerWithPriors(orgCtx, spec, priors, protection);
     },
@@ -275,7 +279,7 @@ export async function ensureComponentLedgerSources(
   specs: (LedgerArtifactSpec & { componentId: string })[],
 ): Promise<EnsureLedgerResult[]> {
   return withRemovalLedgerSerialization(set.removalId, set.kind, set.log, async () => {
-    const { priors, protection } = await listLedgerPriors(orgCtx, set);
+    const { priors, protection } = await loadLedgerPriorsAndDraftProtection(orgCtx, set);
     const active = new Set(specs.map(spec => spec.componentId));
     const results = [];
     for (const spec of specs) {
@@ -444,7 +448,7 @@ export async function retireLedgerSources(
       spec.kind,
       spec.log,
       async () => {
-        const { priors, protection } = await listLedgerPriors(orgCtx, spec);
+        const { priors, protection } = await loadLedgerPriorsAndDraftProtection(orgCtx, spec);
         await retireSupersededLedgers(
           orgCtx,
           protection,
