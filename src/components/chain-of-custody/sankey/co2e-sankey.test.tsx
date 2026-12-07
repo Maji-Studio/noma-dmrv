@@ -213,4 +213,15 @@ describe("Co2eSankey with an application in no Removal (#1779)", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^CO₂e stored in Removals/ })[0]);
     expect(screen.getByText("No records behind this column")).toBeTruthy();
   });
+
+  it.each([
+    ["a load failure", () => { mocks.lines = { ...mocks.lines, data: undefined, error: new Error("down"), isError: true }; }],
+    ["a template blocker", () => blocked("templateNotFullyRead")],
+  ])("names the left-out application once beside %s, with no preview", (_, fail) => {
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: unheld } };
+    fail();
+    renderSankey();
+    expect(screen.getAllByText(/1 application is not in a Removal yet\./)).toHaveLength(1);
+    expect(screen.queryByText(/\(preview\)/)).toBeNull();
+  });
 });

@@ -1,12 +1,22 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { db } from "@/db";
+import { db, type DbTransaction } from "@/db";
 import { eq } from "drizzle-orm";
-import { creditBatches, facilities, productionRuns } from "@/db/schema";
+import { certificationSubmissions, creditBatches, facilities, productionRuns } from "@/db/schema";
+import { loadProductionSourceManifest } from "@/data-access/production-source-manifest";
+import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { getCreditBatchFailedContributorRuns } from "@/data-access/credit-batch-production-run-options";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
 
 const ROLLBACK = new Error("rollback failed contributor runs fixture");
+
+/** The facility archive cascade: facility, its runs and the batch share one timestamp. */
+async function archive(tx: DbTransaction, fixture: Awaited<ReturnType<typeof failedRunFixture>>) {
+  const archivedAt = new Date("2026-06-01T00:00:00Z");
+  await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, fixture.site.facilityId));
+  await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.facilityId, fixture.site.facilityId));
+  await tx.update(creditBatches).set({ archivedAt }).where(eq(creditBatches.id, fixture.batch!.id));
+}
 beforeAll(() => ensureTestOrg());
 const ctx = makeTestOrgContext();
 
@@ -37,13 +47,25 @@ describe("getCreditBatchFailedContributorRuns", () => {
     })).rejects.toBe(ROLLBACK);
   });
 
-  it("still reads the failed run once the batch's facility is archived (#1779)", async () => {
+  it("leaves the failed run out of an archived batch whose Removal never sent it (#1779)", async () => {
     await expect(db.transaction(async (tx) => {
       const fixture = await failedRunFixture(tx);
-      const archivedAt = new Date("2026-06-01T00:00:00Z");
-      await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, fixture.site.facilityId));
-      await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.facilityId, fixture.site.facilityId));
-      await tx.update(creditBatches).set({ archivedAt }).where(eq(creditBatches.id, fixture.batch!.id));
+      await archive(tx, fixture);
+      expect(await getCreditBatchFailedContributorRuns(ctx, fixture.batch!.id, tx)).toEqual([]);
+      throw ROLLBACK;
+    })).rejects.toBe(ROLLBACK);
+  });
+
+  it("replays the failed run an archived batch's submitted manifest names (#1779)", async () => {
+    await expect(db.transaction(async (tx) => {
+      const fixture = await failedRunFixture(tx);
+      const [sender] = await insertRemovalFixture(tx, [fixture.site]);
+      const manifest = await loadProductionSourceManifest(ctx, [fixture.batch!.id], tx, sender.id);
+      await tx.insert(certificationSubmissions).values({ ...fixture.org, provider: "isometric", submissionType: "removal",
+        localEntityType: "removal", localEntityId: sender.id, version: 1, status: "submitted", submittedAt: new Date(),
+        payloadSnapshot: { productionSourceManifest: manifest } });
+      await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: sender.id }).where(eq(creditBatches.id, fixture.batch!.id));
+      await archive(tx, fixture);
       const runs = await getCreditBatchFailedContributorRuns(ctx, fixture.batch!.id, tx);
       expect(runs).toEqual([expect.objectContaining({ id: fixture.run.id, status: "failed", dieselOperationLiters: 2 })]);
       throw ROLLBACK;

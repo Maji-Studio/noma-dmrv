@@ -33,6 +33,7 @@ import { requireOrgScope } from "./utils";
 import { assertCreditBatchProductionWindow } from "./credit-batch-production-window";
 import { getFacilityCertifierWithExecutor } from "./credit-batch-accounting";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
+import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import {
   productionRunDateExpr,
   productionRunMembershipDateExpr,
@@ -143,8 +144,8 @@ const FAILED_CONTRIBUTOR_SNAPSHOT = { isolationLevel: "repeatable read", accessM
  * The Failed runs whose production inputs count in this batch (ADR 0020,
  * 2026-11-25), from the same contributor source the Removal sends. The side
  * sheet adds them to the members' claimed inputs (#1779). An archived batch
- * (its facility archived) reads its archived runs, as the linked member read
- * does. Both reads run in one read-only repeatable-read snapshot unless the
+ * replays the failed runs named in its sent Removal's manifest, the same
+ * replay its Emissions tab uses; none when nothing was sent. Both reads run in one read-only repeatable-read snapshot unless the
  * caller passes its own transaction; the hydration keeps the Failed status filter.
  */
 export async function getCreditBatchFailedContributorRuns(
@@ -157,12 +158,16 @@ export async function getCreditBatchFailedContributorRuns(
   if (!executor) {
     return db.transaction((tx) => getCreditBatchFailedContributorRuns(ctx, creditBatchId, tx), FAILED_CONTRIBUTOR_SNAPSHOT);
   }
-  const [batch] = await executor.select({ archivedAt: creditBatches.archivedAt }).from(creditBatches)
+  const [batch] = await executor.select({
+    id: creditBatches.id, archivedAt: creditBatches.archivedAt, productionEmissionsClaimedByRemovalId: creditBatches.productionEmissionsClaimedByRemovalId,
+  }).from(creditBatches)
     .where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, creditBatchId)));
   if (!batch) return [];
-  const includeArchived = batch.archivedAt != null;
-  const contributors = await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true, includeArchived });
-  const runIds = (contributors[creditBatchId]?.failedContributors ?? []).map((run) => run.runId);
+  // An archived batch replays the failed runs its sent manifest names, as its Emissions tab does; an active one matches live.
+  const contributors = batch.archivedAt != null
+    ? (await replayArchivedBatchContributors(ctx, [batch], [], executor)).runs
+    : (await loadBatchEmissionContributors(ctx, [creditBatchId], executor, { failedOnly: true }))[creditBatchId]?.failedContributors ?? [];
+  const runIds = contributors.filter((run) => run.creditBatchId === creditBatchId).map((run) => run.runId);
   if (runIds.length === 0) return [];
   return readCreditBatchProductionRuns(ctx, and(inArray(productionRuns.id, runIds), eq(productionRuns.status, FAILED_PRODUCTION_RUN_STATUS)), executor);
 }

@@ -15,7 +15,7 @@ import { CaretRightIcon, ChartBarIcon } from "@phosphor-icons/react/dist/ssr";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
+import { isEmptyBalance, buildCo2eBalance, co2eContributionText, co2eStoredOf, co2eText, NOT_IN_PREVIEW_LABEL, balanceSentence, notInPreviewReason, notInRemovalLine, stepNote, storedLabel, type Co2eBalance } from "@/components/emissions/co2e-balance-model";
 import { buildChartModel, type Co2eColumn } from "@/components/emissions/co2e-chart-model";
 import { DisplacedTripNotices, NetHeadline, NO_PREVIEW_HEADLINE, noEmissionsDescription, useCo2eFocus } from "@/components/emissions/co2e-parts";
 import { ColumnIcon, Co2eWaterfallChart, chartFits } from "@/components/emissions/co2e-waterfall-chart";
@@ -176,6 +176,11 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   else if (!live && retained && (retained.batchId !== batchId || !retryPending)) setRetained(null);
   const recovery = live ?? (retained?.batchId === batchId && retryPending ? retained : null);
   const blocker = recovery?.blocker ?? null;
+  // The batch read still knows which applications no Removal holds: name them beside a failed or blocked read (#1779).
+  const outside = recovery && batch.data
+    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }).notInRemoval ?? null })
+    : null;
+  const withOutside = (description: string) => (outside ? `${description} ${outside}` : description);
   if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
     const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
@@ -188,7 +193,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
-      templateSetupNoticeText(blocker, !canManageTemplates),
+      withOutside(templateSetupNoticeText(blocker, !canManageTemplates)),
       action,
     );
   }
@@ -197,7 +202,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       if (batch.isError) void batch.refetch();
       if (lines.isError) void lines.refetch();
     };
-    return empty("CO₂e could not be loaded", "The balance could not be read for this credit batch.", (
+    return empty("CO₂e could not be loaded", withOutside("The balance could not be read for this credit batch."), (
       <>
         <Button variant="weak" busy={lines.isFetching || batch.isFetching} onClick={retry}>{TRY_AGAIN_LABEL}</Button>
         {openEmissions}
