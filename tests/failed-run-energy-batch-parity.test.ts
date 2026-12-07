@@ -7,16 +7,20 @@ import { eq } from "drizzle-orm";
 import { buildCreateDatapointRequest } from "@/lib/isometric/transformers/datapoint";
 import { beforeAll, expect, it } from "vitest";
 import { db } from "@/db";
-import { certificationSubmissions, creditBatches, creditBatchProductionRuns, feedstocks, productionRunFeedstocks, productionRuns, storageLocations, transportLegs } from "@/db/schema";
+import { certificationSubmissions, creditBatches, creditBatchProductionRuns, facilities, feedstocks, productionRunFeedstocks, productionRuns, storageLocations, transportLegs } from "@/db/schema";
 import { getRecordedEnergyInputs } from "@/data-access/energy";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
 import { buildEnergyBreakdown } from "@/lib/energy/attribution";
 import { aggregateProductionRuns, enrichWithTransportLegs } from "@/lib/isometric/utils/aggregation";
+import { withLineageFixture } from "./helpers/certification-lineage-fixture";
 import { failedRunFixture } from "./helpers/failed-run-fixture";
-import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
+import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 
 const ROLLBACK = new Error("rollback energy parity fixture");
+const ARCHIVED_TRIP_DISTANCE_KM = 12;
+const ARCHIVED_TRIP_LOAD_KG = 1_500;
+const ARCHIVED_TRIP_TONNE_KM = 18;
 beforeAll(() => ensureTestOrg());
 
 it("agrees on complete and failed batch activity and once-only transport while keeping start-day flows", async () => {
@@ -203,4 +207,48 @@ it("replays only the sent failed run for archived component and Allocation total
     expect(facts.automaticFigures["feedstock-transport"]?.magnitude).toBe(String(trip?.feedstock?.tonneKm));
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
+});
+
+it("shows the whole feedstock trip sent by a completed run's batch after facility archive", async () => {
+  await withLineageFixture(async ({ batchId, facilityId, feedstockId, productionRunId, removalId }) => {
+    await expect(db.transaction(async tx => {
+      const ctx = makeTestOrgContext();
+      const organizationId = TEST_ORG_ID;
+      const endTime = new Date("2026-06-13T12:00:00Z");
+      const [complete] = await tx.update(productionRuns).set({ status: "complete", endTime, outputPostedAt: endTime })
+        .where(eq(productionRuns.id, productionRunId)).returning();
+      const legs = await tx.insert(transportLegs).values({ organizationId, entityType: "feedstock", entityId: feedstockId,
+        distanceKm: ARCHIVED_TRIP_DISTANCE_KM, loadMassKg: ARCHIVED_TRIP_LOAD_KG, transportMethodType: "road" }).returning();
+      const aggregated = enrichWithTransportLegs(aggregateProductionRuns([complete]), { feedstock: legs, biochar: [], sample: [] });
+      const sent = buildCreateDatapointRequest({
+        groupKey: "biomass-feedstock-transport", componentBlueprintKey: "mass_distance_based_ci_emissions",
+        lineContract: { scope: "operating", automaticSource: "feedstock-transport", entryPolicy: "additive", origin: "reviewed" },
+        rtcInput: { input_key: "mass_distance", quantity_kind: "mass_distance", type: "monitored", datapoint_id: null, display_name: "Mass distance" },
+        blueprintInput: { input_key: "mass_distance", quantity_kind: "mass_distance", compatible_unit: "tonne * km", data_shape: "SCALAR", description: "" },
+        agg: { ...aggregated, weightedOrganicCarbonPercent: null, weightedHToCorgRatio: null, weightedOToCorgRatio: null },
+        projectId: "test-project", supplierRefId: removalId,
+      });
+      expect(sent.quantity.magnitude).toBe(ARCHIVED_TRIP_TONNE_KM);
+      const submission = { organizationId, provider: "isometric", submissionType: "removal", localEntityType: "removal", localEntityId: removalId } as const;
+      await tx.insert(certificationSubmissions).values([
+        { ...submission, version: 1, status: "submitted", submittedAt: new Date("2026-06-17"),
+          externalId: `archive-trip-${removalId}`, payloadSnapshot: { transportFeedstockIds: [feedstockId],
+            transport: { datapointBodies: [{ rtcId: "transport-component", inputKey: "mass_distance", body: sent }] } } },
+        { ...submission, version: 2, status: "draft", payloadSnapshot: { transportFeedstockIds: [] } },
+      ]);
+      const archivedAt = new Date("2026-07-01");
+      await tx.update(facilities).set({ archivedAt }).where(eq(facilities.id, facilityId));
+      await tx.update(creditBatches).set({ archivedAt, productionEmissionsClaimedByRemovalId: removalId }).where(eq(creditBatches.id, batchId));
+      await tx.update(productionRuns).set({ archivedAt }).where(eq(productionRuns.id, productionRunId));
+      await tx.update(feedstocks).set({ archivedAt }).where(eq(feedstocks.id, feedstockId));
+      const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { useArchivedSubmission: true }, tx))[batchId];
+      expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(legs.length);
+      expect(facts.automaticFigures["feedstock-transport"]).toEqual({
+        magnitude: String(sent.quantity.magnitude), unit: "km * tonne",
+      });
+      const live = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
+      expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(0);
+      throw ROLLBACK;
+    })).rejects.toBe(ROLLBACK);
+  }, "none");
 });

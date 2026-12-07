@@ -6,10 +6,12 @@ import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from
 import { getLatestSubmissionsForEntities } from "./certification";
 import { certificationSubmissions, creditBatches, productionRuns } from "@/db/schema";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { feedstockTransportOwners } from "@/lib/certification/feedstock-transport-ownership";
 import { requireOrgScope } from "./utils";
 
 type BatchClaim = Pick<typeof creditBatches.$inferSelect, "id" | "archivedAt" | "productionEmissionsClaimedByRemovalId">;
+const transportSnapshotSchema = z.object({ transportFeedstockIds: z.array(z.string()) });
 
 /** Test the latest submitted manifest, matching the snapshot selected for replay. */
 async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], intakeIds: string[], reader: typeof db | DbTransaction) {
@@ -33,7 +35,7 @@ async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], i
       sql`(${latestCountedIds}) ?| ARRAY[${sql.join(intakeIds.map(id => sql`${id}`), sql`, `)}]::text[]`));
 }
 
-/** The archived tab can replay only failed runs listed for this batch in its sender's snapshot. */
+/** Replay failed runs from the archived batch's sender and expose its sent transport scope. */
 export async function replayArchivedBatchContributors(
   ctx: OrgContext, batches: readonly BatchClaim[], live: EmissionContributor[],
   reader: typeof db | DbTransaction, siblingScope?: { facilityIds: string[]; materialIntakeIds: string[] },
@@ -45,19 +47,26 @@ export async function replayArchivedBatchContributors(
   const transportOwner = (feedstockId: string, liveOwner?: string) => owners.get(feedstockId) ?? liveOwner;
   const liveRuns = live.filter(run => !run.creditBatchId || !claims.has(run.creditBatchId));
   const ownerBatches = new Map<string, { creditBatchId: string; code: string }>();
-  const readManifests = async (removalIds: string[]) => {
-    if (!removalIds.length) return [];
-    const submissions = await getLatestSubmissionsForEntities(ctx, {
-      provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
-      localEntityIds: removalIds,
-    }, undefined, reader, { submitted: "ledger" });
-    return [...submissions].flatMap(([removalId, submission]) => {
+  const readSubmissions = (removalIds: string[]) => getLatestSubmissionsForEntities(ctx, {
+    provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
+    localEntityIds: removalIds,
+  }, undefined, reader, { submitted: "ledger" });
+  const readManifests = (submissions: Awaited<ReturnType<typeof readSubmissions>>) =>
+    [...submissions].flatMap(([removalId, submission]) => {
       const manifest = readProductionSourceManifest(submission.payloadSnapshot);
       return manifest ? [{ removalId, manifest }] : [];
     });
-  };
   const requestedRemovals = new Set(claims.values());
-  const manifests = await readManifests([...requestedRemovals]);
+  const submissions: Awaited<ReturnType<typeof readSubmissions>> = requestedRemovals.size
+    ? await readSubmissions([...requestedRemovals]) : new Map();
+  const sentTransport = new Map([...claims].flatMap(([batchId, claim]) => {
+    const submission = submissions.get(claim);
+    if (!submission?.submittedAt) return [];
+    const snapshot = transportSnapshotSchema.safeParse(submission.payloadSnapshot);
+    return [[batchId, { submittedAt: submission.submittedAt,
+      feedstockIds: snapshot.success ? new Set(snapshot.data.transportFeedstockIds) : undefined }] as const];
+  }));
+  const manifests = readManifests(submissions);
   const runs = manifests.flatMap(({ removalId, manifest }) =>
     manifest.failedContributors.filter(run => claims.get(run.creditBatchId) === removalId));
   if (siblingScope) {
@@ -67,7 +76,8 @@ export async function replayArchivedBatchContributors(
       if (sibling.productionEmissionsClaimedByRemovalId) claims.set(sibling.id, sibling.productionEmissionsClaimedByRemovalId);
     }
     const siblingRemovals = [...new Set(claims.values())].filter(id => !requestedRemovals.has(id));
-    for (const { removalId, manifest } of await readManifests(siblingRemovals)) {
+    const siblingManifests = siblingRemovals.length ? readManifests(await readSubmissions(siblingRemovals)) : [];
+    for (const { removalId, manifest } of siblingManifests) {
       const countedTransportFeedstockIds = manifest.countedTransportFeedstockIds?.filter(id => linkedIds.has(id)) ?? [];
       const counted = new Set(countedTransportFeedstockIds);
       manifests.push({ removalId, manifest: { ...manifest, countedTransportFeedstockIds,
@@ -94,5 +104,5 @@ export async function replayArchivedBatchContributors(
       ownerBatches.set(id, { creditBatchId: run.creditBatchId, code: run.creditBatchCode });
     }
   }
-  return { runs: [...liveRuns, ...runs], liveRuns, transportOwner, ownerBatches };
+  return { runs: [...liveRuns, ...runs], liveRuns, transportOwner, ownerBatches, sentTransport };
 }

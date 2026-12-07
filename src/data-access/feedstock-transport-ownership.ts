@@ -12,7 +12,7 @@ async function loadEligibleDraws(
   ctx: OrgContext,
   ids: string[],
   executor: Pick<DbTransaction, "select" | "selectDistinct">,
-  options: { includeArchived?: boolean } = {},
+  options: { includeArchived?: boolean; completedOnly?: boolean } = {},
 ) {
   requireOrgScope(ctx);
   const draws = await executor.select({
@@ -22,11 +22,13 @@ async function loadEligibleDraws(
     creditBatchCode: creditBatches.code,
     startTime: productionRuns.startTime,
     status: productionRuns.status,
+    runArchivedAt: productionRuns.archivedAt,
+    batchArchivedAt: creditBatches.archivedAt,
   }).from(productionRunFeedstocks)
     .innerJoin(productionRuns, and(
       eq(productionRuns.id, productionRunFeedstocks.productionRunId),
       eq(productionRuns.organizationId, ctx.organizationId),
-      inArray(productionRuns.status, [...EMISSION_SOURCE_RUN_STATUSES]),
+      inArray(productionRuns.status, options.completedOnly ? [COMPLETED_PRODUCTION_RUN_STATUS] : [...EMISSION_SOURCE_RUN_STATUSES]),
       options.includeArchived ? undefined : isNull(productionRuns.archivedAt),
     ))
     .leftJoin(creditBatchProductionRuns, and(
@@ -67,6 +69,23 @@ export async function getFeedstockTransportOwners(
   const ids = [...new Set(feedstockIds)];
   if (!ids.length) return new Map();
   return feedstockTransportOwners(await loadEligibleDraws(ctx, ids, executor, options));
+}
+
+/** Resolve completed draws eligible at send. Failed draws replay from the sent manifest. */
+export async function getCompletedFeedstockTransportOwnersAtSubmission(
+  ctx: OrgContext,
+  feedstockIds: string[],
+  submittedAt: readonly Date[],
+  executor: Pick<DbTransaction, "select" | "selectDistinct">,
+) {
+  requireOrgScope(ctx);
+  if (!feedstockIds.length) return new Map<number, Map<string, string>>();
+  const draws = await loadEligibleDraws(ctx, feedstockIds, executor, { includeArchived: true, completedOnly: true });
+  const times = new Set(submittedAt.map(time => time.getTime()));
+  return new Map([...times].map(time => [time, feedstockTransportOwners(draws.filter(draw =>
+    (!draw.runArchivedAt || draw.runArchivedAt.getTime() >= time) &&
+    (!draw.batchArchivedAt || draw.batchArchivedAt.getTime() >= time),
+  ))]));
 }
 
 /** The credit batches that count each feedstock record's transport, via the owning run. */
