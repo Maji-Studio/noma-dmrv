@@ -316,12 +316,14 @@ export function formatCo2e(
  * to zero, and `formatCo2e` (tonnes) from 1 t. Zero stays "0 kg CO₂e".
  */
 export function formatCo2ePreview(kg: number): string {
-  const rounded = Number(kg.toFixed(CO2E_PREVIEW_KG_FRACTION_DIGITS));
+  // `+ 0` turns a rounded -0 into 0, so a negative value that rounds away prints "0 kg CO₂e".
+  const rounded = Number(kg.toFixed(CO2E_PREVIEW_KG_FRACTION_DIGITS)) + 0;
   // A value that only rounds up to 1,000 kg reads as the tonne it is shown as.
-  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its sign kept.
-  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? "-" : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
+  // By magnitude: a negative net of -1,500 kg reads in tonnes too, with its U+2212 sign kept.
+  if (Math.abs(rounded) >= KG_PER_TONNE) return `${kg < 0 ? "−" : ""}${formatCo2e(Math.max(Math.abs(kg), KG_PER_TONNE))}`;
   if (kg > 0 && rounded < CO2E_PREVIEW_MIN_KG) return `<${CO2E_PREVIEW_MIN_KG.toLocaleString(undefined, { minimumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
-  return `${rounded.toLocaleString(undefined, { maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS })} kg CO₂e`;
+  const magnitude = Math.abs(rounded).toLocaleString(undefined, { maximumFractionDigits: CO2E_PREVIEW_KG_FRACTION_DIGITS });
+  return `${rounded < 0 ? "−" : ""}${magnitude} kg CO₂e`;
 }
 
 /**
