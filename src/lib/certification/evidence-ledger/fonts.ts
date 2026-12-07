@@ -36,22 +36,19 @@ const FAMILIES = [
 ];
 
 /**
- * Mapped characters whose glyph a ligature also produces: DM Sans turns
- * "arrow_up" into ↑ and both families build ¼ ½ ¾ from sequences. Priming
- * these would give the glyph one code point, so the eight characters of
- * "arrow_up" would count as one. They are not parts of composite glyphs, so
- * skipping them keeps the comma fix and leaves them to their first use.
+ * The fontkit 2.0 TTFFont members the cache guard wraps. `_glyphs` and
+ * `_getBaseGlyph` are internal; tests/evidence-ledger-font-cache.test.ts
+ * fails if a fontkit upgrade changes them.
  */
-const LIGATURE_OUTPUTS: ReadonlySet<number> = new Set([
-  0x00bc, // ¼
-  0x00bd, // ½
-  0x00be, // ¾
-  0x2191, // ↑
-  0x2193, // ↓
-]);
+type GlyphCachingFont = {
+  _glyphs: Record<number, unknown>;
+  _getBaseGlyph(id: number, codePoints?: number[]): unknown;
+  getGlyph(id: number, codePoints?: number[]): unknown;
+};
 
 let registered = false;
-let glyphCachePrimed: Promise<void> | null = null;
+let fontsPrepared: Promise<void> | null = null;
+const guardedFonts = new WeakSet<object>();
 
 function registerEvidenceLedgerFonts(): void {
   if (registered) return;
@@ -67,30 +64,30 @@ function registerEvidenceLedgerFonts(): void {
 }
 
 /**
- * Register the fonts and prime fontkit's glyph cache, once per process.
+ * Register the fonts, load them and guard fontkit's glyph cache, once per
+ * process.
  *
  * fontkit keeps one glyph object per glyph id, with the code points it was
  * first created with, and react-pdf's line breaking counts characters through
- * `glyph.codePoints`. When a PDF finishes, the font subsetter loads the parts
- * of composite glyphs (DM Sans builds `;` from `,` and `.`) with no code
- * points. If the subsetter reaches the comma before any layout does, every
- * later ledger in the process counts each comma as zero characters, and its
- * line breaks drift into the middle of words ("then f" / "loors").
+ * `glyph.codePoints`. Composite glyphs (DM Sans builds `;` from `,` and `.`)
+ * fetch their parts with no code points, both when drawn and when a finished
+ * PDF subsets the font. If that happens before any layout reaches the comma,
+ * every later ledger in the process counts each comma as zero characters, and
+ * its line breaks drift into the middle of words ("then f" / "loors").
  *
- * Looking up every mapped code point first means each glyph is created with
- * its own character, so the subsetter only ever reuses those objects. The
- * exception is LIGATURE_OUTPUTS, below.
+ * The guard builds such a glyph fresh and keeps it out of the cache, so every
+ * layout sees the glyphs a fresh process would.
  */
 export function prepareEvidenceLedgerFonts(): Promise<void> {
   registerEvidenceLedgerFonts();
-  glyphCachePrimed ??= primeGlyphCache().catch((error: unknown) => {
-    glyphCachePrimed = null;
+  fontsPrepared ??= loadAndGuardFonts().catch((error: unknown) => {
+    fontsPrepared = null;
     throw error;
   });
-  return glyphCachePrimed;
+  return fontsPrepared;
 }
 
-async function primeGlyphCache(): Promise<void> {
+async function loadAndGuardFonts(): Promise<void> {
   for (const { family } of FAMILIES) {
     for (const source of Font.getRegisteredFonts()[family].sources) {
       // react-pdf keeps a rejected load for good; clear it so a later
@@ -99,11 +96,23 @@ async function primeGlyphCache(): Promise<void> {
         source.loadResultPromise = null;
         throw error;
       });
-      const font = source.data;
-      if (!font) continue;
-      for (const codePoint of font.characterSet) {
-        if (!LIGATURE_OUTPUTS.has(codePoint)) font.glyphForCodePoint(codePoint);
-      }
+      if (source.data) keepCodePointlessGlyphsUncached(source.data as unknown as GlyphCachingFont);
     }
   }
+}
+
+function keepCodePointlessGlyphsUncached(font: GlyphCachingFont): void {
+  if (guardedFonts.has(font)) return;
+  guardedFonts.add(font);
+  const getBaseGlyph = font._getBaseGlyph.bind(font);
+  const getGlyph = font.getGlyph.bind(font);
+  const uncached = (id: number) => {
+    const glyph = getBaseGlyph(id);
+    delete font._glyphs[id];
+    return glyph;
+  };
+  font._getBaseGlyph = (id, codePoints = []) =>
+    codePoints.length > 0 || font._glyphs[id] ? getBaseGlyph(id, codePoints) : uncached(id);
+  font.getGlyph = (id, codePoints = []) =>
+    codePoints.length > 0 || font._glyphs[id] ? getGlyph(id, codePoints) : uncached(id);
 }

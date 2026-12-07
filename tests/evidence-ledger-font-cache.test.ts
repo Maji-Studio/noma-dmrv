@@ -3,13 +3,13 @@
  * way as a ledger rendered alone.
  *
  * fontkit caches one glyph object per glyph id, keeping the code points it was
- * first created with. When a document finishes, the font subsetter loads the
- * components of composite glyphs (DM Sans builds `;` from `,` and `.`) without
- * code points. If that is the first time the process meets the comma glyph, the
- * cache keeps a comma that maps to no characters, and every later layout counts
- * each comma as zero characters: line breaks drift one character right per
- * comma ("differences, then f" / "loors"). This file renders a transport ledger
- * first so the subsetter reaches the comma before any layout does.
+ * first created with. Composite glyphs (DM Sans builds `;` from `,` and `.`)
+ * fetch their parts without code points. If that is the first time the process
+ * meets the comma glyph, the cache keeps a comma that maps to no characters,
+ * and every later layout counts each comma as zero characters: line breaks
+ * drift one character right per comma ("differences, then f" / "loors"). The
+ * first test renders a transport ledger so a semicolon reaches the comma
+ * before any layout does.
  *
  * Keep this in its own file: Vitest isolates modules per file, so fontkit's
  * cache starts empty here regardless of what other ledger tests render. The
@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { Font } from "@react-pdf/renderer";
 import type { Sample, TransportLeg } from "@/db/schema";
 import { buildLedgerModel } from "@/lib/certification/evidence-ledger/build-model";
 import { buildDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-build-model";
@@ -135,5 +136,48 @@ describe("evidence ledger fonts across renders", () => {
     } finally {
       await task.destroy();
     }
+  });
+
+  it("copies an accented i as i, not as a dotless ı", async () => {
+    // DM Sans swaps i for ı before a combining accent; the ı glyph must keep
+    // the i it came from, or "Río" copies out of the PDF as "Rı́o".
+    const destinationName = "Río field";
+    const bytes = await renderEvidenceLedgerPdf(buildLedgerModel({
+      ...common,
+      legsByCategory: { feedstock: [], biochar: [{ ...transportLeg, destinationName }], sample: [] },
+      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
+    }));
+    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+    try {
+      const content = await (await (await task.promise).getPage(1)).getTextContent();
+      const text = content.items.flatMap((item) => ("str" in item ? [item.str] : [])).join("").normalize("NFC");
+      expect(text).toContain(destinationName);
+      expect(text).not.toContain("ı");
+    } finally {
+      await task.destroy();
+    }
+  });
+
+  it("leaves no glyph without code points in the font cache after rendering", async () => {
+    await renderEvidenceLedgerPdf(buildLedgerModel({
+      ...common,
+      legsByCategory: { feedstock: [], biochar: [transportLeg], sample: [] },
+      componentLine: { component: { id: "truck", name: "Delivery by truck" }, category: "biochar" },
+    }));
+    // Tripwire for a fontkit upgrade: the guard in fonts.ts wraps these members.
+    const cached: Array<{ codePoints: number[] }> = [];
+    for (const family of ["DM Sans", "DM Mono"]) {
+      for (const source of Font.getRegisteredFonts()[family].sources) {
+        const font = source.data as unknown as {
+          _glyphs: Record<number, { codePoints: number[] } | undefined>;
+          _getBaseGlyph: unknown;
+        } | null;
+        expect(font).not.toBeNull();
+        expect(typeof font!._getBaseGlyph).toBe("function");
+        for (const glyph of Object.values(font!._glyphs)) if (glyph) cached.push(glyph);
+      }
+    }
+    expect(cached.length).toBeGreaterThan(0);
+    expect(cached.filter((glyph) => glyph.codePoints.length === 0)).toEqual([]);
   });
 });
