@@ -172,6 +172,7 @@ describe("buildRemovalLedgerPreview", () => {
     { label: "no runs", runs: [] },
     { label: "an open run", runs: [{ ...run("run-1"), status: "running", endTime: null }] },
     { label: "only a failed run", runs: [{ ...run("run-1"), status: "failed" }] },
+    { label: "a complete run beside an open one", runs: [run("run-1"), { ...run("run-2"), status: "running", endTime: null }] },
   ] as const)("marks transport unavailable with $label", ({ runs }) => {
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-1", memberBatchClaims: [], runs, lineages: [],
@@ -181,6 +182,18 @@ describe("buildRemovalLedgerPreview", () => {
 
     expect(preview.inputs).toEqual([]);
     expect(preview.inputsUnavailable).toBe(true);
+  });
+
+  it("shows transport for a complete run beside a failed one", () => {
+    const preview = buildRemovalLedgerPreview({
+      removalId: "removal-1", memberBatchClaims: [], lineages: [],
+      runs: [run("run-1"), { ...run("run-2"), status: "failed" }],
+      transportLegs: { feedstock: [], biochar: [], sample: [] },
+      requiredTransportCategories: ["biochar"],
+    });
+
+    expect(preview.inputs.map((entry) => entry.id)).toEqual(["biochar-transport"]);
+    expect(preview.inputsUnavailable).toBe(false);
   });
 
   it("keeps claims and source records when transport aggregation fails", () => {

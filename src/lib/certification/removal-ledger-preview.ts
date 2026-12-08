@@ -4,11 +4,11 @@ import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import {
   aggregateBiocharTransportMassDistance,
   aggregateTransportMassDistance,
+  productionRunsAggregatable,
   type ProductionRunForCertification,
   type TransportLegsByCategory,
 } from "@/lib/isometric/utils/aggregation";
 import { logger, sanitizeErrorMessage } from "@/lib/log";
-import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { productionClaimContribution } from "./production-claim-policy";
 
 export interface RemovalLedgerInput {
@@ -98,9 +98,15 @@ export function buildRemovalLedgerPreview(args: {
     ),
   }));
   const inputs: RemovalLedgerInput[] = [];
-  // Preserve the production-lineage gate for showing transport inputs.
-  let inputsUnavailable = args.runs.some((run) => run.endTime == null)
-    || args.runs.every((run) => run.status === FAILED_PRODUCTION_RUN_STATUS);
+  // Transport inputs show only for a lineage that submission can aggregate.
+  let inputsUnavailable = !productionRunsAggregatable(args.runs);
+  const openRun = args.runs.find((run) => run.endTime == null);
+  if (openRun) {
+    logger.warn(
+      { removalId: args.removalId, productionRunId: openRun.id },
+      "Removal ledger inputs wait for an open production run",
+    );
+  }
 
   try {
     if (!inputsUnavailable) {

@@ -255,6 +255,18 @@ export function clampFactor(value: number | null | undefined): number {
   return Math.min(1, Math.max(0, value));
 }
 
+/**
+ * Whether a production lineage can be aggregated: at least one run, every run
+ * closed, and at least one run that is not Failed. `aggregateProductionRuns`
+ * throws in exactly the other cases.
+ */
+export function productionRunsAggregatable(
+  runs: readonly Pick<ProductionRunForCertification, "endTime" | "status">[],
+): boolean {
+  return runs.every(run => run.endTime != null)
+    && runs.some(run => run.status !== FAILED_PRODUCTION_RUN_STATUS);
+}
+
 // `attributionByRunId` carries the applied-biochar fraction for each run —
 // appliedDryKgFromThisRemoval / runTotalBiocharOutput. It scopes ONLY the
 // stored-bucket biochar mass (see SOURCE_BUCKETS):
