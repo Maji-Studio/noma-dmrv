@@ -945,7 +945,7 @@ helpers and numeric/mass/ratio constants — see [forms.md](./forms.md)) ·
 
 ## CI/CD
 
-`.github/workflows/`: `ci.yml` (lint/typecheck/build, Vitest in two shards) ·
+`.github/workflows/`: `ci.yml` (lint/typecheck/build, Vitest in four shards) ·
 `migrate.yml`
 (auto-migrate on schema push to `main`/`staging`; manual reset/seed via
 `workflow_dispatch`) · `migration-gate.yml` (validates migration, seed and bootstrap
