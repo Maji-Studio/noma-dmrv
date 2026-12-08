@@ -136,7 +136,7 @@ export function DeliveryLineItem({
     bin: !stockLocked && binId && facilityId ? { storageLocationId: binId, facilityId } : null,
     occurredAt: deliveryDate ? String(deliveryDate) : null,
     wetKg: wetMass,
-    correction: openedMovement ? { movementId: openedMovement.id, kind: "delivery", sources: openedMovement.sources } : undefined,
+    correction: openedMovement ? { movementId: openedMovement.id, kind: "delivery", sources: openedMovement.sources, sourcesPosted: openedMovement.sourcesPosted } : undefined,
     drawsBefore: takesBefore,
     restoreFrom: !isSaved && reposting ? restoreMovementId : undefined,
   });
@@ -232,7 +232,8 @@ export function DeliveryLineItem({
       request: ownRequest,
       stockChanged: isSaved && stockChanged,
       // A failed sub-bin lookup keeps the preview from running, so it holds Save too.
-      stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error || draw.ticksEmptied),
+      // Emptied ticks have no preview to name them under the date, so the row itself always says so.
+      stockBlocked: draw.ticksEmptied || (stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error)),
       // A saved draw left as it is is planned for the orders below as the save posts it: one posted at a
       // single moisture takes the sub-bins at that moisture, not at the editor's estimates.
       takes: savedLine && !stockChanged && !openedMovement?.sourcesPosted && savedLine.moistureContentPercent != null && draw.active

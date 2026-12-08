@@ -50,3 +50,12 @@ it("keeps an untouched saved draw on the bin's default order when the orders abo
   rerender({ drawsBefore: [{ p1: { solidsKg: 1000, wetKg: 1250, moisturePercent: 20 } }] });
   expect(result.current.ticksEmptied).toBe(false);
 });
+
+it("still asks again when the saved readings were chosen when posting", () => {
+  const options = { bin: { storageLocationId: "bin", facilityId: "facility" }, occurredAt: "2026-10-01T12:00:00Z", wetKg: 100,
+    correction: { movementId: "m1", kind: "delivery" as const, sources: [{ layerId: "p1", moisturePercent: 20 }], sourcesPosted: true } };
+  const { result, rerender } = renderHook(({ drawsBefore }: { drawsBefore?: Record<string, SubBinTake>[] }) => useSubBinDraw({ ...options, drawsBefore }), { initialProps: {} });
+  rerender({ drawsBefore: [{ p1: { solidsKg: 1000, wetKg: 1250, moisturePercent: 20 } }] });
+  expect(result.current.ticksEmptied).toBe(true);
+  expect(result.current.sources).toBeNull();
+});

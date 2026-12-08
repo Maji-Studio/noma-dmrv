@@ -10,7 +10,8 @@ interface SubBinDrawOptions {
   occurredAt: string | null | undefined;
   wetKg: number | null | undefined;
   /** A correction reads the sub-bins as they were before the entry, and starts from its saved order and readings. */
-  correction?: { movementId: string; kind: OutputStockPreviewInput["kind"]; sources?: { layerId: string; moisturePercent: number }[] };
+  /** `sourcesPosted`: the saved readings were chosen when posting, not rebuilt from a default draw's allocations. */
+  correction?: { movementId: string; kind: OutputStockPreviewInput["kind"]; sources?: { layerId: string; moisturePercent: number }[]; sourcesPosted?: boolean };
   /**
    * What earlier loads of the same save take from each sub-bin, in list order
    * (the orders above this one on a delivery). The rows start from what they leave.
@@ -73,8 +74,9 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
   // operator chooses again: the load must never move to a sub-bin they left out.
   const liveTicks = active ? choices.order?.filter(id => subBins.some(s => s.layerId === id)) ?? null : choices.order;
   const order = liveTicks?.length ? liveTicks : null;
-  // Only a choice made in this form: an untouched saved draw keeps the save's own default draw.
-  const ticksEmptied = active && changed && !!choices.order?.length && !liveTicks?.length;
+  // A choice the operator made, now or when posting. An untouched default draw (readings rebuilt from
+  // its allocations) keeps the save's own default order.
+  const ticksEmptied = active && (changed || !!correction?.sourcesPosted) && !!choices.order?.length && !liveTicks?.length;
   const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
   const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent }));
