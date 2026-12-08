@@ -212,4 +212,13 @@ it("plans the selected delivery order after every earlier requested sibling", as
   expect(firstDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 80]]);
   expect(lastDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 60], ["1", 20]]);
   expect(lastDraw.basisFingerprint).not.toBe(firstDraw.basisFingerprint);
+
+  for (const correcting of [false, true]) {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    const preceding = { deliveredWetMassKg: 80, moisturePercent: 0, ...(correcting ? { id: first.id, correctsMovementId: id } : {}) };
+    const added = { deliveredWetMassKg: 60, moisturePercent: 0 };
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id,
+      occurredAt: at, wetMassKg: added.deliveredWetMassKg, moisturePercent: 0 }, undefined, "preview", [preceding, added], 1);
+    expect(result.preview.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 20], ["1", 40]]);
+  }
 });

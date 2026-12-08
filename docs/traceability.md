@@ -204,7 +204,7 @@ fit controls. Geometry, columns and the group threshold live in
   `feedstocks.storage_location_id`, `production_run_feedstock_draws`,
   `production_runs.biochar_storage_location_id`,
   `biochar_product_source_allocations.source_storage_location_id`,
-  `biochar_products.storage_location_id` and `delivery_lines.storage_location_id`. Each line connects its order to the trip and records its own withdrawal, including when several lines draw from the same bin.
+  `biochar_products.storage_location_id` and `delivery_lines.storage_location_id`. The outbound map leg reports the whole trip in `loadMassKg` and the wet mass applied from its product in `appliedWetMassKg`. Graph shares use the applied amounts. Each line connects its order to the trip and records its own withdrawal, including when several lines draw from the same bin.
   One bin record type, three kinds (feedstock, biochar, product bin), because
   the bin type fixes where material passes. A hop goes through its bin only when the bin
   record loaded and the upstream record names the same bin as its own (a

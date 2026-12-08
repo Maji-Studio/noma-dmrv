@@ -16,7 +16,7 @@ export type ActivityScope = Pick<ActivityEventInput, "creditBatchId" | "producti
 
 /** Resolve ownership before deleting parents or their allocation links. */
 export async function resolveWriteActivityScopes(
-  ctx: OrgContext, tx: DbTransaction, entityType: string, entityId: string,
+  ctx: OrgContext, tx: DbTransaction, entityType: string, entityId: string, lineIds?: string[],
 ): Promise<ActivityScope[]> {
   requireOrgScope(ctx);
   if (entityType === "emission_entry") {
@@ -50,10 +50,12 @@ export async function resolveWriteActivityScopes(
   if (entityType === "production_run") {
     runIds = [entityId];
   } else if (entityType === "delivery" || entityType === "order") {
+    if (lineIds?.length === 0) return [];
     const layers = deliveryProductAllocations(ctx, tx);
     const rows = await tx.selectDistinct({ id: deliveryLines.id }).from(layers)
       .innerJoin(deliveryLines, and(eq(deliveryLines.id, layers.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
-      .where(entityType === "delivery" ? eq(deliveryLines.deliveryId, entityId) : eq(deliveryLines.orderId, entityId));
+      .where(and(entityType === "delivery" ? eq(deliveryLines.deliveryId, entityId) : eq(deliveryLines.orderId, entityId),
+        lineIds && inArray(deliveryLines.id, lineIds)));
     try {
       const shares = await getDeliveryLineAllocationProvenance(ctx, rows.map(row => row.id), tx);
       runIds = [...new Set(shares.filter(share => share.dryMassKg > 0 || share.wetMassKg > 0).map(share => share.productionRunId))];

@@ -61,6 +61,7 @@ export interface EnergyApplicationInput {
   code: string;
   day: string;
   deliveryId: string;
+  deliveryLineId: string;
   dryMassKg: number | null;
   fieldName: string | null;
 }
@@ -84,7 +85,7 @@ export interface EnergyInputs {
   runs: EnergyRunInput[];
   feedstocks: EnergyFeedstockInput[];
   deliveries: EnergyDeliveryInput[];
-  deliveryRunShares: EnergyRunShareInput[];
+  deliveryRunShares: (EnergyRunShareInput & { deliveryLineId: string })[];
   applications: EnergyApplicationInput[];
   applicationRunShares: EnergyRunShareInput[];
   creditBatches: EnergyCreditBatchInput[];

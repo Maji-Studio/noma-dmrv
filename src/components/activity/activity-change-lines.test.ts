@@ -1,3 +1,4 @@
+import { deliveryLineChanges } from "@/lib/delivery-line-activity";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { describe, expect, it } from "vitest";
 import {
@@ -263,6 +264,13 @@ describe("entity-specific business dates", () => {
 it("shows only changed order measurements with their stored precision", () => {
   const key = "line.OR-031.deliveredWetMassKg";
   const row = item({ entityType: "delivery", changedFields: [key], changes: { [key]: { from: 1000, to: 1000.001 } } });
-  expect(activityFieldLines(row, FACILITY_TIME_ZONE)).toMatchObject([{ key, label: "OR-031 · Wet mass",
-    from: { text: "1,000 kg" }, to: { text: "1,000.001 kg" } }]);
+  expect(activityFieldLines(row, FACILITY_TIME_ZONE)).toMatchObject([{ key, label: "OR-031 · Wet mass (kg)",
+    from: { text: "1,000" }, to: { text: "1,000.001" } }]);
+});
+
+it("records only the changed product reading within a split-bin line", () => {
+  const sources = [{ layerId: "a", code: "BP-A", moisturePercent: 12 }, { layerId: "b", code: "BP-B", moisturePercent: 20 }];
+  const line = { orderCode: "OR-1", deliveredWetMassKg: 100, bin: "BIN", moisturePercent: 12, position: 1, sources };
+  const changes = deliveryLineChanges([line], [{ ...line, sources: [sources[0], { ...sources[1], moisturePercent: 21.75 }] }]);
+  expect(changes).toEqual({ "line.OR-1 · BP-B.moisturePercent": { from: 20, to: 21.75 } });
 });

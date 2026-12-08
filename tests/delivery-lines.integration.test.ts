@@ -1,3 +1,5 @@
+import { updateApplication } from "@/lib/operations/applications";
+import { getChainOfCustodyGeoData } from "@/data-access/chain-of-custody-geo";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -393,7 +395,8 @@ it("validates two appended draws against the initial stock basis of their shared
 it("counts only the matching order's mass under a credit batch filter", async () => {
   const second = await anotherOrder();
   const bin = await anotherBin(f.runs[1].id);
-  await post([line(f.order.id, f.bin.id, 20), line(second.id, bin.id, 30)]);
+  const first = line(f.order.id, f.bin.id, 20);
+  const trip = await post([first, line(second.id, bin.id, 30)]);
   try {
     await certifyOutputLineage(f, { runId: f.runs[1].id, submitted: false });
     const [membership] = await db.select().from(creditBatchProductionRuns).where(and(
@@ -401,6 +404,11 @@ it("counts only the matching order's mass under a credit batch filter", async ()
     expect(await getDeliveryStats(f.ctx, { creditBatchId: membership.creditBatchId })).toEqual({
       totalDeliveries: 1, deliveredCount: 1, totalDeliveredWetMassKg: 30, totalMassDryKg: 30,
     });
+    await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [{ ...first, id: trip.lines[0].id }] });
+    const events = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, f.ctx.organizationId),
+      eq(activityEvents.creditBatchId, membership.creditBatchId), eq(activityEvents.entityId, trip.id), eq(activityEvents.action, "updated")));
+    expect(events).toHaveLength(1);
+    expect(events[0].changes).toHaveProperty([`line.${second.code}.deliveredWetMassKg`], { from: 30, to: null });
   } finally {
     await cleanupCertifiedOutputLineage(f.ctx.organizationId);
   }
@@ -430,4 +438,58 @@ it("names the appended withdrawal as the latest record on its bin", async () => 
     { ...first, id: older.lines[0].id }, line((await anotherOrder()).id, bin.id, 10),
   ] });
   expect(await heldBy()).toMatchObject([{ id: older.id }]);
+});
+
+it.each(["edit", "create", "correction"])("previews and commits two new FIFO lines in request order on %s", async mode => {
+  const productB = await postProduct(f, { massKg: 100, placedAt: "2026-09-13T12:00:00Z" });
+  const draws = [line(f.order.id, f.bin.id, 80), line((await anotherOrder()).id, f.bin.id, 80)];
+  const retained = mode === "edit" ? line((await anotherOrder()).id, (await anotherBin()).id, 10) : null;
+  const existing = retained ? await post([retained]) : mode === "correction" ? await post([{ ...draws[0], deliveredWetMassKg: 20 }]) : null;
+  const movement = mode === "correction" ? (await getOutputStockHistory(f.ctx, f.bin.id)).find(row => row.deliveryLineId === existing!.lines[0].id) : null;
+  const requests = draws.map((draw, i) => ({ ...draw,
+    ...(movement && i === 0 ? { id: existing!.lines[0].id, correctsMovementId: movement.id } : {}) }));
+  const previews = await Promise.all(requests.map((draw, index) => previewOutputStock(f.ctx, { ...draw,
+    wetMassKg: draw.deliveredWetMassKg, facilityId: f.facility.id, kind: "delivery", occurredAt: STOCK_TIME }, requests, index)));
+  expect(previews.map(p => p.blockingMessage)).toEqual([null, null]);
+  expect(previews[1].allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([[f.product!.id, 20], [productB.id, 60]]);
+  expect(previews[0].basisFingerprint).not.toBe(previews[1].basisFingerprint);
+  const planned = requests.map((draw, i) => ({ ...draw, basisFingerprint: previews[i].basisFingerprint }));
+  const saved = existing
+    ? await updateDelivery(f.ctx, existing.id, { expectedVersion: existing.version, lines: [...(retained ? [{ ...retained, id: existing.lines[0].id }] : []), ...planned] })
+    : await post(planned);
+  const movements = await journal();
+  for (const [index, draw] of draws.entries()) {
+    const id = saved.lines.find(row => row.orderId === draw.orderId)!.id;
+    const latest = movements.findLast(row => row.inputSnapshot?.deliveryLineId === id && row.outputKind === "delivery")!;
+    const allocations = await db.select().from(outputStockAllocations).where(and(eq(outputStockAllocations.organizationId, f.ctx.organizationId),
+      eq(outputStockAllocations.deliveryLineId, id), eq(outputStockAllocations.movementId, latest.id)));
+    expect(allocations.map(a => [a.biocharProductId, Number(a.wetMassKg), Number(a.dryMassKg)]).sort())
+      .toEqual(previews[index].allocations.map(a => [a.layerId, a.wetMassKg, a.dryMassKg]).sort());
+  }
+});
+
+it("shows the whole outbound load and each application's own applied share", async () => {
+  const { delivery } = await runOperationInProcess(recordDeliveryForUi, f.ctx, { ...input([
+    line(f.order.id, f.bin.id, 40), line((await anotherOrder()).id, f.bin.id, 60),
+  ]), distanceKmOverride: 25 });
+  for (const [index, saved] of delivery.lines.entries()) {
+    const appliedWetMassKg = index === 0 ? 10 : 30;
+    const app = await createTestApplication(f.ctx, { deliveryLineId: saved.id, code: `E2E-AP-${index}-${f.tag}`,
+      applicationDate: new Date("2026-09-15"), appliedWetMassKg, fieldSizeHa: 1 });
+    const geo = await getChainOfCustodyGeoData(f.ctx, app.id);
+    expect(geo.legs.filter(leg => leg.kind === "outbound")).toMatchObject([{ loadMassKg: 100, appliedWetMassKg }]);
+  }
+});
+
+it("captures linked order and delivery IDs when an application moves between lines", async () => {
+  const from = await post([line(f.order.id, f.bin.id, 20)]);
+  const other = await anotherOrder();
+  const to = await post([line(other.id, f.bin.id, 20)]);
+  const app = await createTestApplication(f.ctx, { deliveryLineId: from.lines[0].id, code: `E2E-AP-${f.tag}`,
+    applicationDate: new Date("2026-09-15"), appliedWetMassKg: 7, fieldSizeHa: 1 });
+  await runOperationInProcess(updateApplication, f.ctx, { applicationId: app.id, expectedVersion: app.version, deliveryLineId: to.lines[0].id });
+  const [event] = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, f.ctx.organizationId),
+    eq(activityEvents.entityId, app.id), eq(activityEvents.action, "updated")));
+  expect(event.changes).toMatchObject({ deliveryId: { from: from.id, to: to.id }, orderId: { from: f.order.id, to: other.id } });
+  expect(event.changedFields).not.toContain("deliverySource");
 });

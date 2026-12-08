@@ -258,7 +258,7 @@ export const activityFieldPolicies: Record<string, ActivityEntityPolicy> = {
     code: "value",
     applicationDate: "value",
     status: "value",
-    deliveryLineId: "ignore", deliveryId: { link: "delivery" }, deliverySource: "value",
+    deliveryLineId: "ignore", deliveryId: { link: "delivery" }, orderId: { link: "order" },
     biocharAppliedTons: "value",
     biocharAppliedDryTons: "value",
     gpsLatitude: "value",

@@ -229,6 +229,7 @@ export const deliveryLines = pgTable('delivery_lines', {
 ]);
 
 export type DeliveryLine = typeof deliveryLines.$inferSelect;
+export type DeliveryWithLines = Delivery & { lines: DeliveryLine[] };
 
 // ============================================
 // Transport Legs - Canonical transportation emissions tracking

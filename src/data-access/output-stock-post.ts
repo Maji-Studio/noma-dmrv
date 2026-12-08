@@ -58,6 +58,7 @@ type PersistOptions = {
    * ingredient bins, so a replay returns what the dry run returned.
    */
   recordedBasisFingerprint?: string;
+  expectedAllocationDigest?: string;
 };
 type PostedOutputStock = Awaited<ReturnType<typeof persistOutputStock>>;
 
@@ -142,6 +143,8 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   // Without a fingerprint the command acts on current stock under the bin lock (decision 53).
   if (input.basisFingerprint !== undefined && preview.basisFingerprint !== input.basisFingerprint) throw new StockBasisChangedError({ id: input.storageLocationId, code: prepared.bin.code });
   if (!plan || preview.blockingMessage) throw blockedOutputStockError(prepared.blocking, preview.blockingMessage ?? 'Stock cannot be allocated.');
+  if (options.expectedAllocationDigest && options.expectedAllocationDigest !== stockFingerprint(plan.allocations))
+    throw new StockBasisChangedError(prepared.bin);
   // Drawn and restored layers, readings reset, and original readings a
   // correction removes, even when a backdated replacement records none for a layer.
   const changedLayerIds = await changedOutputLayerIds(ctx, tx, { ...prepared, plan });

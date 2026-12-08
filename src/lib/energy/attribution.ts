@@ -169,7 +169,9 @@ function buildModel(inputs: EnergyInputs): Model {
   );
   const deliveries = new Map<string, DeliveryCalc>();
   for (const delivery of inputs.deliveries) {
-    const runShares = sharesByDelivery.get(delivery.id) ?? [];
+    const byRun = groupBy(sharesByDelivery.get(delivery.id) ?? [], share => share.runId);
+    const runShares = Array.from(byRun, ([runId, lines]) => ({ ownerId: delivery.id, runId,
+      dryMassKg: lines.reduce((sum, line) => sum + line.dryMassKg, 0) }));
     const sharedKg = runShares.reduce((total, share) => total + share.dryMassKg, 0);
     const tonneKm = deliveryTonneKm(delivery);
     deliveries.set(delivery.id, {
@@ -351,6 +353,7 @@ function applicationRecords(model: Model, inputs: EnergyInputs): EnergyRecord[] 
     inputs.applicationRunShares.filter((share) => share.dryMassKg > 0 && model.runs.get(share.runId)?.run.status !== "failed"),
     (share) => share.ownerId,
   );
+  const sharesByLine = groupBy(inputs.deliveryRunShares.filter(share => share.dryMassKg > 0 && model.runs.get(share.runId)?.run.status !== "failed"), share => share.deliveryLineId);
   return inputs.applications.map((application) => {
     const delivery = model.deliveries.get(application.deliveryId);
     const deliveryDryKg = delivery?.dryMassKg ?? null;
@@ -359,14 +362,17 @@ function applicationRecords(model: Model, inputs: EnergyInputs): EnergyRecord[] 
         ? Math.min(application.dryMassKg / deliveryDryKg, 1)
         : null;
     // Saved application shares are exact. Without them, the application takes
-    // its delivery's run mix in proportion to the dry mass it applied.
+    // its line's run mix in proportion to the dry mass it applied.
+    const lineShares = sharesByLine.get(application.deliveryLineId) ?? [];
+    const lineMass = lineShares.reduce((sum, share) => sum + share.dryMassKg, 0);
+    const productionScale = application.dryMassKg != null && lineMass > 0 ? Math.min(application.dryMassKg / lineMass, 1) : null;
     const shares =
       sharesByApplication.get(application.id) ??
-      (delivery && transportScale != null
-        ? delivery.runShares.map((share) => ({
+      (productionScale != null
+        ? lineShares.map((share) => ({
             ...share,
             ownerId: application.id,
-            dryMassKg: share.dryMassKg * transportScale,
+            dryMassKg: share.dryMassKg * productionScale,
           }))
         : []);
     const tally = newTally();
@@ -379,12 +385,12 @@ function applicationRecords(model: Model, inputs: EnergyInputs): EnergyRecord[] 
       }
     }
     addCarriedProduction(tally, model, shares);
-    // Without saved shares or a dry mass to scale its delivery's run mix by,
+    // Without saved shares or a dry mass to scale its line's run mix by,
     // the application's production share is unknown: every source those runs
     // would carry counts as a missing reading, never as zero.
     const unscaledRuns =
-      !sharesByApplication.has(application.id) && delivery && transportScale == null
-        ? delivery.runShares
+      !sharesByApplication.has(application.id) && productionScale == null
+        ? lineShares
         : [];
     for (const share of unscaledRuns) {
       const calc = model.runs.get(share.runId);

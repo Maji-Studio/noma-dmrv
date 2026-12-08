@@ -7,7 +7,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { recordDeliveryInput, updateDeliveryApiInput } from "@/schemas/delivery-input";
 import { uuidSchema } from "@/schemas/helpers";
-import type { Delivery, DeliveryLine } from "@/db/schema";
+import type { Delivery, DeliveryWithLines } from "@/db/schema";
 import type { OperationDescription } from "@/lib/operation-effect";
 import { GENERATED_MOVEMENT_KEY_PREFIX } from "./output-stock";
 import { runOperationInProcess, type Operation } from "./runner";
@@ -30,6 +30,12 @@ const recordDeliveryUiInput = recordDeliveryInput.safeExtend({
 });
 type PostedDelivery = Awaited<ReturnType<typeof createDeliveryInTransaction>>;
 
+function deliveryFacts(saved: DeliveryWithLines & { savedProducts?: unknown }): DeliveryWithLines {
+  const delivery = { ...saved };
+  delete delivery.savedProducts;
+  return delivery;
+}
+
 export const recordDeliveryForUi: Operation<typeof recordDeliveryUiInput, PostedDelivery> = {
   id: "record_posted_delivery", input: recordDeliveryUiInput, supportsDryRun: false,
   describe: describeRecordedDelivery,
@@ -37,38 +43,32 @@ export const recordDeliveryForUi: Operation<typeof recordDeliveryUiInput, Posted
     const result = await createDeliveryInTransaction(ctx, tx, {
       ...input, idempotencyKey: input.idempotencyKey ?? `${GENERATED_MOVEMENT_KEY_PREFIX}${randomUUID()}`,
     }, { snapshotStock, onReplay: activity.skip });
-    const row: Partial<typeof result.delivery> = { ...result.delivery };
-    delete row.savedProducts;
-    activity.capture(result.delivery.id, null, { ...row, allocations: result.allocations });
+    activity.capture(result.delivery.id, null, { ...deliveryFacts(result.delivery), allocations: result.allocations });
     activity.link({ facilityId: result.delivery.facilityId });
     return result;
   },
 };
 
 /** Product posting sequences are bigint; the public result contains delivery facts and allocations only. */
-export const recordDelivery: Operation<typeof recordDeliveryInput, Omit<PostedDelivery, "delivery"> & { delivery: Delivery & { lines: DeliveryLine[] } }> = {
+export const recordDelivery: Operation<typeof recordDeliveryInput, Omit<PostedDelivery, "delivery"> & { delivery: DeliveryWithLines }> = {
   id: "record_delivery", input: recordDeliveryInput, supportsDryRun: true,
   describe: describeRecordedDelivery,
   execute: async (scope, input) => {
     const { delivery: saved, ...posting } = await recordDeliveryForUi.execute(scope, input);
-    const delivery: Partial<typeof saved> = { ...saved };
-    delete delivery.savedProducts;
-    return { delivery: delivery as Delivery & { lines: DeliveryLine[] }, ...posting };
+    return { delivery: deliveryFacts(saved), ...posting };
   },
 };
 
 const updateDeliveryInput = updateDeliveryApiInput.extend({ deliveryId: uuidSchema() });
-export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Delivery & { lines: DeliveryLine[] }> = {
+export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, DeliveryWithLines> = {
   id: "update_delivery", input: updateDeliveryInput, supportsDryRun: true,
   describe: describeUpdatedDelivery,
   execute: async ({ ctx, tx, afterCommit, activity }, { deliveryId, ...changes }) => {
     if ("lines" in changes) throw deliveryValidationFailed(["lines"], "Edit delivery lines in the app.");
-    const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture);
+    const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture, activity.scope);
     activity.link({ facilityId: saved.facilityId });
     afterCommit(async () => { await processPendingStorageObjectDeletions(ctx); });
-    const delivery: Partial<typeof saved> = { ...saved };
-    delete delivery.savedProducts;
-    return delivery as Delivery & { lines: DeliveryLine[] };
+    return deliveryFacts(saved);
   },
 };
 
@@ -79,7 +79,7 @@ export const updatePostedDelivery: Operation<typeof updateDeliverySchema, Update
   supportsDryRun: false,
   describe: describeUpdatedDelivery,
   execute: async ({ ctx, tx, afterCommit, activity }, { deliveryId, ...changes }) => {
-    const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture);
+    const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture, activity.scope);
     activity.link({ facilityId: saved.facilityId });
     afterCommit(async () => { await processPendingStorageObjectDeletions(ctx); });
     return saved;

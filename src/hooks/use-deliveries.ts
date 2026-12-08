@@ -13,7 +13,7 @@ import type {
   DeliveryWithRelations,
   PaginatedDeliveries,
 } from "@/data-access/deliveries";
-import type { Delivery, DeliveryLine } from "@/db/schema";
+import type { Delivery, DeliveryWithLines } from "@/db/schema";
 import {
   createDeliveryFn,
   deleteDeliveryFn,
@@ -222,7 +222,7 @@ export function useUpdateDelivery(
       });
 
       // Snapshot previous values for rollback
-      const previousDelivery = queryClient.getQueryData<Delivery & { lines: DeliveryLine[] }>(
+      const previousDelivery = queryClient.getQueryData<DeliveryWithLines>(
         deliveryKeys.detail(variables.deliveryId)
       );
       const previousLists = queryClient.getQueriesData<PaginatedDeliveries>({
@@ -231,7 +231,7 @@ export function useUpdateDelivery(
 
       // Keep saved line IDs, stock-derived dry mass and relation labels until the write returns.
       const { lines: requested, ...trip } = variables;
-      const optimisticRow = <T extends Delivery & { lines: DeliveryLine[] }>(saved: T): T => ({
+      const optimisticRow = <T extends DeliveryWithLines>(saved: T): T => ({
         ...saved,
         ...trip,
         lines: saved.lines.map(line => {

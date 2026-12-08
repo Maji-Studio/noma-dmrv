@@ -214,11 +214,12 @@ export async function getRecordedEnergyInputs(
       .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, orgId)))
       .leftJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, orgId)))
       .where(facilityDeliveries),
-    // Net dry mass per delivery and source run. Reversal rows are negative,
+    // Net dry mass per delivery line and source run. Reversal rows are negative,
     // so the sum is what the truck actually carried from each run.
     reader
       .select({
         ownerId: deliveryLines.deliveryId,
+        deliveryLineId: deliveryLines.id,
         runId: outputStockRunAllocations.productionRunId,
         dryMassKg: sql<number>`sum(${outputStockRunAllocations.dryMassKg})`.mapWith(Number),
       })
@@ -236,13 +237,14 @@ export async function getRecordedEnergyInputs(
         and(eq(deliveries.id, deliveryLines.deliveryId), facilityDeliveries),
       )
       .where(eq(outputStockRunAllocations.organizationId, orgId))
-      .groupBy(deliveryLines.deliveryId, outputStockRunAllocations.productionRunId),
+      .groupBy(deliveryLines.deliveryId, deliveryLines.id, outputStockRunAllocations.productionRunId),
     reader
       .select({
         id: applications.id,
         code: applications.code,
         applicationDate: applications.applicationDate,
         deliveryId: deliveryLines.deliveryId,
+        deliveryLineId: deliveryLines.id,
         dryTons: applications.biocharAppliedDryTons,
         fieldName: applications.fieldIdentifier,
       })
@@ -318,12 +320,13 @@ export async function getRecordedEnergyInputs(
         deliveredWetMassKg: delivery.deliveredWetMassKg,
         massDryKg: delivery.massDryKg,
       })),
-      deliveryRunShares: toShares(deliveryShareRows),
+      deliveryRunShares: deliveryShareRows.filter(row => row.dryMassKg > 0),
       applications: applicationRows.map((application) => ({
         id: application.id,
         code: application.code,
         day: formatUtcDate(application.applicationDate),
         deliveryId: application.deliveryId,
+        deliveryLineId: application.deliveryLineId,
         dryMassKg: application.dryTons == null ? null : application.dryTons * KG_PER_TONNE,
         fieldName: application.fieldName,
       })),

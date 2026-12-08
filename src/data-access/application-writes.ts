@@ -149,10 +149,10 @@ export async function updateApplicationInTransaction(ctx: OrgContext, tx: DbTran
   if (capture) {
     const source = (lineId: string) => {
       const line = scope.deliveries.find(row => row.id === lineId)!;
-      return `${line.orderCode} · ${line.code}`;
+      return { orderId: line.orderId, deliveryId: line.deliveryId };
     };
-    capture(application.id, { ...existing, deliverySource: source(existing.deliveryLineId), allocations: previousAllocations },
-      { ...application, deliverySource: source(application.deliveryLineId), allocations });
+    capture(application.id, { ...existing, ...source(existing.deliveryLineId), allocations: previousAllocations },
+      { ...application, ...source(application.deliveryLineId), allocations });
   }
   return { output, activityScopes: [...previousActivityScopes, ...await resolveWriteActivityScopes(ctx, tx, "application", application.id)] };
 }

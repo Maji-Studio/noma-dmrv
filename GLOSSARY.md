@@ -638,8 +638,6 @@ latest failed attempt as proof that earlier submissions no longer hold the recor
 The upstream trace from one **application** to its originating feedstock
 batches, through the custody path Feedstock (+ Reactor) → Production Run
 → Biochar Product → Order → Delivery → Application.
-
-A **delivery line** records one order shipped from one source bin on a delivery.
 _Avoid_: trace-back, upstream graph.
 
 **Roll-forward**:
@@ -721,6 +719,9 @@ is a *suggested default*, always operator-editable, and in the same
 measured-vs-derived family as an **emission estimate**. Document-backed
 distances (bill of lading, weigh ticket) are the authoritative form.
 _Avoid_: treating a routed distance as a measurement.
+
+**Delivery line**:
+One order shipped from one source bin on a delivery.
 
 **Distance source**:
 The provenance of a stored distance — `map_estimate` (routed via the

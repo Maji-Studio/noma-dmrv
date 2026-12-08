@@ -147,8 +147,8 @@ describe("buildEnergyBreakdown", () => {
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: "Farm", effectiveDistanceKm: 20, deliveredWetMassKg: 1000, massDryKg: 900 },
         ],
         deliveryRunShares: [
-          { ownerId: "d", runId: "a", dryMassKg: 450 },
-          { ownerId: "d", runId: "b", dryMassKg: 450 },
+          { ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 450 },
+          { ownerId: "d", deliveryLineId: "d-line", runId: "b", dryMassKg: 450 },
         ],
       }),
       ALL_TIME,
@@ -251,8 +251,8 @@ describe("buildEnergyBreakdown", () => {
       effectiveDistanceKm: 20, deliveredWetMassKg: 500, massDryKg: 300,
     }));
     base.deliveryRunShares = [
-      { ownerId: "owner-delivery", runId: "feb", dryMassKg: 300 },
-      { ownerId: "other-delivery", runId: "mar", dryMassKg: 300 },
+      { ownerId: "owner-delivery", deliveryLineId: "owner-delivery-line", runId: "feb", dryMassKg: 300 },
+      { ownerId: "other-delivery", deliveryLineId: "other-delivery-line", runId: "mar", dryMassKg: 300 },
     ];
     const breakdown = buildEnergyBreakdown(base, ALL_TIME);
     const owner = record(breakdown.records, "owner-delivery").footprint;
@@ -269,7 +269,7 @@ describe("buildEnergyBreakdown", () => {
         deliveries: [
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: "Farm", effectiveDistanceKm: 20, deliveredWetMassKg: 500, massDryKg: 450 },
         ],
-        deliveryRunShares: [{ ownerId: "d", runId: "a", dryMassKg: 450 }],
+        deliveryRunShares: [{ ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 450 }],
       }),
       ALL_TIME,
     );
@@ -290,7 +290,7 @@ describe("buildEnergyBreakdown", () => {
         deliveries: [
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: null, effectiveDistanceKm: 20, deliveredWetMassKg: 500, massDryKg: 450 },
         ],
-        deliveryRunShares: [{ ownerId: "d", runId: "a", dryMassKg: 450 }],
+        deliveryRunShares: [{ ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 450 }],
       }),
       ALL_TIME,
     );
@@ -311,8 +311,8 @@ describe("buildEnergyBreakdown", () => {
       deliveries: [
         { id: "d", code: "DL-1", day: "2026-09-20", customerName: "Farm", effectiveDistanceKm: 20, deliveredWetMassKg: 1000, massDryKg: 900 },
       ],
-      deliveryRunShares: [{ ownerId: "d", runId: "a", dryMassKg: 900 }],
-      applications: [{ id: "p", code: "AP-1", day: "2026-09-25", deliveryId: "d", dryMassKg: 300, fieldName: "North block" }],
+      deliveryRunShares: [{ ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 900 }],
+      applications: [{ id: "p", code: "AP-1", day: "2026-09-25", deliveryId: "d", deliveryLineId: "d-line", dryMassKg: 300, fieldName: "North block" }],
     });
 
     const withShares = buildEnergyBreakdown(
@@ -320,6 +320,12 @@ describe("buildEnergyBreakdown", () => {
       ALL_TIME,
     );
     const fromDelivery = buildEnergyBreakdown(base, ALL_TIME);
+    const appended = buildEnergyBreakdown({ ...base,
+      runs: [...base.runs, run({ id: "other", electricityKwh: 9000 })],
+      deliveries: base.deliveries.map(trip => ({ ...trip, deliveredWetMassKg: 2000, massDryKg: 1800 })),
+      deliveryRunShares: [...base.deliveryRunShares, { ownerId: "d", deliveryLineId: "second", runId: "other", dryMassKg: 900 }],
+    }, ALL_TIME);
+    expect(record(appended.records, "p").footprint).toEqual(record(fromDelivery.records, "p").footprint);
     for (const breakdown of [withShares, fromDelivery]) {
       const p = record(breakdown.records, "p");
       expect(p.footprint.activity.genset).toBeCloseTo(20 / 3);
@@ -341,8 +347,8 @@ describe("buildEnergyBreakdown", () => {
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: null, effectiveDistanceKm: 20, deliveredWetMassKg: 1000, massDryKg: 900 },
         ],
         deliveryRunShares: [
-          { ownerId: "d", runId: "a", dryMassKg: 450 },
-          { ownerId: "d", runId: "b", dryMassKg: 450 },
+          { ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 450 },
+          { ownerId: "d", deliveryLineId: "d-line", runId: "b", dryMassKg: 450 },
         ],
       }),
       ALL_TIME,
@@ -362,8 +368,8 @@ describe("buildEnergyBreakdown", () => {
       effectiveDistanceKm: 20, deliveredWetMassKg: 1000, massDryKg: 900,
     }];
     base.deliveryRunShares = [
-      { ownerId: "d", runId: "feb", dryMassKg: 450 },
-      { ownerId: "d", runId: "mar", dryMassKg: 450 },
+      { ownerId: "d", deliveryLineId: "d-line", runId: "feb", dryMassKg: 450 },
+      { ownerId: "d", deliveryLineId: "d-line", runId: "mar", dryMassKg: 450 },
     ];
     const d = record(buildEnergyBreakdown(base, ALL_TIME).records, "d");
     expect(d.footprint.activity.feedstockTransport).toBe(250);
@@ -381,8 +387,8 @@ describe("buildEnergyBreakdown", () => {
         deliveries: [
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: "Farm", effectiveDistanceKm: 20, deliveredWetMassKg: 1000, massDryKg: 900 },
         ],
-        deliveryRunShares: [{ ownerId: "d", runId: "a", dryMassKg: 900 }],
-        applications: [{ id: "p", code: "AP-1", day: "2026-09-25", deliveryId: "d", dryMassKg: null, fieldName: null }],
+        deliveryRunShares: [{ ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 900 }],
+        applications: [{ id: "p", code: "AP-1", day: "2026-09-25", deliveryId: "d", deliveryLineId: "d-line", dryMassKg: null, fieldName: null }],
       }),
       ALL_TIME,
     );
@@ -408,7 +414,7 @@ describe("buildEnergyBreakdown", () => {
         deliveries: [
           { id: "d", code: "DL-1", day: "2026-09-20", customerName: "Farm", effectiveDistanceKm: 25, deliveredWetMassKg: 1000, massDryKg: 450 },
         ],
-        deliveryRunShares: [{ ownerId: "d", runId: "a", dryMassKg: 450 }],
+        deliveryRunShares: [{ ownerId: "d", deliveryLineId: "d-line", runId: "a", dryMassKg: 450 }],
       }),
       ALL_TIME,
     );
@@ -460,7 +466,7 @@ it("keeps Failed energy while excluding its output from biochar and carried-prod
     runs: [run({ id: "failed", status: "failed", biocharDryMassKg: 900 }), run({ id: "complete" })],
     deliveries: [{ id: "delivery", code: "DL-FAILED", day: "2026-09-20", customerName: null,
       effectiveDistanceKm: 0, deliveredWetMassKg: 100, massDryKg: 90 }],
-    deliveryRunShares: [{ ownerId: "delivery", runId: "failed", dryMassKg: 90 }],
+    deliveryRunShares: [{ ownerId: "delivery", deliveryLineId: "delivery-line", runId: "failed", dryMassKg: 90 }],
   }), ALL_TIME);
   expect(record(breakdown.records, "failed")).toMatchObject({ dryMassKg: null, footprint: { activity: { grid: 100, startup: 10 } } });
   expect(record(breakdown.records, "complete").dryMassKg).toBe(900);
