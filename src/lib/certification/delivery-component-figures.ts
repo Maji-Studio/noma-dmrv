@@ -22,8 +22,8 @@ function deliveryTripRules(effective: LineContract | undefined, componentId = ""
   return { automatic, manual, carriesDeliveryTrips, filterKey, figureKey, figureReadKeys };
 }
 
-export function carriesDeliveryTrips(effective: LineContract): boolean {
-  return deliveryTripRules(effective).carriesDeliveryTrips;
+export function carriesDeliveryTrips(stored: LineContract | undefined): boolean {
+  return deliveryTripRules(stored && effectiveContract(stored)).carriesDeliveryTrips;
 }
 
 function contractForDeliveryFigure(stored: LineContract | undefined, hasFigure: boolean): LineContract | undefined {

@@ -45,6 +45,15 @@ it.each([
   expect(fromFigures.contract).toEqual(delivery.contract);
 });
 
+it("reads a filtered owner's own figure before the figure its vehicle filter shares", () => {
+  const own = { count: 1, magnitude: "7" };
+  const shared = { count: 2, magnitude: "9" };
+  const filterKey = JSON.stringify(["trike"]);
+  expect(lookupDeliveryComponentFromFigures("one", sources.one, { one: own, [filterKey]: shared }).figure).toEqual(own);
+  expect(lookupDeliveryComponentFromFigures("one", sources.one, { [filterKey]: shared }).figure).toEqual(shared);
+  expect(lookupDeliveryComponentFromFigures("one", manual, { [filterKey]: shared }).figure).toBeUndefined();
+});
+
 it("accepts disjoint owners and legacy unfiltered ownership, and refuses overlap and stray filters", () => {
   expect(validateLineSources(definition, sources)).toEqual([]);
   expect(validateLineSources(definition, { one: owner, two: { ...owner, automaticSource: undefined } })).toEqual([]);
