@@ -1,8 +1,9 @@
+import { loadRecordedDeliveryLegs } from "./biochar-delivery-transport";
 import { formatFacilityDate } from "@/lib/date-utils";
 import { and, eq, inArray } from "drizzle-orm";
 import { creditBatchProductionRuns } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
-import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
+import { deliveryCarryingBatch, type HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 import { getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
 import { loadDeliveryRemovalOwnership, loadDeliveryClaims } from "./delivery-removal-ownership";
 import type { db, DbTransaction } from "@/db";
@@ -28,30 +29,37 @@ export async function loadDeliveryBatchMemberships(ctx: OrgContext, deliveryIds:
   return batchesByDelivery;
 }
 
-export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction, removalId?: string | null) {
+export async function loadBatchDeliveryTransportFacts(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction, removalId?: string | null) {
   requireOrgScope(ctx);
   const carriers = new Map<string, { removalId: string; creditBatchId: string; code: string; date: string }>();
+  const heldElsewhere = new Map<string, HeldDeliveryTrip>();
+  const unallocated = new Set<string>();
+  const excluded = new Set<string>();
   const noEligibleRemoval = new Set<string>();
   const notHeld = new Set<string>();
   // Several draft Removals use the delivery and none has sent or reserved it yet.
   const awaiting = new Set<string>();
-  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval };
+  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs: [] };
   const [claims, batchesByDelivery] = await Promise.all([
     loadDeliveryClaims(ctx, deliveryIds, reader),
     loadDeliveryBatchMemberships(ctx, deliveryIds, reader),
   ]);
-  const ownership = await loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], reader);
+  const [ownership, legs] = await Promise.all([
+    loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], reader),
+    loadRecordedDeliveryLegs(ctx, claims, reader),
+  ]);
   for (const { row, timezone, ...claim } of claims) {
-    const { owner, awaitingFirstSend, hasMemberRemoval } = ownership.ownerFor({ id: row.id, facilityId: row.facilityId, ...claim }, removalId);
-    if (!owner) {
-      if (awaitingFirstSend) awaiting.add(row.id);
-      else if (!claim.claimedBy && !claim.hasReservation) {
-        (hasMemberRemoval ? noEligibleRemoval : notHeld).add(row.id);
-      }
-      continue;
-    }
+    const decision = ownership.ownerFor({ id: row.id, code: row.code, facilityId: row.facilityId, ...claim }, removalId);
+    if (decision.unallocated) unallocated.add(row.id);
+    if (decision.excludedFromRemoval) excluded.add(row.id);
+    if (decision.heldElsewhere) heldElsewhere.set(row.id, decision.heldElsewhere);
+    if (decision.awaitingFirstSend) awaiting.add(row.id);
+    if (decision.notHeld) notHeld.add(row.id);
+    if (decision.noEligibleRemoval) noEligibleRemoval.add(row.id);
+    const { owner } = decision;
+    if (!owner) continue;
     const carrier = deliveryCarryingBatch(owner, batchesByDelivery.get(row.id) ?? new Set(), ownership.batchById);
     if (carrier) carriers.set(row.id, { removalId: owner.id, creditBatchId: carrier.id, code: carrier.code, date: formatFacilityDate(row.deliveryDate, timezone) });
   }
-  return { carriers, notHeld, awaiting, noEligibleRemoval };
+  return { carriers, notHeld, awaiting, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs };
 }

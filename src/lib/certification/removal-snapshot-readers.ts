@@ -21,6 +21,9 @@ import { z } from "zod";
 
 export const TRANSPORT_FEEDSTOCK_IDS_KEY = "transportFeedstockIds";
 
+/** Postgres `#>` path to the list `readTransportDeliveryIds` reads, for SQL projections. */
+export const transportDeliveryIdsPath = "{semantic,transportDeliveryIds}";
+
 /** Identities are frozen inside the hashed semantic payload, including the empty set. */
 export function readTransportDeliveryIds(snapshot: unknown): string[] | undefined {
   const parsed = z.object({ semantic: z.object({ transportDeliveryIds: z.array(z.string().min(1)).optional() }).optional() }).safeParse(snapshot ?? {});

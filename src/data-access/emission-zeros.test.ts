@@ -10,10 +10,9 @@ vi.mock("./emission-entry-activity", () => ({ recordEmissionEntryActivity: mocks
 vi.mock("./batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: mocks.automatic }));
 vi.mock("./credit-batch-accounting", () => ({ loadCreditBatchRollups: vi.fn() }));
 vi.mock("./credit-batch-emission-contributors", () => ({ loadBatchEmissionContributors: vi.fn() }));
-vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
+vi.mock("./batch-delivery-transport-facts", () => ({ loadBatchDeliveryTransportFacts: vi.fn() }));
 vi.mock("./production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("./transport-legs", () => ({ getTransportLegsForEntities: vi.fn() }));
-vi.mock("./biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
 vi.mock("./feedstock-transport-ownership", () => ({ getFeedstockTransportOwnerBatches: vi.fn() }));
 vi.mock("./emission-automatic-masses", () => ({ getEmissionAutomaticMasses: vi.fn() }));
 vi.mock("@/lib/certification/certify-context-core", () => ({ loadRemovalSubmissionContext: mocks.context }));
@@ -28,10 +27,9 @@ import type { RemovalScope } from "@/lib/certification/removal-scope";
 import { entriesWithoutRemoval } from "@/lib/certification/removal-emission-contributions";
 import { loadCreditBatchRollups } from "./credit-batch-accounting";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
-import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
+import { loadBatchDeliveryTransportFacts } from "./batch-delivery-transport-facts";
 import { getProductionRunsForCertification } from "./production-runs";
 import { getTransportLegsForEntities } from "./transport-legs";
-import { loadBiocharDeliveryTransportLegs } from "./biochar-delivery-transport";
 import { getFeedstockTransportOwnerBatches } from "./feedstock-transport-ownership";
 import { getEmissionAutomaticMasses } from "./emission-automatic-masses";
 import { isRemovalZeroEditable, recordEmissionZeros, undoEmissionZeros } from "./emission-zeros";
@@ -112,14 +110,14 @@ it("refuses a zero during correction when a retained component has a displaced s
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ [creditBatchId]: { batch, lineageFacts: {
     runs: [], applications: [{ id: "application", delivery: trip }], runForwards: { run: [{ deliveries: [trip] }] },
   } } } as never);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue({
     carriers: new Map([[trip.id, { removalId, creditBatchId, code: "CB-1", date: batch.startDate }]]),
-    notHeld: new Set(), awaiting: new Set(), noEligibleRemoval: new Set(),
+    notHeld: new Set(), awaiting: new Set(), heldElsewhere: new Map(), unallocated: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(),
+    legs: [{
+      id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
+      countedComponentId: component.id, transportClaimedByRemovalId: removalId,
+    }] as never,
   });
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([{
-    id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
-    countedComponentId: component.id, transportClaimedByRemovalId: removalId,
-  }] as never);
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(getProductionRunsForCertification).mockResolvedValue([]);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);

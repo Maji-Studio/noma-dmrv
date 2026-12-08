@@ -1,3 +1,5 @@
+import { loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
+import { deliveryClaim, deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
 import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { lockFacilityReferences } from "./facility-reference-guards";
 import { assertProductionSourceManifestFresh } from "./production-source-manifest";
@@ -21,6 +23,7 @@ import { db } from "@/db";
 import {
   certificationSubmissions,
   deliveries,
+  vehicles,
   creditBatches,
   emissionEntries,
   creditBatchApplications,
@@ -131,10 +134,13 @@ export async function reserveProductionEmissionsClaims(
       ? await loadFacilityEmissionEntryCarry(ctx, facilityId, tx, { removalId: args.removalId, submissionId: args.submissionId }, { entryIds: originEntries.map(entry => entry.id) }) : null;
     const entryChanged = () => new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
     if (new Set(entryIds).size !== entryIds.length || entries.length !== frozen.length || entries.some(entry => !ids.includes(entry.creditBatchId))) throw entryChanged();
-    const deliveryRows = await tx.select().from(deliveries)
+    const deliveryRows = await tx.select({ id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId,
+      transportClaimedByRemovalId: deliveries.transportClaimedByRemovalId, transportReservedBySubmissionId: deliveries.transportReservedBySubmissionId,
+      vehicleType: vehicles.vehicleType }).from(deliveries)
+      .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
       .where(and(eq(deliveries.organizationId, ctx.organizationId), or(
         inArray(deliveries.id, deliveryIds), eq(deliveries.transportClaimedByRemovalId, args.removalId),
-      ))).orderBy(deliveries.id).for("update");
+      ))).orderBy(deliveries.id).for("update", { of: deliveries });
     const dropped = deliveryRows.filter(row => row.transportClaimedByRemovalId === args.removalId && !countedDeliveryIds.has(row.id));
     if (dropped.length) {
       throw new DomainError("conflict", `This Removal already sent the transport for ${deliveryCodes(dropped)}. Keep delivery transport in its template, then refresh the Removal review.`);
@@ -229,20 +235,32 @@ export async function reserveProductionEmissionsClaims(
     }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
     const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));
-    const available = checkedRows.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);
+    const ownership = checkedRows.length && !resumeFrozen
+      ? await loadDeliveryRemovalOwnership(ctx, [...new Set(checkedRows.map(row => row.facilityId))], tx)
+      : undefined;
+    const frozenMember = new Set([args.removalId]);
+    const available = [];
+    const disputed = [];
+    for (const row of checkedRows) {
+      const reservationId = row.transportReservedBySubmissionId;
+      const reservation = reservationId ? ownerById.get(reservationId) : undefined;
+      const claim = deliveryClaim(row, reservation, nowMs);
+      const owner = ownership
+        ? ownership.ownerFor({ ...row, ...claim }, args.removalId)
+        : deliveryOwnership(claim, [args.removalId], frozenMember, args.removalId);
+      if (owner.ownerId === args.removalId) available.push(row);
+      // Even two versions of the same Removal cannot take each other's protected reservation.
+      if (countedDeliveryIds.has(row.id) && (owner.reason === "reserved" || owner.ownerId === args.removalId) &&
+        claim.hasReservation && reservationId !== args.submissionId && !isReviewedEvidencePredecessor(reservation)) disputed.push(row);
+    }
+    if (disputed.length) {
+      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
+    }
     const availableIds = new Set(available.map(row => row.id));
     const changed = deliveryRows.filter(row => countedDeliveryIds.has(row.id) !== availableIds.has(row.id));
     if (checkedRows.length !== expectedIds.size || availableIds.size !== countedDeliveryIds.size || changed.length) {
       const detail = changed.length ? ` Check ${deliveryCodes(changed)}.` : "";
       throw new DomainError("conflict", `${DELIVERY_TRANSPORT_CHANGED}${detail}`);
-    }
-    const disputed = available.filter(delivery => {
-      const owner = delivery.transportReservedBySubmissionId;
-      return owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
-        !isReviewedEvidencePredecessor(ownerById.get(owner));
-    });
-    if (disputed.length) {
-      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
     }
     const toReserve = available.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
     if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {

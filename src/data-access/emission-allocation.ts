@@ -2,7 +2,7 @@ import { loadBatchProductionRelativeRemovals } from "./batch-production-relative
 import { loadCountedFailedTransportOwners } from "./production-source-manifest";
 import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { deliveryCarryingBatch } from "@/lib/certification/delivery-transport-ownership";
-import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
+import { loadDeliveryBatchMemberships } from "./batch-delivery-transport-facts";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadAllocationProductionClaims } from "./emission-allocation-production";
 import { and, asc, eq } from "drizzle-orm";

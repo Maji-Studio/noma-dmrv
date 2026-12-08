@@ -13,7 +13,7 @@ it("captures the entry claim link on reserve and release without changing conten
   let entry = { id: "entry", creditBatchId: "batch", kind: "value", contentRevision: 1,
     deletedAt: null, sentByRemovalId: null, sendReservedBySubmissionId: null as string | null };
   const query = (rows: object[]) => {
-    const q = { where: () => q, orderBy: () => q, for: () => q, returning: () => q,
+    const q = { leftJoin: () => q, where: () => q, orderBy: () => q, for: () => q, returning: () => q,
       then: (resolve: (rows: object[]) => unknown) => Promise.resolve(rows).then(resolve) };
     return q;
   };

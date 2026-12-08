@@ -42,7 +42,7 @@ describe("template-scoped biochar transport", () => {
 
   it("retains missing-distance blockers for submission and ledger when required", async () => {
     const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
-    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), { deliveryIds: ["delivery-1"] });
+    expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(makeTestOrgContext(), { deliveryIds: ["delivery-1"], removalId: "removal", includeExcluded: true });
     expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).warnings).not.toEqual([]);
     expect(() => buildLedgerModel({ ...metadata, legsByCategory: legs })).toThrow();
   });
@@ -60,11 +60,31 @@ it("carries transport owned elsewhere to submission aggregation and the ledger w
 
 it("filters earlier claims from eligible legs and preserves their frozen component ids", async () => {
   vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([
-    { id: "old", vehicleType: "trike", transportClaimedByRemovalId: "earlier", countedComponentId: "truck" },
+    { id: "old", sentEarlier: true, excludedFromRemoval: true, vehicleType: "trike", transportClaimedByRemovalId: "earlier", countedComponentId: "truck" },
     { id: "current", transportClaimedByRemovalId: "removal", countedComponentId: "trike" },
     { id: "new" },
   ] as never);
   const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
   expect(legs.biochar.map(leg => leg.id)).toEqual(["current", "new"]);
   expect(legs.biocharEarlierComponentIds).toEqual(["truck"]);
+});
+
+it.each([
+  [["claimed"], true],
+  [["reserved"], true],
+  [["frozen-zero"], true],
+  [["claimed", "reserved"], true],
+  [["reserved", "none"], false],
+  [["none"], false],
+  [[], false],
+] as const)("reports transport owned elsewhere for %j as %s", async (reasons, expected) => {
+  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue(reasons.map((reason, index) => ({
+    id: String(index), excludedFromRemoval: true, knownZero: reason !== "none", unallocated: reason === "none",
+    sentEarlier: reason === "claimed", countedComponentId: "component",
+  })) as never);
+  const legs = await loadTransportLegsByCategory(makeTestOrgContext(), entityIds, lineages, ["biochar"], "removal");
+  expect(legs.biocharTransportOwnedElsewhere).toBe(expected);
+  expect(legs.biocharTransportSentEarlier).toBe(reasons.length === 1 && reasons[0] === "claimed");
+  expect(legs.biocharEarlierComponentIds).toEqual(reasons.some(reason => reason === "claimed") ? ["component"] : []);
+  expect(enrichWithTransportLegs(aggregateProductionRuns(runs), legs).biocharTransportMassDistanceTonneKm).toBe(expected ? 0 : null);
 });

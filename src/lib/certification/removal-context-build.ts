@@ -344,7 +344,9 @@ export async function buildRemovalContext(
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
-  const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const legsWithUnallocated = { ...recordedTransportLegs, biochar: [...recordedTransportLegs.biochar, ...(recordedTransportLegs.biocharUnallocated ?? [])] };
+  const readinessLegs = requiredTransportCategories.includes("biochar") ? legsWithUnallocated : transportLegs;
+  const transportCoverage = buildTransportCoverage(readinessLegs, entityIds);
   const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
   const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
@@ -357,8 +359,8 @@ export async function buildRemovalContext(
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
-    new Set(transportLegs.biochar.map(leg => leg.id)),
-    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
+    new Set(legsWithUnallocated.biochar.map(leg => leg.id)),
+    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: legsWithUnallocated.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),
@@ -373,7 +375,7 @@ export async function buildRemovalContext(
     runs,
     failedEmissionRuns,
     batchesWithSamples,
-    transportLegs,
+    transportLegs: readinessLegs,
     requiredTransportCategories,
   });
   // One mass-accounting walk: the per-run attribution the submit pipeline
@@ -385,13 +387,13 @@ export async function buildRemovalContext(
 
   const submissionAdvisories = buildSubmissionAdvisories({
     removalTemplate: templateFacts.removalTemplate, lineSources: templateFacts.lineSources,
-    transportLegs: recordedTransportLegs, runs, failedRuns: failedEmissionRuns, lineages,
+    transportLegs: legsWithUnallocated, runs, failedRuns: failedEmissionRuns, lineages,
   });
   const submissionWarnings = [
     ...buildSubmissionWarnings({
       removalTemplate: templateFacts.removalTemplate,
       lineSources: templateFacts.lineSources,
-      transportLegs: recordedTransportLegs,
+      transportLegs: legsWithUnallocated,
       runs,
       failedRuns: failedEmissionRuns,
       lineages,

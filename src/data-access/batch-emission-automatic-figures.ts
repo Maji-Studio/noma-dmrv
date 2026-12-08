@@ -1,13 +1,13 @@
 import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
-import { deliveryTripCountsForRemoval, countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
+import { countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
 import { displacedDeliveryComponent, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
-import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
+import { loadBatchDeliveryTransportFacts } from "./batch-delivery-transport-facts";
 import { requireOrgScope } from "@/data-access/utils";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
 import { batchAutomaticFigures, zeroFigure } from "@/lib/certification/batch-automatic-figures";
@@ -17,7 +17,6 @@ import type { OrgContext } from "@/lib/auth/server";
 import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
 import { listLinkedFeedstockTrips, getTransportLegsForEntities } from "@/data-access/transport-legs";
-import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
 import { loadBatchFailedTransportOwners } from "./production-source-manifest";
 import { getFeedstockTransportOwnerBatches } from "@/data-access/feedstock-transport-ownership";
@@ -68,13 +67,12 @@ export async function loadBatchesEmissionAutomaticFacts(
     ownedTransportFeedstockIds(emissionRuns),
   ));
   const deliveryIds = unique(batches.flatMap(batch => batch.deliveries.map(delivery => delivery.id)));
-  const { carriers, awaiting, notHeld, noEligibleRemoval } = await loadBatchDeliveryCarriers(ctx, deliveryIds, executor, options.removalId);
-  const removalByDelivery = new Map(deliveryIds.map(id => [id, carriers.get(id)?.removalId]));
-  const [runs, feedstock, biochar] = await Promise.all([
+  const [runs, feedstock, deliveryFacts] = await Promise.all([
     getProductionRunsForCertification(ctx, runIds, executor),
     getTransportLegsForEntities(ctx, "feedstock", feedstockIds, executor),
-    loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery }, executor),
+    loadBatchDeliveryTransportFacts(ctx, deliveryIds, executor, options.removalId),
   ]);
+  const { carriers, awaiting, notHeld, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
   for (const id of linkedFeedstockIds) {
@@ -85,17 +83,18 @@ export async function loadBatchesEmissionAutomaticFacts(
   const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
   const exact = await getEmissionAutomaticMasses(ctx, runIds, feedstock.map((leg) => leg.id), executor);
   const removalId = options.removalId;
-  const excluded = new Set(biochar.filter(leg => removalId !== undefined &&
-    !deliveryTripCountsForRemoval(leg.transportClaimedByRemovalId ?? null, removalId)).map(leg => leg.id));
   const legById = new Map(biochar.map(leg => [leg.id, leg]));
   return Object.fromEntries(batches.map(({ id, lineage, deliveries, emissionRuns, failed }) => {
     const memberRuns = new Set(lineage.runs.map((run) => run.id));
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
     const batchLegs = deliveries.flatMap(delivery => {
       const leg = legById.get(delivery.id);
-      if (!leg || excluded.has(leg.id)) return [];
+      if (!leg || (excluded.has(leg.id) && !unallocated.has(leg.id))) return [];
       return [delivery.deliveredWetMassKg === null ? { ...leg, loadMassKg: null } : leg];
     });
+    const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);
+    const removalDeliveries = applicationIds && new Set(lineage.applications
+      .filter(application => applicationIds.has(application.id)).map(application => application.delivery.id));
     const carried = deliveries.filter(delivery => {
       const carrier = carriers.get(delivery.id);
       return carrier?.creditBatchId === id && !excluded.has(delivery.id) && (!removalId || carrier.removalId === removalId);
@@ -115,11 +114,11 @@ export async function loadBatchesEmissionAutomaticFacts(
       displacedDeliveryComponent(trip.componentId, sources, components) ? [trip.id] : []) : []);
     const countedDeliveries = carried.filter(delivery => !displacedIds.has(delivery.id));
     const countedIds = new Set(countedDeliveries.map(delivery => delivery.id));
-    const deliveryNotHeld = deliveries.filter(delivery => notHeld.has(delivery.id)).map(delivery => delivery.id);
-    const deliveryAwaitingFirstSend = deliveries.filter(delivery => awaiting.has(delivery.id)).map(delivery => delivery.id);
+    const deliveryNotHeld = deliveries.filter(delivery => !countedIds.has(delivery.id) && notHeld.has(delivery.id)).map(delivery => delivery.id);
+    const deliveryAwaitingFirstSend = deliveries.filter(delivery => !countedIds.has(delivery.id) && awaiting.has(delivery.id)).map(delivery => delivery.id);
     const deliveryTransportCountedOn = deliveries.flatMap(delivery => {
       const carrier = carriers.get(delivery.id);
-      return carrier && carrier.creditBatchId !== id && !excluded.has(delivery.id) ? [{ key: delivery.id, recordKind: "delivery" as const, recordId: delivery.id, label: delivery.code, date: carrier.date, figure: zeroFigure("delivery-transport"), deliveryId: delivery.id, creditBatchId: carrier.creditBatchId, code: carrier.code }] : [];
+      return !countedIds.has(delivery.id) && carrier && carrier.creditBatchId !== id && !excluded.has(delivery.id) ? [{ key: delivery.id, recordKind: "delivery" as const, recordId: delivery.id, label: delivery.code, date: carrier.date, figure: zeroFigure("delivery-transport"), deliveryId: delivery.id, creditBatchId: carrier.creditBatchId, code: carrier.code }] : [];
     });
     const batchRuns = runs.filter((run) => memberRuns.has(run.id));
     const legs = {
@@ -138,7 +137,6 @@ export async function loadBatchesEmissionAutomaticFacts(
     });
     const countedOn = [...new Map(otherFeedstocks.map(({ creditBatchId, code }) => [creditBatchId, { creditBatchId, code }])).values()]
       .sort((a, b) => a.code.localeCompare(b.code));
-    const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);
     const held = (lineage.applications ?? []).filter(application =>
       application.removalId != null && (!options.removalId || application.removalId === options.removalId) &&
       (!applicationIds || applicationIds.has(application.id)));
@@ -158,8 +156,6 @@ export async function loadBatchesEmissionAutomaticFacts(
       .map(leg => linkedIds.has(leg.id) ? { ...leg, countedComponentId: undefined } : leg);
     const componentLegs = sources && deliveryComponentLegs(sources, displayLegs);
     const contracts = Object.values(sources ?? {}).map(effectiveContract);
-    const removalDeliveries = applicationIds && new Set(lineage.applications
-      .filter(application => applicationIds.has(application.id)).map(application => application.delivery.id));
     const unownedDeliveryCounts = countUnownedDeliveryTrips(contracts, batchLegs.filter(leg =>
       !linkedIds.has(leg.id) && (!removalDeliveries || removalDeliveries.has(leg.id))));
     const deliveryComponentFigures = componentLegs && Object.fromEntries([...componentLegs].map(([key, selected]) => {
@@ -167,13 +163,20 @@ export async function loadBatchesEmissionAutomaticFacts(
       return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
     }));
     const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs).map(trip => [trip.deliveryId, trip.componentId]));
+    const heldTrips = deliveries.filter(delivery => !removalDeliveries || removalDeliveries.has(delivery.id))
+      .flatMap(delivery => heldElsewhere.get(delivery.id) ?? []);
+    const heldLegs = heldTrips.flatMap(trip => legById.get(trip.deliveryId) ?? [])
+      .map(leg => ({ ...leg, countedComponentId: undefined }));
+    if (sources && deliveryComponentById) {
+      for (const trip of deliveryComponentTrips(sources, heldLegs)) deliveryComponentById[trip.deliveryId] = trip.componentId;
+    }
     const count = emissionRuns.length;
     const heldApplicationCount = new Set(held.map(application => application.id)).size;
     const applicationCount = new Set(lineage.applications?.map((application) => application.id) ?? []).size;
     return [id, {
       ...automatic, applicationNotHeld: unique((lineage.applications ?? []).filter(app => app.removalId == null).map(app => app.id)),
-      deliveryNoEligibleRemoval: deliveries.filter(delivery => noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
-      deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
+      deliveryNoEligibleRemoval: deliveries.filter(delivery => !countedIds.has(delivery.id) && noEligibleRemoval.has(delivery.id)).map(delivery => delivery.id),
+      heldDeliveryTrips: heldTrips, deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
       emissionRunIds: emissionRuns.map(run => run.id), failedRunCount: failed.length,
       deliveryComponentById,
       sentDeliveryTrips: sentDeliveryTrips.map(({ code, componentId }) => ({ code, componentId })),

@@ -1,3 +1,4 @@
+import { tripTemplate } from "./helpers/delivery-transport-template-fixture";
 import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { DomainError } from "@/lib/domain-errors";
 import { claimSubmissionDraft, markSubmissionAttemptStarted } from "@/data-access/certification-submissions";
@@ -60,10 +61,10 @@ beforeEach(async () => {
   fixture = await createLineageFixture("none");
   [observation] = await db.insert(removalTemplateObservations).values({
     organizationId: TEST_ORG_ID, provider: "isometric", externalProjectId: "project", externalTemplateId: `claims-${crypto.randomUUID()}`,
-    semanticFingerprint: "claims", fullFingerprint: "claims", definition: { groups: [{ id: "g", key: "pyrolysis", displayName: "Group", description: "",
+    semanticFingerprint: "claims", fullFingerprint: "claims", definition: { groups: [{ id: "pyrolysis", key: "pyrolysis", displayName: "Group", description: "",
       components: ["line", "zero"].map(id => ({ id, displayName: id, description: null, blueprintKey: "grid_electricity_use", inputs: shape })),
-    }] }, enrichment: { line: { electricity_use: { unit: "kWh" } }, zero: { electricity_use: { unit: "kWh" } } },
-    lineSources: { line: { scope: "operating", entryPolicy: "additive", origin: "reviewed" }, zero: { scope: "operating", entryPolicy: "additive", origin: "reviewed" } },
+    }, ...tripTemplate.definition.groups] }, enrichment: { transport: { mass_distance: { unit: "tonne * km" } }, line: { electricity_use: { unit: "kWh" } }, zero: { electricity_use: { unit: "kWh" } } },
+    lineSources: { ...tripTemplate.lineSources, line: { scope: "operating", entryPolicy: "additive", origin: "reviewed" }, zero: { scope: "operating", entryPolicy: "additive", origin: "reviewed" } },
   }).returning();
   await db.update(creditBatches).set({ removalTemplateId: observation.externalTemplateId }).where(eq(creditBatches.id, fixture.batchId));
 });

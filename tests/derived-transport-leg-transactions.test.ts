@@ -583,8 +583,10 @@ describe("derived transport-leg transaction boundaries", () => {
       // Live application lineages exercise route edits here. Frozen Removal
       // ownership and masses are covered in biochar-removal-transport.test.ts.
       const lineages = await Promise.all(selectedApplicationIds.map(id => getChainOfCustodyData(ctx, id)));
-      const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"], null);
-      return aggregateBiocharTransportMassDistance(legs.biochar).massDistanceTonneKm;
+      const recorded = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: lineages.map(lineage => lineage.delivery.id) });
+      const preview = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"], null);
+      expect(preview.biochar.map(leg => leg.id)).toEqual(recorded.map(leg => leg.id));
+      return aggregateBiocharTransportMassDistance(preview.biochar).massDistanceTonneKm;
     };
     expect(await removalTransport()).toBe(8);
 

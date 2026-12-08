@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../tests/helpers/test-org";
 import { getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
-import { loadDeliveryBatchMemberships } from "./batch-delivery-carriers";
+import { loadBatchDeliveryTransportFacts, loadDeliveryBatchMemberships } from "./batch-delivery-transport-facts";
 
 vi.mock("./delivery-allocation-provenance", () => ({ getDeliveryAllocationProvenance: vi.fn() }));
 
@@ -20,4 +20,13 @@ it("keeps only batches with positive wet or dry mass on each delivery", async ()
   const reader = { select: () => query } as unknown as Parameters<typeof loadDeliveryBatchMemberships>[2];
   const loaded = await loadDeliveryBatchMemberships(makeTestOrgContext(), ["trip"], reader);
   expect(loaded.get("trip")).toEqual(new Set(["wet-batch", "dry-batch"]));
+});
+
+it("refuses an incomplete delivery read before building batch figures", async () => {
+  vi.mocked(getDeliveryAllocationProvenance).mockResolvedValue([]);
+  const query = { from: () => query, innerJoin: () => query, leftJoin: () => query, where: () => query,
+    orderBy: async () => [{ delivery: { id: "visible" } }] };
+  const reader = { select: () => query } as unknown as Parameters<typeof loadBatchDeliveryTransportFacts>[2];
+  await expect(loadBatchDeliveryTransportFacts(makeTestOrgContext(), ["visible", "visible", "missing"], reader))
+    .rejects.toThrow("A Removal delivery could not be loaded.");
 });
