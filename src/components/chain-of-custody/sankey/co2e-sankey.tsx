@@ -149,14 +149,17 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
 
   const link = (action: { href: string; label: string }) => <Link href={action.href} className={buttonVariants({ variant: "weak" })}>{action.label}</Link>;
   const empty = (title: string, description: string, action: ReactNode) => (
-    <div className="container-max flex h-full items-center justify-center py-24">
-      <div className="w-full max-w-[640px]">
-        <EmptyState
-          icon={<ChartBarIcon size={48} weight="thin" />}
-          title={title}
-          description={description}
-          action={action ?? undefined}
-        />
+    // Centred when it fits, grows from the top and scrolls when it is taller than the canvas.
+    <div className="h-full overflow-auto">
+      <div className="container-max flex min-h-full items-center justify-center py-24">
+        <div className="w-full max-w-[640px]">
+          <EmptyState
+            icon={<ChartBarIcon size={48} weight="thin" />}
+            title={title}
+            description={description}
+            action={action ?? undefined}
+          />
+        </div>
       </div>
     </div>
   );
