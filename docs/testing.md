@@ -89,7 +89,7 @@ registry-boundary-\*). Colocation does not imply purity; read the test setup and
 imports. `tests/setup.ts` applies to every Vitest spec, loads `.env.test`, and
 defaults `DATABASE_URL`. Without `pnpm docker:up` database-backed specs fail
 with a raw connection error that looks nothing like "you forgot the database".
-CI runs Vitest in two file shards, each with its own Postgres service,
+CI runs Vitest in four file shards, each with its own Postgres service,
 schema migrations and disposable MinIO service. See [storage.md](./storage.md#testing)
 for the `MINIO_TEST_*` suite and local configuration. Its stalled-body regression
 uses a one-second injected read deadline; production keeps the 30-second default.

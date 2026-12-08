@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { TransportDistanceTarget } from "@/schemas/transport-distance-refresh";
 import { activityKeys } from "./activity-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 
 // Location writes already invalidate transport legs, including these drift reads.
 export const transportDistanceKeys = {

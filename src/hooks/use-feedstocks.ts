@@ -29,12 +29,12 @@ import {
   deleteFeedstockFn,
 } from "@/fn/feedstocks";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { invalidateAfterFeedstockReplan } from "./feedstock-replan-invalidation";
-import { feedstockKeys } from "./feedstocks-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
 
 // ============================================
 // Query Hooks

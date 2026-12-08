@@ -31,7 +31,7 @@ import {
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { activityKeys } from "./activity-query-keys";
-import { orderKeys } from "./orders-query-keys";
+import { orderKeys } from "./order-query-keys";
 
 // ============================================
 // Query Hooks

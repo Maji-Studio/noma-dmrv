@@ -30,7 +30,7 @@ import {
 
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
-import { formulationKeys } from "./formulations-query-keys";
+import { formulationKeys } from "./formulation-query-keys";
 
 const FORMULATION_DETAIL_STALE_TIME_MS = 30_000;
 

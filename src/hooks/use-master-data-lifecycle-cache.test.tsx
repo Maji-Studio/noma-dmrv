@@ -14,9 +14,9 @@ vi.mock("@/fn/facilities", () => ({ archiveFacilityFn: mocks.save, restoreFacili
 vi.mock("@/fn/storage-locations", () => ({ archiveStorageLocationFn: mocks.save, restoreStorageLocationFn: mocks.save }));
 vi.mock("@/fn/feedstock-types", () => ({ archiveFeedstockTypeFn: mocks.save, unarchiveFeedstockTypeFn: mocks.save }));
 
-import { facilityKeys } from "./facilities-query-keys";
+import { facilityKeys } from "./facility-query-keys";
 import { useArchiveFacility, useRestoreFacility } from "./use-facilities";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { useArchiveStorageLocation, useRestoreStorageLocation } from "./use-storage-locations";
 import { useArchiveFeedstockType, useUnarchiveFeedstockType } from "./use-feedstock-types";
 

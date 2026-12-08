@@ -5,9 +5,9 @@ import type { TransportDistanceDrift } from "@/data-access/transport-distance-dr
 import type { RefreshTransportDistanceInput, TransportDistanceTarget } from "@/schemas/transport-distance-refresh";
 import { throwActionError } from "@/lib/stale-version";
 import { unwrap, type MutationCallbacks } from "./types";
-import { feedstockKeys } from "./feedstocks-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { activityKeys } from "./activity-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";

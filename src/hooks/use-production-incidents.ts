@@ -20,10 +20,10 @@ import {
   updateProductionIncidentFn,
   deleteProductionIncidentFn,
 } from "@/fn/production-incidents";
-import { productionRunKeys } from "@/hooks/production-runs-query-keys";
+import { productionRunKeys } from "@/hooks/production-run-query-keys";
 import { activityKeys } from "./activity-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
-import { productionIncidentKeys } from "./production-incidents-query-keys";
+import { productionIncidentKeys } from "./production-incident-query-keys";
 
 export function useProductionIncidents(productionRunId: string | undefined) {
   return useQuery({

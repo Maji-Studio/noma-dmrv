@@ -125,7 +125,7 @@ const eslintConfig = defineConfig([
           paths: isometricCredentialRestrictions,
           patterns: [
             {
-              group: ["@/fn/*", "./use-*", "@/hooks/use-*"],
+              group: ["@/fn/*", "../fn/*", "./use-*", "@/hooks/use-*"],
               message: "Key modules must not load server actions because tests importing them would load the whole server graph.",
             },
           ],

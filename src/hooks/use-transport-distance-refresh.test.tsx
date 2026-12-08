@@ -3,9 +3,9 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
 import { useRefreshTransportDistance } from "./use-transport-distance-refresh";
 import { transportDistanceKeys } from "./transport-distance-query-keys";
-import { feedstockKeys } from "./feedstocks-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 import { StaleVersionError } from "@/lib/stale-version";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));

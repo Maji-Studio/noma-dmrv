@@ -19,12 +19,12 @@ import {
   updateReactorFn,
   deleteReactorFn,
 } from "@/fn/reactors";
-import { facilityKeys } from "@/hooks/facilities-query-keys";
+import { facilityKeys } from "@/hooks/facility-query-keys";
 
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
 import { invalidateOnboardingProgress } from "./use-onboarding";
-import { reactorKeys } from "./reactors-query-keys";
+import { reactorKeys } from "./reactor-query-keys";
 
 // ============================================
 // Query Hooks

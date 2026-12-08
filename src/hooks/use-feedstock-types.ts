@@ -25,7 +25,7 @@ import type {
 } from "@/schemas/feedstock-types";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { recordLockKeys } from "./record-lock-query-keys";
-import { feedstockTypeKeys } from "./feedstock-types-query-keys";
+import { feedstockTypeKeys } from "./feedstock-type-query-keys";
 
 export function useFeedstockTypeList(enabled = true) {
   return useQuery({

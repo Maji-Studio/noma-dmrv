@@ -4,7 +4,7 @@ import { creditBatchKeys } from "./credit-batch-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
-import { productionRunKeys } from "./production-runs-query-keys";
+import { productionRunKeys } from "./production-run-query-keys";
 
 /**
  * A feedstock bin's stock changed (intake, lost mass, stock count, loss correction, product ingredient).

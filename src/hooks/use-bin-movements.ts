@@ -18,7 +18,7 @@ import {
   recordStockTakeFn,
 } from "@/fn/bin-movements";
 import { stockAvailabilityKeys } from "@/hooks/stock-availability-query-keys";
-import { storageLocationKeys } from "@/hooks/storage-locations-query-keys";
+import { storageLocationKeys } from "@/hooks/storage-location-query-keys";
 import type {
   RecordLossData,
   RemoveLossData,

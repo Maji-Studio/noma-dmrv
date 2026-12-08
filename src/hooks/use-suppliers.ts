@@ -1,7 +1,7 @@
 import { useIntentMutation } from "./use-create-intent-key";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { feedstockKeys } from "./feedstocks-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 /**
  * Suppliers React Query Hooks

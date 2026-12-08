@@ -8,7 +8,7 @@ import { FormField, FormFileUpload, ServerError } from "@/components/forms";
 import { FailedDeferredAttachments } from "@/components/forms/failed-deferred-attachments";
 import { DeleteConfirmDialog } from "@/components/ui/delete-confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { applicationKeys } from "@/hooks/applications-query-keys";
+import { applicationKeys } from "@/hooks/application-query-keys";
 import type { UseDeferredAttachmentsResult } from "@/hooks/use-deferred-attachments";
 import { documentKeys } from "@/hooks/document-query-keys";
 import { useDeleteDocument, useDocumentsForEntity } from "@/hooks/use-documents";

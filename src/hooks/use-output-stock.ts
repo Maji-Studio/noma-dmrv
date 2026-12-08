@@ -8,11 +8,11 @@ import type { LinkedOutputBinInventoryInput, OutputStockPostInput, OutputStockPr
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { biocharProductKeys } from "./biochar-products-query-keys";
-import { orderKeys } from "./orders-query-keys";
+import { biocharProductKeys } from "./biochar-product-query-keys";
+import { orderKeys } from "./order-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { unwrap } from "@/hooks/types";

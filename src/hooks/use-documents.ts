@@ -19,13 +19,13 @@ import type { ActionResult } from "@/types/actions";
 import type { z } from "zod";
 import type { updateApplicationEvidenceMetadataSchema } from "@/schemas/documents";
 
-import { feedstockKeys } from "./feedstocks-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
-import { transportLegKeys } from "./transport-legs-query-keys";
-import { productionRunKeys } from "./production-runs-query-keys";
-import { sampleKeys } from "./samples-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
+import { productionRunKeys } from "./production-run-query-keys";
+import { sampleKeys } from "./sample-query-keys";
 import { activityKeys } from "./activity-query-keys";
 
 function unwrap<T>(result: ActionResult<T>): T {

@@ -26,7 +26,7 @@ import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import type { ApplicationFormData } from "@/schemas/applications";
 import type { ApplicationListOptions } from "@/data-access/applications";
 import { unwrap } from "@/hooks/types";
-import { applicationKeys } from "./applications-query-keys";
+import { applicationKeys } from "./application-query-keys";
 
 export function useApplicationStats(facilityId?: string, options?: { enabled?: boolean }) {
   const filters = { facilityId };

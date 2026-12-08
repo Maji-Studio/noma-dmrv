@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { orderKeys } from "./orders-query-keys";
+import { orderKeys } from "./order-query-keys";
 import { useOrders, useOrdersForSelect, useUpdateOrder } from "./use-orders";
 
 import type { OrderFilterData } from "@/schemas/orders";

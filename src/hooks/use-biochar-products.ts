@@ -33,7 +33,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { invalidateAfterFeedstockReplan } from "./feedstock-replan-invalidation";
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
-import { biocharProductKeys } from "./biochar-products-query-keys";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 
 // ============================================
 // Biochar Product Query Hooks

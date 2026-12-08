@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useCanManageFeedstockTypes, useEntityEditRecord, type EditableEntityType } from "./use-entity-edit-record";
 import { useSupplier } from "./use-suppliers";
 import { useFormulation } from "./use-formulations";
-import { formulationKeys } from "./formulations-query-keys";
+import { formulationKeys } from "./formulation-query-keys";
 import { useCustomerWithRelations } from "./use-customers";
 import { customerKeys } from "./customer-query-keys";
 import { supplierKeys } from "./supplier-query-keys";

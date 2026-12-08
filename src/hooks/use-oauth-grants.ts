@@ -5,7 +5,7 @@ import { listOAuthGrantsFn, revokeOAuthGrantFn } from "@/fn/oauth";
 import { getStaleVersionConflict, throwActionError } from "@/lib/stale-version";
 import type { RevokeOAuthGrantInput } from "@/schemas/oauth";
 import { unwrap } from "./types";
-import { oauthGrantKeys } from "./oauth-grants-query-keys";
+import { oauthGrantKeys } from "./oauth-grant-query-keys";
 
 type ActionData<T> = T extends { success: true; data: infer Data } ? Data : never;
 export type OAuthGrantListItem = ActionData<Awaited<ReturnType<typeof listOAuthGrantsFn>>>[number];

@@ -33,13 +33,13 @@ import {
   updateStorageLocationFn,
   deleteStorageLocationFn,
 } from "@/fn/storage-locations";
-import { facilityKeys } from "@/hooks/facilities-query-keys";
+import { facilityKeys } from "@/hooks/facility-query-keys";
 import { invalidateEntityTypeQueries } from "@/hooks/entity-query-keys";
 import { throwActionError, StaleVersionError } from "@/lib/stale-version";
 
 import type { MutationCallbacks, OptimisticUpdateOptions } from "./types";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 
 // ============================================
 // Query Hooks

@@ -75,7 +75,7 @@ import type {
 import type { StatusHistoryEntityType } from "@/lib/certification/status-history";
 import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { invalidateCertificationReadiness, invalidateGhgStatementRefreshReads } from "./stale-reads";
 import { unwrap } from "@/hooks/types";

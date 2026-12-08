@@ -38,15 +38,15 @@ import {
 } from "@/lib/read-api/client";
 import { creditBatchKeys } from "@/hooks/credit-batch-query-keys";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
-import { facilityKeys } from "@/hooks/facilities-query-keys";
-import { reactorKeys } from "@/hooks/reactors-query-keys";
+import { facilityKeys } from "@/hooks/facility-query-keys";
+import { reactorKeys } from "@/hooks/reactor-query-keys";
 import { invalidateOnboardingProgress } from "@/hooks/use-onboarding";
 import { ProductionRunConflictError } from "@/lib/production-runs/overlap-conflict";
 import { StaleVersionError, isStaleVersionFailure, throwActionError } from "@/lib/stale-version";
 
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { productionRunKeys } from "./production-runs-query-keys";
+import { productionRunKeys } from "./production-run-query-keys";
 
 /**
  * Turn a failed production-run action into a thrown error, preserving the

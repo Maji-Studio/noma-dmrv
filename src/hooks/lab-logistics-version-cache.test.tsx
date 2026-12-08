@@ -1,6 +1,6 @@
-import { biocharProductKeys } from "./biochar-products-query-keys";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 import { outputStockKeys } from "./output-stock-query-keys";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";

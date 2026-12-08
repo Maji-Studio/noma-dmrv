@@ -10,10 +10,10 @@ import { throwActionError } from "@/lib/stale-version";
 import { formulationQueryOptions } from "./use-formulations";
 import { supplierQueryOptions } from "./use-suppliers";
 import { customerWithRelationsQueryOptions } from "./use-customers";
-import { feedstockTypeKeys } from "./feedstock-types-query-keys";
-import { reactorKeys } from "./reactors-query-keys";
-import { orderKeys } from "./orders-query-keys";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { feedstockTypeKeys } from "./feedstock-type-query-keys";
+import { reactorKeys } from "./reactor-query-keys";
+import { orderKeys } from "./order-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { fleetKeys } from "./fleet-query-keys";
 
 const readers = {

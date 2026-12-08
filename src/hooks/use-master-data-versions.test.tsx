@@ -17,7 +17,7 @@ vi.mock("@/fn/formulations", () => ({ updateFormulationFn: mocks.update, deleteF
 vi.mock("@/fn/feedstock-types", () => ({ updateFeedstockTypeFn: mocks.update, deleteFeedstockTypeFn: mocks.remove, listFeedstockTypesFn: mocks.list }));
 import { useUpdateFacility, useArchiveFacility } from "./use-facilities";
 import { useUpdateReactor, useDeleteReactor } from "./use-reactors";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { useUpdateStorageLocation, useDeleteStorageLocation } from "./use-storage-locations";
 import { supplierKeys } from "./supplier-query-keys";
 import { useUpdateSupplier, useDeleteSupplier, useUpdateSupplierLocation, useDeleteSupplierLocation } from "./use-suppliers";

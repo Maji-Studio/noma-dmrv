@@ -1,6 +1,6 @@
 import { useIntentMutation } from "./use-create-intent-key";
-import { deliveryKeys } from "./deliveries-query-keys";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 /**
@@ -9,7 +9,7 @@ import { invalidateCertificationReadiness } from "./stale-reads";
  * Includes query keys, mutations, optimistic updates, and cache invalidation
  */
 
-import { orderKeys } from "./orders-query-keys";
+import { orderKeys } from "./order-query-keys";
 import { activityKeys } from "./activity-query-keys";
 import {
   keepPreviousData,

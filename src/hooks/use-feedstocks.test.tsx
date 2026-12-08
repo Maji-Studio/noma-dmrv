@@ -5,7 +5,7 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FeedstockFilterData } from "@/schemas/feedstocks";
 import { MAX_FEEDSTOCK_LIST_SIZE as CHUNK_SIZE } from "@/schemas/feedstocks";
-import { feedstockKeys } from "./feedstocks-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
 import { useFeedstocks } from "./use-feedstocks";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn() }));

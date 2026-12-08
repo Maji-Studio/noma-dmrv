@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react
 import { useEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { facilityKeys } from "./facilities-query-keys";
+import { facilityKeys } from "./facility-query-keys";
 import { useCreateFacility } from "./use-facilities";
 import { onboardingKeys } from "./onboarding-query-keys";
 

@@ -30,7 +30,7 @@ import {
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
-import { sampleKeys } from "./samples-query-keys";
+import { sampleKeys } from "./sample-query-keys";
 
 // ============================================
 // Query Hooks

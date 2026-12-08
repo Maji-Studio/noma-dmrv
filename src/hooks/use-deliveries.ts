@@ -33,15 +33,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MAX_DELIVERY_LIST_SIZE as EXACT_ID_CHUNK_SIZE } from "@/schemas/deliveries";
 
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { biocharProductKeys } from "./biochar-products-query-keys";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { orderKeys } from "./orders-query-keys";
-import { storageLocationKeys } from "./storage-locations-query-keys";
+import { orderKeys } from "./order-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
-import { deliveryKeys } from "./deliveries-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 
 // ============================================
 // Query Hooks

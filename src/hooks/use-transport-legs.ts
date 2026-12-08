@@ -24,7 +24,7 @@ import { unwrap, type MutationCallbacks } from "./types";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { transportLegKeys } from "./transport-legs-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 
 // ============================================
 // Query Hooks

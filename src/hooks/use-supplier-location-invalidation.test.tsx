@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { useCreateSupplierLocation, useUpdateSupplierLocation } from "./use-suppliers";
-import { transportLegKeys } from "./transport-legs-query-keys";
-import { feedstockKeys } from "./feedstocks-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 

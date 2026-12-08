@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DeliveryFilterData } from "@/schemas/deliveries";
-import { deliveryKeys } from "./deliveries-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 import { useDeliveries, useUpdateDelivery } from "./use-deliveries";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn() }));

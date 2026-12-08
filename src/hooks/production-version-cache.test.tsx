@@ -23,8 +23,8 @@ import { useUpdateProductionRun, useDeleteProductionRun } from "./use-production
 import { useUpdateBiocharProduct, useDeleteBiocharProduct } from "./use-biochar-products";
 vi.mock("@/fn/deliveries", () => ({ createDeliveryFn: mocks.createDelivery, deleteDeliveryFn: vi.fn(), getDeliveriesFn: vi.fn(), getDeliveryStatsFn: vi.fn(), getDeliveryWithRelationsFn: vi.fn(), updateDeliveryFn: vi.fn() }));
 import { useCreateDelivery } from "./use-deliveries";
-import { deliveryKeys } from "./deliveries-query-keys";
-import { biocharProductKeys } from "./biochar-products-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 import { usePostOutputStock } from "./use-output-stock";
 
 const ID = "33333333-3333-4333-8333-333333333333";

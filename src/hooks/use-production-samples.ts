@@ -21,9 +21,9 @@ import {
   updateProductionSampleFn,
   deleteProductionSampleFn,
 } from "@/fn/production-samples";
-import { productionRunKeys } from "@/hooks/production-runs-query-keys";
+import { productionRunKeys } from "@/hooks/production-run-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
-import { productionSampleKeys } from "./production-samples-query-keys";
+import { productionSampleKeys } from "./production-sample-query-keys";
 
 // ============================================
 // Query Hooks

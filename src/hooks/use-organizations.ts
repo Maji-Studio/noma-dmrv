@@ -29,7 +29,7 @@ import { NO_ORGANIZATION_MESSAGE } from "@/lib/errors";
 import { stashPendingWarning } from "@/lib/pending-warning";
 import { suppressUnloadWarning } from "@/lib/leave-guard";
 import { stashOrgSwitchNotice, type OrgSwitchTarget } from "@/lib/org-switch-notice";
-import { organizationKeys } from "./organizations-query-keys";
+import { organizationKeys } from "./organization-query-keys";
 
 // How many times the active-organization read is re-attempted after a
 // transport or server fault before the sidebar settles on an error. A

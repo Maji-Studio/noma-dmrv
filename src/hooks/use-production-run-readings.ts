@@ -14,7 +14,7 @@ import {
 } from "@/fn/production-run-readings";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import { unwrap, type MutationCallbacks } from "./types";
-import { productionRunReadingKeys } from "./production-run-readings-query-keys";
+import { productionRunReadingKeys } from "./production-run-reading-query-keys";
 
 // ============================================
 // Query Hooks

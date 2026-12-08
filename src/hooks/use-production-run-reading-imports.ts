@@ -7,8 +7,8 @@ import {
   importProductionRunReadingsFromDocumentFn,
   type ProductionRunReadingsImportResult,
 } from "@/fn/production-run-reading-imports";
-import { productionRunKeys } from "@/hooks/production-runs-query-keys";
-import { productionRunReadingKeys } from "@/hooks/production-run-readings-query-keys";
+import { productionRunKeys } from "@/hooks/production-run-query-keys";
+import { productionRunReadingKeys } from "@/hooks/production-run-reading-query-keys";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import { unwrap } from "@/hooks/types";
 

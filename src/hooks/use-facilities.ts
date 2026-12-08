@@ -28,11 +28,11 @@ import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
-import { productionRunKeys } from "./production-runs-query-keys";
+import { productionRunKeys } from "./production-run-query-keys";
 import { invalidateEntityTypeQueries } from "./entity-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
-import { facilityKeys } from "./facilities-query-keys";
+import { facilityKeys } from "./facility-query-keys";
 
 // Exact message thrown by the facility data-access reads
 // (src/data-access/facilities.ts) for a missing or foreign facility.
