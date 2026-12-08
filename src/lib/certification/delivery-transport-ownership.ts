@@ -74,9 +74,10 @@ export function deliveryOwnership(
   const heldReason = isHeldReason(owner.reason) ? owner.reason : undefined;
   const foreignHolder = heldReason && owner.ownerId && owner.ownerId !== removalId ? heldReason : undefined;
   return { ...owner, countsForRemoval, excludedFromRemoval,
-    diagnostic: excludedFromRemoval && member && frozenCount === undefined && !heldReason,
+    unallocated: excludedFromRemoval && member && frozenCount === undefined && !heldReason,
     knownZero: excludedFromRemoval && (!!foreignHolder || frozenCount === false),
-    holderReason: excludedFromRemoval && member ? foreignHolder : undefined,
+    sentEarlier: excludedFromRemoval && foreignHolder === "claimed",
+    holderReason: excludedFromRemoval && (member || removalId === null) ? foreignHolder : undefined,
     awaitingFirstSend: frozenCount !== false && owner.reason === "awaitingFirstSend",
     notHeld: frozenCount !== false && owner.reason === "none" && members.length === 0,
     noEligibleRemoval: frozenCount !== false && owner.reason === "none" && members.length > 0,

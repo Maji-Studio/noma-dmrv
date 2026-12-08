@@ -7,7 +7,7 @@ import type { EntryObservation } from "@/lib/certification/emission-entry-rules"
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
 import { db, type DbTransaction } from "@/db";
-import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
+import { loadBatchDeliveryTransportFacts } from "./batch-delivery-transport-facts";
 import { requireOrgScope } from "@/data-access/utils";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
 import { batchAutomaticFigures, zeroFigure } from "@/lib/certification/batch-automatic-figures";
@@ -70,9 +70,9 @@ export async function loadBatchesEmissionAutomaticFacts(
   const [runs, feedstock, deliveryFacts] = await Promise.all([
     getProductionRunsForCertification(ctx, runIds, executor),
     getTransportLegsForEntities(ctx, "feedstock", feedstockIds, executor),
-    loadBatchDeliveryCarriers(ctx, deliveryIds, executor, options.removalId),
+    loadBatchDeliveryTransportFacts(ctx, deliveryIds, executor, options.removalId),
   ]);
-  const { carriers, awaiting, notHeld, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
+  const { carriers, awaiting, notHeld, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
   const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
   for (const id of linkedFeedstockIds) {
@@ -89,7 +89,7 @@ export async function loadBatchesEmissionAutomaticFacts(
     const memberFeedstocks = new Set(ownedTransportFeedstockIds(emissionRuns));
     const batchLegs = deliveries.flatMap(delivery => {
       const leg = legById.get(delivery.id);
-      if (!leg || (excluded.has(leg.id) && !diagnostic.has(leg.id))) return [];
+      if (!leg || (excluded.has(leg.id) && !unallocated.has(leg.id))) return [];
       return [delivery.deliveredWetMassKg === null ? { ...leg, loadMassKg: null } : leg];
     });
     const applicationIds = options.applicationIdsByBatch && new Set(options.applicationIdsByBatch[id]);

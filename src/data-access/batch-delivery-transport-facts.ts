@@ -29,17 +29,17 @@ export async function loadDeliveryBatchMemberships(ctx: OrgContext, deliveryIds:
   return batchesByDelivery;
 }
 
-export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction, removalId?: string | null) {
+export async function loadBatchDeliveryTransportFacts(ctx: OrgContext, deliveryIds: string[], reader: typeof db | DbTransaction, removalId?: string | null) {
   requireOrgScope(ctx);
   const carriers = new Map<string, { removalId: string; creditBatchId: string; code: string; date: string }>();
   const heldElsewhere = new Map<string, HeldDeliveryTrip>();
-  const diagnostic = new Set<string>();
+  const unallocated = new Set<string>();
   const excluded = new Set<string>();
   const noEligibleRemoval = new Set<string>();
   const notHeld = new Set<string>();
   // Several draft Removals use the delivery and none has sent or reserved it yet.
   const awaiting = new Set<string>();
-  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs: [] };
+  if (!deliveryIds.length) return { carriers, notHeld, awaiting, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs: [] };
   const [claims, batchesByDelivery] = await Promise.all([
     loadDeliveryClaims(ctx, deliveryIds, reader),
     loadDeliveryBatchMemberships(ctx, deliveryIds, reader),
@@ -50,7 +50,7 @@ export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: st
   ]);
   for (const { row, timezone, ...claim } of claims) {
     const decision = ownership.ownerFor({ id: row.id, code: row.code, facilityId: row.facilityId, ...claim }, removalId);
-    if (decision.diagnostic) diagnostic.add(row.id);
+    if (decision.unallocated) unallocated.add(row.id);
     if (decision.excludedFromRemoval) excluded.add(row.id);
     if (decision.heldElsewhere) heldElsewhere.set(row.id, decision.heldElsewhere);
     if (decision.awaitingFirstSend) awaiting.add(row.id);
@@ -61,5 +61,5 @@ export async function loadBatchDeliveryCarriers(ctx: OrgContext, deliveryIds: st
     const carrier = deliveryCarryingBatch(owner, batchesByDelivery.get(row.id) ?? new Set(), ownership.batchById);
     if (carrier) carriers.set(row.id, { removalId: owner.id, creditBatchId: carrier.id, code: carrier.code, date: formatFacilityDate(row.deliveryDate, timezone) });
   }
-  return { carriers, notHeld, awaiting, noEligibleRemoval, diagnostic, excluded, heldElsewhere, legs };
+  return { carriers, notHeld, awaiting, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs };
 }

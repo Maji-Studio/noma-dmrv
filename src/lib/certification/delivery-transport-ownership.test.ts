@@ -40,6 +40,7 @@ it.each([
   const owner = deliveryOwnership(claim, members, new Set<string>(members), null);
   expect(owner.reason).toBe(reason);
   expect(owner.countsForRemoval).toBe(counts);
+  expect(owner.holderReason).toBe(reason === "claimed" || reason === "reserved" ? reason : undefined);
 });
 
 it.each(["possible", "confirmed"])("keeps a retired reservation with a %s registry write", externalMutation => {
@@ -62,9 +63,9 @@ it.each([
   ["none", [], "none"],
   ["sole eligible sibling", ["B"], "soleDraft"],
   ["several eligible siblings", ["B", "C"], "awaitingFirstSend"],
-] as const)("keeps an unheld trip diagnostic for an ineligible member with %s", (_label, eligible, reason) => {
+] as const)("keeps an unheld trip unallocated for an ineligible member with %s", (_label, eligible, reason) => {
   expect(deliveryOwnership(free, ["A", "B", "C"], new Set<string>(eligible), "A")).toMatchObject({
-    reason, excludedFromRemoval: true, diagnostic: true, knownZero: false,
+    reason, excludedFromRemoval: true, unallocated: true, knownZero: false,
   });
 });
 
@@ -77,9 +78,17 @@ it("replays a frozen inclusion or zero after the holder disappears", () => {
   const counted = { deliveryId: "D", byRemoval: new Map([["A", new Set(["D"])]]) };
   const zero = { deliveryId: "D", byRemoval: new Map([["A", new Set<string>()]]) };
   expect(deliveryOwnership(free, ["A", "B"], new Set(["B"]), "A", counted)).toMatchObject({
-    ownerId: "A", countsForRemoval: true, diagnostic: false, knownZero: false,
+    ownerId: "A", countsForRemoval: true, unallocated: false, knownZero: false,
   });
   expect(deliveryOwnership(free, ["A", "B"], new Set(["A", "B"]), "A", zero)).toMatchObject({
-    countsForRemoval: false, diagnostic: false, knownZero: true, holderReason: undefined,
+    countsForRemoval: false, unallocated: false, knownZero: true, sentEarlier: false, holderReason: undefined,
   });
+});
+
+it("attributes an earlier send only to a settled claim by another Removal", () => {
+  const members = ["A", "B"];
+  const eligible = new Set(members);
+  expect(deliveryOwnership(live, members, eligible, "A")).toMatchObject({ knownZero: true, sentEarlier: false });
+  expect(deliveryOwnership({ ...free, claimedBy: "B" }, members, eligible, "A"))
+    .toMatchObject({ knownZero: true, sentEarlier: true });
 });

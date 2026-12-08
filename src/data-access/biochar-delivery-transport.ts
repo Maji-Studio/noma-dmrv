@@ -63,7 +63,6 @@ export async function loadBiocharDeliveryTransportLegs(
   const ids = [...new Set(scope.deliveryIds)].sort();
   if (!ids.length) return [];
   const claims = await loadDeliveryClaims(ctx, ids, executor);
-  if (claims.length !== ids.length) throw new SafeError("A Removal delivery could not be loaded.");
   const [legs, ownership] = await Promise.all([
     loadRecordedDeliveryLegs(ctx, claims, executor),
     !scope.removalId ? undefined : loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], executor),
@@ -72,9 +71,9 @@ export async function loadBiocharDeliveryTransportLegs(
     const { row, claimedBy, reservedBy, hasReservation, vehicleType } = claims[index];
     const claim = { id: row.id, code: row.code, facilityId: row.facilityId, claimedBy, reservedBy, hasReservation, vehicleType };
     const decision = ownership?.ownerFor(claim, scope.removalId) ??
-      { ...deliveryOwnership(claim, [], new Set(), scope.removalId), heldElsewhere: undefined };
+      deliveryOwnership(claim, [], new Set(), scope.removalId);
     if (decision.excludedFromRemoval && !scope.includeExcluded) return [];
-    return [{ ...leg, excludedFromRemoval: decision.excludedFromRemoval, heldElsewhere: decision.heldElsewhere,
-      diagnostic: decision.diagnostic, knownZero: decision.knownZero }];
+    return [{ ...leg, excludedFromRemoval: decision.excludedFromRemoval, sentEarlier: decision.sentEarlier,
+      unallocated: decision.unallocated, knownZero: decision.knownZero }];
   });
 }

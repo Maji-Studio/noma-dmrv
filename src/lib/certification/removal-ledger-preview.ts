@@ -185,7 +185,7 @@ export function buildRemovalLedgerPreview(args: {
             aggregate.biocharTransportMassDistanceTonneKm,
             "t·km",
             transportGap(aggregate.biocharTransportMassDistanceTonneKm, args.transportLegs.biochar.length),
-            args.transportLegs.biochar.length === 0 && args.transportLegs.biocharTransportOwnedElsewhere === true,
+            args.transportLegs.biochar.length === 0 && args.transportLegs.biocharTransportSentEarlier === true,
           ),
         );
       }

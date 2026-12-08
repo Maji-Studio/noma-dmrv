@@ -3,8 +3,8 @@ import { displacedTripBlockers, repairComponentsFromDefinition } from "@/lib/cer
 import { deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { getLatestSubmissionsForEntities } from "./certification";
 vi.mock("./certification", () => ({ getLatestSubmissionsForEntities: vi.fn() }));
-import { loadBatchDeliveryCarriers } from "./batch-delivery-carriers";
-vi.mock("./batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn() }));
+import { loadBatchDeliveryTransportFacts } from "./batch-delivery-transport-facts";
+vi.mock("./batch-delivery-transport-facts", () => ({ loadBatchDeliveryTransportFacts: vi.fn() }));
 import { removalTemplateSetupHref, removalTemplatesSettingsHref } from "@/lib/certification/links";
 import { buildBatchEmissionLines, displacedTripPreviewGaps } from "@/lib/read-models/batches-emission-lines";
 import { buildCo2eBalance } from "@/components/emissions/co2e-balance-model";
@@ -35,17 +35,17 @@ import { getFeedstockTransportOwnerBatches, getFeedstockTransportOwners } from "
 import { loadBatchesEmissionAutomaticFacts } from "./batch-emission-automatic-figures";
 
 const ctx = makeTestOrgContext();
-type DeliveryFacts = Awaited<ReturnType<typeof loadBatchDeliveryCarriers>>;
+type DeliveryFacts = Awaited<ReturnType<typeof loadBatchDeliveryTransportFacts>>;
 let recordedLegs: DeliveryFacts["legs"];
 const carrier = { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" };
 function deliveryFacts(overrides: Partial<DeliveryFacts> = {}): DeliveryFacts {
-  return { carriers: new Map([["delivery", carrier]]), excluded: new Set(), diagnostic: new Set(), heldElsewhere: new Map(),
+  return { carriers: new Map([["delivery", carrier]]), excluded: new Set(), unallocated: new Set(), heldElsewhere: new Map(),
     noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set(), get legs() { return recordedLegs; }, ...overrides };
 }
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(listLinkedFeedstockTrips).mockResolvedValue([]);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts());
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts());
   vi.mocked(getTransportFeedstockCountedRemovals).mockResolvedValue(new Map());
   vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map((id) => [id, {
@@ -87,7 +87,7 @@ it("counts unique records and assigns the whole trip to its carrying batch", asy
   expect(facts.a.automaticRecordCounts?.["sample-transport"]).toBe(0);
   expect(facts.a.automaticFigures["sample-transport"]).toBeNull();
   expect(getFeedstockTransportOwners).not.toHaveBeenCalled();
-  expect(loadBatchDeliveryCarriers).toHaveBeenCalledTimes(1);
+  expect(loadBatchDeliveryTransportFacts).toHaveBeenCalledTimes(1);
   expect(getEmissionAutomaticMasses).toHaveBeenCalledTimes(1);
 });
 
@@ -119,7 +119,7 @@ it("threads the supplied transaction to every automatic-facts reader", async () 
   const tx = {} as Parameters<typeof loadBatchesEmissionAutomaticFacts>[3];
   await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"], {}, tx);
   expect(loadBatchEmissionContributors).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], tx, { failedOnly: true });
-  expect(loadBatchDeliveryCarriers).toHaveBeenCalledExactlyOnceWith(ctx, ["delivery"], tx, undefined);
+  expect(loadBatchDeliveryTransportFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["delivery"], tx, undefined);
   for (const reader of [loadCreditBatchRollups, getProductionRunsForCertification, getSamplesByCreditBatchIds,
     getTransportLegsForEntities, getEmissionAutomaticMasses]) {
     for (const call of vi.mocked(reader).mock.calls) expect(call.at(-1)).toBe(tx);
@@ -237,7 +237,7 @@ it.each([undefined, "reviewing-removal", null])("resolves failed transport relat
 
 it("requests both carrying Removals in one leg read and projects each whole trip to its batch", async () => {
   const carriers = new Map(["a", "b"].map(id => [id, { removalId: `removal-${id}`, creditBatchId: id, code: id, date: "2026-06-15" }]));
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({ carriers }));
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({ carriers }));
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map(id => [id, {
     batch: { id, productionEmissionsClaimedByRemovalId: null },
     lineageFacts: { runs: [], applications: [], runForwards: { run: [{ deliveries: [{ id, deliveredWetMassKg: 1000 }] }] } },
@@ -246,7 +246,7 @@ it("requests both carrying Removals in one leg read and projects each whole trip
     id, entityId: id, loadMassKg: 1000, distanceKm: index + 1,
   })) as never;
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["a", "b"]);
-  expect(loadBatchDeliveryCarriers).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything(), undefined);
+  expect(loadBatchDeliveryTransportFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything(), undefined);
   expect(facts.a.automaticFigures["delivery-transport"]?.magnitude).toBe("1");
   expect(facts.b.automaticFigures["delivery-transport"]?.magnitude).toBe("2");
 });
@@ -259,7 +259,7 @@ it("retains local, unheld, contested and other-batch records together", async ()
       { id: "loose", removalId: null }], runForwards: { run: [{ deliveries }] } },
   } } as never);
   const carrier = { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" };
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({
     carriers: new Map([["own", carrier], ["other", { ...carrier, creditBatchId: "b", code: "CB-B" }]]),
     noEligibleRemoval: new Set(["ineligible"]), notHeld: new Set(["free"]), awaiting: new Set(["contested"]),
   }));
@@ -340,7 +340,7 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
     runs: [], applications: [], runForwards: { a: [{ id: "product", deliveries: trips }] },
   } } } as never);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({ carriers: new Map(trips.map(({ id }) => [id, {
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({ carriers: new Map(trips.map(({ id }) => [id, {
     removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15",
   }])) }));
   recordedLegs = trips.map(({ id, deliveredWetMassKg }) => ({
@@ -355,7 +355,7 @@ it.each(["mass", "distance"])("isolates a truck with missing %s from a complete 
 
 it("keeps a claimed trip on the sender's line and excludes it from other and prospective Removal figures", async () => {
   recordedLegs = [{ id: "delivery", vehicleType: "truck", distanceKm: 10, countedComponentId: "A" }] as never;
-  vi.mocked(loadBatchDeliveryCarriers).mockImplementation(async (_ctx, _ids, _reader, removalId) => deliveryFacts({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockImplementation(async (_ctx, _ids, _reader, removalId) => deliveryFacts({
     carriers: new Map([["delivery", { ...carrier, removalId: "R1" }]]),
     excluded: new Set(removalId === undefined || removalId === "R1" ? [] : ["delivery"]),
   }));
@@ -449,7 +449,7 @@ it("matches both Removal components on both batches and partitions linked and wa
   vi.mocked(loadCreditBatchRollups).mockResolvedValue(Object.fromEntries(["a", "b"].map(id => [id, {
     batch: { id }, lineageFacts: { runs: [], applications: [], runForwards: { run: [{ deliveries }] } },
   }])) as never);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({
     carriers: new Map([["truck-trip", "a"], ["trike-trip", "b"]].map(([trip, id]) =>
       [trip, { removalId: "r-" + id, creditBatchId: id, code: id, date: "2026-06-15" }])),
     notHeld: new Set(["unheld"]), awaiting: new Set(["contested"]), noEligibleRemoval: new Set(["ineligible"]),
@@ -564,7 +564,7 @@ it.each([
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ a: { batch: { id: "a" }, lineageFacts: {
     runs: [], applications: [], runForwards: { run: [{ deliveries }] },
   } } } as never);
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({
     carriers: new Map(legs.map(({ id }) => [id, { removalId: "r", creditBatchId: "a", code: "CB-A", date: "2026-06-15" }])),
   }));
   recordedLegs = legs as never;
@@ -715,7 +715,7 @@ it("routes only used held trips to the viewer's truck line alongside its own pos
   } } } as never);
   const claimed = { deliveryId: "used", deliveryCode: "DL-used", removalId: "other", removalCode: "RM-other", reason: "claimed" } as const;
   const reserved = { ...claimed, deliveryId: "unused", deliveryCode: "DL-unused", reason: "reserved" } as const;
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue(deliveryFacts({
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue(deliveryFacts({
     carriers: new Map([["own", carrier]]), excluded: new Set(["used", "unused"]),
     heldElsewhere: new Map<string, typeof claimed | typeof reserved>([["used", claimed], ["unused", reserved]]),
   }));

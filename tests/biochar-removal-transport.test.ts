@@ -136,7 +136,8 @@ describe("Removal delivery transport", () => {
         .where(eq(productionRuns.id, fixture.productionRunId));
       await preparePureOutputProductFixture(db, fixture.productId);
       await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.applicationId, fixture.applicationId));
-      await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
+      const [delivery] = await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM })
+        .where(eq(deliveries.id, fixture.deliveryId)).returning({ code: deliveries.code });
       await withViewerTemplate(fixture.batchId, undefined, async facts => {
         const { contextsByBatch } = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
         const preview = contextsByBatch[fixture.batchId];
@@ -146,6 +147,25 @@ describe("Removal delivery transport", () => {
           .toMatchObject({ magnitude: EXPECTED_TONNE_KM, unit: "t·km" });
         expect(preview.emissionLinesByBatchId?.[fixture.batchId][0].records).toMatchObject({
           count: 0, figure: { magnitude: "0" },
+        });
+        await withTripMember(fixture, async other => {
+          const ids = [fixture.deliveryId];
+          const holder = await draftTransport(other.id, 1, ids);
+          await reserveTransport(holder, ids, ids);
+          try {
+            const reserved = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
+            const view = reserved.contextsByBatch[fixture.batchId];
+            expect(view.removalId).toBeNull();
+            expect(view.emissionLinesByBatchId?.[fixture.batchId][0].records).toMatchObject({
+              count: 0, figure: { magnitude: "0" }, heldDeliveryTrips: [{
+                deliveryId: fixture.deliveryId, deliveryCode: delivery.code,
+                removalId: other.id, removalCode: other.code, reason: "reserved",
+              }],
+            });
+          } finally {
+            await rejectSubmissionAndReleaseProductionClaims(ctx, { submissionId: holder.id,
+              expectedLockedAt: holder.lockedAt!, errorMessage: "fixture cleanup" });
+          }
         });
       });
     }, "none");
@@ -204,7 +224,7 @@ describe("Removal delivery transport", () => {
           const scope = await resolveScopeForRemoval(ctx, sender.id);
           const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [], sampleIds: [] },
             scope.lineages, ["biochar"], sender.id);
-          expect(legs.biocharHeldElsewhere).toMatchObject([{ deliveryId: fixture.deliveryId, removalId: fixture.removalId, reason: "reserved" }]);
+          expect(legs.biocharTransportSentEarlier).toBe(false);
           expect(scope.lineages.map(lineage => lineage.delivery.id)).toContain(fixture.deliveryId);
           expect(aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere).massDistanceTonneKm).toBe(0);
           const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], {

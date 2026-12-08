@@ -1,3 +1,6 @@
+import { SafeError } from "@/lib/errors";
+import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
+import { listEmissionEntryDraftContenders } from "./emission-entry-contenders";
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
 import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
@@ -43,9 +46,18 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, [...new Set(batches.flatMap(batch => batch.removalTemplateId ?? []))], executor),
   ]);
   const now = Date.now();
+  // A returned statement permits a new version built from current records.
+  const sentRemovalIds = new Set(submissions.filter(row => row.status === "submitted" || row.status === "accepted").map(row => row.removalId));
+  const sentBatchIds = [...new Set(memberships.filter(row => row.removalId && sentRemovalIds.has(row.removalId)).map(row => row.creditBatchId))];
+  const correctionIds = new Set((sentBatchIds.length ? await listEmissionEntryDraftContenders(ctx, sentBatchIds, executor) : [])
+    .filter(row => row.contenderKind === "correction").map(row => row.removalId));
   const frozenByRemoval = new Map<string, Set<string> | null>();
   for (const attempt of submissions) {
-    if (!attempt.externalId && !hasPossibleExternalMutation(attempt)) continue;
+    // Rejected and superseded attempts rebuild from live inputs, including a confirmed-missing resend.
+    const resumesDraft = draftResendsStoredSnapshot(attempt)
+      && (attempt.externalId || hasPossibleExternalMutation(attempt));
+    const readsSettled = sentRemovalIds.has(attempt.removalId) && attempt.externalId && !correctionIds.has(attempt.removalId);
+    if (!resumesDraft && !readsSettled) continue;
     const ids = readTransportDeliveryIds({ semantic: { transportDeliveryIds: attempt.transportDeliveryIds ?? undefined } });
     // A legacy attempt without the ID list can still have a settled claim or reservation.
     // It cannot become a prospective owner of another delivery.
@@ -54,7 +66,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
-        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) && canRemovalSendProduction(latest),
+        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) && (canRemovalSendProduction(latest) || (sentRemovalIds.has(removal.id) && correctionIds.has(removal.id))),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
   const transportTemplates = new Map(templates.map(({ externalTemplateId, definition, lineSources }) => [externalTemplateId,
@@ -110,6 +122,7 @@ export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader:
     .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))
     .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, ids))).orderBy(asc(deliveries.id));
+  if (rows.length !== new Set(ids).size) throw new SafeError("A Removal delivery could not be loaded.");
   const now = Date.now();
   return rows.map(({ delivery: row, reservation, ...facts }) => ({ row, ...facts, ...deliveryClaim(row, reservation, now) }));
 }

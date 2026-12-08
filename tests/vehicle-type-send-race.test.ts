@@ -1,3 +1,4 @@
+import { removalResendKey, retireMissingRemovalSubmission } from "@/data-access/removal-resend";
 import { pinDeliveryTransportTemplate, withTripMember } from "./helpers/delivery-transport-template-fixture";
 // The orchestrator fixture registers the registry and context mocks on import.
 import { CREDIT_BATCH_ID, isometricClientFake, fakeExternalIds, makeContext, makeFreshScope, makeTemplate } from "./fixtures/submit-removal-orchestrator";
@@ -182,8 +183,38 @@ it("submits a frozen zero without taking another member’s live trip reservatio
     });
     const reopened = await context.loadRemovalSubmissionContext(org, f.removalId);
     expect(transportCategoryCovered(reopened.transportCoverage.biochar)).toBe(true);
+    expect(reopened.transportLegs.biocharTransportSentEarlier).toBe(false);
     expect(aggregateBiocharTransportMassDistance(reopened.transportLegs.biochar,
       reopened.transportLegs.biocharTransportOwnedElsewhere).massDistanceTonneKm).toBe(0);
+  });
+});
+
+it("counts the newly free delivery on the first resend of a registry-confirmed-missing zero", async () => {
+  await withSplitTransportSubmission(async fixture => {
+    const { org, f } = fixture;
+    await withHeldTrip(fixture, async () => {
+      await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).resolves.toMatchObject({ version: 1 });
+      const [first] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, f.removalId));
+      expect(first.payloadSnapshot).toMatchObject({ semantic: { transportDeliveryIds: [] } });
+    });
+    const retired = await retireMissingRemovalSubmission(org, { facilityId: f.facilityId, removalId: f.removalId },
+      async () => "missing", async () => "missing");
+    expect(retired).toMatchObject({ previousVersion: 1, prepared: true });
+    const loadContext = vi.mocked(context.loadRemovalSubmissionContext);
+    const loadTransportContext = loadContext.getMockImplementation()!;
+    loadContext.mockImplementation(async (...args) => ({
+      ...await loadTransportContext(...args),
+      latestSubmission: await claims.getLatestSubmissionWithExecutor(org, db, removalResendKey(f.removalId)),
+    }));
+    const review = await loadContext(org, f.removalId);
+    const reviewedIds = review.transportLegs.biochar.map(leg => leg.id);
+    expect(reviewedIds).toEqual([f.deliveryId]);
+    await expect(submitRemoval({ orgCtx: org, removalId: f.removalId })).resolves.toMatchObject({ version: 2 });
+    const [resent] = await db.select().from(certificationSubmissions).where(and(
+      eq(certificationSubmissions.localEntityId, f.removalId), eq(certificationSubmissions.version, 2)));
+    expect(resent).toMatchObject({ status: "submitted", payloadSnapshot: { semantic: { transportDeliveryIds: reviewedIds } } });
+    const [trip] = await db.select().from(deliveries).where(eq(deliveries.id, f.deliveryId));
+    expect(trip.transportClaimedByRemovalId).toBe(f.removalId);
   });
 });
 

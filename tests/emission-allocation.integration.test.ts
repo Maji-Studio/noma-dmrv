@@ -311,7 +311,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         const now = new Date();
         await tx.insert(certificationSubmissions).values({ organizationId, provider: "isometric", submissionType: "removal",
           localEntityType: "removal", localEntityId: fixture.removalId, status, externalId, lockedAt: "locked" in scenario ? now : null,
-          payloadSnapshot: { semantic: { transportDeliveryIds: previouslySent && counts ? [fixture.deliveryId] : [] } },
+          ...("frozenZero" in scenario ? { payloadSnapshot: { semantic: { transportDeliveryIds: [] } } } : {}),
           submittedAt: previouslySent ? now : null, supersededAt: retired ? now : null,
           metadata: {
             ...("registryMissing" in scenario && scenario.registryMissing ? {

@@ -13,11 +13,16 @@ export const tripTemplate = deliveryTransportTemplate({
 });
 
 export async function pinDeliveryTransportTemplate(batchId: string, externalTemplateId: string = crypto.randomUUID(), template = tripTemplate) {
-  const [observation] = await db.insert(removalTemplateObservations).values({
-    organizationId: TEST_ORG_ID, provider: "isometric", externalProjectId: "transport-fixture", externalTemplateId,
-    semanticFingerprint: externalTemplateId, fullFingerprint: externalTemplateId, enrichment: {}, ...template,
-  }).returning();
-  await db.update(creditBatches).set({ removalTemplateId: externalTemplateId }).where(eq(creditBatches.id, batchId));
+  const observation = await db.transaction(async tx => {
+    const [batch] = await tx.update(creditBatches).set({ removalTemplateId: externalTemplateId })
+      .where(eq(creditBatches.id, batchId)).returning({ id: creditBatches.id });
+    if (!batch) throw new Error("Cannot pin the template for a missing fixture batch.");
+    const [saved] = await tx.insert(removalTemplateObservations).values({
+      organizationId: TEST_ORG_ID, provider: "isometric", externalProjectId: "transport-fixture", externalTemplateId,
+      semanticFingerprint: externalTemplateId, fullFingerprint: externalTemplateId, enrichment: {}, ...template,
+    }).returning();
+    return saved;
+  });
   return () => db.delete(removalTemplateObservations).where(eq(removalTemplateObservations.id, observation.id));
 }
 
