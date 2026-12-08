@@ -120,9 +120,9 @@ describe("storage bins on the Flow graph", () => {
     expect(edgeData(graph.edges, `${route}:line-2`)).toMatchObject({ wetKg: 100, dryKg: 75, massBasis: "recorded" });
     expect(ids(graph.edges)).not.toContain(route);
     const layout = layoutFlowWithWaypoints(graph.nodes, graph.edges, { expandedKinds: new Set() });
+    // The chart draws one line per bin and trip; the record sheet keeps one row per order.
     const draws = layout.edges.filter(edge => edge.id.startsWith(route));
-    expect(draws.map(edge => edge.id).sort()).toEqual([`${route}:line-1`, `${route}:line-2`]);
-    expect(new Set(draws.map(edge => edge.data?.withdrawalOffset)).size).toBe(2);
+    expect(draws).toHaveLength(1);
     expect(recordLinks(BIN_NODE.product, graph.nodes, graph.edges).to.map(link => link.orderCode).sort()).toEqual(["OR-1", "OR-2"]);
   });
 

@@ -45,9 +45,8 @@ export function ChainEdge({ id, sourceX, sourceY, targetX, targetY, data }: Edge
     labelX,
     labelY,
     bend,
-    withdrawalOffset = 0,
   } = (data ?? {}) as ChainEdgeData;
-  const path = flowEdgePath(sourceX, sourceY + withdrawalOffset, targetX, targetY + withdrawalOffset, bend);
+  const path = flowEdgePath(sourceX, sourceY, targetX, targetY, bend);
   const isEquipment = variant === "equipment";
 
   return (

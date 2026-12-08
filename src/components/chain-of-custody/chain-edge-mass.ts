@@ -33,7 +33,6 @@ export type EdgeMassFooting = "dry" | "wet";
  */
 export interface ChainEdgeBuildData {
   orderCode?: string;
-  withdrawalOffset?: number;
   variant: "flow" | "equipment";
   inferred: boolean;
   mass: number | null;
