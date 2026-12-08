@@ -108,7 +108,7 @@ test.describe("Delivery with several orders", () => {
     await waitForSideSheet(page);
     await expect(page.getByText(/Correction blocked/)).toHaveCount(0);
     await page.getByRole("button", { name: /^Open OR-/ }).first().click();
-    await page.locator('[id="lines.0.wetMassKg"]').fill("900");
+    await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("900");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
     await page.getByRole("button", { name: "Save changes" }).click();
     await waitForSideSheetClose(page);
