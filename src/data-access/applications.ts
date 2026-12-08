@@ -58,6 +58,8 @@ export interface ApplicationListItem extends Application {
   /** Drawn from a mix bin: recorded as usual, but held out of credit batches (ADR 0030). */
   heldOutOfCredits: boolean;
   deliveryCode: string;
+  /** The order this application's delivery line supplied; null when the line has none. */
+  orderCode: string | null;
   customerName: string | null;
   locationName: string | null;
   /** Join-derived count of missing visual roles or boundary evidence inputs. */
@@ -181,6 +183,7 @@ export async function getApplications(
       deliveryId: deliveries.id,
       facilityId: deliveries.facilityId,
       deliveryCode: deliveries.code,
+      orderCode: orders.code,
       biocharAppliedTons: applications.biocharAppliedTons,
       biocharAppliedDryTons: applications.biocharAppliedDryTons,
       fieldSizeHa: applications.fieldSizeHa,

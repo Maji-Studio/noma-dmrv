@@ -69,7 +69,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useRef, useState } from "react";
 import { ApplicationForm } from "./application-form";
-import { applicationSheetSections } from "./application-read-sections";
+import { applicationSheetSections, deliveryWithOrderLabel } from "./application-read-sections";
 import { applicationTonsToKg, formatApplicationKgFromTons, formatFieldSizeHa, type ApplicationDeliveryOption } from "./mass-utils";
 
 /** Record details an operator can add from the Columns menu. */
@@ -109,7 +109,7 @@ function createColumns(
       accessorKey: "deliveryCode",
       meta: { nowrap: true },
       header: "Delivery",
-      cell: ({ row }) => <span>{row.original.deliveryCode}</span>,
+      cell: ({ row }) => <span>{deliveryWithOrderLabel(row.original)}</span>,
     },
     {
       id: "customer",
@@ -361,6 +361,7 @@ export function ApplicationList({ deliveries = [] }: ApplicationListProps) {
         ...result.data,
         facilityId: contextFacilityId ?? "",
         deliveryCode: deliveryOptions.find(option => option.id === data.deliveryLineId)?.code ?? "",
+        orderCode: deliveryOptions.find(option => option.id === data.deliveryLineId)?.orderCode ?? null,
         allocationShares: [],
         heldOutOfCredits: false,
         customerName: null,
