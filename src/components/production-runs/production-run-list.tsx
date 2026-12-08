@@ -48,7 +48,7 @@ import { MassPair } from "@/components/ui/mass-pair";
 import { Button, EmptyState, PageHeader, RowActionsMenu } from "@/components/ui";
 import { recordLockSheetProps, recordLockTitleMark, RecordLockListNotice } from "@/components/record-locks";
 import { useRecordLock, useRecordLocks } from "@/hooks/use-record-locks";
-import { isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, type RecordLockViews } from "@/lib/record-lock-view";
+import { isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, type RecordLockView, type RecordLockViews } from "@/lib/record-lock-view";
 import { useToast } from "@/components/ui/toast";
 import { useOpenCreateIntent } from "@/hooks/use-open-create-intent";
 import { EntityCertifyReadinessBadge } from "@/components/certification/entity-certify-readiness-badge";
@@ -94,10 +94,36 @@ const PRODUCTION_RUN_COLUMNS_HIDDEN_BY_DEFAULT = {
   dieselGensetLiters: false,
 };
 
+const ARCHIVED_RUN_READ_ONLY = { tone: "info", message: "This production run is archived, so it is read-only." } as const;
+
+export function productionRunRowActions({ run, lock, readOnly, onEdit, onDelete }: {
+  run: ProductionRunWithRelations;
+  lock: RecordLockView | undefined;
+  readOnly: boolean;
+  onEdit: (run: ProductionRunWithRelations) => void;
+  onDelete: (runId: string) => void;
+}) {
+  return [
+    { label: "Open details", href: recordHref("productionRun", run.id, { facilityId: run.facilityId }) },
+    ...(!readOnly && isRecordEditable(lock) ? [{ label: "Edit", onSelect: () => onEdit(run) }] : []),
+    ...(!readOnly && isRecordDeletable(lock) ? [{ label: "Delete", destructive: true, onSelect: () => onDelete(run.id) }] : []),
+  ];
+}
+
+/**
+ * A run opens read only outside the working facility, and always once archived: an exact-id
+ * list holds runs archived with their facility, even while a stale working facility names it.
+ */
+export function isReadOnlyRun(run: Pick<ProductionRunWithRelations, "facilityId" | "archivedAt">, facilityId: string | null | undefined): boolean {
+  return run.facilityId !== facilityId || run.archivedAt != null;
+}
+
 export function createColumns(
   onEdit: (run: ProductionRunWithRelations) => void,
   onDelete: (runId: string) => void,
   locks: RecordLockViews,
+  /** Runs outside the working facility, or archived, only open read only: no Edit or Delete in the row menu. */
+  isReadOnlyRun: (run: ProductionRunWithRelations) => boolean = () => false,
 ): ColumnDef<ProductionRunWithRelations>[] {
   return [
     {
@@ -209,18 +235,12 @@ export function createColumns(
       header: "",
       cell: ({ row }) => {
         const lock = locks[row.original.id];
+        const readOnlyRun = isReadOnlyRun(row.original);
         return (
           <div className="flex items-center justify-end">
             <RowActionsMenu
               label={`Actions for ${row.original.code}`}
-              actions={[
-                {
-                  label: "Open details",
-                  href: recordHref("productionRun", row.original.id, { facilityId: row.original.facilityId }),
-                },
-                ...(isRecordEditable(lock) ? [{ label: "Edit", onSelect: () => onEdit(row.original) }] : []),
-                ...(isRecordDeletable(lock) ? [{ label: "Delete", destructive: true, onSelect: () => onDelete(row.original.id) }] : []),
-              ]}
+              actions={productionRunRowActions({ run: row.original, lock, readOnly: readOnlyRun, onEdit, onDelete })}
             />
           </div>
         );
@@ -278,7 +298,8 @@ export function ProductionRunList() {
   const filters: Partial<ProductionRunFilterData> = {
     ids: affectedRunIds.length > 0 ? affectedRunIds : undefined,
     search: debouncedSearch || undefined,
-    facilityId: facilityId || undefined,
+    // Exact ids name their records, wherever they are: a run of an archived facility is not in the working facility.
+    facilityId: affectedRunIds.length > 0 ? undefined : facilityId || undefined,
     creditBatchId: creditBatchFilter || undefined,
     status: (statusFilter as ProductionRunStatus) || undefined,
     page: currentPage,
@@ -453,7 +474,8 @@ export function ProductionRunList() {
     creditBatchFilter ||
     affectedRunIds.length > 0;
 
-  const columns = createColumns(openEdit, handleDelete, runLocks.locks);
+  // Edit and the side sheet only handle the working facility's runs; an exact-id list can hold others.
+  const columns = createColumns(openEdit, handleDelete, runLocks.locks, (run) => isReadOnlyRun(run, facilityId));
 
   useEffect(() => {
     if (!focusedRunId) {
@@ -527,7 +549,9 @@ export function ProductionRunList() {
 
   // A link into an archived facility opens its record read only, over the
   // "Select a facility" empty state too when no facility is active.
-  const sheetReadOnly = linkedRecordReadOnly(linkedRecord, sideSheetEntity, "production run");
+  // An archived run stays read only even before the facility read settles.
+  const sheetReadOnly = linkedRecordReadOnly(linkedRecord, sideSheetEntity, "production run")
+    ?? (sideSheetEntity?.archivedAt ? ARCHIVED_RUN_READ_ONLY : undefined);
   // With no working facility only a read-only link opens the sheet; create
   // needs a facility. The sheet stays mounted so it slides in as elsewhere.
   const sideSheetAllowed = !!facilityId || !!linkedRecord.readOnly;
@@ -608,24 +632,26 @@ export function ProductionRunList() {
         }
       />
 
-      {/* Stat Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-24">
-        <StatCard title="Total runs" value={statsData?.totalRuns ?? 0} icon={<FireIcon size={24} weight="bold" />} isLoading={statsLoading} />
-        <StatCard
-          title="Biochar output"
-          value={
-            <MassPair
-              wetKg={statsData?.totalBiocharKg ?? null}
-              dryKg={statsData?.totalBiocharDryKg ?? null}
-            />
-          }
-          valueLayout="breakdown"
-          icon={<LeafIcon size={24} weight="bold" />}
-          isLoading={statsLoading}
-        />
-        <StatCard title="Running" value={statsData?.runningCount ?? 0} icon={<ClockIcon size={24} weight="bold" />} isLoading={statsLoading} />
-        <StatCard title="Completed" value={statsData?.completedCount ?? 0} icon={<CheckCircleIcon size={24} weight="bold" />} isLoading={statsLoading} />
-      </div>
+      {/* Stat Cards: working-facility totals, so they step aside while the list shows exact ids */}
+      {affectedRunIds.length === 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-24">
+          <StatCard title="Total runs" value={statsData?.totalRuns ?? 0} icon={<FireIcon size={24} weight="bold" />} isLoading={statsLoading} />
+          <StatCard
+            title="Biochar output"
+            value={
+              <MassPair
+                wetKg={statsData?.totalBiocharKg ?? null}
+                dryKg={statsData?.totalBiocharDryKg ?? null}
+              />
+            }
+            valueLayout="breakdown"
+            icon={<LeafIcon size={24} weight="bold" />}
+            isLoading={statsLoading}
+          />
+          <StatCard title="Running" value={statsData?.runningCount ?? 0} icon={<ClockIcon size={24} weight="bold" />} isLoading={statsLoading} />
+          <StatCard title="Completed" value={statsData?.completedCount ?? 0} icon={<CheckCircleIcon size={24} weight="bold" />} isLoading={statsLoading} />
+        </div>
+      )}
 
       <RecordLockListNotice read={runLocks} />
 

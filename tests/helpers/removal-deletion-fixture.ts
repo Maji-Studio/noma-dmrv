@@ -15,6 +15,7 @@ export interface Fixture {
   facilityId: string;
   removalId: string;
   creditBatchId: string;
+  feedstockTypeId: string;
   certifierProjectId: string;
   externalProjectId: string;
   runId: string;
@@ -91,6 +92,7 @@ export async function createRemovalDeletionFixture(tracked: {
     facilityId: facility.id,
     removalId: removal.id,
     creditBatchId: batch.id,
+    feedstockTypeId: feedstockType.id,
     certifierProjectId: project.id,
     externalProjectId,
     runId,

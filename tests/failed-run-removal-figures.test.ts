@@ -1,4 +1,5 @@
 import { loadProductionSourceManifest } from "@/data-access/production-source-manifest";
+import { SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
 import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
 import { NOT_YET } from "@/types/emission-allocation";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
@@ -230,15 +231,45 @@ it("keeps the sent basis when the same Removal has a newer locked draft for the 
   })).rejects.toBe(ROLLBACK);
 });
 
+it("restores the replacement Removal's transport figure after the sent Removal is deleted", async () => {
+  await expect(db.transaction(async tx => {
+    const f = await failedRunFixture(tx);
+    const ctx = makeTestOrgContext();
+    const [original, replacement] = await insertRemovalFixture(tx, [f.site, f.site]);
+    const batchId = f.batch!.id;
+    const [sent] = await tx.insert(certificationSubmissions).values({
+      ...f.org, provider: "isometric", submissionType: "removal", localEntityType: "removal",
+      localEntityId: original.id, status: "submitted", submittedAt: new Date(), externalId: crypto.randomUUID(),
+      payloadSnapshot: { transportFeedstockIds: [f.stock.id] },
+    }).returning({ id: certificationSubmissions.id });
+    await tx.insert(transportLegs).values({ ...f.org, entityType: "feedstock", entityId: f.stock.id,
+      distanceKm: TRIP_DISTANCE_KM, loadMassKg: TRIP_LOAD_KG, transportMethodType: "road" });
+    const counts = () => getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
+    const figure = async () => (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], { removalId: replacement.id }, tx))
+      [batchId].automaticFigures["feedstock-transport"];
+    expect((await counts()).get(f.stock.id)).toEqual(new Set([original.id]));
+    expect(await figure()).toEqual({ magnitude: "0", unit: "km * tonne" });
+
+    await tx.update(certificationSubmissions).set({ status: "rejected", lockedAt: null,
+      metadata: { [SUBMISSION_METADATA_KEYS.deletion]: { deletedAt: new Date().toISOString() } },
+    }).where(eq(certificationSubmissions.id, sent.id));
+    expect((await counts()).has(f.stock.id)).toBe(false);
+    expect(await figure()).toEqual({ magnitude: "10", unit: "km * tonne" });
+    expect((await loadProductionSourceManifest(ctx, [batchId], tx, replacement.id)).countedTransportFeedstockIds)
+      .toEqual([f.stock.id]);
+    throw ROLLBACK;
+  })).rejects.toBe(ROLLBACK);
+});
+
 it("allocates the trip to a live replacement when an interrupted Removal's snapshot was retained", async () => {
   await expect(db.transaction(async tx => {
-    const { f, deleted, replacement, snapshot } = await fixtureWithDeletedSnapshot(tx, { externalId: crypto.randomUUID() });
+    const { f, replacement, snapshot } = await fixtureWithDeletedSnapshot(tx, { externalId: crypto.randomUUID() });
     const ctx = makeTestOrgContext();
     await tx.insert(certificationSubmissions).values({ ...snapshot, localEntityId: replacement.id,
       status: "submitted", submittedAt: new Date() });
 
     const counted = await getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
-    expect(counted.get(f.stock.id)).toEqual(new Set([deleted.id, replacement.id]));
+    expect(counted.get(f.stock.id)).toEqual(new Set([replacement.id]));
     const allocation = await getEmissionAllocation(ctx, { removalId: replacement.id }, tx);
     expect(allocation.removals.map(removal => removal.id)).toEqual([replacement.id]);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
@@ -248,25 +279,25 @@ it("allocates the trip to a live replacement when an interrupted Removal's snaps
   })).rejects.toBe(ROLLBACK);
 });
 
-it("leaves the trip unallocated when only a deleted Removal's sent snapshot counts it", async () => {
+it("gives the trip to the batch claimant once the only Removal that sent it is deleted", async () => {
   await expect(db.transaction(async tx => {
-    const { f, deleted, replacement } = await fixtureWithDeletedSnapshot(tx, { submittedAt: new Date() });
+    const { f, replacement } = await fixtureWithDeletedSnapshot(tx, { submittedAt: new Date() });
     const ctx = makeTestOrgContext();
     const batchId = f.batch!.id;
-    // Give the trip a production owner so the test detects a fallback to the batch claimant.
+    // The batch claimant takes the trip: the deleted Removal's registry records are gone.
     await tx.update(storageLocations).set({ uncarbonized: false }).where(eq(storageLocations.id, f.outputBin.id));
     await tx.update(productionRuns).set({ status: "complete" }).where(eq(productionRuns.id, f.run.id));
     await tx.insert(creditBatchProductionRuns).values({ ...f.org, creditBatchId: batchId, productionRunId: f.run.id });
     await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: replacement.id }).where(eq(creditBatches.id, batchId));
 
     const counted = await getTransportFeedstockCountedRemovals(ctx, [f.stock.id], tx);
-    expect(counted.get(f.stock.id)).toEqual(new Set([deleted.id]));
+    expect(counted.has(f.stock.id)).toBe(false);
     const allocation = await getEmissionAllocation(ctx, { removalId: replacement.id }, tx);
     expect(allocation.removals.map(removal => removal.id)).toEqual([replacement.id]);
     const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
     expect(trip?.quantities).toMatchObject([{ value: TRIP_DISTANCE_KM, unit: "t·km" }]);
     expect(trip?.parts).toMatchObject([{ key: batchId, fraction: 1 }]);
-    expect(trip?.removalParts).toMatchObject([{ key: NOT_YET, fraction: 1, basis: [{ kind: "notYet" }] }]);
+    expect(trip?.removalParts).toMatchObject([{ key: replacement.id, fraction: 1, basis: [{ kind: "claim" }] }]);
     throw ROLLBACK;
   })).rejects.toBe(ROLLBACK);
 });

@@ -5,6 +5,7 @@ import type { TransportLeg } from "@/db/schema";
 import {
   aggregateProductionRuns,
   aggregateTransportMassDistance,
+  productionRunsBlocker,
   transportVehicleAdvisories,
   type ProductionRunForCertification,
 } from "./aggregation";
@@ -314,4 +315,28 @@ it("keeps failed output and dates out of material aggregation while front-loadin
   const followup = aggregateProductionRuns([material], undefined, { productionRunIds: new Set(), failedContributors: [] });
   expect(followup.totalFeedstockDryMassKg).toBe(0);
   expect(followup.totalBiocharDryMassKg).toBe(100);
+});
+
+describe("productionRunsBlocker", () => {
+  const closed = (id: string, status: ProductionRunForCertification["status"]) => ({
+    id, code: id, status, startTime: new Date("2026-01-01"), endTime: new Date("2026-01-02"), samples: [],
+  }) as unknown as ProductionRunForCertification;
+  const open = (id: string) => ({ ...closed(id, "running"), endTime: null }) as ProductionRunForCertification;
+
+  const NONE_COMPLETE = "No complete production runs are available. Complete a production run before certification.";
+  const openMessage = (code: string) => `Production run ${code} has no end time. Complete the run before certification.`;
+  it.each([
+    ["no runs", [], [], "no-runs", "aggregateProductionRuns: no production runs supplied"],
+    ["an open run", [open("open")], [], "open-run", openMessage("open")],
+    ["only a failed run", [closed("failed", "failed")], [], "no-complete-run", NONE_COMPLETE],
+    ["a complete run beside an open one", [closed("done", "complete"), open("open")], [], "open-run", openMessage("open")],
+    ["a complete run beside a failed one", [closed("done", "complete"), closed("failed", "failed")], [], null, null],
+    ["a complete run with an open failed contributor", [closed("done", "complete")], [{ ...open("late"), status: "failed" }], "open-run", openMessage("late")],
+    ["an open run before an open failed contributor", [open("first")], [{ ...open("late"), status: "failed" }], "open-run", openMessage("first")],
+  ] as const)("refuses aggregation exactly when it names a blocker: %s", (_label, runs, failedContributors, reason, message) => {
+    expect(productionRunsBlocker([...runs, ...failedContributors])?.reason ?? null).toBe(reason);
+    const aggregate = () => aggregateProductionRuns([...runs], undefined, { failedContributors: [...failedContributors] as ProductionRunForCertification[] });
+    if (message === null) expect(aggregate).not.toThrow();
+    else expect(aggregate).toThrow(message);
+  });
 });
