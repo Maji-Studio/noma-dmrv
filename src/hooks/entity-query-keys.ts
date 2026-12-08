@@ -1,5 +1,5 @@
 import { feedstockBinStockKeys } from "./feedstock-bin-stock-keys";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import type { QueryClient } from "@tanstack/react-query";
 import type { EntityType } from "@/components/forms/entity-select/types";
 

@@ -4,7 +4,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaleVersionError, STALE_VERSION_CONFLICT_CODE, STALE_VERSION_MESSAGE } from "@/lib/stale-version";
 import { API_KEY_DEFAULT_EXPIRY_SECONDS } from "@/config/api-keys";
-import { apiKeyKeys, useApiKeys, useCreateApiKey, useRevokeApiKey, useUpdateApiKey } from "./use-api-keys";
+import { apiKeyKeys } from "./api-key-query-keys";
+import { useApiKeys, useCreateApiKey, useRevokeApiKey, useUpdateApiKey } from "./use-api-keys";
 
 const actions = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), revoke: vi.fn() }));
 vi.mock("@/fn/api-keys", () => ({

@@ -4,7 +4,8 @@ import { createElement, type ReactNode } from "react";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isUnloadWarningSuppressed, suppressUnloadWarning } from "@/lib/leave-guard";
-import { organizationKeys, useCreateOrganization, useLeaveOrganization, useResendInvitation, useResetAfterOrgSwitch } from "./use-organizations";
+import { organizationKeys } from "./organization-query-keys";
+import { useCreateOrganization, useLeaveOrganization, useResendInvitation, useResetAfterOrgSwitch } from "./use-organizations";
 
 const mocks = vi.hoisted(() => ({ assign: vi.fn(), create: vi.fn(), resend: vi.fn(), leave: vi.fn() }));
 vi.mock("@/fn/organizations", () => ({ createOrganizationAction: mocks.create, resendInvitationAction: mocks.resend, leaveOrganizationAction: mocks.leave }));

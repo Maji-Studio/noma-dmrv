@@ -4,7 +4,8 @@ import { invalidateRecordedTransport } from "./transport-distance-query-keys";
 import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
-import { invalidateAfterFailedStockSave, outputStockKeys } from "./use-output-stock";
+import { invalidateAfterFailedStockSave } from "./use-output-stock";
+import { outputStockKeys } from "./output-stock-query-keys";
 /**
  * Deliveries React Query Hooks
  * Client-side state management for delivery operations
@@ -33,43 +34,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MAX_DELIVERY_LIST_SIZE as EXACT_ID_CHUNK_SIZE } from "@/schemas/deliveries";
 
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { biocharProductKeys } from "./use-biochar-products";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { orderKeys } from "./use-orders";
-import { storageLocationKeys } from "./use-storage-locations";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { orderKeys } from "./order-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateCertificationReadiness } from "./stale-reads";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const deliveryKeys = {
-  all: ["deliveries"] as const,
-  lists: () => [...deliveryKeys.all, "list"] as const,
-  list: (filters?: Partial<DeliveryFilterData>) =>
-    [...deliveryKeys.lists(), filters] as const,
-  details: () => [...deliveryKeys.all, "detail"] as const,
-  detail: (id: string) => [...deliveryKeys.details(), id] as const,
-  detailWithRelations: (id: string) =>
-    [...deliveryKeys.details(), id, "relations"] as const,
-  select: (orderId?: string) =>
-    [...deliveryKeys.all, "select", orderId] as const,
-  stats: (filters?: {
-    facilityId?: string;
-    creditBatchId?: string;
-    fromDate?: Date;
-    toDate?: Date;
-  }) =>
-    [...deliveryKeys.all, "stats", filters] as const,
-  // Prefix that matches every stats variant regardless of filters — use for
-  // invalidation so a filtered stats query (e.g. {facilityId}) is refetched.
-  statsPrefix: () => [...deliveryKeys.all, "stats"] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...deliveryKeys.all, "codeCheck", code, excludeId] as const,
-};
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 
 // ============================================
 // Query Hooks

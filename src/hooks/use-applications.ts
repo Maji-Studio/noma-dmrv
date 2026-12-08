@@ -20,15 +20,13 @@ import {
   updateApplicationFn,
   deleteApplicationFn,
 } from "@/fn/applications";
-import { creditBatchKeys } from "@/hooks/use-credit-batches";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { creditBatchKeys } from "@/hooks/credit-batch-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import type { ApplicationFormData } from "@/schemas/applications";
 import type { ApplicationListOptions } from "@/data-access/applications";
 import { unwrap } from "@/hooks/types";
-
 import { applicationKeys } from "./application-query-keys";
-export { applicationKeys } from "./application-query-keys";
 
 export function useApplicationStats(facilityId?: string, options?: { enabled?: boolean }) {
   const filters = { facilityId };

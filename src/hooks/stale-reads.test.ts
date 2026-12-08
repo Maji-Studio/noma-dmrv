@@ -5,8 +5,8 @@ import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { recordLockKeys } from "./record-lock-query-keys";
 import { invalidateCertificationReadiness, invalidateEmissionEntryReads } from "./stale-reads";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
-import { energyKeys } from "./use-energy";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
+import { energyKeys } from "./energy-query-keys";
 
 const scope = { facilityId: "facility", creditBatchId: "batch" };
 

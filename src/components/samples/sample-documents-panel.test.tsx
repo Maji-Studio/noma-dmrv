@@ -21,7 +21,6 @@ vi.mock("@/hooks/use-record-certification-lock", () => ({
 }));
 vi.mock("@/hooks/use-documents", () => ({
   useCanChangeDocumentVisibility: () => mocks.platformAdmin || ["admin"].includes(mocks.role ?? ""),
-  documentKeys: { forEntity: () => ["documents"] },
   useDeleteDocument: () => ({ isPending: false, mutateAsync: mocks.remove }),
   useSetDocumentVisibility: () => ({ isPending: false, mutateAsync: mocks.visibility }),
   useDocumentsForEntity: () => ({
