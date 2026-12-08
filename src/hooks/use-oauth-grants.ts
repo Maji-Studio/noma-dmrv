@@ -5,14 +5,10 @@ import { listOAuthGrantsFn, revokeOAuthGrantFn } from "@/fn/oauth";
 import { getStaleVersionConflict, throwActionError } from "@/lib/stale-version";
 import type { RevokeOAuthGrantInput } from "@/schemas/oauth";
 import { unwrap } from "./types";
+import { oauthGrantKeys } from "./oauth-grant-query-keys";
 
 type ActionData<T> = T extends { success: true; data: infer Data } ? Data : never;
 export type OAuthGrantListItem = ActionData<Awaited<ReturnType<typeof listOAuthGrantsFn>>>[number];
-
-export const oauthGrantKeys = {
-  all: ["oauth-grants"] as const,
-  list: (organizationId: string) => [...oauthGrantKeys.all, "list", organizationId] as const,
-};
 
 export function useOAuthGrants(organizationId: string) {
   return useQuery({ queryKey: oauthGrantKeys.list(organizationId), queryFn: async () => unwrap(await listOAuthGrantsFn()) });

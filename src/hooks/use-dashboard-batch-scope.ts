@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getDashboardBatchScopeRead } from "@/lib/read-api/client";
 import { unwrap } from "./types";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
 const DASHBOARD_BATCH_SCOPE_STALE_TIME_MS = 30_000;
 

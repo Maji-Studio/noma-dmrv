@@ -1,7 +1,7 @@
 import { useIntentMutation } from "./use-create-intent-key";
-import { deliveryKeys } from "./use-deliveries";
-import { transportLegKeys } from "./use-transport-legs";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { deliveryKeys } from "./delivery-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 /**
  * Customers React Query Hooks
@@ -9,7 +9,7 @@ import { invalidateCertificationReadiness } from "./stale-reads";
  * Includes query keys, mutations, optimistic updates, and cache invalidation
  */
 
-import { orderKeys } from "./use-orders";
+import { orderKeys } from "./order-query-keys";
 import { activityKeys } from "./activity-query-keys";
 import {
   keepPreviousData,
@@ -60,8 +60,6 @@ import { throwActionError, StaleVersionError } from "@/lib/stale-version";
 import { throwIfCascadeChanged } from "@/lib/cascade-changed";
 import { customerKeys } from "./customer-query-keys";
 import { entityKeys, invalidateEntityTypeQueries } from "./entity-query-keys";
-
-export { customerKeys } from "./customer-query-keys";
 
 const CUSTOMER_DETAIL_STALE_TIME_MS = 30_000;
 

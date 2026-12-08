@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeAll, expect, it, vi } from "vitest";
 import { transportDistanceKeys } from "./transport-distance-query-keys";
-import { transportLegKeys } from "./use-transport-legs";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { transportLegKeys } from "./transport-leg-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { useCreateFeedstock, useUpdateFeedstock } from "./use-feedstocks";
 import { useCreateDelivery, useUpdateDelivery } from "./use-deliveries";
 
