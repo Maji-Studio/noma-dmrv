@@ -2,7 +2,6 @@ import { replayArchivedBatchContributors } from "./archived-batch-failed-contrib
 import { formatUtcDate } from "@/lib/date-utils";
 import { countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { deliveryComponentFigures as buildDeliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
-import { displacedDeliveryComponent, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 import { linkedFeedstockIdsOwnedElsewhere, ownedTransportFeedstockIds } from "@/lib/certification/feedstock-transport-ownership";
@@ -26,8 +25,6 @@ type AutomaticOptions = {
   useArchivedSubmission?: boolean;
   applicationIdsByBatch?: Record<string, readonly string[]>;
   templatesByBatch?: Record<string, Pick<EntryObservation, "definition" | "lineSources">>;
-  /** Display reads can omit displaced trips from figures while retaining them for warnings. */
-  excludeDisplacedTrips?: boolean;
   requireDeliveryMass?: boolean;
   removalId?: string | null;
 };
@@ -103,17 +100,8 @@ export async function loadBatchesEmissionAutomaticFacts(
       const missing = carried.find(delivery => delivery.deliveredWetMassKg === null);
       if (missing) throw new SafeError(`Delivery ${missing.code} has no load mass. Add it before submitting.`);
     }
-    const template = options.templatesByBatch?.[id];
-    const sources = template?.lineSources;
-    const sentDeliveryTrips = carried.flatMap(delivery => {
-      const leg = legById.get(delivery.id);
-      return leg?.countedComponentId ? [{ id: delivery.id, code: delivery.code, componentId: leg.countedComponentId }] : [];
-    });
-    const components = options.excludeDisplacedTrips && template ? repairComponentsFromDefinition(template.definition) : undefined;
-    const displacedIds = new Set(sources && components ? sentDeliveryTrips.flatMap(trip =>
-      displacedDeliveryComponent(trip.componentId, sources, components) ? [trip.id] : []) : []);
-    const countedDeliveries = carried.filter(delivery => !displacedIds.has(delivery.id));
-    const countedIds = new Set(countedDeliveries.map(delivery => delivery.id));
+    const sources = options.templatesByBatch?.[id]?.lineSources;
+    const countedIds = new Set(carried.map(delivery => delivery.id));
     const deliveryNotHeld = deliveries.filter(delivery => !countedIds.has(delivery.id) && notHeld.has(delivery.id)).map(delivery => delivery.id);
     const deliveryAwaitingFirstSend = deliveries.filter(delivery => !countedIds.has(delivery.id) && awaiting.has(delivery.id)).map(delivery => delivery.id);
     const deliveryTransportCountedOn = deliveries.flatMap(delivery => {
@@ -142,7 +130,7 @@ export async function loadBatchesEmissionAutomaticFacts(
       (!applicationIds || applicationIds.has(application.id)));
     const automatic = batchAutomaticFigures(batchRuns, legs, exact, runs.filter(run => failed.some(contributor => contributor.runId === run.id)),
       held.map(application => application.sourceAllocation?.allocatedDryMassKg ?? null));
-    if (!countedDeliveries.length) automatic.automaticFigures["delivery-transport"] = deliveries.length ? zeroFigure("delivery-transport") : null;
+    if (!carried.length) automatic.automaticFigures["delivery-transport"] = deliveries.length ? zeroFigure("delivery-transport") : null;
     if (!held.length && (lineage.applications?.length || Number(automatic.producedDryMass?.magnitude) > 0)) {
       automatic.automaticFigures["safety-margin"] = zeroFigure("safety-margin");
       automatic.automaticFigures["biochar-dry-mass"] = zeroFigure("biochar-dry-mass");
@@ -150,10 +138,9 @@ export async function loadBatchesEmissionAutomaticFacts(
     if (missingFeedstockTransportIds([...memberFeedstocks], legs.feedstock).length > 0) {
       automatic.automaticSourcesWithMissingReadings.push("feedstock-transport");
     }
-    if (countedDeliveries.some(delivery => delivery.deliveredWetMassKg === null)) automatic.automaticFigures["delivery-transport"] = null;
+    if (carried.some(delivery => delivery.deliveredWetMassKg === null)) automatic.automaticFigures["delivery-transport"] = null;
     const linkedIds = new Set(deliveryTransportCountedOn.map(trip => trip.deliveryId));
-    const displayLegs = batchLegs.filter(leg => !displacedIds.has(leg.id))
-      .map(leg => linkedIds.has(leg.id) ? { ...leg, countedComponentId: undefined } : leg);
+    const displayLegs = batchLegs.map(leg => linkedIds.has(leg.id) ? { ...leg, countedComponentId: undefined } : leg);
     const contracts = Object.values(sources ?? {}).map(effectiveContract);
     const unownedDeliveryCounts = countUnownedDeliveryTrips(contracts, batchLegs.filter(leg =>
       !linkedIds.has(leg.id) && (!removalDeliveries || removalDeliveries.has(leg.id))));
@@ -175,7 +162,6 @@ export async function loadBatchesEmissionAutomaticFacts(
       heldDeliveryTrips: heldTrips, deliveryNotHeld, deliveryAwaitingFirstSend, deliveryTransportCountedOn, feedstockTripsCountedOn,
       emissionRunIds: emissionRuns.map(run => run.id), failedRunCount: failed.length,
       deliveryComponentById,
-      sentDeliveryTrips: sentDeliveryTrips.map(({ code, componentId }) => ({ code, componentId })),
       unownedDeliveryCounts,
       deliveryComponentFigures,
       ...(countedOn.length ? { feedstockTransportCountedOn: countedOn } : {}),
@@ -183,7 +169,7 @@ export async function loadBatchesEmissionAutomaticFacts(
         "run-electricity": count, "run-genset-diesel": count, "run-startup-diesel": count,
         "feedstock-dry-mass": count, "biochar-dry-mass": heldApplicationCount, "safety-margin": heldApplicationCount,
         "feedstock-transport": legs.feedstock.length, "sample-transport": legs.sample.length,
-        "delivery-transport": countedDeliveries.length,
+        "delivery-transport": carried.length,
         sequestration: applicationCount,
       },
     }];

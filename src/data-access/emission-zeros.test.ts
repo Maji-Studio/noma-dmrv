@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../tests/helpers/test-org";
-const mocks = vi.hoisted(() => ({ transaction: vi.fn(), select: vi.fn(), batch: vi.fn(), facts: vi.fn(), contenders: vi.fn(), reservations: vi.fn(), available: vi.fn(), automatic: vi.fn(), activity: vi.fn(), context: vi.fn(), entries: vi.fn(), correctionScope: vi.fn(), correctionWindow: vi.fn(), carry: vi.fn() }));
+const mocks = vi.hoisted(() => ({ transaction: vi.fn(), select: vi.fn(), batch: vi.fn(), facts: vi.fn(), contenders: vi.fn(), reservations: vi.fn(), available: vi.fn(), automatic: vi.fn(), activity: vi.fn(), context: vi.fn(), entries: vi.fn(), correctionScope: vi.fn(), carry: vi.fn() }));
 vi.mock("@/db", () => ({ db: { transaction: mocks.transaction, select: mocks.select } }));
 vi.mock("./emission-entries", () => ({ lockedBatch: mocks.batch, listEmissionEntriesForBatches: mocks.entries }));
 vi.mock("./emission-entry-carry", () => ({ loadFacilityEmissionEntryCarry: mocks.carry }));
@@ -8,16 +8,10 @@ vi.mock("./emission-entry-facts", () => ({ loadBatchEmissionEntryFacts: mocks.fa
 vi.mock("./emission-entry-contenders", () => ({ listEmissionEntryAvailableApplications: mocks.available, listEmissionEntryDraftContenders: mocks.contenders, loadEmissionEntryReservations: mocks.reservations }));
 vi.mock("./emission-entry-activity", () => ({ recordEmissionEntryActivity: mocks.activity }));
 vi.mock("./batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: mocks.automatic }));
-vi.mock("./credit-batch-accounting", () => ({ loadCreditBatchRollups: vi.fn() }));
-vi.mock("./credit-batch-emission-contributors", () => ({ loadBatchEmissionContributors: vi.fn() }));
-vi.mock("./batch-delivery-transport-facts", () => ({ loadBatchDeliveryTransportFacts: vi.fn() }));
-vi.mock("./production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
-vi.mock("./transport-legs", () => ({ getTransportLegsForEntities: vi.fn() }));
-vi.mock("./feedstock-transport-ownership", () => ({ getFeedstockTransportOwnerBatches: vi.fn() }));
-vi.mock("./emission-automatic-masses", () => ({ getEmissionAutomaticMasses: vi.fn() }));
 vi.mock("@/lib/certification/certify-context-core", () => ({ loadRemovalSubmissionContext: mocks.context }));
 vi.mock("./certifier-removals", () => ({ getCertifierRemovalById: vi.fn(async () => ({ updatedAt: new Date("2026-01-01") })) }));
-vi.mock("./emission-entry-corrections", () => ({ lockEmissionCorrectionScope: mocks.correctionScope, emissionCorrectionWindow: mocks.correctionWindow }));
+// These drafts have no returned lineage; keep correction locking at its own tested boundary.
+vi.mock("./emission-entry-corrections", () => ({ lockEmissionCorrectionScope: mocks.correctionScope, emissionCorrectionWindow: () => undefined }));
 import { loadRemovalEmptyLines } from "@/lib/certification/removal-empty-lines-core";
 import { loadRemovalEntryContext } from "@/lib/certification/removal-entry-context";
 import { resolveRemovalTemplate } from "@/lib/certification/resolve-removal-template";
@@ -25,13 +19,6 @@ import type { BatchEmissionContext } from "@/lib/certification/batch-emission-co
 import type { FacilityCertifierFacts } from "@/lib/certification/facility-certifier-facts";
 import type { RemovalScope } from "@/lib/certification/removal-scope";
 import { entriesWithoutRemoval } from "@/lib/certification/removal-emission-contributions";
-import { loadCreditBatchRollups } from "./credit-batch-accounting";
-import { loadBatchEmissionContributors } from "./credit-batch-emission-contributors";
-import { loadBatchDeliveryTransportFacts } from "./batch-delivery-transport-facts";
-import { getProductionRunsForCertification } from "./production-runs";
-import { getTransportLegsForEntities } from "./transport-legs";
-import { getFeedstockTransportOwnerBatches } from "./feedstock-transport-ownership";
-import { getEmissionAutomaticMasses } from "./emission-automatic-masses";
 import { isRemovalZeroEditable, recordEmissionZeros, undoEmissionZeros } from "./emission-zeros";
 const ctx = makeTestOrgContext();
 const removalId = "00000000-0000-4000-8000-000000000001";
@@ -88,45 +75,6 @@ it("records a zero for a remapped delivery line when the batch trip belongs to a
   } }));
   await expect(recordEmissionZeros(ctx, input)).resolves.toEqual({ entryIds: ["zero"] });
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({ componentId: "line", confirmedForRemovalId: removalId }));
-});
-
-it("refuses a zero during correction when a retained component has a displaced sent trip", async () => {
-  const { loadBatchesEmissionAutomaticFacts } = await vi.importActual<typeof import("./batch-emission-automatic-figures")>("./batch-emission-automatic-figures");
-  mocks.automatic.mockImplementation(loadBatchesEmissionAutomaticFacts);
-  const window = { start: "2026-01-01", end: "2026-02-01" };
-  rows[2] = [{ submittedAt: new Date("2026-02-02"), status: "submitted" }];
-  mocks.correctionWindow.mockReturnValue(window);
-  mocks.contenders.mockResolvedValue([{ contenderKind: "correction", removalId, creditBatchIds: [creditBatchId], createdAt: "2026-01-01", window }]);
-
-  const batch = { id: creditBatchId, startDate: "2026-01-01" };
-  const component = { id: "line", displayName: "Delivery transport", blueprintKey: "mass_distance_based_ci_emissions",
-    inputs: [{ key: "distance", type: "monitored", quantityKind: "distance" }] };
-  const current = { ...observation, definition: { groups: [{ id: "transport", key: "biochar-transport", components: [component] }] },
-    lineSources: { line: { ...observation.lineSources.line, vehicleMappingEntry: true } },
-    enrichment: { line: { distance: { unit: "km" } } } };
-  mocks.batch.mockResolvedValue({ batch, observation: current });
-
-  const trip = { id: "delivery", code: "DL-1", deliveredWetMassKg: 1000 };
-  vi.mocked(loadCreditBatchRollups).mockResolvedValue({ [creditBatchId]: { batch, lineageFacts: {
-    runs: [], applications: [{ id: "application", delivery: trip }], runForwards: { run: [{ deliveries: [trip] }] },
-  } } } as never);
-  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue({
-    carriers: new Map([[trip.id, { removalId, creditBatchId, code: "CB-1", date: batch.startDate }]]),
-    notHeld: new Set(), awaiting: new Set(), heldElsewhere: new Map(), unallocated: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(),
-    legs: [{
-      id: trip.id, vehicleType: "truck", loadMassKg: trip.deliveredWetMassKg, distanceKm: 10,
-      countedComponentId: component.id, transportClaimedByRemovalId: removalId,
-    }] as never,
-  });
-  vi.mocked(loadBatchEmissionContributors).mockResolvedValue({});
-  vi.mocked(getProductionRunsForCertification).mockResolvedValue([]);
-  vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(getFeedstockTransportOwnerBatches).mockResolvedValue(new Map());
-  vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
-
-  await expect(recordEmissionZeros(ctx, input)).rejects.toThrow("Only empty components");
-  expect(insert).not.toHaveBeenCalled();
-  expect(mocks.activity).not.toHaveBeenCalled();
 });
 
 it("scopes the carry read to the entries on the member batches", async () => {

@@ -33,7 +33,7 @@ export function CreditBatchNetPreview() {
   const caption = outside && <span className={cn("body-caption", MUTED_TEXT)}>{outside}</span>;
   if (lines.isError) return caption || null;
   if (!lines.data) return null;
-  const text = netPreviewLine(buildCo2eBalance(lines.data, stored, lines.displacedTripGaps));
+  const text = netPreviewLine(buildCo2eBalance(lines.data, stored));
   if (!text) return caption || null;
   const link = (
     <Link

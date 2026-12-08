@@ -20,13 +20,12 @@ import type { EntryObservation } from "@/lib/certification/emission-entry-rules"
 
 vi.mock("@/data-access/emission-entries", () => ({ listEmissionEntriesForBatches: vi.fn() }));
 vi.mock("@/data-access/emission-line-comments", () => ({ listEmissionLineCommentsForBatches: vi.fn() }));
-vi.mock("@/data-access/removal-template-observations", () => ({ getLatestObservedComponentNames: vi.fn(), getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
+vi.mock("@/data-access/removal-template-observations", () => ({ getLatestTemplateObservations: vi.fn(), getTemplateObservationsByIds: vi.fn() }));
 vi.mock("@/data-access/batch-emission-automatic-figures", () => ({ loadBatchesEmissionAutomaticFacts: vi.fn() }));
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
-import { getLatestObservedComponentNames, getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
+import { getLatestTemplateObservations, getTemplateObservationsByIds } from "@/data-access/removal-template-observations";
 import { loadBatchesEmissionAutomaticFacts } from "@/data-access/batch-emission-automatic-figures";
-import { removalTemplatesSettingsHref } from "@/lib/certification/links";
 import { buildBatchEmissionLines, loadBatchesEmissionLines } from "./batches-emission-lines";
 
 const ctx = makeTestOrgContext();
@@ -72,7 +71,7 @@ it("returns the union per batch and retains stored entries on blocked batches", 
   expect(getLatestTemplateObservations).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", ["template", "unread-template"]);
   expect(listEmissionEntriesForBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["ready", "unread", "unpinned"]);
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, templatesByBatch: { ready: observation }, excludeDisplacedTrips: true });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, ["ready"], { useArchivedSubmission: true, templatesByBatch: { ready: observation } });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -91,7 +90,7 @@ it("skips comments and requests no previous observations or automatic facts when
   expect(results.get("unread")).toEqual({ status: "blocked", blocker: "templateNotFullyRead", storedEntries: [stored] });
   expect(results.get("unpinned")).toEqual({ status: "blocked", blocker: "unpinnedTemplate", storedEntries: [] });
   expect(getTemplateObservationsByIds).toHaveBeenCalledExactlyOnceWith(ctx, []);
-  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, templatesByBatch: {}, excludeDisplacedTrips: true });
+  expect(loadBatchesEmissionAutomaticFacts).toHaveBeenCalledExactlyOnceWith(ctx, [], { useArchivedSubmission: true, templatesByBatch: {} });
   expect(listEmissionLineCommentsForBatches).not.toHaveBeenCalled();
 });
 
@@ -611,43 +610,4 @@ it("keeps the local MWh total and the stopped incoming kWh review facts", () => 
   expect(line.entries[1]).toMatchObject({ counts: false, unitMismatch: true, recordedTotal: { unit: "kWh", magnitude: "2" } });
   expect(hasValuesToReview(line)).toBe(true);
   expect(co2eFloorReasons(line).needsReentry).toBe(true);
-});
-
-it("loads a removed trip component name only when requested without adding a task line", async () => {
-  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, definition: { groups: [] }, lineSources: {} }] as never);
-  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
-    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "retired" }],
-  }, sibling: { automaticFigures: {}, sentDeliveryTrips: [] } });
-  vi.mocked(getLatestObservedComponentNames).mockResolvedValue(new Map([["retired", "Truck transport"]]));
-  const bulk = await loadBatchesEmissionLines(ctx, [batches[0], { ...batches[0], id: "sibling" }], { comments: true });
-  expect(getLatestObservedComponentNames).not.toHaveBeenCalled();
-  expect(bulk.get("ready")).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ tripCount: 1,
-    fact: "Delivery DL-1's trip was sent to Isometric on a delivery transport component, which the Removal template no longer has.",
-  }] });
-  expect(bulk.get("sibling")).toEqual({ status: "ready", lines: [], storedEntries: [] });
-  const results = await loadBatchesEmissionLines(ctx, [batches[0]], { componentNames: "historical" });
-  const result = results.get("ready");
-  expect(getLatestObservedComponentNames).toHaveBeenCalledExactlyOnceWith(ctx, "isometric", "template", ["retired"]);
-  expect(result).toMatchObject({ status: "ready", lines: [], displacedTripGaps: [{ componentId: "retired", tripCount: 1, eligible: false,
-    fact: "Delivery DL-1's trip was sent to Isometric on Truck transport, which the Removal template no longer has.",
-    instruction: "Add Truck transport back to the template in Isometric, or ask Isometric support.",
-    href: removalTemplatesSettingsHref("facility"),
-  }] });
-});
-
-it("marks a retained delivery line whose sent trips the preview leaves out", async () => {
-  const owner = { automaticSource: "delivery-transport", scope: "operating", entryPolicy: "additive", origin: "reviewed", vehicleTypes: ["truck"] } as const;
-  // The component is still in the template but cannot take deliveries any more: its monitored input is gone.
-  const truck = { id: "truck", displayName: "Truck transport", description: null, blueprintKey: "mass_distance_based_ci_emissions",
-    inputs: [{ key: "new_mass_distance", type: "monitored" as const, quantityKind: "mass_distance" as const }] };
-  vi.mocked(getLatestTemplateObservations).mockResolvedValue([{ ...observation, enrichment: {},
-    definition: { groups: [{ id: "transport", key: "biochar-transport", displayName: "Transport", description: "", components: [truck] }] },
-    lineSources: { truck: owner } }] as never);
-  vi.mocked(loadBatchesEmissionAutomaticFacts).mockResolvedValue({ ready: {
-    automaticFigures: {}, sentDeliveryTrips: [{ code: "DL-1", componentId: "truck" }],
-  } });
-  const result = (await loadBatchesEmissionLines(ctx, [batches[0]])).get("ready");
-  expect(result).toMatchObject({ status: "ready", displacedTripGaps: [{ componentId: "truck", eligible: false }] });
-  const line = result?.status === "ready" ? result.lines.find(item => item.componentId === "truck") : undefined;
-  expect(line?.records).toMatchObject({ source: "deliveries", count: 0, displacedTrips: true });
 });
