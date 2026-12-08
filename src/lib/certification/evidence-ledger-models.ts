@@ -7,7 +7,7 @@ import { buildDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/
 import { buildThousandYearDurabilityLedgerModel } from "@/lib/certification/evidence-ledger/durability-1000-build-model";
 import { CURRENT_SEQUESTRATION_BLUEPRINT_1000_YEAR } from "@/lib/isometric/storage-blueprints";
 import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
-import { deliveryComponentFigures, lookupDeliveryComponent } from "./delivery-component-figures";
+import { deliveryComponentFigures, lookupDeliveryComponentFromFigures } from "./delivery-component-figures";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
 
 /** Pin the render timestamp to a constant so identical models hash identically. */
@@ -46,7 +46,7 @@ export function transportLedgerModels(ctx: RemovalSubmissionContext, facilityNam
   return transportLedgerLines(ctx).map(line => {
     const { component, groupKey } = line;
     const stored = sources[component.id];
-    const { figure } = lookupDeliveryComponent(component.id, stored, { figures: deliveryFigures });
+    const { figure } = lookupDeliveryComponentFromFigures(component.id, stored, deliveryFigures);
     const automaticMagnitude = figure?.magnitude ?? undefined;
     const isInput = (input: { componentId: string; inputKey: string }) =>
       input.componentId === component.id && input.inputKey === TRANSPORT_LEDGER_INPUT_KEY;

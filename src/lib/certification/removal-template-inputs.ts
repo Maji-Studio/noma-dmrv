@@ -5,7 +5,7 @@ import { effectiveContract } from "@/lib/isometric/template-observations/line-so
 import { removalLineBlockerMessage } from "@/lib/certification/removal-blockers";
 import { deriveBatchEmissionLines, type BatchEmissionLine } from "@/lib/certification/emission-lines";
 import { normalizeTemplateDefinition } from "@/lib/isometric/template-observations/normalize";
-import { lookupDeliveryComponent } from "./delivery-component-figures";
+import { lookupDeliveryComponentFromFigures } from "./delivery-component-figures";
 import { withTemplateOrder } from "@/lib/isometric/template-observations/template-order";
 import { REMOVAL_TEMPLATE_BLOCKERS } from "@/lib/certification/removal-template-blockers";
 import { type LineSources } from "@/lib/isometric/template-observations/line-sources";
@@ -88,7 +88,7 @@ export function resolveTemplateInputs(args: {
   for (const group of template.groups) {
     for (const component of group.components) {
       const stored = ownValue(lineSources, component.id);
-      const { contract: lineContract } = lookupDeliveryComponent(component.id, stored, { figures: agg.deliveryComponentFigures });
+      const { contract: lineContract } = lookupDeliveryComponentFromFigures(component.id, stored, agg.deliveryComponentFigures);
       const entryInputs = args.entryContributions?.inputs.filter((input) => input.componentId === component.id) ?? [];
       const contract = lineContract && effectiveContract(lineContract);
       const blocker = lineDecisions.find((line) => line.componentId === component.id && line.blocker)?.blocker;

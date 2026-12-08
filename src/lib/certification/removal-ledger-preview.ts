@@ -1,4 +1,4 @@
-import { deliveryComponentFigures, lookupDeliveryComponent } from "./delivery-component-figures";
+import { deliveryComponentFigures, lookupDeliveryComponentFromFigures } from "./delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
@@ -172,7 +172,7 @@ export function buildRemovalLedgerPreview(args: {
         const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
         let hasVehicleMappingEntries = false;
         for (const [id, stored] of Object.entries(sources)) {
-          const { contract, figure } = lookupDeliveryComponent(id, stored, { figures });
+          const { contract, figure } = lookupDeliveryComponentFromFigures(id, stored, figures);
           hasVehicleMappingEntries ||= !!contract?.vehicleMappingEntry;
           const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
           if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,

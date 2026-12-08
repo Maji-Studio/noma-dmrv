@@ -1,4 +1,4 @@
-import { lookupDeliveryComponent } from "@/lib/certification/delivery-component-figures";
+import { lookupDeliveryComponentFromFigures } from "@/lib/certification/delivery-component-figures";
 import { aggregatedProductionRunDatapointDescription, carriedEntryDatapointDescription, type CarriedEntryNote } from "@/lib/certification/emission-entry-carry-copy";
 import { sumFigures, type EmissionFigure } from "@/lib/certification/emission-lines";
 import { canonicalUnit, monitoredInputUnit } from "../template-observations/units";
@@ -188,7 +188,7 @@ export function buildCreateDatapointRequest(
     supplierRefId,
     sourceIds,
   } = args;
-  const { contract: lineContract, figure: componentFigure } = lookupDeliveryComponent(args.componentId ?? "", storedContract, { figures: agg.deliveryComponentFigures });
+  const { contract: lineContract, figure: componentFigure } = lookupDeliveryComponentFromFigures(args.componentId ?? "", storedContract, agg.deliveryComponentFigures);
   if (lineContract) {
     const decision = emissionLineBindingDecision({ groupKey, contract: lineContract, problems: [], enrichmentComplete: true, entriesCanSubmit: !!args.entryContribution,
       component: { id: "", displayName: componentDisplayName ?? "", description: null, blueprintKey: componentBlueprintKey,

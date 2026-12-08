@@ -1,6 +1,6 @@
 import type { HeldDeliveryTrip } from "./delivery-transport-ownership";
 import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
-import { lookupDeliveryComponent, type DeliveryComponentFigure, type DeliveryComponentFigures } from "./delivery-component-figures";
+import { lookupDeliveryComponentFromFigures, type DeliveryComponentFigure, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -119,7 +119,7 @@ export function componentAutomaticFigure(
   facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "deliveryComponentFigures" | "omittedAutomaticSources">,
   componentId: string, contract: LineContract | undefined,
 ) {
-  const { figure: filteredDelivery } = lookupDeliveryComponent(componentId, contract, { figures: facts.deliveryComponentFigures });
+  const { figure: filteredDelivery } = lookupDeliveryComponentFromFigures(componentId, contract, facts.deliveryComponentFigures);
   return { filteredDelivery, automaticFigure: automaticFigureFor(facts, contract, filteredDelivery) };
 }
 
@@ -155,7 +155,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
   return facts.definition.groups.flatMap((group, groupIndex) => group.components.map((component, componentIndex) => {
     const stored = ownValue(facts.lineSources, component.id);
     const contract = stored ? effectiveContract(stored) : undefined;
-    const delivery = lookupDeliveryComponent(component.id, stored, { figures: facts.deliveryComponentFigures });
+    const delivery = lookupDeliveryComponentFromFigures(component.id, stored, facts.deliveryComponentFigures);
     const filePolicy: FilePolicy = contract ? effectiveFilePolicy(contract) : "entryFiles";
     const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: delivery.contract, problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);

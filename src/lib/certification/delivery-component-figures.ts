@@ -7,64 +7,78 @@ import { effectiveContract, type LineContract, type LineSources } from "@/lib/is
 export interface DeliveryComponentFigure { magnitude: string | null; count: number }
 export type DeliveryComponentFigures = Record<string, DeliveryComponentFigure>;
 
-function deliveryFilterKey(types: readonly string[]) {
-  return JSON.stringify(normalizeVehicleTypes(types));
-}
-
 type DeliveryLeg = TransportLegsByCategory["biochar"][number];
 
-type DeliveryFigureInput = { figures?: DeliveryComponentFigures } | {
-  legs: readonly DeliveryLeg[];
-  figureTripIds?: ReadonlySet<string>;
-};
-
-export function lookupDeliveryComponent(componentId: string, stored: LineContract | undefined, input: DeliveryFigureInput = {}) {
-  const effective = stored && effectiveContract(stored);
+function deliveryTripRules(effective: LineContract | undefined) {
   const automatic = effective?.automaticSource === "delivery-transport";
   const manual = !!effective?.vehicleMappingEntry;
   const carriesDeliveryTrips = automatic || manual;
-  const filterKey = automatic && effective.vehicleTypes ? deliveryFilterKey(effective.vehicleTypes) : undefined;
-  const legs = "legs" in input ? input.legs : [];
+  const filterKey = automatic && effective.vehicleTypes
+    ? JSON.stringify(normalizeVehicleTypes(effective.vehicleTypes)) : undefined;
+  return { automatic, manual, carriesDeliveryTrips, filterKey };
+}
+
+export function carriesDeliveryTrips(effective: LineContract): boolean {
+  return deliveryTripRules(effective).carriesDeliveryTrips;
+}
+
+function contractForDeliveryFigure(stored: LineContract | undefined, hasFigure: boolean): LineContract | undefined {
+  // A manual line can still supply the automatic part of a trip it previously counted.
+  return stored?.vehicleMappingEntry && hasFigure
+    ? { ...stored, automaticSource: "delivery-transport" } : stored;
+}
+
+export function lookupDeliveryComponentFromLegs(
+  componentId: string, stored: LineContract | undefined, legs: readonly DeliveryLeg[], figureTripIds?: ReadonlySet<string>,
+) {
+  const effective = stored && effectiveContract(stored);
+  const { automatic, manual, carriesDeliveryTrips, filterKey } = deliveryTripRules(effective);
   const trips = carriesDeliveryTrips ? legs.filter(leg => leg.countedComponentId === undefined
     ? automatic && hasDeliveryVehicleOwner([effective?.vehicleTypes], leg.vehicleType)
     : leg.countedComponentId === componentId) : [];
   // An unfiltered owner's ordinary total applies when it owns every trip.
   const needsFigure = manual ? trips.length > 0 : filterKey !== undefined || trips.length !== legs.length;
-  const figureKey = "legs" in input && carriesDeliveryTrips && needsFigure
-    ? filterKey ?? componentId : undefined;
-  const figures = "figures" in input ? input.figures : undefined;
-  const storedFigure = figures && carriesDeliveryTrips
-    ? ownValue(figures, componentId) ?? (!manual && filterKey ? ownValue(figures, filterKey) : undefined)
-    : undefined;
-  // A manual line can still supply the automatic part of a trip it previously counted.
-  const contract: LineContract | undefined = stored?.vehicleMappingEntry && (storedFigure || figureKey !== undefined)
-    ? { ...stored, automaticSource: "delivery-transport" } : stored;
+  const figureKey = carriesDeliveryTrips && needsFigure ? filterKey ?? componentId : undefined;
 
   return {
-    carriesDeliveryTrips, contract, trips, figureKey,
+    carriesDeliveryTrips, contract: contractForDeliveryFigure(stored, figureKey !== undefined), trips, figureKey,
     // Trip-only readers do not need mass-distance arithmetic.
     get figure(): DeliveryComponentFigure | undefined {
-      if (figureKey === undefined) return storedFigure;
-      const ids = "legs" in input ? input.figureTripIds : undefined;
-      const selected = ids ? trips.filter(leg => ids.has(leg.id)) : trips;
+      if (figureKey === undefined) return undefined;
+      const selected = figureTripIds ? trips.filter(leg => figureTripIds.has(leg.id)) : trips;
       return { count: selected.length, magnitude: componentTransportMagnitude(selected) };
     },
   };
 }
 
-export function deliveryComponentTrips(sources: LineSources, legs: DeliveryLeg[]) {
-  return Object.entries(sources).flatMap(([componentId, stored]) => {
-    return lookupDeliveryComponent(componentId, stored, { legs }).trips.map(leg => ({
+export function lookupDeliveryComponentFromFigures(
+  componentId: string, stored: LineContract | undefined, figures: DeliveryComponentFigures | undefined,
+) {
+  const { manual, carriesDeliveryTrips, filterKey } = deliveryTripRules(stored && effectiveContract(stored));
+  const figure = figures && carriesDeliveryTrips
+    ? ownValue(figures, componentId) ?? (!manual && filterKey ? ownValue(figures, filterKey) : undefined)
+    : undefined;
+  return { carriesDeliveryTrips, contract: contractForDeliveryFigure(stored, !!figure), figure };
+}
+
+export function projectDeliveryComponentTrips(tripsByComponent: Readonly<Record<string, readonly DeliveryLeg[]>>) {
+  return Object.entries(tripsByComponent).flatMap(([componentId, trips]) =>
+    trips.map(leg => ({
       deliveryId: leg.id, componentId, vehicleType: leg.vehicleType, loadMassKg: leg.loadMassKg, distanceKm: leg.distanceKm,
-    }));
-  }).sort((left, right) => left.deliveryId.localeCompare(right.deliveryId));
+    }))).sort((left, right) => left.deliveryId.localeCompare(right.deliveryId));
+}
+
+export function deliveryComponentTrips(sources: LineSources, legs: DeliveryLeg[]) {
+  const tripsByComponent = Object.fromEntries(Object.entries(sources).map(([componentId, stored]) =>
+    [componentId, lookupDeliveryComponentFromLegs(componentId, stored, legs).trips]));
+  return projectDeliveryComponentTrips(tripsByComponent);
 }
 
 /** Sum the whole delivery trips assigned to each Removal component. */
 export function deliveryComponentFigures(sources: LineSources, legs: DeliveryLeg[], figureTripIds?: ReadonlySet<string>): DeliveryComponentFigures {
-  const groups = new Map<string, ReturnType<typeof lookupDeliveryComponent>>();
+  const groups = new Map<string, ReturnType<typeof lookupDeliveryComponentFromLegs>>();
   for (const [id, stored] of Object.entries(sources)) {
-    const delivery = lookupDeliveryComponent(id, stored, { legs, figureTripIds });
+    const delivery = lookupDeliveryComponentFromLegs(id, stored, legs, figureTripIds);
     if (delivery.figureKey !== undefined) groups.set(delivery.figureKey, delivery);
   }
   return Object.fromEntries([...groups].map(([key, delivery]) => [key, delivery.figure!]));
