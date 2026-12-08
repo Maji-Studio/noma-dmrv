@@ -9,8 +9,10 @@ import { db } from "@/db";
 import { facilities, productionRuns } from "@/db/schema";
 import { archiveFacility } from "@/data-access/facilities";
 import { getProductionRuns } from "@/data-access/production-runs";
+import { deleteProductionRun } from "@/lib/operations/production-runs";
+import { runOperation } from "@/lib/operations/runner";
 import {
-  createApiProductionRunFixture, removeApiFeedstockFixture, seedApiFeedstock, type ApiProductionRunFixture,
+  createApiProductionRunFixture, productionRunInput, removeApiFeedstockFixture, seedApiFeedstock, type ApiProductionRunFixture,
 } from "./helpers/api-feedstock-fixture";
 import { RUN_INTAKE_WET_KG, seedApiProductionRun } from "./helpers/api-production-run-fixture";
 
@@ -55,4 +57,18 @@ describe("getProductionRuns with an archived run", { timeout: TIMEOUT_MS }, () =
     await archiveWorkingFacility();
     expect(await ids([row.id])).toMatchObject({ items: [], total: 0 });
   });
+});
+
+it("refuses deletion of a run archived with its facility", { timeout: TIMEOUT_MS }, async () => {
+  const { row: { id } } = await seedApiProductionRun(fixture, productionRunInput(fixture, false));
+  await archiveWorkingFacility();
+
+  const readRun = () => db.select().from(productionRuns)
+    .where(and(eq(productionRuns.id, id), eq(productionRuns.organizationId, fixture.ctx.organizationId)));
+  const [archived] = await readRun();
+  expect(archived.archivedAt).not.toBeNull();
+
+  await expect(runOperation(deleteProductionRun, fixture.ctx, { productionRunId: id, expectedVersion: archived.version }))
+    .rejects.toMatchObject({ code: "not_found", message: "Production run was not found.", issues: [] });
+  expect(await readRun()).toEqual([archived]);
 });
