@@ -38,7 +38,7 @@ A plan target uses `--spec <plan path>` instead of `--issue`. Round 1 runs with 
 
 For each round:
 
-1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect and the finding has an **operator scenario** ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach)). Decline one without a scenario with the reason `no operator scenario`. Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
+1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect; a timing, race or edge-state finding also needs an **operator scenario** ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach)), and one without gets declined with the reason `no operator scenario`. Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
 2. An implementer fixes the valid ones and commits once the gates are green (playbook: Fixer); the conductor reviews the fix diff.
 3. Declined findings get a one-line reason in `report.json`. P3s are fixed only when trivial; otherwise decline them with a reason.
 4. Rerun the gates from step 3.

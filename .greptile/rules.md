@@ -18,11 +18,11 @@ linting, dependency advice, and routine style feedback.
    partial external failure, stale client state, archived parents, empty data,
    boundary values, and a different active facility.
 5. Before commenting, state the concrete execution path, the invariant that is
-   violated, and the **operator scenario**: who does what in the app, in which
-   order, at human speed, and what wrong figure or data then reaches Isometric,
-   a screen, or another organization (`docs/code-style.md`, "Guard what an
-   operator can reach"). A concurrency window whose worst outcome is a refusal
-   the user retries has no operator scenario; leave it unreported.
+   violated, and the observable consequence. For a timing, race or edge-state
+   finding that is an **operator scenario** (`docs/code-style.md`, "Guard what
+   an operator can reach", which also lists the always-guarded rules). A window
+   whose worst outcome is a refusal the user retries or a late entry that goes
+   with the next Removal has none; leave it unreported.
 
 ## Domain-critical invariants
 
