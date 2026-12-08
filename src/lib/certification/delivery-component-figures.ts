@@ -9,13 +9,17 @@ export type DeliveryComponentFigures = Record<string, DeliveryComponentFigure>;
 
 type DeliveryLeg = TransportLegsByCategory["biochar"][number];
 
-function deliveryTripRules(effective: LineContract | undefined) {
+/** Which trips a component carries, and the keys its figure is written and read under. */
+function deliveryTripRules(effective: LineContract | undefined, componentId = "") {
   const automatic = effective?.automaticSource === "delivery-transport";
   const manual = !!effective?.vehicleMappingEntry;
   const carriesDeliveryTrips = automatic || manual;
   const filterKey = automatic && effective.vehicleTypes
     ? JSON.stringify(normalizeVehicleTypes(effective.vehicleTypes)) : undefined;
-  return { automatic, manual, carriesDeliveryTrips, filterKey };
+  // Owners sharing a vehicle filter share one figure; a manual line reads only its own.
+  const figureKey = filterKey ?? componentId;
+  const figureReadKeys = manual || !filterKey ? [componentId] : [componentId, filterKey];
+  return { automatic, manual, carriesDeliveryTrips, filterKey, figureKey, figureReadKeys };
 }
 
 export function carriesDeliveryTrips(effective: LineContract): boolean {
@@ -32,13 +36,14 @@ export function lookupDeliveryComponentFromLegs(
   componentId: string, stored: LineContract | undefined, legs: readonly DeliveryLeg[], figureTripIds?: ReadonlySet<string>,
 ) {
   const effective = stored && effectiveContract(stored);
-  const { automatic, manual, carriesDeliveryTrips, filterKey } = deliveryTripRules(effective);
+  const rules = deliveryTripRules(effective, componentId);
+  const { automatic, manual, carriesDeliveryTrips, filterKey } = rules;
   const trips = carriesDeliveryTrips ? legs.filter(leg => leg.countedComponentId === undefined
     ? automatic && hasDeliveryVehicleOwner([effective?.vehicleTypes], leg.vehicleType)
     : leg.countedComponentId === componentId) : [];
   // An unfiltered owner's ordinary total applies when it owns every trip.
   const needsFigure = manual ? trips.length > 0 : filterKey !== undefined || trips.length !== legs.length;
-  const figureKey = carriesDeliveryTrips && needsFigure ? filterKey ?? componentId : undefined;
+  const figureKey = carriesDeliveryTrips && needsFigure ? rules.figureKey : undefined;
 
   return {
     carriesDeliveryTrips, contract: contractForDeliveryFigure(stored, figureKey !== undefined), trips, figureKey,
@@ -54,9 +59,9 @@ export function lookupDeliveryComponentFromLegs(
 export function lookupDeliveryComponentFromFigures(
   componentId: string, stored: LineContract | undefined, figures: DeliveryComponentFigures | undefined,
 ) {
-  const { manual, carriesDeliveryTrips, filterKey } = deliveryTripRules(stored && effectiveContract(stored));
+  const { carriesDeliveryTrips, figureReadKeys } = deliveryTripRules(stored && effectiveContract(stored), componentId);
   const figure = figures && carriesDeliveryTrips
-    ? ownValue(figures, componentId) ?? (!manual && filterKey ? ownValue(figures, filterKey) : undefined)
+    ? figureReadKeys.map(key => ownValue(figures, key)).find(value => value !== undefined)
     : undefined;
   return { carriesDeliveryTrips, contract: contractForDeliveryFigure(stored, !!figure), figure };
 }
