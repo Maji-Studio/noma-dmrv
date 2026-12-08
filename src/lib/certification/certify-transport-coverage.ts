@@ -1,6 +1,6 @@
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import { inputCountsDeliveryTransport } from "./delivery-transport-input";
-import { deliveryComponentTrips, deliveryContractForFigure } from "./delivery-component-figures";
+import { deliveryComponentTrips, lookupDeliveryComponent } from "./delivery-component-figures";
 import type { RemovalSubmissionContext } from "./certify-context-types";
 import { missingFeedstockTransportIds } from "@/lib/certification/submission-readiness";
 import { aggregateBiocharTransportMassDistance, transportVehicleAdvisories } from "@/lib/isometric/utils/aggregation";
@@ -75,7 +75,7 @@ export function countedDeliveryTrips(
       const stored = lineSources[component.id];
       if (!stored || omitted.includes(component.id)) return [];
       // A former owner with a manual entry still takes the trips it already sent.
-      const contract = deliveryContractForFigure(stored, stored.vehicleMappingEntry);
+      const { contract } = lookupDeliveryComponent(component.id, stored, { legs });
       return component.inputs.some(input => inputCountsDeliveryTransport(input.type, group.key, component.blueprint_key, input.input_key, contract))
         ? [[component.id, stored] as const] : [];
     })));

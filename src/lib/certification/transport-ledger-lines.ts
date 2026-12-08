@@ -2,6 +2,7 @@ import { effectiveContract } from "@/lib/isometric/template-observations/line-so
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 import type { RemovalSubmissionContext } from "./certify-context-types";
 import { countedDeliveryTrips } from "./certify-transport-coverage";
+import { lookupDeliveryComponent } from "./delivery-component-figures";
 import type { LedgerCategoryKey } from "./evidence-ledger/types";
 
 export const TRANSPORT_LEDGER_INPUT_KEY = "mass_distance";
@@ -22,9 +23,10 @@ export function transportLedgerLines(ctx: Pick<RemovalSubmissionContext, "remova
     for (const component of group.components) {
       const stored = ctx.lineSources[component.id];
       if (!stored || !component.inputs.some(input => input.type === "monitored" && input.input_key === TRANSPORT_LEDGER_INPUT_KEY)) continue;
+      const { carriesDeliveryTrips } = lookupDeliveryComponent(component.id, stored);
       const contract = effectiveContract(stored);
       let category: LedgerCategoryKey;
-      if (contract.automaticSource === "delivery-transport" || contract.vehicleMappingEntry) category = "biochar";
+      if (carriesDeliveryTrips) category = "biochar";
       else if (contract.automaticSource === "feedstock-transport") category = "feedstock";
       else if (contract.automaticSource === "sample-transport") category = "sample";
       else continue;

@@ -1,7 +1,7 @@
 import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
 import { countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
-import { componentTransportMagnitude, deliveryComponentLegs, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
+import { deliveryComponentFigures as buildDeliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
 import { displacedDeliveryComponent, repairComponentsFromDefinition } from "@/lib/certification/certify-lineage-blockers";
 import type { EntryObservation } from "@/lib/certification/emission-entry-rules";
 import { effectiveContract } from "@/lib/isometric/template-observations/line-sources";
@@ -154,14 +154,10 @@ export async function loadBatchesEmissionAutomaticFacts(
     const linkedIds = new Set(deliveryTransportCountedOn.map(trip => trip.deliveryId));
     const displayLegs = batchLegs.filter(leg => !displacedIds.has(leg.id))
       .map(leg => linkedIds.has(leg.id) ? { ...leg, countedComponentId: undefined } : leg);
-    const componentLegs = sources && deliveryComponentLegs(sources, displayLegs);
     const contracts = Object.values(sources ?? {}).map(effectiveContract);
     const unownedDeliveryCounts = countUnownedDeliveryTrips(contracts, batchLegs.filter(leg =>
       !linkedIds.has(leg.id) && (!removalDeliveries || removalDeliveries.has(leg.id))));
-    const deliveryComponentFigures = componentLegs && Object.fromEntries([...componentLegs].map(([key, selected]) => {
-      const local = selected.filter(leg => countedIds.has(leg.id));
-      return [key, { count: local.length, magnitude: componentTransportMagnitude(local) }];
-    }));
+    const deliveryComponentFigures = sources && buildDeliveryComponentFigures(sources, displayLegs, countedIds);
     const deliveryComponentById = sources && Object.fromEntries(deliveryComponentTrips(sources, displayLegs).map(trip => [trip.deliveryId, trip.componentId]));
     const heldTrips = deliveries.filter(delivery => !removalDeliveries || removalDeliveries.has(delivery.id))
       .flatMap(delivery => heldElsewhere.get(delivery.id) ?? []);

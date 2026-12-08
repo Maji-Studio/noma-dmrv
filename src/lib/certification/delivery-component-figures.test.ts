@@ -9,7 +9,7 @@ import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import type { TransportLegsByCategory } from "@/lib/isometric/utils/aggregation";
 import { resolveLineSources, validateLineSources, type TemplateDefinition, type LineContract } from "@/lib/isometric/template-observations";
 import { assignmentsFromPlan, setupPlan } from "./removal-template-setup-plan";
-import { deliveryComponentFigures, deliveryComponentTrips } from "./delivery-component-figures";
+import { deliveryComponentFigures, deliveryComponentTrips, lookupDeliveryComponent } from "./delivery-component-figures";
 import { deliveryRepairComponents, buildSubmissionLineageBlockers, displacedDeliveryComponent, repairComponentsFromDefinition } from "./certify-lineage-blockers";
 
 const definition: TemplateDefinition = { groups: [{ id: "group", description: "", key: "biochar-transport", displayName: "Biochar transport", components: ["one", "two"].map(id => ({
@@ -21,6 +21,28 @@ const sources = { one: { ...owner, vehicleTypes: ["trike"] }, two: { ...owner, v
 const legs = [" TrIkE ", "truck", null, "van"].map((vehicleType, i) => ({
   id: String(i), vehicleType, loadMassKg: 1000, distanceKm: 2 + i,
 })) as TransportLegsByCategory["biochar"];
+
+const manual: LineContract = { ...owner, automaticSource: undefined, vehicleMappingEntry: true };
+const previouslyCounted = { ...legs[1], countedComponentId: "one" };
+
+it.each([
+  { name: "unfiltered owner", stored: owner, inputLegs: [legs[0], legs[1]], tripIds: ["0", "1"], autoSource: "delivery-transport", figure: undefined },
+  { name: "vehicle-filtered owner", stored: sources.one, inputLegs: legs, tripIds: ["0"], autoSource: "delivery-transport", figure: { count: 1, magnitude: "2" } },
+  { name: "manual line without a previously counted trip", stored: manual, inputLegs: legs, tripIds: [], autoSource: undefined, figure: undefined },
+  { name: "manual line with a previously counted trip", stored: manual, inputLegs: [legs[0], previouslyCounted], tripIds: ["1"], autoSource: "delivery-transport", figure: { count: 1, magnitude: "3" } },
+  { name: "trip frozen to a component with a different vehicle filter", stored: sources.one, inputLegs: [previouslyCounted, { ...legs[0], countedComponentId: "two" }], tripIds: ["1"], autoSource: "delivery-transport", figure: { count: 1, magnitude: "3" } },
+])("looks up delivery trips and figures for a $name", ({ stored, inputLegs, tripIds, autoSource, figure }) => {
+  const delivery = lookupDeliveryComponent("one", stored, { legs: inputLegs });
+  expect(delivery.carriesDeliveryTrips).toBe(true);
+  expect(delivery.trips.map(trip => trip.id)).toEqual(tripIds);
+  expect(delivery.contract).toEqual({ ...stored, automaticSource: autoSource });
+  expect(delivery.figure).toEqual(figure);
+
+  const figures = deliveryComponentFigures({ one: stored }, inputLegs);
+  const fromFigures = lookupDeliveryComponent("one", stored, { figures });
+  expect(fromFigures.figure).toEqual(figure);
+  expect(fromFigures.contract).toEqual(delivery.contract);
+});
 
 it("accepts disjoint owners and legacy unfiltered ownership, and refuses overlap and stray filters", () => {
   expect(validateLineSources(definition, sources)).toEqual([]);
