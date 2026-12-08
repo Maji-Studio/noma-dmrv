@@ -8,7 +8,7 @@ import type { RecordLockView } from "@/lib/record-lock-view";
 import { ActionError } from "@/lib/action-error";
 import { DeliveryForm } from "./delivery-form";
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
-import { orderKeys } from "@/hooks/use-orders";
+import { orderKeys } from "@/hooks/order-query-keys";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
 
 const BOTH_ORDERS = [{ id: "order-one", code: "ORD-1", name: "Order one" }, { id: "order-two", code: "ORD-2", name: "Order two" }];

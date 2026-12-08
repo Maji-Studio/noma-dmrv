@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { certificationKeys } from "./certification-query-keys";
-import { productionRunKeys } from "./use-production-runs";
-import { sampleKeys } from "./use-samples";
+import { productionRunKeys } from "./production-run-query-keys";
+import { sampleKeys } from "./sample-query-keys";
 import {
   invalidateDeletedDocumentOwner,
   invalidateDocumentOwner,

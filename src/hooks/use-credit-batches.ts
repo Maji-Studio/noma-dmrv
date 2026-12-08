@@ -34,8 +34,6 @@ import { invalidateCertificationReadiness, invalidateFacilityEmissions } from ".
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { unwrap } from "@/hooks/types";
 
-export { creditBatchKeys } from "./credit-batch-query-keys";
-
 // Credit-batch data changes infrequently within a session; 30s keeps the UI
 // fresh without re-fetching on every mount.
 const CREDIT_BATCH_STALE_TIME_MS = 30_000;
