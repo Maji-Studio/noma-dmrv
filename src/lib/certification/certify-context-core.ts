@@ -36,7 +36,7 @@ import type { RemovalCertifyContext,RemovalSubmissionContext } from "./certify-c
 export async function loadRemovalSubmissionContext(
   orgCtx: OrgContext,
   removalId: string,
-  options: { refreshEnrichment?: boolean; claimedSubmissionId?: string; liveEntrySelection?: boolean } = {},
+  options: { refreshEnrichment?: boolean; claimedSubmissionId?: string } = {},
 ): Promise<RemovalSubmissionContext> {
   const scope = await resolveScopeForRemoval(orgCtx, removalId);
   const facilityFacts = await loadFacilityCertifierFacts(
@@ -44,7 +44,7 @@ export async function loadRemovalSubmissionContext(
     scope.facilityId,
     options,
   );
-  return buildRemovalContext(orgCtx, scope, facilityFacts, { claimedSubmissionId: options.claimedSubmissionId, liveEntrySelection: options.liveEntrySelection, submissionRead: true });
+  return buildRemovalContext(orgCtx, scope, facilityFacts, { claimedSubmissionId: options.claimedSubmissionId, submissionRead: true });
 }
 
 export function projectUiContext(
