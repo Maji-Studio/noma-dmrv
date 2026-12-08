@@ -15,4 +15,14 @@ describe("production run list columns", () => {
     expect(headers).toContain("Output dry mass");
     expect(headers.filter((header) => /Biochar (wet|dry) mass/.test(header))).toEqual([]);
   });
+
+  it("keeps Edit and Delete out of the row menu of a run that opens read only", () => {
+    const actions = (readOnly: boolean) => {
+      const column = createColumns(() => {}, () => {}, { "run-1": { level: "open" } } as never, () => readOnly).find((candidate) => candidate.id === "actions");
+      const cell = (column?.cell as (context: { row: { original: unknown } }) => { props: { children: { props: { actions: { label: string }[] } } } })({ row: { original: { id: "run-1", code: "RUN-1", facilityId: "f1" } } });
+      return cell.props.children.props.actions.map((action) => action.label);
+    };
+    expect(actions(false)).toEqual(["Open details", "Edit", "Delete"]);
+    expect(actions(true)).toEqual(["Open details"]);
+  });
 });

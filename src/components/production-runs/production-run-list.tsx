@@ -98,6 +98,8 @@ export function createColumns(
   onEdit: (run: ProductionRunWithRelations) => void,
   onDelete: (runId: string) => void,
   locks: RecordLockViews,
+  /** Runs that only open read only (their facility is archived): no Edit or Delete in the row menu. */
+  isReadOnlyRun: (run: ProductionRunWithRelations) => boolean = () => false,
 ): ColumnDef<ProductionRunWithRelations>[] {
   return [
     {
@@ -209,6 +211,7 @@ export function createColumns(
       header: "",
       cell: ({ row }) => {
         const lock = locks[row.original.id];
+        const readOnlyRun = isReadOnlyRun(row.original);
         return (
           <div className="flex items-center justify-end">
             <RowActionsMenu
@@ -218,8 +221,8 @@ export function createColumns(
                   label: "Open details",
                   href: recordHref("productionRun", row.original.id, { facilityId: row.original.facilityId }),
                 },
-                ...(isRecordEditable(lock) ? [{ label: "Edit", onSelect: () => onEdit(row.original) }] : []),
-                ...(isRecordDeletable(lock) ? [{ label: "Delete", destructive: true, onSelect: () => onDelete(row.original.id) }] : []),
+                ...(!readOnlyRun && isRecordEditable(lock) ? [{ label: "Edit", onSelect: () => onEdit(row.original) }] : []),
+                ...(!readOnlyRun && isRecordDeletable(lock) ? [{ label: "Delete", destructive: true, onSelect: () => onDelete(row.original.id) }] : []),
               ]}
             />
           </div>
@@ -278,7 +281,8 @@ export function ProductionRunList() {
   const filters: Partial<ProductionRunFilterData> = {
     ids: affectedRunIds.length > 0 ? affectedRunIds : undefined,
     search: debouncedSearch || undefined,
-    facilityId: facilityId || undefined,
+    // Exact ids name their records, wherever they are: a run of an archived facility is not in the working facility.
+    facilityId: affectedRunIds.length > 0 ? undefined : facilityId || undefined,
     creditBatchId: creditBatchFilter || undefined,
     status: (statusFilter as ProductionRunStatus) || undefined,
     page: currentPage,
@@ -453,7 +457,9 @@ export function ProductionRunList() {
     creditBatchFilter ||
     affectedRunIds.length > 0;
 
-  const columns = createColumns(openEdit, handleDelete, runLocks.locks);
+  // The facility list holds active facilities only, so a run outside it belongs to an archived one.
+  const activeFacilityIds = new Set(facilities.map((facility) => facility.id));
+  const columns = createColumns(openEdit, handleDelete, runLocks.locks, (run) => activeFacilityIds.size > 0 && !activeFacilityIds.has(run.facilityId));
 
   useEffect(() => {
     if (!focusedRunId) {

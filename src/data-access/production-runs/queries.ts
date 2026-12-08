@@ -81,11 +81,10 @@ export async function getProductionRuns(
     sortOrder = "desc",
   } = filters ?? {};
 
-  // Build where conditions — archived runs (facility archive cascade) are hidden
-  const conditions: SQL[] = [
-    eq(productionRuns.organizationId, ctx.organizationId),
-    isNull(productionRuns.archivedAt),
-  ];
+  // Build where conditions — archived runs (facility archive cascade) are hidden,
+  // except for an exact-id read: a link names those records and opens them read only.
+  const conditions: SQL[] = [eq(productionRuns.organizationId, ctx.organizationId)];
+  if (!ids?.length) conditions.push(isNull(productionRuns.archivedAt));
 
   if (ids?.length) {
     conditions.push(inArray(productionRuns.id, ids));
