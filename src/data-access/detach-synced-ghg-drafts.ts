@@ -107,6 +107,11 @@ function isRetryableRegistryRefreshFailure(error: unknown): boolean {
   return error instanceof IsometricApiError && isRetryableIsometricReadError(error);
 }
 
+/** The first failure that is not worth retrying, else the first failure; `reasons` is not empty. */
+function pickRefreshFailure(reasons: unknown[]): unknown {
+  return reasons.find((reason) => !isRetryableRegistryRefreshFailure(reason)) ?? reasons[0];
+}
+
 function registryRefreshFailure(ctx: OrgContext, facilityId: string, error: unknown): DomainError {
   logger.warn({
     organizationId: ctx.organizationId,
@@ -164,9 +169,7 @@ export async function refreshDetachableGhgDrafts(
             statementIds: new Set(statements.value.map(({ id }) => id)),
           };
         }
-        const failedListings = [projects, statements].filter((listing) => listing.status === "rejected");
-        const failedListing = failedListings.find(({ reason }) => !isRetryableRegistryRefreshFailure(reason)) ?? failedListings[0];
-        throw failedListing.reason;
+        throw pickRefreshFailure([projects, statements].flatMap((listing) => listing.status === "rejected" ? [listing.reason] : []));
       });
       const { projectVisible, statementIds } = await registryListings;
       if (!projectVisible || statementIds.has(mirror.externalId)) throw error;
@@ -182,9 +185,8 @@ export async function refreshDetachableGhgDrafts(
     }
     refreshed.set(mirror.id, { externalId: mirror.externalId, remote });
   }
-  const failedReads = reads.filter((read) => read.status === "rejected");
-  const failedRead = failedReads.find(({ reason }) => !isRetryableRegistryRefreshFailure(reason)) ?? failedReads[0];
-  if (failedRead) throw registryRefreshFailure(ctx, facilityId, failedRead.reason);
+  const failedReads = reads.flatMap((read) => read.status === "rejected" ? [read.reason] : []);
+  if (failedReads.length) throw registryRefreshFailure(ctx, facilityId, pickRefreshFailure(failedReads));
   return refreshed;
 }
 
