@@ -115,7 +115,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/hooks/*-query-keys.ts", "src/hooks/*-keys.ts", "src/hooks/*-invalidation.ts"],
+    files: ["src/hooks/*-query-keys.ts", "src/hooks/*-keys.ts", "src/hooks/*-invalidation.ts", "src/hooks/stale-reads.ts"],
     // Hooks such as use-api-keys.ts are allowed to call server actions.
     ignores: ["src/hooks/use-*.ts"],
     rules: {
@@ -125,7 +125,7 @@ const eslintConfig = defineConfig([
           paths: isometricCredentialRestrictions,
           patterns: [
             {
-              group: ["@/fn/*", "../fn/*", "./use-*", "@/hooks/use-*"],
+              group: ["@/fn/*", "../fn/*", "./use-*", "../hooks/use-*", "@/hooks/use-*"],
               message: "Key modules must not load server actions because tests importing them would load the whole server graph.",
             },
           ],

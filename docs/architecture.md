@@ -421,7 +421,8 @@ runtime.
   an inline `useQuery` when a hook already covers the server action.
 - Query keys come from typed factories (e.g.
   `facilityKeys.detailWithRelations(facilityId)`), not hand-built arrays. Each
-  exported factory lives in a plain `src/hooks/<entity>-query-keys.ts` module,
+  exported factory lives in a plain `src/hooks/<entity>-query-keys.ts` module
+  (bin stock keys: `feedstock-bin-stock-keys.ts`),
   never in the hook file: hooks import server actions, so taking keys from a
   hook loads the whole server graph into every test that imports it. ESLint
   keeps key and invalidation modules off `@/fn` and `use-*` hooks. A kind of
