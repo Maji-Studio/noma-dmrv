@@ -3,7 +3,6 @@ export const SUBMISSION_METADATA_KEYS = {
   remoteStatus: "remoteStatus",
   // ISO time the registry (or the operator submit) recorded the statement as sent to the verifier.
   submittedToVerifierAt: "submittedToVerifierAt",
-  seenByVerifier: "seenByVerifier",
   pendingTotalCo2eRemovedKg: "pendingTotalCo2eRemovedKg",
   removalIds: "removalIds",
   rejectionReason: "rejectionReason",
