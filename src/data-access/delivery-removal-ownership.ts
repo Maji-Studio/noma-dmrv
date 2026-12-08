@@ -1,9 +1,8 @@
 import { SafeError } from "@/lib/errors";
 import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
-import { listEmissionEntryDraftContenders } from "./emission-entry-contenders";
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
 import { hasFreshRemovalDeletionLease } from "@/lib/certification/removal-deletion-lease";
-import { readTransportDeliveryIds } from "@/lib/certification/removal-snapshot-readers";
+import { readTransportDeliveryIds, transportDeliveryIdsPath } from "@/lib/certification/removal-snapshot-readers";
 import { canRemovalSendProduction, hasPossibleExternalMutation } from "@/lib/certification/production-reservation-policy";
 import { inputCountsDeliveryTransport } from "@/lib/certification/delivery-transport-input";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -37,7 +36,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     removalIds.length ? executor.selectDistinctOn([certificationSubmissions.localEntityId], {
       removalId: certificationSubmissions.localEntityId, status: certificationSubmissions.status,
       externalId: certificationSubmissions.externalId, metadata: certificationSubmissions.metadata,
-      transportDeliveryIds: sql<unknown>`${certificationSubmissions.payloadSnapshot}->'semantic'->'transportDeliveryIds'`,
+      transportDeliveryIds: sql<unknown>`${certificationSubmissions.payloadSnapshot} #> ${transportDeliveryIdsPath}`,
     })
       .from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, ctx.organizationId), eq(certificationSubmissions.provider, ISOMETRIC_PROVIDER),
         eq(certificationSubmissions.submissionType, REMOVAL_SUBMISSION_TYPE), eq(certificationSubmissions.localEntityType, REMOVAL_ENTITY_TYPE),
@@ -46,17 +45,14 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
     getLatestTemplateObservations(ctx, ISOMETRIC_PROVIDER, [...new Set(batches.flatMap(batch => batch.removalTemplateId ?? []))], executor),
   ]);
   const now = Date.now();
-  // A returned statement permits a new version built from current records.
+  // A sent version keeps the trips it sent until a new version replaces it.
   const sentRemovalIds = new Set(submissions.filter(row => row.status === "submitted" || row.status === "accepted").map(row => row.removalId));
-  const sentBatchIds = [...new Set(memberships.filter(row => row.removalId && sentRemovalIds.has(row.removalId)).map(row => row.creditBatchId))];
-  const correctionIds = new Set((sentBatchIds.length ? await listEmissionEntryDraftContenders(ctx, sentBatchIds, executor) : [])
-    .filter(row => row.contenderKind === "correction").map(row => row.removalId));
   const frozenByRemoval = new Map<string, Set<string> | null>();
   for (const attempt of submissions) {
     // Rejected and superseded attempts rebuild from live inputs, including a confirmed-missing resend.
     const resumesDraft = draftResendsStoredSnapshot(attempt)
       && (attempt.externalId || hasPossibleExternalMutation(attempt));
-    const readsSettled = sentRemovalIds.has(attempt.removalId) && attempt.externalId && !correctionIds.has(attempt.removalId);
+    const readsSettled = sentRemovalIds.has(attempt.removalId) && attempt.externalId;
     if (!resumesDraft && !readsSettled) continue;
     const ids = readTransportDeliveryIds({ semantic: { transportDeliveryIds: attempt.transportDeliveryIds ?? undefined } });
     // A legacy attempt without the ID list can still have a settled claim or reservation.
@@ -66,7 +62,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
   const removals = removalRows.map(removal => {
       const latest = submissions.find(row => row.removalId === removal.id);
       return { id: removal.id, code: removal.code, status: latest?.status ?? "draft",
-        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) && (canRemovalSendProduction(latest) || (sentRemovalIds.has(removal.id) && correctionIds.has(removal.id))),
+        canSendProduction: !hasFreshRemovalDeletionLease(removal.metadata, now) && canRemovalSendProduction(latest),
         creditBatchIds: [...new Set(memberships.filter(row => row.removalId === removal.id).map(row => row.creditBatchId))].sort() };
     });
   const transportTemplates = new Map(templates.map(({ externalTemplateId, definition, lineSources }) => [externalTemplateId,

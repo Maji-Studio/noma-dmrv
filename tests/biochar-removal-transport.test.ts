@@ -92,6 +92,11 @@ async function withViewerTemplate(batchId: string, vehicleTypes: string[] | unde
   }
 }
 
+/** The delivery transport line of a batch, by its automatic source rather than template order. */
+function transportLine<T extends { contract?: { automaticSource?: string } | null }>(lines: readonly T[] | undefined) {
+  return lines?.find(line => line.contract?.automaticSource === "delivery-transport");
+}
+
 beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx); });
 
 describe("Removal delivery transport", () => {
@@ -145,7 +150,7 @@ describe("Removal delivery transport", () => {
         expect(preview.transportCoverage.biochar.legIds).toEqual([fixture.deliveryId]);
         expect(preview.emissionsLedger.inputs.find(input => input.id === "biochar-transport"))
           .toMatchObject({ magnitude: EXPECTED_TONNE_KM, unit: "t·km" });
-        expect(preview.emissionLinesByBatchId?.[fixture.batchId][0].records).toMatchObject({
+        expect(transportLine(preview.emissionLinesByBatchId?.[fixture.batchId])?.records).toMatchObject({
           count: 0, figure: { magnitude: "0" },
         });
         await withTripMember(fixture, async other => {
@@ -156,7 +161,7 @@ describe("Removal delivery transport", () => {
             const reserved = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
             const view = reserved.contextsByBatch[fixture.batchId];
             expect(view.removalId).toBeNull();
-            expect(view.emissionLinesByBatchId?.[fixture.batchId][0].records).toMatchObject({
+            expect(transportLine(view.emissionLinesByBatchId?.[fixture.batchId])?.records).toMatchObject({
               count: 0, figure: { magnitude: "0" }, heldDeliveryTrips: [{
                 deliveryId: fixture.deliveryId, deliveryCode: delivery.code,
                 removalId: other.id, removalCode: other.code, reason: "reserved",
