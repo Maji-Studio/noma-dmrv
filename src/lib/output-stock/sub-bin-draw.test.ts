@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterEarlierDraws, moveSubBin, orderSubBins, planSubBinRows, subBinSources, type SubBinCapacity } from './sub-bin-draw';
+import { afterEarlierDraws, takesAtOneMoisture, moveSubBin, orderSubBins, planSubBinRows, subBinSources, type SubBinCapacity } from './sub-bin-draw';
 
 // The plan's split example: B-0412 holds 843.2 kg solids, B-0419 637.0 kg.
 const B0412: SubBinCapacity = { layerId: 'b0412', solidsKg: 843.2, estimatedMoisturePercent: 32 };
@@ -149,5 +149,15 @@ describe('afterEarlierDraws', () => {
   });
   it('drops a sub-bin the earlier loads emptied', () => {
     expect(afterEarlierDraws([layer], [{ p1: { solidsKg: 80, wetKg: 100, moisturePercent: 20 } }])).toEqual([]);
+  });
+});
+
+describe('takesAtOneMoisture', () => {
+  it('takes the sub-bins in the bin\'s order at the saved moisture, not at their estimates', () => {
+    // 500 kg saved at 20% takes 400 kg of solids: 300 from P1 (all it holds), 100 from P2.
+    const takes = takesAtOneMoisture([{ layerId: 'p1', solidsKg: 300 }, { layerId: 'p2', solidsKg: 1000 }], 500, 20);
+    expect(takes?.p1.solidsKg).toBeCloseTo(300);
+    expect(takes?.p2.solidsKg).toBeCloseTo(100);
+    expect(takes?.p2.moisturePercent).toBe(20);
   });
 });

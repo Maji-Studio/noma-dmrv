@@ -138,6 +138,16 @@ export function takesByLayer(ordered: readonly SubBinCapacity[], readings: SubBi
   }]));
 }
 
+/**
+ * What a draw posted at one moisture takes, as the save posts it again: the
+ * bin's draw order, every sub-bin it reaches at that moisture.
+ */
+export function takesAtOneMoisture(subBins: readonly { layerId: string; solidsKg: number }[], wetKg: number, moisturePercent: number): Record<string, SubBinTake> | null {
+  const capacities = subBins.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: moisturePercent }));
+  const readings = Object.fromEntries(subBins.map(s => [s.layerId, moisturePercent]));
+  return takesByLayer(capacities, readings, planSubBinRows(capacities, readings, wetKg));
+}
+
 /** A form figure as an exact decimal for the ledger's replay (sub-gram float noise rounded away). */
 const exactKg = (kg: number) => decimal(Math.max(0, kg).toFixed(LEDGER_DECIMALS));
 

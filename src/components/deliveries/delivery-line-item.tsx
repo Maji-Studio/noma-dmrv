@@ -29,6 +29,7 @@ import type { useOrdersForSelect } from "@/hooks/use-orders";
 import { useMatchingOutputBins, useMatchingOutputBinsLoader, useOutputStockHistory } from "@/hooks/use-output-stock";
 import { useOutputDrawDraft } from "@/hooks/use-output-draw-draft";
 import { useSubBinDraw } from "@/hooks/use-sub-bin-draw";
+import { takesAtOneMoisture } from "@/lib/output-stock/sub-bin-draw";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 import { deliveryDrawGroup, repostsBin, savedLineEdited, type DeliveryDrawRequest, type DeliveryGroupRow } from "@/lib/delivery-line-group";
 import { lineOrderHint, openKgOf, prefillLine, unpostedDrawsByBin } from "@/lib/delivery-line-prefill";
@@ -232,7 +233,10 @@ export function DeliveryLineItem({
       stockChanged: isSaved && stockChanged,
       // A failed sub-bin lookup keeps the preview from running, so it holds Save too.
       stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error),
-      takes: draw.takes,
+      // A saved draw left as it is is planned for the orders below as the save posts it: one posted at a
+      // single moisture takes the sub-bins at that moisture, not at the editor's estimates.
+      takes: savedLine && !stockChanged && !openedMovement?.sourcesPosted && savedLine.moistureContentPercent != null && draw.active
+        ? takesAtOneMoisture(draw.subBins, savedLine.deliveredWetMassKg, savedLine.moistureContentPercent) : draw.takes,
       creditBatchWait: restorePending ? (binHistory.error ? "error" : "pending") : undefined,
       creditBatchPreview,
     }, {

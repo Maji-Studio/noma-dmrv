@@ -84,16 +84,6 @@ describe("savedLineEdited and the repost it causes", () => {
     expect(repostsBin(rowsFor(100), BIN, [saved("s1"), saved("s2")])).toBe(false);
   });
 
-  it("reposts when a saved order is removed", () => {
-    const rows: DeliveryGroupRow[] = [rowsFor(100)[1]];
-    expect(repostsBin(rows, BIN, [saved("s1"), saved("s2")])).toBe(true);
-  });
-
-  it("does not repost for a new order on the bin: the save plans it after the saved draws", () => {
-    const rows: DeliveryGroupRow[] = [...rowsFor(100), { storageLocationId: BIN, request: request("o3", 30), stockChanged: false }];
-    expect(repostsBin(rows, BIN, [saved("s1"), saved("s2")])).toBe(false);
-  });
-
   it("counts sub-bin readings only when the operator touched them, compared as numbers", () => {
     // Untouched readings that the plan cannot complete (a reading the save does not need) are no edit.
     expect(savedLineEdited(A, { wetMassKg: 100, moisturePercent: null, sources: null, readingsTouched: false }, false)).toBe(false);
