@@ -1,18 +1,14 @@
 import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
-import { kgToTonnes } from "@/lib/calculations/unit-conversions";
 import {
-  aggregateProductionRuns,
-  enrichWithTransportLegs,
+  productionRunsBlocker,
+  transportMassDistanceByCategory,
   type ProductionRunForCertification,
   type TransportLegsByCategory,
-} from "@/lib/isometric";
+} from "@/lib/isometric/utils/aggregation";
 import { logger, sanitizeErrorMessage } from "@/lib/log";
-import {
-  includesProductionInputs,
-  productionClaimContribution,
-} from "./production-claim-policy";
+import { productionClaimContribution } from "./production-claim-policy";
 
 export interface RemovalLedgerInput {
   id: string;
@@ -64,7 +60,6 @@ interface MemberBatchClaim {
   code: string;
   claimedByRemovalId: string | null;
   claimingRemovalCode?: string | null;
-  productionRunIds: string[];
   applicationIds: string[];
   applicationSlices?: Array<{ applicationId: string }>;
 }
@@ -75,7 +70,7 @@ function input(
   label: string,
   magnitude: number | null,
   unit: string,
-  missingReason: string | null = null,
+  missingReason: string | null,
   sentEarlier = false,
 ): RemovalLedgerInput {
   return { id, component, input: label, magnitude, unit, missingReason, ...(sentEarlier ? { sentEarlier: true as const } : {}) };
@@ -86,10 +81,9 @@ export function buildRemovalLedgerPreview(args: {
   memberBatchClaims: MemberBatchClaim[];
   lineSources?: LineSources;
   removalTemplate?: { groups: { components: { id: string; display_name: string }[] }[] } | null;
-  runs: ProductionRunForCertification[];
+  runs: readonly Pick<ProductionRunForCertification, "id" | "code" | "endTime" | "status">[];
   lineages: ChainOfCustodyData[];
   transportLegs: TransportLegsByCategory;
-  attributionByRunId: Map<string, number>;
   requiredTransportCategories: readonly ("feedstock" | "biochar" | "sample")[];
 }): RemovalLedgerPreview {
   const claims: RemovalLedgerClaim[] = args.memberBatchClaims.map((batch) => ({
@@ -102,90 +96,55 @@ export function buildRemovalLedgerPreview(args: {
       args.removalId,
     ),
   }));
-  const productionRunIds = new Set(
-    args.memberBatchClaims
-      .filter((batch) =>
-        includesProductionInputs(batch.claimedByRemovalId, args.removalId),
-      )
-      .flatMap((batch) => batch.productionRunIds),
-  );
   const inputs: RemovalLedgerInput[] = [];
-  let inputsUnavailable = args.runs.length === 0;
+  // Transport inputs show only for a lineage that submission can aggregate.
+  const blocker = productionRunsBlocker(args.runs);
+  let inputsUnavailable = blocker !== null;
+  if (blocker?.reason === "open-run") {
+    logger.warn(
+      { removalId: args.removalId, productionRunId: blocker.run.id },
+      "Removal ledger inputs wait for an open production run",
+    );
+  }
 
   try {
-    if (args.runs.length > 0) {
-      const aggregate = enrichWithTransportLegs(
-        aggregateProductionRuns(args.runs, args.attributionByRunId, {
-          productionRunIds,
-        }),
-        args.transportLegs,
-      );
-      inputs.push(
-        input(
-          "biochar-dry-mass",
-          "Stored carbon",
-          "Biochar, dry mass",
-          kgToTonnes(aggregate.totalBiocharDryMassKg),
-          "t",
-        ),
-      );
-      if (productionRunIds.size > 0) {
-        inputs.push(
-          input(
-            "feedstock-dry-mass",
-            "Production",
-            "Feedstock, dry mass",
-            kgToTonnes(aggregate.totalFeedstockDryMassKg),
-            "t",
-          ),
-          input(
-            "diesel",
-            "Production",
-            "Diesel",
-            aggregate.totalDieselLitres,
-            "L",
-          ),
-          input(
-            "grid-electricity",
-            "Production",
-            "Grid electricity",
-            aggregate.totalElectricityKwh,
-            "kWh",
-          ),
-        );
-      }
+    if (!inputsUnavailable) {
+      const legs = args.transportLegs;
+      const transport = transportMassDistanceByCategory(legs);
+      const feedstockMagnitude = transport.feedstock.massDistanceTonneKm;
+      const biocharMagnitude = transport.biochar.massDistanceTonneKm;
       if (args.requiredTransportCategories.includes("feedstock")) {
         inputs.push(
           input(
             "feedstock-transport",
             "Feedstock transport",
             "Mass and distance",
-            aggregate.feedstockTransportMassDistanceTonneKm,
+            feedstockMagnitude,
             "t·km",
-            transportGap(aggregate.feedstockTransportMassDistanceTonneKm, args.transportLegs.feedstock.length),
+            transportGap(feedstockMagnitude, legs.feedstock.length),
           ),
         );
       }
       if (args.requiredTransportCategories.includes("biochar")) {
         const sources = args.lineSources ?? {};
-        const figures = deliveryComponentFigures(sources, args.transportLegs.biochar);
+        const figures = deliveryComponentFigures(sources, legs.biochar);
         const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
         for (const [id, contract] of Object.entries(sources)) {
           const figure = deliveryFigureFor(figures, id, contract);
           const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
           if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
             "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
-            figure.count === 0 && args.transportLegs.biocharEarlierComponentIds?.includes(id)));
+            figure.count === 0 && legs.biocharEarlierComponentIds?.includes(id)));
         }
         if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(
           input(
             "biochar-transport",
             "Biochar delivery",
             "Mass and distance",
-            aggregate.biocharTransportMassDistanceTonneKm,
+            biocharMagnitude,
             "t·km",
-            transportGap(aggregate.biocharTransportMassDistanceTonneKm, args.transportLegs.biochar.length),
-            args.transportLegs.biochar.length === 0 && args.transportLegs.biocharTransportSentEarlier === true,
+            transportGap(biocharMagnitude, legs.biochar.length),
+            legs.biochar.length === 0 && legs.biocharTransportSentEarlier === true,
           ),
         );
       }
