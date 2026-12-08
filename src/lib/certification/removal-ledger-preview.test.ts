@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
+import { transportMassDistanceByCategory } from "@/lib/isometric/utils/aggregation";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { buildRemovalLedgerPreview, LEGS_CANNOT_BE_SUMMED, NO_LEGS_RECORDED } from "./removal-ledger-preview";
 
@@ -7,7 +7,7 @@ vi.mock(import("@/lib/isometric/utils/aggregation"), async (importOriginal) => {
   const aggregation = await importOriginal();
   return {
     ...aggregation,
-    aggregateBiocharTransportMassDistance: vi.fn(aggregation.aggregateBiocharTransportMassDistance),
+    transportMassDistanceByCategory: vi.fn(aggregation.transportMassDistanceByCategory),
   };
 });
 
@@ -197,7 +197,7 @@ describe("buildRemovalLedgerPreview", () => {
   });
 
   it("keeps claims and source records when transport aggregation fails", () => {
-    vi.mocked(aggregateBiocharTransportMassDistance).mockImplementationOnce(() => {
+    vi.mocked(transportMassDistanceByCategory).mockImplementationOnce(() => {
       throw new Error("incomplete source data");
     });
 

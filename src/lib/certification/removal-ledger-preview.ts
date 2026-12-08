@@ -2,9 +2,8 @@ import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-componen
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import {
-  aggregateBiocharTransportMassDistance,
-  aggregateTransportMassDistance,
-  productionRunsAggregatable,
+  productionRunsBlocker,
+  transportMassDistanceByCategory,
   type ProductionRunForCertification,
   type TransportLegsByCategory,
 } from "@/lib/isometric/utils/aggregation";
@@ -99,11 +98,11 @@ export function buildRemovalLedgerPreview(args: {
   }));
   const inputs: RemovalLedgerInput[] = [];
   // Transport inputs show only for a lineage that submission can aggregate.
-  let inputsUnavailable = !productionRunsAggregatable(args.runs);
-  const openRun = args.runs.find((run) => run.endTime == null);
-  if (openRun) {
+  const blocker = productionRunsBlocker(args.runs);
+  let inputsUnavailable = blocker !== null;
+  if (blocker?.reason === "open-run") {
     logger.warn(
-      { removalId: args.removalId, productionRunId: openRun.id },
+      { removalId: args.removalId, productionRunId: blocker.run.id },
       "Removal ledger inputs wait for an open production run",
     );
   }
@@ -111,12 +110,9 @@ export function buildRemovalLedgerPreview(args: {
   try {
     if (!inputsUnavailable) {
       const legs = args.transportLegs;
-      const feedstockMagnitude = aggregateTransportMassDistance(
-        legs.feedstock, "Feedstock", legs.feedstockTransportOwnedElsewhere,
-      ).massDistanceTonneKm;
-      const biocharMagnitude = aggregateBiocharTransportMassDistance(
-        legs.biochar, legs.biocharTransportOwnedElsewhere,
-      ).massDistanceTonneKm;
+      const transport = transportMassDistanceByCategory(legs);
+      const feedstockMagnitude = transport.feedstock.massDistanceTonneKm;
+      const biocharMagnitude = transport.biochar.massDistanceTonneKm;
       if (args.requiredTransportCategories.includes("feedstock")) {
         inputs.push(
           input(
