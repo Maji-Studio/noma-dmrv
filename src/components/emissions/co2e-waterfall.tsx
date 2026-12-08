@@ -62,7 +62,7 @@ export function Co2eWaterfall({ balance, selection, onSelect, withFix = true }: 
   const [hovered, setHovered] = useState<string | null>(null);
   if (balance.countedLines === 0) {
     // Sent trips left out are still something to say: no chart, the headline and the warning.
-    return isEmptyBalance(balance) ? <NoEmissionsYet /> : (
+    return isEmptyBalance(balance) ? <NoEmissionsYet balance={balance} /> : (
       <section aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col px-16 py-16")}>
         <NetHeadline balance={balance} size="medium" withStoredGap={false} withFix={withFix} />
       </section>

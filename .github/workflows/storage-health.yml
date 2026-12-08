@@ -50,12 +50,14 @@ env:
 
 jobs:
   smoke:
+    name: smoke (${{ matrix.environment }})
     if: ${{ !inputs.force_failure }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - environment: staging
+            expected_bucket: noma-staging
             expected_prefix: staging
             NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env staging/NEXT_PUBLIC_APP_URL
             STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env staging/STORAGE_PROVIDER
@@ -66,6 +68,7 @@ jobs:
             STORAGE_ACCESS_KEY_ID: op://Environment Variables/noma-dmrv env staging/STORAGE_ACCESS_KEY_ID
             STORAGE_SECRET_ACCESS_KEY: op://Environment Variables/noma-dmrv env staging/STORAGE_SECRET_ACCESS_KEY
           - environment: production
+            expected_bucket: noma
             expected_prefix: production
             NEXT_PUBLIC_APP_URL: op://Environment Variables/noma-dmrv env production/NEXT_PUBLIC_APP_URL
             STORAGE_PROVIDER: op://Environment Variables/noma-dmrv env production/STORAGE_PROVIDER
@@ -132,10 +135,11 @@ jobs:
         if: ${{ env.LOAD_OP_SECRETS == 'true' }}
         shell: bash
         env:
+          EXPECTED_STORAGE_BUCKET: ${{ matrix.expected_bucket }}
           EXPECTED_STORAGE_PREFIX: ${{ matrix.expected_prefix }}
         run: |
           status=0
-          if [[ "$STORAGE_BUCKET" != noma ]]; then
+          if [[ "$STORAGE_BUCKET" != "$EXPECTED_STORAGE_BUCKET" ]]; then
             echo STORAGE_BUCKET >&2
             status=1
           fi

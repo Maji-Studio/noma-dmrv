@@ -101,12 +101,14 @@ Read these first. Each one fails quietly rather than loudly.
 
 GT Flexa is commercially licensed. Never commit its font files in this public app repo.
 `scripts/fetch-fonts.mjs` downloads them from private DigitalOcean Spaces objects
-at `https://fra1.digitaloceanspaces.com`, region `fra1`, bucket `noma`, prefix
+at `https://fra1.digitaloceanspaces.com`, region `fra1`, bucket `noma-fonts`, prefix
 `assets/fonts`, with a read-only key in `FONTS_S3_ACCESS_KEY_ID` and
-`FONTS_S3_SECRET_ACCESS_KEY`. Like every secret, the key lives in the three
-1Password items (`.env.tpl`, `.env.local.tpl`); `pnpm env:vercel` carries it to
-the noma-dmrv project. Optional overrides are `FONTS_S3_ENDPOINT`,
-`FONTS_S3_REGION`, `FONTS_S3_BUCKET` and `FONTS_S3_PREFIX`.
+`FONTS_S3_SECRET_ACCESS_KEY`. The fonts have a Space of their own, so the key
+reads nothing else ([storage.md](./storage.md#bucket-and-prefix-convention)).
+Like every secret, the key and `FONTS_S3_BUCKET` live in the three 1Password
+items (`.env.tpl`, `.env.local.tpl`); `pnpm env:vercel` carries them to the
+noma-dmrv project. Optional overrides are `FONTS_S3_ENDPOINT`,
+`FONTS_S3_REGION` and `FONTS_S3_PREFIX`.
 The script reads the process environment; `pnpm fonts:fetch` also loads `.env.local`.
 
 App builds fetch into a gitignored `fonts/` directory inside `public/`. The marketing site commits

@@ -406,7 +406,7 @@ keys under the environment's storage prefix.
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
 `DO_BACKUP_SPACE_REGION`). It points at the `maji` Space with its own key,
-separate from the app's `noma` Space, so one bad bulk delete in the app Space
+separate from the app's `noma` and `noma-staging` Spaces, so one bad bulk delete in an app Space
 cannot reach the backups. The key is the former staging app key: revoking it
 breaks the nightly run and blocks resets, so replace it in this item first.
 Moving backups to another Space is an edit of this item after copying
@@ -433,6 +433,13 @@ typed in a terminal, and it refuses an archive named for the other
 environment. Local restores accept any readable archive, so pre-reset and
 safety dumps can be inspected there. Compare counts in a quiet period, since
 writes after the dump change them.
+
+Staging dumps from before 2026-12-07 hold uploaded rows with `storage_bucket`
+`maji` or `noma`; staging files now live in `noma-staging` (see
+[storage.md](./storage.md#bucket-and-prefix-convention)). After restoring one
+to staging, set those `documents` and pending `storage_object_deletions` rows to
+`noma-staging` once their files are back, or GHG Statement report approval
+refuses them and their deletions never drain.
 
 ## Local Setup & Commands
 

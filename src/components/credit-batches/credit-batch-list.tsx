@@ -4,6 +4,7 @@ import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { creditBatchLabel } from "@/lib/credit-batch-label";
 import { recordHref, CREDIT_BATCH_DEEP_LINK_PARAM } from "@/lib/record-links";
 import { useLinkedRecordFacility } from "@/hooks/use-linked-record-facility";
+import { useCreditBatchFailedContributorRuns } from "@/hooks/use-credit-batch-failed-contributor-runs";
 import { useLinkedCreditBatchMembers } from "@/hooks/use-linked-credit-batch-members";
 import { linkedRecordReadOnly } from "@/lib/linked-record-read-only";
 import { toDeleteErrorMessage } from "@/lib/stale-version";
@@ -506,6 +507,8 @@ export function CreditBatchList({
   });
   const linkedMembers = useLinkedCreditBatchMembers(viewEntity?.id ?? "", archivedBatch);
   const runOptionsQuery = archivedBatch ? linkedMembers : formRunOptions;
+  // Failed runs count in the batch's claimed inputs, archived batches included (the server reads their archived runs).
+  const failedRunsQuery = useCreditBatchFailedContributorRuns(viewEntity?.id ?? "");
   const memberRunIds = new Set(viewEntity?.productionRunIds ?? []);
   const displayedRuns = (runOptionsQuery.data ?? []).filter((run) => {
     if (memberRunIds.has(run.id)) return true;
@@ -600,6 +603,11 @@ export function CreditBatchList({
                 runsError: runOptionsQuery.error,
                 isRetryingRuns: runOptionsQuery.isFetching,
                 onRetryRuns: () => void runOptionsQuery.refetch(),
+                failedContributorRuns: {
+                  runs: failedRunsQuery.data ?? [],
+                  isLoading: failedRunsQuery.isLoading,
+                  error: failedRunsQuery.error,
+                },
                 healthSummary: healthError
                   ? undefined
                   : batchHealthSummaries[sideSheetEntity.id],

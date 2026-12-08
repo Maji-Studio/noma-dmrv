@@ -34,10 +34,11 @@ import {
   isRecordsGap,
   lineRecords,
   manualEntriesText,
-  openSourceLabel,
+  openRecordsLabel,
   recordsChipText,
   recordsStatusText,
   recordsHref,
+  runsNotListedNote,
   recordsText,
   stoppedEntries,
   waitingRecordLink,
@@ -148,7 +149,7 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
           key="records"
           href={single?.href ?? recordsHref(records, ids)}
           onClick={(event) => event.stopPropagation()}
-          aria-label={`${recordsText(records, readOnly)}. ${single?.label ?? openSourceLabel(records.source)}`}
+          aria-label={`${recordsText(records, readOnly)}. ${runsNotListedNote(records) ?? ""} ${single?.label ?? openRecordsLabel(records)}`.replace("  ", " ")}
           className={cn(CHIP, look, CENTRED_HIT_AREA, PHONE_LINK, "md:hover:border-[var(--color-border-primary)]")}
         >
           {body}
@@ -157,6 +158,8 @@ export function SourceChips({ line, ids, onEntries, interactive = true, quietTex
         <span key="records" className={cn(CHIP, look)} aria-label={recordsText(records, readOnly)}>{body}</span>
       ),
     );
+    const notListed = runsNotListedNote(records);
+    if (notListed) chips.push(<span key="not-listed" className="body-caption text-[var(--color-text-tertiary)]">{notListed}</span>);
   }
 
   const entryChips: ReactNode[] = [];

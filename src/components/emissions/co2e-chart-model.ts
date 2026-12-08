@@ -8,7 +8,7 @@
  * figure keeps its true value and the steps keep their true proportions.
  */
 import type { Co2eBalance, Co2eLineStep } from "./co2e-balance-model";
-import { co2eAmount, co2eContributionText, groupIsPartial, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote } from "./co2e-balance-model";
+import { co2eAmount, co2eContributionText, groupIsPartial, NOT_IN_PREVIEW_LABEL, notInPreviewReason, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
 import { lineActivityText } from "./emission-line-display";
 
 export type Co2eColumnKind = "start" | "step" | "gap" | "end" | "total";
@@ -46,10 +46,20 @@ export interface Co2eChartModel {
   broken: boolean;
 }
 
+/** Why the net can only be lower, in the words of the reason lines: components without figures, delivery trips the preview cannot place, or both. */
+function netLowerCause({ netLowerCauses }: Co2eBalance): string {
+  const causes = [netLowerCauses.components && "components are still missing figures", netLowerCauses.trips && "delivery trips are not in the preview"].filter(Boolean);
+  return causes.length ? `. Some ${causes.join(" and some ")}, so the net can only be lower` : "";
+}
+
 /** Detail for the selected column, shared by the chart and the rows. */
 export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): string {
-  if (column.kind === "start") return "Carbon stored in the biochar this credit batch applied, before emissions.";
-  if (column.kind === "end") return `CO₂e stored less the previewed emissions${balance.netIsUpperBound ? ". Some components are still missing figures, so the net can only be lower" : ""}.`;
+  if (column.kind === "start") {
+    return balance.notInRemoval
+      ? "Carbon stored in the biochar this credit batch's Removals hold, before emissions."
+      : "Carbon stored in the biochar this credit batch applied, before emissions.";
+  }
+  if (column.kind === "end") return `${storedLabel(balance)} less the previewed emissions${netLowerCause(balance)}.`;
   if (column.kind === "total") return "Every previewed component added up.";
 
   const [step] = column.lines;
@@ -58,7 +68,7 @@ export function co2eCaptionDetail(column: Co2eColumn, balance: Co2eBalance): str
   const share = column.kind === "step" ? shareOfStored(column.kg, balance.storedKg) : null;
   const reason = column.kind === "gap" && step ? notInPreviewReason(step.line) : null;
   const note = column.kind === "step" && step ? stepNote(step) : null;
-  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of CO₂e stored.`, note, reason]
+  return [group && `${group}.`, activity && `${activity}.`, share && `${share} of ${storedLabel(balance)}.`, note, reason]
     .filter(Boolean).join(" ");
 }
 
@@ -112,7 +122,7 @@ export function lineColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
+    columns.push({ key: "stored", kind: "start", label: storedLabel(balance), groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     for (const step of group.lines) {
@@ -133,7 +143,7 @@ export function groupColumns(balance: Co2eBalance): Co2eColumn[] {
   let level = balance.storedKg ?? 0;
   const columns: Co2eColumn[] = [];
   if (balance.storedKg !== null) {
-    columns.push({ key: "stored", kind: "start", label: "CO₂e stored", groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
+    columns.push({ key: "stored", kind: "start", label: storedLabel(balance), groupKey: null, kg: balance.storedKg, top: balance.storedKg, bottom: 0, value: shortCo2e(balance.storedKg), lines: [], icon: "stored", incomplete: false });
   }
   for (const group of balance.groups) {
     const [top, bottom] = descending ? [level, level - group.kg] : [level + group.kg, level];

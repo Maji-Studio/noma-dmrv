@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, emissionsText, shareOfStored, stepNote } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, notInRemovalLine, emissionsText, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
@@ -19,13 +19,116 @@ const incompatibleReading = makeLine({
   records: { source: "productionRuns", count: 1, figure: { magnitude: "5", unit: "kg" } },
 });
 
+const allHeld = { heldCo2eStoredTonnes: 0, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0, allOutside: false } };
+
 describe("co2eStoredOf", () => {
   it("carries the batch's stored figure and its missing-input explanation", () => {
-    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: 0, missingInputs: [] } }))
-      .toEqual({ tonnes: 0, gap: null });
-    expect(co2eStoredOf({ co2eStoredPreview: { co2eStoredTonnes: null, missingInputs: ["applicationIds"] } }))
-      .toEqual({ tonnes: null, gap: "No applications recorded for this batch yet." });
-    expect(co2eStoredOf({ co2eStoredPreview: null })).toEqual({ tonnes: null, gap: null });
+    expect(co2eStoredOf({ co2eStoredPreview: { missingInputs: [], ...allHeld } }))
+      .toEqual({ tonnes: 0, gap: null, notInRemoval: null });
+    expect(co2eStoredOf({ co2eStoredPreview: { missingInputs: ["applicationIds"], heldCo2eStoredTonnes: null, notInRemoval: { applicationIds: [], co2eStoredTonnes: null, allOutside: false } } }))
+      .toEqual({ tonnes: null, gap: "No applications recorded for this batch yet.", notInRemoval: null });
+    expect(co2eStoredOf({ co2eStoredPreview: null })).toEqual({ tonnes: null, gap: null, notInRemoval: null });
+  });
+
+  it("takes only the applications a Removal holds for the net and names the rest (#1779)", () => {
+    const preview = { missingInputs: [], heldCo2eStoredTonnes: 2, notInRemoval: { applicationIds: ["a2"], co2eStoredTonnes: 0.5, allOutside: false } };
+    expect(co2eStoredOf({ co2eStoredPreview: preview }))
+      .toEqual({ tonnes: 2, gap: null, notInRemoval: { applicationIds: ["a2"], tonnes: 0.5, readOnly: false, allOutside: false } });
+    expect(co2eStoredOf({ co2eStoredPreview: preview }, { readOnly: true }).notInRemoval?.readOnly).toBe(true);
+  });
+});
+
+describe("stored side with no application in a Removal (#1779)", () => {
+  const result = (applicationId: string, missingInputs: string[] = []) => ({ applicationId, missingInputs });
+  const preview = (held: number | null, outsideIds: string[], results: ReturnType<typeof result>[], missingInputs: string[] = []) => ({
+    missingInputs, heldCo2eStoredTonnes: held, notInRemoval: { applicationIds: outsideIds, co2eStoredTonnes: 0.5, allOutside: results.length > 0 && results.every((entry) => outsideIds.includes(entry.applicationId)) }, applicationResults: results,
+  });
+
+  it("has no stored figure, so the balance shows the emissions alone and the line", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: preview(0, ["a1"], [result("a1")]) });
+    expect(stored).toMatchObject({ tonnes: null, gap: null, notInRemoval: { applicationIds: ["a1"], allOutside: true } });
+    const balance = buildCo2eBalance([diesel], stored);
+    expect(balance.storedKg).toBeNull();
+    expect(balance.netKg).toBeNull();
+    expect(netPreviewLine(balance)).toBe("270 kg emissions (preview)");
+    expect(balanceSentence(balance)).toBe("1 component with a preview. 1 application is not in a Removal yet.");
+    expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.some((column) => column.kind === "start")).toBe(false);
+  });
+
+  it("keeps a held figure of 0 when a Removal holds an application", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: preview(0, ["a2"], [result("a1"), result("a2")]) });
+    expect(stored.tonnes).toBe(0);
+    expect(stored.notInRemoval?.allOutside).toBe(false);
+  });
+
+  it("has no stored figure behind a batch-wide gate when nothing is held", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: { ...preview(null, ["a1"], [], ["facilityCertifierProject"]), notInRemoval: { applicationIds: ["a1"], co2eStoredTonnes: null, allOutside: true } } });
+    expect(stored).toMatchObject({ tonnes: null, gap: null, notInRemoval: { allOutside: true } });
+    expect(balanceSentence(buildCo2eBalance([diesel], stored))).toBe("1 component with a preview. 1 application is not in a Removal yet.");
+  });
+
+  it("has no stored figure for a batch with no applications", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: { ...preview(null, [], []), missingInputs: ["applicationIds"] } });
+    expect(stored).toEqual({ tonnes: null, gap: "No applications recorded for this batch yet.", notInRemoval: null });
+    expect(netPreviewLine(buildCo2eBalance([diesel], stored))).toBe("270 kg emissions (preview)");
+  });
+
+  it("names only the held applications' missing inputs in the net's gap, and batch-wide gates as they are", () => {
+    const mixed = preview(null, ["a2"], [result("a1", ["organicCarbonPercent"]), result("a2", ["soilTemperatureC"])], ["organicCarbonPercent", "soilTemperatureC"]);
+    expect(co2eStoredOf({ co2eStoredPreview: mixed }).gap).toBe("Missing: Organic carbon content.");
+    const gated = preview(null, ["a2"], [], ["facilityCertifierProject"]);
+    expect(co2eStoredOf({ co2eStoredPreview: gated }).gap).toBe("No certifier project is linked to this facility.");
+  });
+});
+
+describe("applications not in a Removal (#1779)", () => {
+  const stored = (count: number, tonnes: number | null, { held = 2, readOnly = false }: { held?: number | null; readOnly?: boolean } = {}) => ({
+    tonnes: held, gap: null, notInRemoval: { applicationIds: Array.from({ length: count }, (_, index) => `a${index + 2}`), tonnes, readOnly, allOutside: false },
+  });
+
+  it("nets only the held stored figure and names the rest in one line", () => {
+    const balance = buildCo2eBalance([diesel, power], stored(1, 0.1822));
+    expect(balance.storedKg).toBe(2000);
+    expect(balance.netKg).toBeCloseTo(1630, 9);
+    expect(notInRemovalLine(balance)).toBe("1 application (182.2 kg CO₂e stored) is not in a Removal yet.");
+    expect(balanceSentence(balance)).toBe("2 t CO₂e stored in Removals, less 370 kg CO₂e from 2 components. 1 application (182.2 kg CO₂e stored) is not in a Removal yet.");
+    expect(netPreviewLine(balance)).toBe("1.63 t in Removals after emissions (preview)");
+    expect(storedLabel(balance)).toBe("CO₂e stored in Removals");
+    expect(buildChartModel(balance, { perGroup: true, breakAxis: false }).columns[0]).toMatchObject({ key: "stored", label: "CO₂e stored in Removals", kg: 2000 });
+  });
+
+  it("names the basis in the chart captions while applications are left out", () => {
+    const balance = buildCo2eBalance([diesel, power], stored(1, 0.5));
+    const columns = buildChartModel(balance, { perGroup: false, breakAxis: false }).columns;
+    expect(co2eCaptionDetail(columns[0], balance)).toBe("Carbon stored in the biochar this credit batch's Removals hold, before emissions.");
+    expect(co2eCaptionDetail(columns.at(-1)!, balance)).toBe("CO₂e stored in Removals less the previewed emissions.");
+    expect(co2eCaptionDetail(columns.find((column) => column.key === "diesel")!, balance)).toContain("14% of CO₂e stored in Removals.");
+    const whole = buildCo2eBalance([diesel], { tonnes: 4, gap: null });
+    const wholeColumns = buildChartModel(whole, { perGroup: false, breakAxis: false }).columns;
+    expect(co2eCaptionDetail(wholeColumns[0], whole)).toBe("Carbon stored in the biochar this credit batch applied, before emissions.");
+    expect(co2eCaptionDetail(wholeColumns.at(-1)!, whole)).toBe("CO₂e stored less the previewed emissions.");
+  });
+
+  it("agrees with the count, leaves an unknown amount out and drops yet on a read-only batch", () => {
+    expect(notInRemovalLine(buildCo2eBalance([diesel], stored(2, 3.25)))).toBe("2 applications (3.25 t CO₂e stored) are not in a Removal yet.");
+    expect(notInRemovalLine(buildCo2eBalance([diesel], stored(2, null)))).toBe("2 applications are not in a Removal yet.");
+    expect(notInRemovalLine(buildCo2eBalance([diesel], stored(1, 2, { readOnly: true })))).toBe("1 application (2 t CO₂e stored) is not in any Removal.");
+  });
+
+  it("names the left-out applications even without a numeric net", () => {
+    const noStored = buildCo2eBalance([diesel], stored(1, null, { held: null }));
+    expect(noStored.netKg).toBeNull();
+    expect(balanceSentence(noStored)).toBe("1 component with a preview. 1 application is not in a Removal yet.");
+    const noPreview = buildCo2eBalance([direct], stored(1, 2));
+    expect(balanceSentence(noPreview)).toMatch(/1 application \(2 t CO₂e stored\) is not in a Removal yet\.$/);
+  });
+
+  it("says nothing when every application is in a Removal", () => {
+    const held = buildCo2eBalance([diesel], { tonnes: 4, gap: null, notInRemoval: null });
+    expect(notInRemovalLine(held)).toBeNull();
+    expect(storedLabel(held)).toBe("CO₂e stored");
+    expect(netPreviewLine(held)).toBe("3.73 t after emissions (preview)");
+    expect(balanceSentence(held)).toBe("4 t CO₂e stored, less 270 kg CO₂e from 1 component.");
   });
 });
 
@@ -518,6 +621,85 @@ describe("unowned delivery trips in the reason line", () => {
   });
 });
 
+describe("net caption cause for unowned delivery trips", () => {
+  const stored = { tonnes: 4, gap: null };
+  const unowned = (missingVehicle: number, unmappedType: number, figure: typeof power.total | null = power.total) => makeLine({
+    ...power, componentId: "delivery", total: figure, automaticFigure: figure,
+    records: { source: "deliveries", count: 1, figure, unownedDeliveryCounts: { missingVehicle, unmappedType } },
+  });
+  const caption = (balance: ReturnType<typeof buildCo2eBalance>) =>
+    co2eCaptionDetail(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.find((column) => column.kind === "end")!, balance);
+  const TRIPS = "CO₂e stored less the previewed emissions. Some delivery trips are not in the preview, so the net can only be lower.";
+
+  it.each([
+    ["no vehicle", 1, 0],
+    ["an unmapped vehicle type", 0, 1],
+  ])("names trips only when the only cause is a trip with %s", (_name, missingVehicle, unmappedType) => {
+    const balance = buildCo2eBalance([unowned(missingVehicle, unmappedType)], stored);
+    expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+    expect(caption(balance)).toBe(TRIPS);
+  });
+
+  describe("a retained delivery line with displaced trips", () => {
+    const displaced = [{ componentId: "delivery", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
+    const retained = (overrides: Record<string, unknown> = {}, records: Record<string, unknown> = {}) => makeLine({
+      ...power, componentId: "delivery", state: "empty", total: null, automaticFigure: null,
+      records: { source: "deliveries", count: 0, figure: null, displacedTrips: true, ...records }, ...overrides } as never);
+
+    it.each([
+      ["a blank component", {}],
+      ["a not-in-preview component with a generated zero", { state: "filled", total: { magnitude: "0", unit: "kWh" } }],
+    ])("is a trip cause only as %s", (_name, overrides) => {
+      const balance = buildCo2eBalance([diesel, retained(overrides)], stored, displaced);
+      expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+      expect(caption(balance)).toBe(TRIPS);
+      expect(balanceSentence(balance)).not.toMatch(/no preview|nothing recorded/);
+    });
+
+    it("leaves a retained line that cannot be converted to the trip warning when nothing has a preview", () => {
+      const balance = buildCo2eBalance([retained({ state: "filled", co2eFactor: null, total: { magnitude: "0", unit: "kWh" } })], stored, displaced);
+      expect(balanceSentence(balance)).toBe("");
+    });
+
+    it("still names components when the line has records of its own", () => {
+      const balance = buildCo2eBalance([diesel, retained({ state: "filled" }, { count: 1, figure: null })], stored, displaced);
+      expect(balance.netLowerCauses.components).toBe(true);
+    });
+
+    it("still names components when the line has a manual entry", () => {
+      const balance = buildCo2eBalance([diesel, retained({ state: "filled", co2eFactor: null, total: power.total, entries: [makeEntry()] })], stored, displaced);
+      expect(balance.netLowerCauses.components).toBe(true);
+    });
+  });
+
+  it("names both when a delivery line has activity but no factor next to an unowned trip", () => {
+    const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: power.total,
+      records: { source: "deliveries", count: 1, figure: power.total, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
+    const balance = buildCo2eBalance([diesel, noFactor], stored);
+    expect(balance.netLowerCauses).toEqual({ components: true, trips: true });
+    expect(caption(balance)).toContain("Some components are still missing figures and some delivery trips");
+  });
+
+  it("keeps a trip-only line with no preview out of the component count and the caption", () => {
+    const tripOnly = makeLine({ ...power, componentId: "delivery", total: null, automaticFigure: null,
+      records: { source: "deliveries", count: 0, figure: null, unownedDeliveryCounts: { missingVehicle: 2, unmappedType: 0 } } });
+    const balance = buildCo2eBalance([diesel, tripOnly], stored);
+    expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
+    expect(caption(balance)).toBe(TRIPS);
+    expect(balanceSentence(balance)).not.toContain("no preview");
+    expect(balanceSentence(balance)).toContain("2 delivery trips have no vehicle");
+  });
+
+  it("names both when an unowned trip comes with a component that has no reading", () => {
+    const unread = makeLine({ ...power, componentId: "unread", total: power.total, automaticFigure: power.total,
+      records: { source: "productionRuns", count: 2, figure: power.total, hasMissingReadings: true } });
+    const balance = buildCo2eBalance([unowned(1, 0), unread], stored);
+    expect(balance.netLowerCauses).toEqual({ components: true, trips: true });
+    expect(balance.netIsUpperBound).toBe(true);
+    expect(caption(balance)).toContain("Some components are still missing figures and some delivery trips are not in the preview");
+  });
+});
+
 describe("isBlankRequiredLine", () => {
   const delivery = makeLine({
     componentId: "delivery-transport", state: "empty", blocker: undefined,
@@ -573,5 +755,31 @@ describe("displaced sent trips", () => {
     expect(netPreviewLine(buildCo2eBalance([], stored, [gap(3), gap(2, "van")]))).toBe("5 sent delivery trips are not in the preview");
     expect(netPreviewLine(buildCo2eBalance([], stored))).toBeNull();
     expect(netPreviewLine(buildCo2eBalance([diesel], stored, [gap(1)]))).toBe("3.73 t after emissions (preview)");
+  });
+});
+
+describe("net column caption cause", () => {
+  const gap = [{ componentId: "transport", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
+  const netColumn = (balance: ReturnType<typeof buildCo2eBalance>) =>
+    buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.find((column) => column.kind === "end")!;
+
+  it("names missing component figures", () => {
+    const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null });
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures, so the net can only be lower.");
+  });
+
+  it("names delivery trips the preview cannot place", () => {
+    const balance = buildCo2eBalance([diesel], { tonnes: 4, gap: null }, gap);
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some delivery trips are not in the preview, so the net can only be lower.");
+  });
+
+  it("names both causes", () => {
+    const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null }, gap);
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures and some delivery trips are not in the preview, so the net can only be lower.");
+  });
+
+  it("adds no cause when nothing is left out", () => {
+    const balance = buildCo2eBalance([diesel], { tonnes: 4, gap: null });
+    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions.");
   });
 });

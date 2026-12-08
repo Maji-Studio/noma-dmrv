@@ -1,5 +1,3 @@
-import type { CountedOnBatch } from '@/lib/certification/emission-lines';
-
 export interface FeedstockDeliveryUsage {
   id: string;
   code: string;
@@ -11,5 +9,4 @@ export interface FeedstockDeliveryUsage {
   ingredientWetKg: number;
   creditBatches: { creditBatchId: string; code: string; wetKg: number }[];
   unbatchedRunWetKg: number;
-  owningBatch: CountedOnBatch | null;
 }

@@ -4,6 +4,17 @@ Status: accepted (2026-07-03) · Issue #349 · Partially supersedes
 [ADR 0003](./0003-removal-as-submission-unit.md) (narrows its
 "applied-biochar scoping" clause)
 
+> **Amended 2026-12-07 ([#1779](https://github.com/Maji-Studio/noma-dmrv/issues/1779), Kenji's picks q1 and q3 on the
+> [answer page](https://claude.ai/artifact/XpZe2Q5twQs2Y8L5eLfgwA)): a credit batch's
+> figures count what its Removals send.** The net CO₂e preview takes CO₂e stored of
+> the applications a Removal holds (drafts included), the same set the safety margin
+> and delivery transport count (decision 4, as amended for #1749). "CO₂e stored" in the
+> key numbers stays the whole batch, and one line names the rest ("1 application
+> (182.2 kg CO₂e stored) is not in a Removal yet."). The side sheet's production inputs claimed by the
+> batch are its complete member runs plus the Failed runs that count in it (amendment
+> 2026-11-25 below), never Running runs; one line names Running runs until they are
+> complete. All display only; [ADR 0031](./0031-operator-energy-estimates.md) carries the net.
+
 > **Amended 2026-11-25: failed production runs contribute operating emissions.**
 > A Failed run contributes its recorded production inputs in full to the credit
 > batch whose inclusive window contains its facility-local end day, matching

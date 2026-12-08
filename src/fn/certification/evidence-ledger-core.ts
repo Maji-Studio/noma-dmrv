@@ -14,6 +14,8 @@
  *   • content changed (or never mirrored) → render a NEW document + Source, then
  *     RETIRE prior versions of that artifact so only the
  *     current one resolves into `source_ids`.
+ * While the latest submission is a plain draft, nothing here runs: a draft retry
+ * resends its stored snapshot, ledgers included (#1775).
  * A retired ledger's registry Source is deliberately left on Isometric: it stays
  * immutable evidence for any already-submitted snapshot that referenced it.
  * Generated-ledger retirement is therefore an internal direct local delete,
@@ -25,6 +27,7 @@
  */
 import type { OrgContext } from "@/lib/auth/server";
 import { createHash } from "node:crypto";
+import { getLatestSubmission } from "@/data-access/certification-submissions";
 import {
   deleteDocumentUploadByDocument,
   getDocumentUploadByDocument,
@@ -36,9 +39,10 @@ import {
   type DocumentRow,
 } from "@/data-access/documents";
 import { withDedicatedLockConnection } from "@/db";
+import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { SafeError } from "@/lib/errors";
-import { ISOMETRIC_PROVIDER } from "@/lib/isometric/utils/constants";
+import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import type { logger } from "@/lib/log";
 import { getStorageProvider } from "@/lib/storage";
 import { mirrorDocumentToSourceForUser } from "./sources-mirror-core";
@@ -182,6 +186,28 @@ async function withRemovalLedgerSerialization<T>(
   }
 }
 
+export const DRAFT_RESENDS_SNAPSHOT_REASON = "draft-resends-snapshot";
+const DRAFT_RESENDS_SNAPSHOT: EnsureLedgerResult = { status: "skipped", reason: DRAFT_RESENDS_SNAPSHOT_REASON };
+
+/** Read under the Removal ledger lock, so a send that loaded its context earlier still sees a new draft. */
+async function latestDraftResendsSnapshot(
+  orgCtx: OrgContext,
+  kind: string,
+  removalId: string,
+): Promise<boolean> {
+  try {
+    const latest = await getLatestSubmission(orgCtx, {
+      provider: ISOMETRIC_PROVIDER,
+      submissionType: REMOVAL_SUBMISSION_TYPE,
+      localEntityType: REMOVAL_ENTITY_TYPE,
+      localEntityId: removalId,
+    });
+    return draftResendsStoredSnapshot(latest);
+  } catch (err) {
+    throw new EvidenceLedgerRetirementError(kind, err);
+  }
+}
+
 async function listLedgerPriors(
   orgCtx: OrgContext,
   kind: string,
@@ -225,6 +251,7 @@ export async function ensureLedgerSource(
     spec.kind,
     spec.log,
     async () => {
+      if (await latestDraftResendsSnapshot(orgCtx, spec.kind, spec.removalId)) return DRAFT_RESENDS_SNAPSHOT;
       const priors = await listLedgerPriors(orgCtx, spec.kind, spec.removalId);
 
       return ensureLedgerWithPriors(orgCtx, spec, priors);
@@ -239,6 +266,7 @@ export async function ensureComponentLedgerSources(
   specs: (LedgerArtifactSpec & { componentId: string })[],
 ): Promise<EnsureLedgerResult[]> {
   return withRemovalLedgerSerialization(set.removalId, set.kind, set.log, async () => {
+    if (await latestDraftResendsSnapshot(orgCtx, set.kind, set.removalId)) return [DRAFT_RESENDS_SNAPSHOT];
     const priors = await listLedgerPriors(orgCtx, set.kind, set.removalId);
     const active = new Set(specs.map(spec => spec.componentId));
     const results = [];
@@ -403,6 +431,7 @@ export async function retireLedgerSources(
       spec.kind,
       spec.log,
       async () => {
+        if (await latestDraftResendsSnapshot(orgCtx, spec.kind, spec.removalId)) return DRAFT_RESENDS_SNAPSHOT;
         const priors = await listLedgerPriors(
           orgCtx,
           spec.kind,

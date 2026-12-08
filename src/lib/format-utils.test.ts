@@ -196,9 +196,16 @@ describe("formatCo2ePreview", () => {
   });
 
   it("reads a negative figure by magnitude and keeps its sign", () => {
-    expect(formatCo2ePreview(-999.96)).toBe("-1 t CO₂e");
-    expect(formatCo2ePreview(-1_500)).toBe("-1.5 t CO₂e");
-    expect(formatCo2ePreview(-999.4)).toBe("-999.4 kg CO₂e");
+    expect(formatCo2ePreview(-999.96)).toBe("−1 t CO₂e");
+    expect(formatCo2ePreview(-1_500)).toBe("−1.5 t CO₂e");
+    expect(formatCo2ePreview(-999.4)).toBe("−999.4 kg CO₂e");
+  });
+
+  it("never prints a negative zero and uses the minus sign for small negatives", () => {
+    expect(formatCo2ePreview(-0.04)).toBe("0 kg CO₂e");
+    expect(formatCo2ePreview(-0)).toBe("0 kg CO₂e");
+    expect(formatCo2ePreview(-0.05)).toBe("−0.1 kg CO₂e");
+    expect(formatCo2ePreview(-0.06)).toBe("−0.1 kg CO₂e");
   });
 });
 

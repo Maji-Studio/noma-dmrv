@@ -62,7 +62,7 @@ vi.mock("@/config/env", async (importOriginal) => {
 vi.mock("@/lib/auth/api-context", () => ({ resolveApiContext: mocks.resolve }));
 vi.mock("@/lib/api/guards", () => ({ preAuthGuard: mocks.pre, credentialAdmissionGuard: vi.fn(async () => ({ response: null, result: null })), postAuthGuard: mocks.post }));
 vi.mock("@/lib/read-models/api-me", () => ({ readApiMe: mocks.me }));
-vi.mock("@/lib/log", () => ({ logger: { error: mocks.log } }));
+vi.mock("@/lib/log", () => ({ logger: { error: mocks.log, child: vi.fn() } }));
 // Real argument parsers and cursor codecs; readers never connect to a database.
 vi.mock("@/lib/read-models/api-facilities", () => ({ readApiFacilityList: vi.fn() }));
 vi.mock("@/lib/read-models/api-suppliers", () => ({ readApiSupplierList: vi.fn() }));

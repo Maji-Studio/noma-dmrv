@@ -60,3 +60,39 @@ describe("organization names in durability PDF headers", () => {
     }
   });
 });
+
+describe("200-year durability claim head", () => {
+  it("keeps the label clear of its right-hand text", async () => {
+    const bytes = await renderDurabilityLedgerPdf(buildDurabilityLedgerModel({
+      ...common,
+      facilityReferenceSoilTemperature: {
+        declaredSoilTemperatureC: 12, effectiveSoilTemperatureC: 12,
+        temperatureFloored: false, source: "Reference", method: "Declared", warnings: [],
+      },
+    }));
+    const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+    try {
+      const content = await (await (await task.promise).getPage(1)).getTextContent();
+      const items = content.items.flatMap((item) =>
+        "str" in item && item.str.trim()
+          ? [{ str: item.str, x: item.transform[4], right: item.transform[4] + item.width, y: Math.round(item.transform[5]) }]
+          : [],
+      );
+      // The label prints letter-spaced ("E L I G I B I L I T Y").
+      const labelEnd = items.find((item) => item.str.replace(/\s+/g, "") === "ELIGIBILITY");
+      const rightStart = items.find((item) => item.str.startsWith("judged"));
+      const reference = items.find((item) => item.str.includes("§3"));
+      expect(labelEnd).toBeDefined();
+      expect(rightStart).toBeDefined();
+      expect(reference).toBeDefined();
+      expect(rightStart!.y).toBe(labelEnd!.y);
+      expect(rightStart!.x).toBeGreaterThan(labelEnd!.right);
+      // The text wraps beside the label; the table reference stays on one line.
+      const referenceLine = items.filter((item) => item.y === reference!.y).map((item) => item.str).join(" ");
+      expect(referenceLine.replace(/\s+/g, " ")).toContain("§3 Table 2");
+      expect(reference!.x).toBeGreaterThan(labelEnd!.right);
+    } finally {
+      await task.destroy();
+    }
+  });
+});
