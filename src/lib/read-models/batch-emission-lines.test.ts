@@ -16,8 +16,7 @@ vi.mock("@/data-access/credit-batch-accounting", () => ({ loadCreditBatchRollups
 vi.mock("@/data-access/production-runs", () => ({ getProductionRunsForCertification: vi.fn() }));
 vi.mock("@/data-access/credit-batch-samples", () => ({ getSamplesByCreditBatchIds: vi.fn() }));
 vi.mock("@/data-access/transport-legs", () => ({ getTransportLegsForEntities: vi.fn(), listLinkedFeedstockTrips: vi.fn(async () => []) }));
-vi.mock("@/data-access/biochar-delivery-transport", () => ({ loadBiocharDeliveryTransportLegs: vi.fn() }));
-vi.mock("@/data-access/batch-delivery-carriers", () => ({ loadBatchDeliveryCarriers: vi.fn(async () => ({ carriers: new Map(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() })) }));
+vi.mock("@/data-access/batch-delivery-transport-facts", () => ({ loadBatchDeliveryTransportFacts: vi.fn(async () => ({ legs: [], carriers: new Map(), heldElsewhere: new Map(), unallocated: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() })) }));
 vi.mock("@/data-access/removal-template-observations", () => ({
   getLatestTemplateObservations: vi.fn(),
   getTemplateObservationsByIds: vi.fn(),
@@ -29,8 +28,7 @@ import { loadCreditBatchRollups } from "@/data-access/credit-batch-accounting";
 import { getProductionRunsForCertification } from "@/data-access/production-runs";
 import { getSamplesByCreditBatchIds } from "@/data-access/credit-batch-samples";
 import { getTransportLegsForEntities } from "@/data-access/transport-legs";
-import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
-import { loadBatchDeliveryCarriers } from "@/data-access/batch-delivery-carriers";
+import { loadBatchDeliveryTransportFacts } from "@/data-access/batch-delivery-transport-facts";
 import { listEmissionEntriesForBatches } from "@/data-access/emission-entries";
 import { listEmissionLineCommentsForBatches } from "@/data-access/emission-line-comments";
 import { getEmissionAutomaticMasses } from "@/data-access/emission-automatic-masses";
@@ -91,7 +89,6 @@ it("authorizes and delegates with comments enabled", async () => {
   }] as never);
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ batch: { batch: { id: "batch", productionEmissionsClaimedByRemovalId: null }, lineageFacts: { runs: [], runForwards: {} } } } as never);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   await loadBatchEmissionLines(ctx, "facility", "batch");
   expect(requireOrgFacility).toHaveBeenCalledExactlyOnceWith(ctx, "facility");
@@ -122,7 +119,6 @@ it("loads saved template order and group names without registry access", async (
   vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([]);
   vi.mocked(loadCreditBatchRollups).mockResolvedValue({ batch: { batch: { id: "batch", productionEmissionsClaimedByRemovalId: null }, lineageFacts: { runs: [], runForwards: {} } } } as never);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   const lines = await loadReadyLines();
   expect(lines.map(({ componentId, groupName, groupPosition, position }) => ({ componentId, groupName, groupPosition, position })))
@@ -156,13 +152,12 @@ it("shows the lines when a delivery has no load mass, leaving delivery transport
     },
   } as never);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   const carrier = { removalId: "removal", creditBatchId: "batch", code: "CB-1", date: "2026-06-15" };
-  vi.mocked(loadBatchDeliveryCarriers).mockResolvedValue({ carriers: new Map([["complete", carrier], ["missing", carrier]]), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
+  vi.mocked(loadBatchDeliveryTransportFacts).mockResolvedValue({ legs: [], carriers: new Map([["complete", carrier], ["missing", carrier]]), heldElsewhere: new Map(), unallocated: new Set<string>(), excluded: new Set<string>(), noEligibleRemoval: new Set(), notHeld: new Set(), awaiting: new Set() });
   const lines = await loadReadyLines();
   expect(lines.length).toBeGreaterThan(0);
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(expect.anything(), { removalByDelivery: new Map([["complete", "removal"], ["missing", "removal"]]) }, expect.anything());
+  expect(loadBatchDeliveryTransportFacts).toHaveBeenCalledWith(expect.anything(), ["complete", "missing"], expect.anything(), undefined);
   const delivery = lines.filter((line) => line.contract?.automaticSource === "delivery-transport");
   expect(delivery.length).toBeGreaterThan(0);
   for (const line of delivery) expect(line.automaticFigure).toBeNull();
@@ -210,7 +205,6 @@ it("returns typed entry details and retains removed lines for re-entry", async (
     batch: { batch: { id: "batch", productionEmissionsClaimedByRemovalId: null }, lineageFacts: { runs: [], runForwards: {} } },
   } as never);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   vi.mocked(listEmissionEntriesForBatches).mockResolvedValue([
     {
@@ -293,7 +287,6 @@ it("shows re-entry for unit changes and keeps other lines healthy", async () => 
     batch: { batch: { id: "batch", productionEmissionsClaimedByRemovalId: null }, lineageFacts: { runs: [], runForwards: {} } },
   } as never);
   vi.mocked(getTransportLegsForEntities).mockResolvedValue([]);
-  vi.mocked(loadBiocharDeliveryTransportLegs).mockResolvedValue([]);
   vi.mocked(getEmissionAutomaticMasses).mockResolvedValue({ runs: {}, legs: {} });
   vi.mocked(listEmissionEntriesForBatches).mockResolvedValue(
     ["changed", "healthy"].map((componentId) => ({

@@ -226,11 +226,12 @@ The application hook owns reuse and revocation; the patch is its backstop.
 
 Read directly from `process.env`, **not** validated by `env.ts`:
 
-- `FONTS_S3_ACCESS_KEY_ID` and `FONTS_S3_SECRET_ACCESS_KEY`: build-only credentials
-  for fetching licensed fonts. Optional `FONTS_S3_ENDPOINT`, `FONTS_S3_REGION`,
-  `FONTS_S3_BUCKET` and `FONTS_S3_PREFIX` override the private object location.
+- `FONTS_S3_ACCESS_KEY_ID`, `FONTS_S3_SECRET_ACCESS_KEY` and `FONTS_S3_BUCKET`:
+  build-only credentials and Space (`noma-fonts`) for fetching licensed fonts.
+  Optional `FONTS_S3_ENDPOINT`, `FONTS_S3_REGION` and `FONTS_S3_PREFIX` override
+  the rest of the private object location.
   These are read by `scripts/fetch-fonts.mjs`; missing credentials use system
-  fallback fonts. The key is in the three 1Password items like other secrets;
+  fallback fonts. The key and bucket are in the three 1Password items like other secrets;
   `pnpm env:vercel` syncs only the app project. The marketing site's environment
   lives in its separate Vercel project. Its private repo commits the fonts,
   so that project needs no `FONTS_S3_*` credentials. See [Fonts](./design-system.md#fonts).

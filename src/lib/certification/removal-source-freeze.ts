@@ -33,7 +33,7 @@ function followsCurrentManifest(candidate: CandidateSourceDocument): boolean {
  * snapshot, ledgers included. A draft that takes a reviewed evidence refresh uses
  * current ledgers instead.
  */
-export function draftResendsStoredSnapshot(latestSubmission: CertificationSubmissionRow | null): boolean {
+export function draftResendsStoredSnapshot(latestSubmission: Pick<CertificationSubmissionRow, "status" | "externalId" | "metadata"> | null): boolean {
   return latestSubmission?.status === "draft" &&
     !draftTakesEvidenceRefresh(latestSubmission, REMOVAL_SUBMISSION_CLAIM_POLICY);
 }

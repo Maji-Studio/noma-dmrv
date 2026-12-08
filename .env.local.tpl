@@ -74,6 +74,7 @@ STORAGE_SIGNING_SECRET="op://Environment Variables/noma-dmrv env local/STORAGE_S
 # -----------------------------------------------------------------------------
 FONTS_S3_ACCESS_KEY_ID="op://Environment Variables/noma-dmrv env local/FONTS_S3_ACCESS_KEY_ID"
 FONTS_S3_SECRET_ACCESS_KEY="op://Environment Variables/noma-dmrv env local/FONTS_S3_SECRET_ACCESS_KEY"
+FONTS_S3_BUCKET="op://Environment Variables/noma-dmrv env local/FONTS_S3_BUCKET"
 
 # -----------------------------------------------------------------------------
 # Geo / Maps (map integration — ADR 0009)

@@ -1,3 +1,4 @@
+import type { HeldDeliveryTrip } from "./delivery-transport-ownership";
 import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
 import { deliveryContractForFigure, deliveryFigureFor, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
@@ -33,6 +34,7 @@ export interface EmissionLineRecords {
   unownedDeliveryCounts?: UnownedDeliveryCounts;
   /** The Emissions filter reads this to hide handled sequestration calculated by Isometric. */
   calculatedBy?: "isometric";
+  heldDeliveryTrips?: readonly HeldDeliveryTrip[];
   tripsCountedOn?: readonly CountedOnTrip[];
   /** Delivery trips already sent on this component that the preview leaves out: with a count of 0, the row says so instead of "No deliveries yet". */
   displacedTrips?: boolean;
@@ -89,6 +91,7 @@ export interface BatchEmissionAutomaticFacts {
   /** The other batches counting linked feedstock trips. */
   feedstockTransportCountedOn?: readonly CountedOnBatch[];
   applicationNotHeld?: readonly string[];
+  heldDeliveryTrips?: readonly HeldDeliveryTrip[];
   deliveryNoEligibleRemoval?: readonly string[];
   deliveryNotHeld?: readonly string[];
   deliveryAwaitingFirstSend?: readonly string[];
@@ -126,10 +129,12 @@ export function componentAutomaticFigure(
 function deliveryRecordLinks(facts: BatchEmissionAutomaticFacts, componentId: string) {
   const belongs = (id: string) => !facts.deliveryComponentById || ownValue(facts.deliveryComponentById, id) === componentId;
   const trips = facts.deliveryTransportCountedOn?.filter(trip => belongs(trip.deliveryId));
+  const heldDeliveryTrips = facts.heldDeliveryTrips?.filter(trip => belongs(trip.deliveryId));
   const notHeld = facts.deliveryNotHeld?.filter(belongs);
   const noEligibleRemoval = facts.deliveryNoEligibleRemoval?.filter(belongs);
   const awaitingFirstSend = facts.deliveryAwaitingFirstSend?.filter(belongs);
   return {
+    ...(heldDeliveryTrips?.length ? { heldDeliveryTrips } : {}),
     ...(trips?.length ? { tripsCountedOn: trips, countedOn: [...new Map(trips.map(trip => [trip.creditBatchId, trip])).values()] } : {}),
     ...(notHeld?.length ? { notHeld } : {}),
     ...(noEligibleRemoval?.length ? { noEligibleRemoval } : {}),
@@ -155,7 +160,7 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
       !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
     const deliveryLinks = contract?.automaticSource === "delivery-transport" || filteredDelivery
       ? deliveryRecordLinks(facts, component.id) : {};
-    const hasLinkedTrips = deliveryLinks.tripsCountedOn || deliveryLinks.notHeld || deliveryLinks.noEligibleRemoval || deliveryLinks.awaitingFirstSend;
+    const hasLinkedTrips = deliveryLinks.heldDeliveryTrips || deliveryLinks.tripsCountedOn || deliveryLinks.notHeld || deliveryLinks.noEligibleRemoval || deliveryLinks.awaitingFirstSend;
     const automaticFigure = hasUnownedTrips && !filteredDelivery?.count && !hasLinkedTrips ? null : componentFigure.automaticFigure;
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);

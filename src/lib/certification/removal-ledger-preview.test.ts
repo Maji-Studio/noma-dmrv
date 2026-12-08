@@ -186,7 +186,9 @@ describe("buildRemovalLedgerPreview", () => {
     expect(trike?.sentEarlier).toBeUndefined();
   });
 
-  it("marks a transport input an earlier Removal already sent", () => {
+  it.each([
+    ["earlier claim", true], ["live reservation", false], ["released holder after a frozen zero", false],
+  ] as const)("attributes a zero transport input for %s", (_cause, sentEarlier) => {
     vi.mocked(enrichWithTransportLegs).mockReturnValue({
       ...AGGREGATE,
       feedstockTransportMassDistanceTonneKm: 0,
@@ -204,7 +206,7 @@ describe("buildRemovalLedgerPreview", () => {
       }],
       runs: [run("run-1")],
       lineages: [lineage("application-1", "AP-1")],
-      transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true },
+      transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true, biocharTransportSentEarlier: sentEarlier },
       attributionByRunId: new Map(),
       requiredTransportCategories: ["feedstock", "biochar"],
     });
@@ -212,7 +214,8 @@ describe("buildRemovalLedgerPreview", () => {
     const byId = new Map(preview.inputs.map((entry) => [entry.id, entry]));
     expect(byId.get("feedstock-transport")?.magnitude).toBe(0);
     expect(byId.get("feedstock-transport")?.sentEarlier).toBeUndefined();
-    expect(byId.get("biochar-transport")).toEqual(expect.objectContaining({ magnitude: 0, sentEarlier: true }));
+    expect(byId.get("biochar-transport")).toMatchObject({ magnitude: 0, missingReason: null });
+    expect(byId.get("biochar-transport")?.sentEarlier).toBe(sentEarlier || undefined);
     expect(byId.get("diesel")?.sentEarlier).toBeUndefined();
   });
 

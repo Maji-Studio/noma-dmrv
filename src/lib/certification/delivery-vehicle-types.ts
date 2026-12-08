@@ -43,7 +43,3 @@ export function disjointDeliveryOwners(owners: readonly { vehicleTypes?: string[
   }
   return true;
 }
-
-export function deliveryTripCountsForRemoval(claimedBy: string | null, removalId: string | null) {
-  return claimedBy == null || claimedBy === removalId;
-}
