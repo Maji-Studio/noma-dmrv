@@ -96,10 +96,10 @@ such methods, fails closed even for harmless uses and has no waiver.
 
 Build and review for the states an operator reaches through the app at human speed. The operator is responsible for their data; the system stays small and predictable (Kenji, 2026-10-23 and the 2026-12-08 audit).
 
-- A finding about timing, races or edge states, and any new guard against one, needs an **operator scenario**: who does what in the app or API, in which order, at human speed, and what wrong figure or record then reaches Isometric, a screen or an API caller.
+- A correctness finding, and any new guard, needs an **operator scenario**: who does what in the app or API, in which order, at human speed, and what then goes wrong (a wrong figure or record at Isometric, on a screen or through the API, or data exposed to another organization or the logs).
 - Two people acting in the same second, or a window between two statements inside one action, has no operator scenario when the worst outcome is a refusal the user retries or a late entry that goes with the next Removal. Record it as one line in [open-questions.md](./open-questions.md#same-second-windows) when it is worth remembering, and build nothing.
 - A defect the change did not introduce belongs to its own issue, with its own operator scenario.
-- **Always guarded**, judged on their own evidence with no scenario needed: organization isolation, sent records staying locked, blockers that stop a wrong figure reaching the registry, secrets and PII, and migrations on existing rows. Standards findings (this file, lint rules) need none either.
+- **Always guarded**: organization isolation, sent records staying locked, blockers that stop a wrong figure reaching the registry, secrets and PII, and migrations on existing rows. A finding that breaks one of these counts on its evidence, even when it takes two requests in the same second. Standards findings (this file, lint rules) need no scenario.
 - A fix is the smallest diff that removes the reported scenario, with every always-guarded rule still in place.
 
 ## Adding a feature

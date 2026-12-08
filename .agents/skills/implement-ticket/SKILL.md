@@ -38,7 +38,7 @@ A plan target uses `--spec <plan path>` instead of `--issue`. Round 1 runs with 
 
 For each round:
 
-1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect; a timing, race or edge-state finding also needs an **operator scenario** ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach)), and one without gets declined with the reason `no operator scenario`. Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
+1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect and it has an **operator scenario**, or breaks an always-guarded rule or a standard ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach)). Decline the rest with the reason `no operator scenario`. Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
 2. An implementer fixes the valid ones and commits once the gates are green (playbook: Fixer); the conductor reviews the fix diff.
 3. Declined findings get a one-line reason in `report.json`. P3s are fixed only when trivial; otherwise decline them with a reason.
 4. Rerun the gates from step 3.
@@ -77,7 +77,7 @@ node .agents/skills/pr-review-suite/scripts/run-pr-review-suite.mjs --pr <n> --p
 
 A plan target adds the same `--spec <plan path>` as its local rounds.
 
-Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states its operator scenario; decline invalid findings with a one-line reason. A fix commit that touches auth, tenancy or data code (schema, migrations, data-access) gets a **codex-review** of that delta before landing, with that skill's escalation for auth and data diffs and never the model that wrote the fix; no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
+Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states why it is valid; decline invalid findings with a one-line reason. A fix commit that touches auth, tenancy or data code (schema, migrations, data-access) gets a **codex-review** of that delta before landing, with that skill's escalation for auth and data diffs and never the model that wrote the fix; no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
 
 CodeRabbit and Greptile comments on the ready PR get the same triage as the light-pass findings above, including the codex-review for auth, tenancy or data fixes; reply on each comment with the outcome (fixed SHA, filed issue, or one-line decline reason).
 

@@ -69,11 +69,11 @@ payloads. Prioritize concrete failures involving:
 
 For every finding, `basis` must name the violated rule or invariant, `evidence`
 must name the execution path, and `problem` must state the observable
-consequence. A timing, race or edge-state finding states it as an **operator
-scenario** (`docs/code-style.md`, "Guard what an operator can reach", which
-also lists the always-guarded rules that need none). A window whose worst
-outcome is a refusal the user retries or a late entry that goes with the next
-Removal, and a defect the target did not introduce, go in `residual_risks`.
+consequence as an **operator scenario** (`docs/code-style.md`, "Guard what
+an operator can reach", which also lists the always-guarded rules). A window
+whose worst outcome is a refusal the user retries or a late entry that goes
+with the next Removal, and a defect the target did not introduce, go in
+`residual_risks`. Do not report speculative preferences.
 
 ## Design
 

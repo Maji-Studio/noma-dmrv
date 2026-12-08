@@ -62,7 +62,7 @@
     },
     {
       "id": "make-multi-row-writes-atomic",
-      "rule": "For stock movements, archive/restore cascades, submissions, transfers, derived claims, and other multi-row workflows, verify transaction boundaries, lock or compare-and-set behavior, retry safety, constraint ordering, and failure cleanup. Flag partial-success states, double application, lost updates, check-then-write races, and side effects performed before durable state is secured.",
+      "rule": "For stock movements, archive/restore cascades, submissions, transfers, derived claims, and other multi-row workflows, verify transaction boundaries, lock or compare-and-set behavior, retry safety, constraint ordering, and failure cleanup. Flag partial-success states, double application, lost updates, check-then-write races that have an operator scenario (docs/code-style.md, \"Guard what an operator can reach\"), and side effects performed before durable state is secured.",
       "scope": ["src/data-access/**", "src/fn/**", "src/db/**"],
       "severity": "high"
     },
