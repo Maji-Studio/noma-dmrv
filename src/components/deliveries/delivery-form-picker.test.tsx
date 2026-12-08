@@ -49,6 +49,7 @@ vi.mock("@/hooks/use-output-draw-draft", () => ({ useOutputDrawDraft: () => ({
 vi.mock("@/components/transport-legs", () => ({ TransportRoutePreview: () => null }));
 vi.mock("./delivery-stock-details", () => ({ DeliveryStockDetails: () => null }));
 vi.mock("./delivery-trailing-sections", () => ({ DeliveryEvidenceSection: () => null }));
+vi.mock("@/fn/entities", () => ({ searchEntitiesFn: async () => ({ success: true, data: [] }) }));
 vi.mock("@/hooks/use-entities", () => ({
   useEntityOptions: () => ({ data: state.options }),
   useEntityById: (entityType: string) => ({ data: entityType === "storageLocation"
