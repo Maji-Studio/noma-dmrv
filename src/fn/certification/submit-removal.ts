@@ -1,4 +1,3 @@
-import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
 import { readProductionSourceManifest } from "@/lib/certification/production-source-manifest";
 import { startSubmissionRegistryAttempt } from "./submission-attempt-start";
 import { ATTEMPT_SUMMARY_OPERATION } from "@/lib/certification/submission-attempts";
@@ -433,7 +432,6 @@ async function submitRemovalCore(
     },
     guard: mappingGuard,
     policy: REMOVAL_SUBMISSION_CLAIM_POLICY,
-    requireResume: draftResendsStoredSnapshot(ctx.latestSubmission),
     tentativeInputs: initialBuild,
     hashOf: (inputs) => payloadHash(inputs.semanticPayload),
     mirrorDocumentIds: candidateDocumentIds,
@@ -568,9 +566,8 @@ async function submitRemovalCore(
           row: claimed.row,
           preserveForReconciliation: attempt.externalMutation !== "none",
         };
-        // Capture member rows for the lock-time check, then recheck live eligibility on every mutation-free attempt.
-        const observedMemberEntries = await assertClaimedRemovalPayloadFresh(freshnessCheck);
-        const liveEntrySelection = await reserveProductionEmissionsClaims(orgCtx, {
+        await assertClaimedRemovalPayloadFresh(freshnessCheck);
+        await reserveProductionEmissionsClaims(orgCtx, {
           removalId,
           submissionId: claimed.row.id,
           creditBatchIds: productionClaimBatchIds,
@@ -585,10 +582,9 @@ async function submitRemovalCore(
           entryClaim: {
             memberBatchIds: ctx.memberBatches.map((batch) => batch.id),
             frozenEntrySet: readRemovalEntrySnapshot(claimed.row).frozenEntrySet,
-            observedMemberEntries,
           },
         });
-        await assertClaimedRemovalPayloadFresh({ ...freshnessCheck, liveEntrySelection });
+        await assertClaimedRemovalPayloadFresh(freshnessCheck);
         if (claimed.reason === "rejected-hash-changed") {
           log.warn(
             { submissionId: claimed.row.id },

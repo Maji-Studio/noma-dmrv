@@ -484,40 +484,6 @@ describe("claimSubmissionDraft — concurrency (the GHG drift regression)", () =
     expect(await listRows(fixture.key)).toHaveLength(1);
   });
 
-  it("blocks a stored-snapshot retry when the draft was already superseded", async () => {
-    const fixture = await createFixture();
-    const row = await seedRow(fixture.key, {
-      version: 1, status: "superseded", payloadHash: "hash:v-original",
-    });
-
-    const outcome = await claimSubmissionDraft(
-      makeTestOrgContext(USER_ID), baseArgs(fixture, { requireResume: true }),
-    );
-
-    expect(outcome).toEqual({ kind: "blocked", reason: "state-changed" });
-    expect(await listRows(fixture.key)).toEqual([row]);
-  });
-
-  it("blocks a stored-snapshot retry when its draft is superseded under the mapping lock", async () => {
-    const fixture = await createFixture();
-    const row = await seedRow(fixture.key, {
-      version: 1, status: "draft", payloadHash: "hash:v-original",
-    });
-
-    let claimPromise!: Promise<ClaimOutcome>;
-    await whileHoldingMappingLock(fixture.facilityId, async () => {
-      claimPromise = claimSubmissionDraft(
-        makeTestOrgContext(USER_ID), baseArgs(fixture, { requireResume: true }),
-      );
-      await sleep(PARK_DELAY_MS);
-      await db.update(certificationSubmissions).set({ status: "superseded" })
-        .where(eq(certificationSubmissions.id, row.id));
-    });
-
-    expect(await claimPromise).toEqual({ kind: "blocked", reason: "state-changed" });
-    expect(await listRows(fixture.key)).toMatchObject([{ id: row.id, status: "superseded" }]);
-  });
-
   it.each(["removal", "ghgStatement"] as const)(
     "serializes a tier edit behind a %s claim and rejects the stale edit",
     async (entityType) => {

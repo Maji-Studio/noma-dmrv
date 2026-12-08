@@ -257,9 +257,6 @@ export interface ClaimSubmissionDraftArgs<H> {
   key: SubmissionKey;
   guard: MappingClaimGuard;
   policy: SubmissionClaimPolicy;
-  // Inputs prepared from a draft's stored snapshot may only resume a draft
-  // or return an existing submission.
-  requireResume?: boolean;
   // Precomputed before any lock; drives the tentative decision (fast path
   // for blocked / existing / resume — no lock taken, no payload work).
   tentativeInputs: H;
@@ -335,7 +332,6 @@ export async function claimSubmissionDraft<H>(
     case "resume":
       return resumeDraft(ctx, args, tentativeHash, tx);
     case "create-new-version":
-      if (args.requireResume) return { kind: "blocked", reason: "state-changed" };
       return createDraft(ctx, args, tx);
   }
 }

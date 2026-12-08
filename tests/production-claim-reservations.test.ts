@@ -282,8 +282,7 @@ describe("production-emissions claim reservations", () => {
       ? fixture.removalAId
       : fixture.removalBId;
     expect(await readReservation(fixture.batchId)).toBe(winner.id);
-    // A mutation-free owner resumes with a live entry recheck.
-    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBe(true);
+    await expect(reserve(winnerRemovalId, winner.id)).resolves.toBeUndefined();
 
     await rejectSubmissionAndReleaseProductionClaims(ctx, {
       submissionId: winner.id,
@@ -394,33 +393,6 @@ describe("production-emissions claim reservations", () => {
       .from(certificationSubmissions)
       .where(eq(certificationSubmissions.id, draftA.id));
     expect(staleDraft.status).toBe("draft");
-  });
-
-  it.each([
-    { effect: "possible external mutation", productionClaim: "with" },
-    { effect: "possible external mutation", productionClaim: "without" },
-    { effect: "external ID", productionClaim: "with" },
-    { effect: "external ID", productionClaim: "without" },
-  ])("skips the live recheck for a draft with $effect, $productionClaim a production claim", async ({ effect, productionClaim }) => {
-    const { batchId, removalAId } = await createFixture();
-    const draft = await insertDraft(removalAId, 1);
-    const ctx = makeTestOrgContext(TEST_USER_ID);
-    const creditBatchIds = productionClaim === "with" ? [batchId] : [];
-
-    if (effect === "possible external mutation") {
-      expect(await markSubmissionAttemptStarted(ctx, draft.id, draft.lockedAt)).toBe(true);
-    } else {
-      await db.update(certificationSubmissions).set({ externalId: `rmv-${draft.id}` })
-        .where(eq(certificationSubmissions.id, draft.id));
-    }
-
-    await expect(reserveProductionEmissionsClaims(ctx, {
-      removalId: removalAId,
-      submissionId: draft.id,
-      creditBatchIds,
-      now: draft.lockedAt,
-    })).resolves.toBe(false);
-    expect(await readReservation(batchId)).toBe(creditBatchIds.length ? draft.id : null);
   });
 
   it.each([
@@ -563,14 +535,14 @@ describe("component-file revision fence", () => {
         removalId: removal.id, submissionId: submission.id, creditBatchIds: [batch.id], frozenLineFileSet,
       });
       if (kind === "unchanged" || kind === "pending-only") {
-        await expect(reserve(reviewed)).resolves.toBe(true);
+        await expect(reserve(reviewed)).resolves.toBeUndefined();
       } else {
         await expect(reserve(reviewed)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
         const [saved] = await db.select().from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, batch.id)));
         expect(saved.productionEmissionsClaimReservedBySubmissionId).toBeNull();
         const refreshed = [...new Map((await listEmissionLineFilesForBatches(ctx, [batch.id]))
           .filter(row => row.document).map(row => [row.anchor.id, { anchorId: row.anchor.id, version: row.anchor.version }])).values()];
-        await expect(reserve(refreshed)).resolves.toBe(true);
+        await expect(reserve(refreshed)).resolves.toBeUndefined();
       }
     } finally {
       await cleanupEmissionLineFileFixture(fixture);
@@ -649,7 +621,7 @@ describe("failed production source reservations", () => {
         const reserve = () => reserveProductionEmissionsClaims(ctx, { removalId: removal.id,
           submissionId: submission.id, creditBatchIds: [batch.id], frozenProductionSourceManifest: reviewed,
         });
-        if (kind === "unchanged") await expect(reserve()).resolves.toBe(true);
+        if (kind === "unchanged") await expect(reserve()).resolves.toBeUndefined();
         else {
           await expect(reserve()).rejects.toMatchObject({ code: "conflict", retryable: true });
           const [saved] = await db.select().from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.id, batch.id)));
