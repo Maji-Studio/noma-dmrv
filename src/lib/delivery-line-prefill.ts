@@ -1,3 +1,4 @@
+import { MASS_KG_STORAGE_DECIMALS, MASS_KG_STORAGE_INCREMENT } from "@/config/numeric-storage";
 import { formatMassKg } from "@/lib/format-utils";
 import { wholeStockDrawKg } from "@/lib/stock-overdraw";
 
@@ -72,14 +73,17 @@ export function unpostedDrawsByBin(
   return drawn;
 }
 
-/** The line under the wet mass: what is left on the order, or what stays open after this line. */
+/** A mass in whole storage increments, so float noise never decides a comparison. */
+const increments = (kg: number) => Math.round(kg / MASS_KG_STORAGE_INCREMENT);
+const fromIncrements = (count: number) => Number((count * MASS_KG_STORAGE_INCREMENT).toFixed(MASS_KG_STORAGE_DECIMALS));
+
+/** The line under the wet mass: what is left on the order, or what stays open after this line. Compared at stored precision. */
 export function lineOrderHint(order: PrefillContext["order"], wetMassKg: number | null | undefined): string | undefined {
   if (!order) return undefined;
-  if (wetMassKg == null || wetMassKg <= 0) return `${formatMassKg(order.openKg)} left on ${order.code}`;
-  if (wetMassKg < order.openKg) return `${formatMassKg(order.openKg - wetMassKg)} stays open on ${order.code}`;
-  if (wetMassKg === order.openKg) return `Completes ${order.code}`;
-  return `${formatMassKg(wetMassKg - order.openKg)} more than ${order.code} has open`;
+  const open = increments(order.openKg);
+  if (wetMassKg == null || wetMassKg <= 0) return `${formatMassKg(fromIncrements(open))} left on ${order.code}`;
+  const load = increments(wetMassKg);
+  if (load < open) return `${formatMassKg(fromIncrements(open - load))} stays open on ${order.code}`;
+  if (load === open) return `Completes ${order.code}`;
+  return `${formatMassKg(fromIncrements(load - open))} more than ${order.code} has open`;
 }
-
-/** What the bin keeps after this line takes its wet mass. */
-export const binLeavesKg = (binWetKg: number, wetMassKg: number) => Math.max(0, binWetKg - wetMassKg);

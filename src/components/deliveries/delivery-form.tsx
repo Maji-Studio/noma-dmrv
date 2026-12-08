@@ -17,6 +17,7 @@ import { nullableNumericValue } from "@/lib/form-utils";
 import { useId, useState } from "react";
 
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
+import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batches";
 import { EntitySelect, FormActions, FormEntitySelect, FormField, FormSection, FormSpine, makeCertFieldStatus, resolveCertFieldStatus, ResolvedErrorRevalidator } from "@/components/forms";
 import { EventTimeInput } from "@/components/forms/event-time-input";
 import { VehicleQuickAddDialog } from "@/components/forms/entity-select/vehicle-quick-add-dialog";
@@ -37,6 +38,7 @@ import type { UseDeferredAttachmentsResult } from "@/hooks/use-deferred-attachme
 import { useFacility } from "@/hooks/use-facilities";
 import { useFacilityClock, useFacilityContext } from "@/hooks/use-facility-context";
 import { useOrdersForSelect, useOrderWithRelations } from "@/hooks/use-orders";
+import { useDeliveryDestinations } from "@/hooks/use-customers";
 import type { EntityFocusTarget } from "@/lib/entity-deep-link";
 import { isRecordFieldLocked, type RecordLockView } from "@/lib/record-lock-view";
 import { DELIVERY_REFUSAL_ALIASES, deliveryFormSchema, type DeliveryFormData } from "@/schemas/deliveries";
@@ -47,6 +49,7 @@ import { CalendarIcon, MapPinIcon } from "@phosphor-icons/react/dist/ssr";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DeliveryEvidenceSection } from "./delivery-trailing-sections";
 import { DeliveryLineItem, isDeliveryCertifyField, type DeliveryOrder } from "./delivery-line-item";
+import type { DeliveryDrawPreview } from "./delivery-form-types";
 import { DeliveryOrdersSection } from "./delivery-orders-section";
 import type { DeliveryLineData } from "./delivery-form-types";
 import { useDeliveryLineRegistry } from "./use-delivery-line-registry";
@@ -67,6 +70,13 @@ const UNNAMED_LOCATION = "Unnamed location";
 
 const NO_SAVED_LINES: readonly DeliveryLineWithNames[] = [];
 
+/** The trip's credit batch preview: one order's own, or every order's once each has a bin. */
+function tripCreditBatchPreview(orders: readonly (DeliveryDrawPreview | null)[]): RecordCreditBatchPreviewInput | null {
+  if (orders.length === 0 || orders.some((order) => order === null)) return null;
+  const draws = orders as DeliveryDrawPreview[];
+  return draws.length === 1 ? draws[0] : { kind: "delivery-trip", draws: draws.map(({ bin, draw, group }) => ({ bin, draw, ...(group ? { group } : {}) })) };
+}
+
 const BLANK_LINE = {
   orderId: "",
   storageLocationId: "",
@@ -75,13 +85,17 @@ const BLANK_LINE = {
   sources: undefined as DeliveryLineData["sources"],
 };
 
-/** "Customer · Location": the location alone on a phone, so the picker never truncates. */
-function LocationLabel({ option, parts }: { option: EntityOption; parts: ReadonlyMap<string, { customer: string | null; location: string }> }) {
+/**
+ * "Customer · Location". On a phone the location alone, so the picker never
+ * truncates, unless another customer has a location of the same name: then
+ * both names stay and the label wraps, so the customer is always identifiable.
+ */
+function LocationLabel({ option, parts }: { option: EntityOption; parts: ReadonlyMap<string, { customer: string | null; location: string; shared?: boolean }> }) {
   const known = parts.get(option.id);
   if (!known) return <span className="truncate">{option.name}</span>;
   return (
-    <span className="min-w-0 truncate">
-      {known.customer && <span className="hidden sm:inline">{known.customer} · </span>}
+    <span className={known.shared ? "min-w-0 max-sm:whitespace-normal max-sm:break-words sm:truncate" : "min-w-0 truncate"}>
+      {known.customer && <span className={known.shared ? undefined : "hidden sm:inline"}>{known.customer} · </span>}
       {known.location}
     </span>
   );
@@ -153,7 +167,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       orderId: saved.orderId,
       storageLocationId: saved.storageLocationId,
       deliveredWetMassKg: saved.deliveredWetMassKg,
-      moisturePercent: (saved.moistureContentPercent ?? "") as number | string | undefined,
+      // An unknown saved reading stays unknown: a vehicle or distance edit must not ask for it.
+      moisturePercent: (saved.moistureContentPercent ?? undefined) as number | string | undefined,
       sources: undefined as DeliveryLineData["sources"],
     })) ?? [],
     driverId: delivery?.driverId ?? undefined,
@@ -203,8 +218,13 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   // ---- The picked location and what it offers ----
   const locationOrders = orders.filter((order) => order.customerLocationId === locationId);
   const firstLocationOrder = locationOrders[0];
-  // Every location with an order at this facility, so one whose orders are all delivered can be picked and say so.
-  const locationParts = new Map<string, { customer: string | null; location: string; openOrders: number }>();
+  // Every customer location, with the open orders this facility has for it, so a location with none can be
+  // picked and say so. A saved delivery keeps its location, so it needs only the orders' list.
+  const destinations = useDeliveryDestinations(!isEditMode);
+  const locationParts = new Map<string, { customer: string | null; location: string; openOrders: number; shared?: boolean }>();
+  for (const destination of destinations.data ?? []) {
+    locationParts.set(destination.id, { customer: destination.customerName, location: destination.name, openOrders: 0 });
+  }
   for (const order of orders) {
     const known = locationParts.get(order.customerLocationId);
     const open = openKgOf(order) > 0 ? 1 : 0;
@@ -214,13 +234,19 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   if (delivery && !locationParts.has(delivery.customerLocationId)) {
     locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? UNNAMED_LOCATION, openOrders: 0 });
   }
+  const customersByName = Map.groupBy([...locationParts.values()], (parts) => parts.location);
+  for (const parts of locationParts.values()) {
+    parts.shared = new Set(customersByName.get(parts.location)?.map((other) => other.customer)).size > 1;
+  }
   const locationOptions: EntityOption[] = [...locationParts].map(([id, parts]) => ({
     id, code: "", name: [parts.customer, parts.location].filter(Boolean).join(" · "),
     subtitle: parts.openOrders === 0 && !isEditMode ? "No open orders" : undefined,
   }));
   const locationName = locationParts.get(locationId)?.location;
   const onListIds = new Set(lines.map((line) => line.orderId));
-  const openOrderCount = locationOrders.filter((order) => openKgOf(order) > 0 && !onListIds.has(order.id)).length;
+  // An empty row already waits for one of them, so Add order is offered only while another row could be filled.
+  const blankRows = lines.filter((line) => !line.orderId).length;
+  const openOrderCount = Math.max(0, locationOrders.filter((order) => openKgOf(order) > 0 && !onListIds.has(order.id)).length - blankRows);
 
   const destinationName = delivery?.destinationName ?? firstLocationOrder?.destinationName ?? null;
   // Clearing an override restores the recorded pair snapshot (GLOSSARY).
@@ -324,13 +350,11 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const deliveryDateError = errors.deliveryDate?.message ?? notes.dateBlockingMessage;
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
-  // A saved delivery reads its saved batches. A new one with one order repeats that order's preview beside
-  // Save; with several, each order names its own batches, and the footer stays out of it.
+  // A saved delivery reads its saved batches. A new one names the batches of all its orders once, beside
+  // Save: each order's draw planned after the orders above it on its bin, as the save plans them.
   const footerCreditBatch = isEditMode
     ? <RecordCreditBatchLine kind="delivery" id={delivery?.id} facilityId={formFacilityId} />
-    : fields.length > 1
-      ? undefined
-      : <RecordCreditBatchLine kind="delivery" preview={fields.length === 1 ? registry.statusOf(keys[FIRST_ORDER])?.creditBatchPreview ?? null : null} facilityId={formFacilityId} />;
+    : <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId} />;
 
   // A refused override edit goes back to the saved override as a whole, and the panel follows it.
   const restoreSavedOverride = () => {
@@ -405,8 +429,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             disabled={isSubmitting || !formFacilityId}
             selectionLocked={isEditMode}
             options={locationOptions}
-            isLoading={ordersLoading}
-            loadError={ordersError}
+            isLoading={ordersLoading || destinations.isLoading}
+            loadError={ordersError ?? destinations.error}
             formatSelectedLabel={(option) => <LocationLabel option={option} parts={locationParts} />}
             emptyHint={{
               message: "A delivery fulfils an order. Record the customer order first.",
@@ -429,6 +453,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         location={locationId ? { id: locationId, name: locationName ?? destinationName ?? "this location" } : undefined}
         orderCount={fields.length}
         openOrderCount={openOrderCount}
+        ordersHref={formFacilityId ? `/orders?facility=${encodeURIComponent(formFacilityId)}` : "/orders"}
         tripLoadKg={tripLoadKg}
         error={attempted ? errors.lines?.message ?? errors.lines?.root?.message : undefined}
         canAdd={canAddOrder}
@@ -455,7 +480,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             lines={lines}
             lineStatuses={lineStatuses}
             open={openIndex === index}
-            hasError={!!errors.lines?.[index]}
+            // A stock refusal disables Save too, so a closed order holding one says to open it.
+            hasError={!!errors.lines?.[index] || !!lineStatuses[index]?.stockBlocked}
             panelId={`${formId}-order-${index}`}
             isSubmitting={isSubmitting}
             linesLocked={vehicleOnly}

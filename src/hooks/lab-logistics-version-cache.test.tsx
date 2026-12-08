@@ -121,9 +121,9 @@ it("merges the product versions a delivery mass edit returns and keeps them off 
 
 it("sends cleared application defaults explicitly on create so the operation cannot refill them", async () => {
   mocks.create.mockResolvedValueOnce({ success: true, data: saved });
-  await harness(useCreateApplication, new QueryClient(), { deliveryId: ID, biocharAppliedKg: 1000 }, async invoke => {
+  await harness(useCreateApplication, new QueryClient(), { deliveryLineId: ID, biocharAppliedKg: 1000 }, async invoke => {
     await act(async () => { await invoke(); });
-    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ appliedWetMassKg: 1000, gpsLatitude: null, gpsLongitude: null, soilTemperatureC: null, soilTemperatureSource: null }), { intentKey: expect.any(String) });
+    expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ deliveryLineId: ID, appliedWetMassKg: 1000, gpsLatitude: null, gpsLongitude: null, soilTemperatureC: null, soilTemperatureSource: null }), { intentKey: expect.any(String) });
   });
 });
 

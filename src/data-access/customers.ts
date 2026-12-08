@@ -281,3 +281,18 @@ export async function getCustomerLocations(
     .orderBy(...CUSTOMER_LOCATION_ORDER);
   return withLocationFacilityDistances(ctx, "customer", locations);
 }
+
+/**
+ * Every active location of the organization's active customers, with its
+ * customer's name: where a delivery can go. A location with no open order is
+ * still listed, so the delivery form can say to record the order first.
+ */
+export async function getDeliveryDestinations(ctx: OrgContext): Promise<Array<{ id: string; name: string; customerName: string }>> {
+  requireOrgScope(ctx);
+  return db
+    .select({ id: customerLocations.id, name: customerLocations.name, customerName: customers.name })
+    .from(customerLocations)
+    .innerJoin(customers, and(eq(customers.id, customerLocations.customerId), eq(customers.organizationId, ctx.organizationId)))
+    .where(and(eq(customerLocations.organizationId, ctx.organizationId), isNull(customerLocations.archivedAt), isNull(customers.archivedAt)))
+    .orderBy(asc(customers.name), asc(customerLocations.name));
+}

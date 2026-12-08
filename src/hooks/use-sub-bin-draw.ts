@@ -62,16 +62,20 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawnBefore 
     Object.entries(choices.readings).some(([id, raw]) => raw !== savedReadings[id]);
   const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? afterEarlierDraws(query.data.subBins, drawnBefore) : [];
   const active = subBins.length > 0;
-  const ordered = orderSubBins(subBins, choices.order);
+  // An earlier order on the same save can empty a ticked sub-bin: the ticks keep the ones still holding
+  // stock, and with none left the load drains the bin's default order, so a reading row always shows.
+  const liveTicks = active ? choices.order?.filter(id => subBins.some(s => s.layerId === id)) ?? null : choices.order;
+  const order = liveTicks?.length ? liveTicks : null;
+  const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
   const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent }));
   const plan = planSubBinRows(capacities, readings, wetKg);
   // Only an order the operator chose can name a sub-bin the load never
   // reaches; the default order simply stops where the load does.
-  const untickCode = choices.order && plan.complete ? ordered.find(s => s.layerId === plan.unreached[0])?.code ?? null : null;
+  const untickCode = order && plan.complete ? ordered.find(s => s.layerId === plan.unreached[0])?.code ?? null : null;
   // A chosen order the load outgrows while other sub-bins sit unticked needs
   // another tick, not a count: the bin holds more than the ticks do.
-  const needsTick = Boolean(choices.order && plan.complete && plan.shortfallWetKg > 0 && subBins.some(s => !choices.order!.includes(s.layerId)));
+  const needsTick = Boolean(order && plan.complete && plan.shortfallWetKg > 0 && subBins.some(s => !order.includes(s.layerId)));
   const sources = active && !untickCode && !needsTick ? subBinSources(plan, readings) : null;
   const pending = enabled && query.data === undefined && !query.error;
   return {
@@ -88,7 +92,7 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawnBefore 
     subBins,
     ordered,
     plan,
-    order: choices.order,
+    order,
     readings: choices.readings,
     /** Raw choices differ from the opened draw, even while its readings or order are invalid. */
     changed,

@@ -6,12 +6,13 @@
  * delivery without a location or without orders. The rows come from the form
  * (`children`), because each row owns its own stock hooks.
  */
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { MapPinIcon, PackageIcon, PlusIcon } from "@phosphor-icons/react/dist/ssr";
 import { FieldErrorRow } from "@/components/forms/form-error";
 import { FormSection } from "@/components/forms/form-section";
 import { SPINE_SECTION_TAG, type SpineMeta } from "@/components/forms/form-spine";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoHint } from "@/components/ui/tooltip";
 import { formatMassKg } from "@/lib/format-utils";
@@ -24,8 +25,10 @@ interface DeliveryOrdersSectionProps {
   /** The picked customer location; the list stays empty until there is one. */
   location: { id: string; name: string } | undefined;
   orderCount: number;
-  /** Open orders at the location that are not on this delivery yet. */
+  /** Open orders at the location that a new row could still take. */
   openOrderCount: number;
+  /** The facility's orders page, for a location with nothing open. */
+  ordersHref: string;
   /** Sum of the orders' wet mass: the trip load the route and transport emissions use. */
   tripLoadKg: number;
   /** Set when a save was tried without an order. */
@@ -66,7 +69,7 @@ function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadK
   );
 }
 
-export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tripLoadKg, error, canAdd, addDisabled, onAdd, children, __spine }: DeliveryOrdersSectionProps) {
+export function DeliveryOrdersSection({ location, orderCount, openOrderCount, ordersHref, tripLoadKg, error, canAdd, addDisabled, onAdd, children, __spine }: DeliveryOrdersSectionProps) {
   const listEmpty = orderCount === 0;
   const offerAdd = canAdd && openOrderCount > 0;
   const empty = !location ? (
@@ -79,7 +82,8 @@ export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tr
       description={openOrderCount > 0
         ? `${location.name} has ${openOrderCount} open ${openOrderCount === 1 ? "order" : "orders"} to choose from.`
         : `${location.name} has no open orders. Record the customer's order first.`}
-      action={offerAdd ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} /> : undefined}
+      action={offerAdd ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} />
+        : canAdd ? <Link href={ordersHref} className={buttonVariants({ variant: "default", size: "small" })}>Open orders</Link> : undefined}
     />
   ) : null;
   return (

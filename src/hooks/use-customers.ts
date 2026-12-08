@@ -40,6 +40,7 @@ import {
   getCustomerStatsFn,
   getCustomerWithRelationsFn,
   getCustomerLocationsFn,
+  getDeliveryDestinationsFn,
   createCustomerWithLocationsFn,
   updateCustomerFn,
   deleteCustomerFn,
@@ -149,6 +150,20 @@ export function useCustomerWithRelations(customerId: string, enabled = true) {
   return useQuery({
     ...customerWithRelationsQueryOptions(customerId),
     enabled: enabled && !!customerId,
+  });
+}
+
+/** Every active customer location a delivery can go to, with its customer's name. */
+export function useDeliveryDestinations(enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.deliveryDestinations(),
+    queryFn: async () => {
+      const result = await getDeliveryDestinationsFn();
+      if (!result.success) throwActionError(result);
+      return result.data;
+    },
+    enabled,
+    staleTime: 30000,
   });
 }
 

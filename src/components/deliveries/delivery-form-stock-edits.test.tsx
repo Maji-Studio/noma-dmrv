@@ -10,9 +10,9 @@ type FormDelivery = NonNullable<React.ComponentProps<typeof DeliveryForm>["deliv
 const ids = vi.hoisted(() => ({
   delivery: "00000000-0000-4000-8000-000000000001", bin: "00000000-0000-4000-8000-000000000002",
   facility: "00000000-0000-4000-8000-000000000003", order: "00000000-0000-4000-8000-000000000004",
-  vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000006", movement: "00000000-0000-4000-8000-000000000005", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
+  vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000007", movement: "00000000-0000-4000-8000-000000000005", lineTwo: "00000000-0000-4000-8000-000000000008", movementTwo: "00000000-0000-4000-8000-000000000009", orderTwo: "00000000-0000-4000-8000-00000000000c", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
-const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null }));
+const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null, siblings: false, mix: false }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
   getTransportDistanceDriftFn: (...args: unknown[]) => state.drift(...args),
   refreshDeliveryDistanceFn: (...args: unknown[]) => state.refresh(...args),
@@ -21,8 +21,10 @@ vi.mock("@/fn/transport-distance-refresh", () => ({
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/fn/output-stock", () => ({
   getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
-    editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] }] }),
-  getOutputSubBinsFn: async () => ({ success: true, data: { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
+    editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] },
+  ...(state.siblings ? [{ id: ids.movementTwo, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.lineTwo,
+    editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] }] : [])] }),
+  getOutputSubBinsFn: async () => ({ success: true, data: state.mix ? { stockMode: "mix", drawOrder: "oldest_first", subBins: [] } : { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
     layerId, code: index === 0 ? "P1" : "P2", placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: 1000, solidsKg: 1000,
     wetEstimateKg: 1250, moisturePercent: 20, basis: null, recentMovements: [], ingredients: [],
   })) } }),
@@ -56,6 +58,8 @@ beforeEach(() => {
   state.drift.mockReset().mockResolvedValue({ success: true, data: { ...drift, hasDrift: false, currentDistanceKm: 42 } });
   state.refresh.mockReset();
   state.lockedReason = null;
+  state.siblings = false;
+  state.mix = false;
   Element.prototype.scrollIntoView = vi.fn();
   window.matchMedia = vi.fn().mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 });
@@ -113,6 +117,42 @@ it("allows a metadata-only save without requesting a stock correction preview", 
   expect(line).not.toHaveProperty("correctsMovementId");
   expect(line).not.toHaveProperty("basisFingerprint");
   expect(state.preview).not.toHaveBeenCalled();
+});
+
+it("keeps an unknown saved moisture unknown on a metadata-only save", async () => {
+  state.mix = true;
+  const save = vi.fn();
+  const unknown = { ...delivery, lines: delivery.lines.map(line => ({ ...line, moistureContentPercent: null })) } as unknown as FormDelivery;
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={unknown} onSubmit={save} /></QueryClientProvider>);
+  await screen.findByRole("spinbutton", { name: /^Moisture/ });
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  // No reading is asked for, none is sent, and the line is not posted again.
+  expect(save).toHaveBeenCalledTimes(1);
+  const [line] = save.mock.calls[0][0].lines;
+  expect(line.moisturePercent).toBeUndefined();
+  expect(line).not.toHaveProperty("correctsMovementId");
+  expect(state.preview).not.toHaveBeenCalled();
+});
+
+it("previews a changed order beside a saved sibling on its bin with every line, its place and the bin's first saved draw", async () => {
+  state.siblings = true;
+  const two = { ...delivery, lines: [...delivery.lines, { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 60, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={vi.fn()} /></QueryClientProvider>);
+  // Two orders start closed: open the second, then change its reading.
+  fireEvent.click(within(await screen.findByTestId("delivery-order-1")).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  const reading = await within(screen.getByTestId("delivery-order-1")).findByRole("spinbutton", { name: /^P1 moisture/ });
+  await waitFor(() => expect((reading as HTMLInputElement).value).toBe("20"));
+  fireEvent.change(reading, { target: { value: "30" } });
+  // The save reverses both draws and posts both again in list order, so the preview plans the same way.
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(
+    expect.objectContaining({ storageLocationId: ids.bin, wetMassKg: 60, correctsMovementId: ids.movementTwo }),
+    [
+      expect.objectContaining({ id: ids.line, deliveredWetMassKg: 100, moisturePercent: 20 }),
+      expect.objectContaining({ id: ids.lineTwo, deliveredWetMassKg: 60, sources: [{ layerId: ids.a, moisturePercent: 30 }], correctsMovementId: ids.movementTwo }),
+    ],
+    1,
+    ids.movement,
+  ));
 });
 
 it("clears a legacy zero distance override when saving a metadata edit", async () => {

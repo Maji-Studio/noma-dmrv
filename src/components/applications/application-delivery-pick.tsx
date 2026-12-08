@@ -15,28 +15,15 @@ import { formatStockLimitKg } from "@/lib/stock-overdraw";
 import {
   formatApplicationDeliveryDay,
   formatApplicationDeliveryOptionLabel,
+  lineRemainingWetKg,
   type ApplicationDeliveryOption,
+  type SavedPick,
 } from "./mass-utils";
 
 const ORDER_LABEL = "Order on this delivery";
 
-/** What is left to apply on one order's line of the delivery. */
-export const lineAvailableKg = (line: ApplicationDeliveryOption) =>
-  Math.max(0, (line.deliveredWetMassKg ?? 0) - line.alreadyAppliedWetKg);
-
-/**
- * What this application may still take from a line. An edited application
- * gets its own saved mass back on the line it was saved on, so that order
- * stays pickable even when the application used all of it.
- */
-export const lineAvailableToKg = (line: ApplicationDeliveryOption, saved: SavedPick | undefined) =>
-  lineAvailableKg(line) + (saved && saved.lineId === line.id ? saved.appliedKg : 0);
-
-/** The line an edited application was saved on, and the wet mass it applied there. */
-export interface SavedPick {
-  lineId: string;
-  appliedKg: number;
-}
+/** What this application may still take from a line; an unknown delivered mass offers nothing. */
+const lineAvailableToKg = (line: ApplicationDeliveryOption, saved: SavedPick | undefined) => lineRemainingWetKg(line, saved) ?? 0;
 
 /** "OR-031 · Pure biochar": the order's row title. */
 const lineTitle = (line: ApplicationDeliveryOption) =>
@@ -60,7 +47,9 @@ export function deliveryPickOptions(deliveries: readonly ApplicationDeliveryOpti
           formatApplicationDeliveryDay(first),
           `${formatMassKg(lines.reduce((total, line) => total + (line.deliveredWetMassKg ?? 0), 0))} wet mass`,
         ].join(" · ");
-    return { id: first.deliveryId, code: first.code, name: delivered ? name : `${name} · not yet delivered`, disabled: !delivered };
+    // Several orders name their products below, so a search by formulation finds the trip too.
+    const products = lines.length > 1 ? [...new Set(lines.map((line) => line.formulationName).filter(Boolean))].join(", ") : "";
+    return { id: first.deliveryId, code: first.code, name: delivered ? name : `${name} · not yet delivered`, disabled: !delivered, ...(products ? { subtitle: products } : {}) };
   });
 }
 

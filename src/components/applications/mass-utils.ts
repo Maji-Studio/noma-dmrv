@@ -153,11 +153,26 @@ export function formatApplicationDeliveryOptionLabel(delivery: ApplicationDelive
     .join(" · ");
 }
 
+/** The line an edited application was saved on, and the wet mass it applied there. */
+export interface SavedPick {
+  lineId: string;
+  appliedKg: number;
+}
+
+/**
+ * What an application may still take from one order's line: delivered minus
+ * applied. An edited application gets its own saved mass back on the line it
+ * was saved on, before the floor at zero, so the figure matches the save's
+ * check. Null while the delivered mass is unknown.
+ */
+export function lineRemainingWetKg(line: Pick<ApplicationDeliveryOption, "id" | "deliveredWetMassKg" | "alreadyAppliedWetKg">, saved?: SavedPick): number | null {
+  if (line.deliveredWetMassKg == null) return null;
+  const own = saved && saved.lineId === line.id ? saved.appliedKg : 0;
+  return Math.max(0, line.deliveredWetMassKg - line.alreadyAppliedWetKg + own);
+}
+
 export function formatApplicationDeliveryHelperText(delivery: ApplicationDeliveryOption): string {
-  const remainingWetKg =
-    delivery.deliveredWetMassKg == null
-      ? null
-      : Math.max(0, delivery.deliveredWetMassKg - delivery.alreadyAppliedWetKg);
+  const remainingWetKg = lineRemainingWetKg(delivery);
   const deliveredDryKg = delivery.massDryKg;
   const remainingDryKg =
     deliveredDryKg == null
@@ -189,10 +204,13 @@ export function applicationStockCues({
   isEditMode,
   massError,
   overdrawError,
+  orderCode,
 }: {
   delivery: ApplicationDeliveryOption | undefined;
   availableKg: number | null;
   isEditMode: boolean;
+  /** The picked order, on a delivery of several orders: the figure is that order's, not the trip's. */
+  orderCode?: string | null;
   /** The error the applied mass field shows; it hides the cue. */
   massError?: string;
   /** The over-draw error, which states the available figure itself. */
@@ -207,7 +225,7 @@ export function applicationStockCues({
       : undefined,
     appliedMassCue:
       availableKg !== null
-        ? `${formatStockLimitKg(availableKg)} available ${isEditMode ? "to this application" : "from this delivery"}`
+        ? `${formatStockLimitKg(availableKg)} available ${isEditMode ? "to this application" : orderCode ? `on ${orderCode}` : "from this delivery"}`
         : undefined,
   };
 }

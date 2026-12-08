@@ -39,6 +39,8 @@ export const outputStockKeys = {
 export interface OutputDrawGroup {
   lines: NonNullable<Parameters<typeof previewOutputStockFn>[1]>;
   position: number;
+  /** On a bin the save posts again: the saved draw its preview restores the bin's draws from. */
+  restoreMovementId?: string;
 }
 
 export function useOutputStockPreview(input: OutputStockPreviewInput | null, group?: OutputDrawGroup | null) {
@@ -47,7 +49,7 @@ export function useOutputStockPreview(input: OutputStockPreviewInput | null, gro
     enabled: input !== null,
     queryFn: async () => {
       if (!input) throw new Error("Choose a storage bin first.");
-      return unwrap(await (group ? previewOutputStockFn(input, group.lines, group.position) : previewOutputStockFn(input)));
+      return unwrap(await (group ? previewOutputStockFn(input, group.lines, group.position, group.restoreMovementId) : previewOutputStockFn(input)));
     },
     staleTime: 0,
     retry: false,

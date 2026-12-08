@@ -34,9 +34,11 @@ interface RecordCreditBatchLineProps {
   preview?: RecordCreditBatchPreviewInput | null;
   /** Opens batch links in this facility. */
   facilityId?: string | null;
+  /** What the form still waits for before it can preview, when not the usual source ("an order"). */
+  awaiting?: string;
 }
 
-export function RecordCreditBatchLine({ kind, id, preview, facilityId }: RecordCreditBatchLineProps) {
+export function RecordCreditBatchLine({ kind, id, preview, facilityId, awaiting }: RecordCreditBatchLineProps) {
   const previewing = preview !== undefined;
   const saved = useRecordCreditBatches(kind, previewing ? undefined : id);
   const { settled, settling } = useSettledInput(preview ?? null);
@@ -63,7 +65,7 @@ export function RecordCreditBatchLine({ kind, id, preview, facilityId }: RecordC
 
   return (
     <CreditBatchLine
-      copy={describeRecordCreditBatchLine(kind, view)}
+      copy={describeRecordCreditBatchLine(kind, view, awaiting)}
       facilityId={facilityId}
       retrying={query.isFetching}
       onRetry={() => void query.refetch()}

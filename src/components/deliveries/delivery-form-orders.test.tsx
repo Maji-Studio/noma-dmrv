@@ -28,6 +28,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/fn/orders", () => ({ getOrdersForSelectFn: async () => ({ success: true, data: state.orders }) }));
+vi.mock("@/fn/customers", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/fn/customers")>(),
+  getDeliveryDestinationsFn: async () => ({ success: true, data: [] }),
+}));
 vi.mock("@/fn/output-stock", () => ({
   getOutputStockHistoryFn: async () => ({ success: true, data: [] }),
   // Sub-bin P1 holds 400 kg of solids at 20%, so 500 kg wet; P2 holds 1,000 kg.
@@ -107,6 +111,8 @@ it("plans the second order on a shared bin after the first: it reads the sub-bin
       expect.objectContaining({ orderId: ids.orderTwo, deliveredWetMassKg: 300, sources: [{ layerId: ids.b, moisturePercent: 25 }] }),
     ],
     1,
+    // A new delivery has no saved draw to restore.
+    undefined,
   ));
 });
 

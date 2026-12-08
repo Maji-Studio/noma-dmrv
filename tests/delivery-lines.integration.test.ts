@@ -19,6 +19,7 @@ import { listApiOutputStockMovements } from "@/data-access/api-output-stock-move
 import { getOutputSubBins } from "@/data-access/output-sub-bins";
 import { getOutputStockHistory } from "@/data-access/output-stock-history";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
+import { getOrdersForSelect } from "@/data-access/orders";
 import { getOutputBinAllLayersDryKg } from "@/data-access/output-stock";
 import { recordDeliveryForUi, updateDelivery } from "@/lib/operations/deliveries";
 import { runOperationInProcess } from "@/lib/operations/runner";
@@ -577,3 +578,78 @@ it("captures linked order and delivery IDs when an application moves between lin
   expect(event.changes).toMatchObject({ deliveryId: { from: from.id, to: to.id }, orderId: { from: f.order.id, to: other.id } });
   expect(event.changedFields).not.toContain("deliverySource");
 });
+
+it("previews two changed saved siblings on one bin with every line, its place and the first saved draw, as the save plans them", async () => {
+  const nextProduct = await postProduct(f, { massKg: 50, placedAt: "2026-09-13T12:00:00Z" });
+  const second = await anotherOrder();
+  const first = line(f.order.id, f.bin.id, 40);
+  const sibling = line(second.id, f.bin.id, 40);
+  const trip = await post([first, sibling]);
+  const ids = trip.lines.map(saved => saved.id);
+  const history = await getOutputStockHistory(f.ctx, f.bin.id);
+  const draws = ids.map(id => history.find(entry => entry.kind === "delivery" && entry.deliveryLineId === id)!);
+  // Both masses change in one submit: the save reverses both draws and posts both again in list order.
+  const requested = [
+    { ...first, id: ids[0], deliveredWetMassKg: 30, correctsMovementId: draws[0].id },
+    { ...sibling, id: ids[1], deliveredWetMassKg: 90, correctsMovementId: draws[1].id },
+  ];
+  const previews = await Promise.all(requested.map((draw, index) => previewOutputStock(f.ctx, { ...draw, wetMassKg: draw.deliveredWetMassKg,
+    facilityId: f.facility.id, kind: "delivery", occurredAt: STOCK_TIME }, requested, index, draws[0].id)));
+  expect(previews.map(p => p.blockingMessage)).toEqual([null, null]);
+  // The second plans after the first: the oldest product keeps 70 kg, and the rest comes from the next one.
+  expect(previews[1].allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([[f.product!.id, 70], [nextProduct.id, 20]]);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: requested.map((draw, i) => ({ ...draw, basisFingerprint: previews[i].basisFingerprint })) });
+  expect(edited.lines.map(saved => saved.deliveredWetMassKg)).toEqual([30, 90]);
+  expect(await stock(f.bin.id)).toBe(30);
+});
+
+it("accepts the grouped preview of one changed order beside an unchanged sibling, which the save posts again", async () => {
+  const nextProduct = await postProduct(f, { massKg: 50, placedAt: "2026-09-13T12:00:00Z" });
+  const second = await anotherOrder();
+  const first = line(f.order.id, f.bin.id, 40);
+  const sibling = line(second.id, f.bin.id, 40);
+  const trip = await post([first, sibling]);
+  const ids = trip.lines.map(saved => saved.id);
+  const history = await getOutputStockHistory(f.ctx, f.bin.id);
+  const draws = ids.map(id => history.find(entry => entry.kind === "delivery" && entry.deliveryLineId === id)!);
+  // As the form sends it: the changed order with its correction, the unchanged one as saved, without a fingerprint.
+  const requested = [{ ...first, id: ids[0], deliveredWetMassKg: 80, correctsMovementId: draws[0].id }, { ...sibling, id: ids[1] }];
+  const preview = await previewOutputStock(f.ctx, { ...requested[0], wetMassKg: 80, facilityId: f.facility.id, kind: "delivery", occurredAt: STOCK_TIME }, requested, 0, draws[0].id);
+  expect(preview.blockingMessage).toBeNull();
+  const sibPreview = await previewOutputStock(f.ctx, { ...requested[1], wetMassKg: 40, facilityId: f.facility.id, kind: "delivery", occurredAt: STOCK_TIME }, requested, 1, draws[0].id);
+  expect(sibPreview.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([[f.product!.id, 20], [nextProduct.id, 20]]);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: [{ ...requested[0], basisFingerprint: preview.basisFingerprint }, requested[1]] });
+  expect(edited.lines.map(saved => saved.deliveredWetMassKg)).toEqual([80, 40]);
+});
+
+it("plans two orders added beside an unchanged saved order on its bin among themselves, the first emptying the oldest product", async () => {
+  const nextProduct = await postProduct(f, { massKg: 100, placedAt: "2026-09-13T12:00:00Z" });
+  const kept = line(f.order.id, f.bin.id, 10);
+  const trip = await post([kept]);
+  const added = [line((await anotherOrder()).id, f.bin.id, 90), line((await anotherOrder()).id, f.bin.id, 20)];
+  // The saved draw is not posted again, so the new orders preview as a group of their own, in list order.
+  const previews = await Promise.all(added.map((draw, index) => previewOutputStock(f.ctx, { ...draw, wetMassKg: draw.deliveredWetMassKg,
+    facilityId: f.facility.id, kind: "delivery", occurredAt: STOCK_TIME }, added, index)));
+  expect(previews.map(p => p.blockingMessage)).toEqual([null, null]);
+  expect(previews[0].allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([[f.product!.id, 90]]);
+  expect(previews[1].allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([[nextProduct.id, 20]]);
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: [{ ...kept, id: trip.lines[0].id }, ...added.map((draw, i) => ({ ...draw, basisFingerprint: previews[i].basisFingerprint }))] });
+  expect(edited.lines.map(saved => saved.deliveredWetMassKg)).toEqual([10, 90, 20]);
+  expect(await stock(f.bin.id)).toBe(80);
+});
+
+it("reads each order's delivered mass for the picker by the order-balance rule, leaving out the delivery being edited", async () => {
+  const trip = await post([line(f.order.id, f.bin.id, 20)]);
+  const other = await post([line(f.order.id, f.bin.id, 30)]);
+  const delivered = async (options = {}) => (await getOrdersForSelect(f.ctx, f.facility.id, options)).find(order => order.id === f.order.id)?.totalDeliveredKg;
+  expect(await delivered()).toBe(50);
+  expect(await delivered({ excludeDeliveryId: trip.id })).toBe(30);
+  // An archived delivery no longer counts, as in the save's own balance check.
+  await db.update(deliveries).set({ archivedAt: new Date() }).where(eq(deliveries.id, other.id));
+  expect(await delivered()).toBe(20);
+  expect(await remaining(f.order)).toBe(980);
+});
+

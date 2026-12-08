@@ -24,22 +24,24 @@ const ROUTE_EMPTY =
 
 export type DeliverySheetRecord = Omit<DeliveryWithRelations, "proofOfDeliveryCount">;
 
-/** The orders on the trip, one row each: code, product and bin, wet mass, then the batches the order drew. */
+/**
+ * The orders on the trip, one row each: code, product and bin, then the order's wet mass at its moisture and
+ * the batches it drew. A lone order's wet mass is the trip's, stated once under Mass and moisture with its
+ * certification tag, so its row leaves the figure out.
+ */
 function DeliveryOrdersRead({ lines }: { lines: DeliverySheetRecord["lines"] }) {
+  const perOrderMass = lines.length >= MIN_ORDERS_FOR_TRIP_LOAD;
   return (
     <ul className="flex flex-col [border:var(--hair-2)] bg-[var(--color-background-white)]" data-testid="delivery-orders-read">
       {lines.map((line) => (
         <li key={line.id} className={`flex flex-col gap-12 px-16 py-16 ${ROW_DIVIDER}`}>
-          <div className="flex items-baseline justify-between gap-16">
-            <span className="flex min-w-0 flex-col">
-              <span className="body-medium font-medium text-[var(--color-text-primary)]">{line.orderCode}</span>
-              <span className="body-small text-[var(--color-text-secondary)]">
-                {[line.formulationName, line.binName].filter(Boolean).join(", ")}
-              </span>
+          <span className="flex min-w-0 flex-col">
+            <span className="body-medium font-medium text-[var(--color-text-primary)]">{line.orderCode}</span>
+            <span className="body-small text-[var(--color-text-secondary)]">
+              {[line.formulationName, line.binName].filter(Boolean).join(", ")}
             </span>
-            <span className="whitespace-nowrap body-medium tabular-nums text-[var(--color-text-primary)]">{formatMassKg(line.deliveredWetMassKg)}</span>
-          </div>
-          <DeliveryStockDetails deliveryLineId={line.id} storageLocationId={line.storageLocationId} wetMassKg={line.deliveredWetMassKg} dryMassKg={line.massDryKg} />
+          </span>
+          <DeliveryStockDetails deliveryLineId={line.id} storageLocationId={line.storageLocationId} wetMassKg={line.deliveredWetMassKg} dryMassKg={line.massDryKg} showWetMass={perOrderMass} />
         </li>
       ))}
     </ul>
@@ -72,15 +74,12 @@ export function deliverySheetSections(
     {
       title: "Mass and moisture",
       fields: [
-        // With one order the Orders row already states the wet mass; from two on this is the trip load, as in the form.
-        ...(delivery.lines.length >= MIN_ORDERS_FOR_TRIP_LOAD ? [{
-          label: qualifyMassLabel(
-            WET_MASS_FIELD_LABEL,
-            "Biochar product",
-          ),
+        // One order: its wet mass, the trip's. From two on, the trip load the orders above add up to, as in the form.
+        {
+          label: delivery.lines.length >= MIN_ORDERS_FOR_TRIP_LOAD ? "Trip load" : qualifyMassLabel(WET_MASS_FIELD_LABEL, "Biochar product"),
           ...certificationDetailField("delivery", "deliveredWetMassKg"),
           value: formatMassKg(load.wetKg),
-        }] : []),
+        },
         {
           label: qualifyMassLabel(
             MOISTURE_FIELD_LABEL,

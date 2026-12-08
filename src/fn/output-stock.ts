@@ -5,6 +5,7 @@ import { requireStockAdjustmentsEnabled } from "@/lib/feature-switches";
 import { getMatchingOutputBins, getOutputStockHistory, previewOutputStock } from '@/data-access/output-stock-operations';
 import { getLinkedOutputBinInventory, getOutputSubBins } from '@/data-access/output-sub-bins';
 import { deliveryLinesInput } from '@/schemas/delivery-input';
+import { deliveryBinGroup } from '@/lib/output-stock/delivery-bin-group';
 import { matchingOutputBinsSchema, outputStockFormPostSchema, outputStockPreviewSchema, outputSubBinsSchema } from '@/schemas/output-stock';
 import type { LinkedOutputBinInventoryInput, OutputStockPostInput, OutputStockPreviewInput, OutputSubBinsInput } from '@/types/output-stock';
 import { recordOutputStockMovement } from '@/lib/operations/output-stock';
@@ -17,11 +18,11 @@ import { withAction } from './with-action';
 export async function previewOutputStockFn(input: OutputStockPreviewInput, requestedLines?: z.input<typeof deliveryLinesInput>, targetPosition?: number, restoreMovementId?: string) {
   return withAction(ctx => {
     const lines = deliveryLinesInput.optional().parse(requestedLines);
-    const sameBin = lines?.filter(line => line.storageLocationId === input.storageLocationId);
     const position = z.number().int().nonnegative().optional().parse(targetPosition);
-    const binPosition = position === undefined ? undefined : sameBin?.indexOf(lines![position]);
-    if (position !== undefined && (binPosition === undefined || binPosition < 0)) throw new SafeError("Choose a line from the selected bin.");
-    return previewOutputStock(ctx, outputStockPreviewSchema.parse(input), sameBin, binPosition, z.uuid().optional().parse(restoreMovementId));
+    const parsed = outputStockPreviewSchema.parse(input);
+    if (position !== undefined && !lines) throw new SafeError("Choose a line from the selected bin.");
+    const group = lines && position !== undefined ? deliveryBinGroup(lines, parsed.storageLocationId, position) : null;
+    return previewOutputStock(ctx, parsed, group?.sameBin ?? lines?.filter(line => line.storageLocationId === parsed.storageLocationId), group?.binPosition, z.uuid().optional().parse(restoreMovementId));
   });
 }
 export async function getOutputStockHistoryFn(storageLocationId: string) {

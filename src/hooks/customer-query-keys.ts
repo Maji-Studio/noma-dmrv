@@ -13,6 +13,7 @@ export const customerKeys = {
   detailWithRelations: (id: string) =>
     [...customerKeys.details(), id, "relations"] as const,
   locations: (id: string) => [...customerKeys.all, id, "locations"] as const,
+  deliveryDestinations: () => [...customerKeys.all, "delivery-destinations"] as const,
   /** The dry run behind the delete confirmation; the version pins it to the row the dialog opened on. */
   deletePreview: (id: string, version: number) =>
     [...customerKeys.all, id, "delete-preview", version] as const,

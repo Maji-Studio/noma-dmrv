@@ -67,7 +67,7 @@ import { lockFormulationReference } from "./formulation-reference-guards";
 import { lockActiveFacilityReference } from "./facility-reference-guards";
 import { CODE_CONFLICT_MESSAGES, withUniqueCodeGuard } from "./code-generator";
 import { assertCanMutateCertifiedLineage } from "./certification-lineage-guards";
-import { assertOrderQuantityCoversAllocations } from "./delivery-order-balance";
+import { assertOrderQuantityCoversAllocations, deliveredWetKgByOrder } from "./delivery-order-balance";
 import { retireDocumentsForEntities } from "./documents";
 import {
   lockBiocharTransportRouteTopology
@@ -297,6 +297,8 @@ export async function getOrdersForSelect(
   }
 
   const whereClause = and(...conditions);
+  // The save's own order-balance rule, so the open mass shown is the one it enforces.
+  const delivered = deliveredWetKgByOrder(ctx, { excludeDeliveryId: options.excludeDeliveryId });
 
   return db
     .select({
@@ -307,11 +309,7 @@ export async function getOrdersForSelect(
       formulationName: formulations.name,
       formulationId: orders.formulationId,
       quantityKg: orders.quantityKg,
-      totalDeliveredKg: sql<number>`coalesce((select sum(delivered_line.delivered_wet_mass_kg) from delivery_lines delivered_line
-        join deliveries delivered_trip on delivered_trip.id = delivered_line.delivery_id and delivered_trip.organization_id = ${ctx.organizationId}
-        where delivered_line.organization_id = ${ctx.organizationId} and delivered_line.order_id = orders.id
-          and delivered_trip.status = 'delivered' and delivered_trip.archived_at is null
-          ${options.excludeDeliveryId ? sql`and delivered_trip.id <> ${options.excludeDeliveryId}` : sql``}), 0)`.mapWith(Number),
+      totalDeliveredKg: numericAggregate(sql<number>`coalesce(${delivered.allocatedWetKg}, 0)`),
       customerLocationId: orders.customerLocationId,
       destinationName: customerLocations.name,
       destinationGpsLatitude: customerLocations.gpsLatitude,
@@ -323,6 +321,7 @@ export async function getOrdersForSelect(
     .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(formulations, and(eq(orders.formulationId, formulations.id), eq(formulations.organizationId, ctx.organizationId)))
     .leftJoin(customerLocations, and(eq(orders.customerLocationId, customerLocations.id), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(delivered, eq(delivered.orderId, orders.id))
     .leftJoin(customerLocationFacilityDistances, and(
       eq(customerLocationFacilityDistances.organizationId, ctx.organizationId),
       eq(customerLocationFacilityDistances.locationId, customerLocations.id),

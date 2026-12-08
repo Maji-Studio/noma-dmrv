@@ -26,6 +26,7 @@ vi.mock("@/fn/orders", () => ({
   },
 }));
 vi.mock("@/fn/customers", () => ({
+  getDeliveryDestinationsFn: async () => ({ success: true, data: [] }),
   createCustomerLocationFn: (...args: unknown[]) => state.save(...args),
   updateCustomerLocationFn: (...args: unknown[]) => state.save(...args),
   deleteCustomerLocationFn: (...args: unknown[]) => state.save(...args),
@@ -88,30 +89,37 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); client.clear(); });
 
-it("keeps the existing delivery's order picker read-only and shows the saved order", () => {
+it("opens the existing delivery's order picker with only Edit and keeps the saved order", async () => {
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
   const trigger = screen.getByRole("combobox", { name: /^Order/ });
-  // A saved order cannot be swapped: the trigger is locked, offers no options and no clear button.
-  expect(trigger.hasAttribute("disabled")).toBe(true);
+  // A saved order cannot be swapped: the trigger opens only to edit the order record, with no clear button.
+  expect(trigger.hasAttribute("disabled")).toBe(false);
   expect(trigger.getAttribute("aria-readonly")).toBe("true");
-  expect(trigger.textContent).toContain("OR-26-001");
   expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.click(trigger);
-  expect(screen.queryByTestId("entity-select-listbox")).toBeNull();
-  expect(screen.queryAllByRole("option")).toHaveLength(0);
+  const menu = await screen.findByTestId("entity-select-listbox");
+  expect(within(menu).getByTestId("entity-select-edit").textContent).toBe("Edit Order one");
+  expect(menu.children).toHaveLength(1);
+  expect(within(menu).queryAllByRole("option")).toHaveLength(0);
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  // The saved order reads from its record (mocked as ORD-1), like the bin.
+  expect(trigger.textContent).toContain("ORD-1");
 });
 
-it("keeps the existing delivery's source bin picker read-only and shows the saved bin", () => {
+it("opens the existing delivery's source bin picker with only Edit and keeps the saved bin", async () => {
   render(<DeliveryForm delivery={delivery} onSubmit={vi.fn()} />, { wrapper });
   const trigger = screen.getByRole("combobox", { name: /^Source bin/ });
-  expect(trigger.hasAttribute("disabled")).toBe(true);
+  expect(trigger.hasAttribute("disabled")).toBe(false);
   expect(trigger.getAttribute("aria-readonly")).toBe("true");
-  // The bin picker searches the server, so the saved bin reads by its record's name.
-  expect(trigger.textContent).toBe("Source bin");
   expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.click(trigger);
+  const menu = await screen.findByTestId("entity-select-listbox");
+  expect(within(menu).getByTestId("entity-select-edit").textContent).toBe("Edit Source bin");
+  expect(menu.children).toHaveLength(1);
+  expect(within(menu).queryAllByRole("option")).toHaveLength(0);
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  expect(screen.queryByTestId("entity-select-listbox")).toBeNull();
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  // The bin picker searches the server, so the saved bin reads by its record's name.
   expect(trigger.textContent).toBe("Source bin");
 });
 

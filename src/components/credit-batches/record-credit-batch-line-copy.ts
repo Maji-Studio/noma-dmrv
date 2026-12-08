@@ -166,11 +166,13 @@ function previewCopy(kind: PreviewedRecordKind, preview: RecordCreditBatchPrevie
 export function describeRecordCreditBatchLine(
   kind: RecordCreditBatchKind,
   view: RecordCreditBatchLineView,
+  /** What the form still waits for, when it is not the record's usual source (an order on a delivery of several). */
+  awaiting?: string,
 ): CreditBatchLineCopy {
   switch (view.state) {
     case "new":
       if (kind === "feedstock") return { ...CREDIT_BATCH_LINE_BASE, lead: FEEDSTOCK_NEW_LEAD };
-      return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };
+      return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${awaiting ?? SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };
     case "heldOut":
       return missingLineCopy(MISSING_VALUE.notApplicable, HELD_OUT_INFO);
     case "pending":

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { binLeavesKg, lineOrderHint, prefillLine, unpostedDrawsByBin, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
+import { lineOrderHint, prefillLine, unpostedDrawsByBin, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
 
 const ORDER = { code: "OR-031", openKg: 1200 };
 const blank: LineDraft = { binId: "", wetMassKg: null, massTyped: false };
@@ -115,14 +115,10 @@ describe("lineOrderHint", () => {
   it("says nothing without an order", () => {
     expect(lineOrderHint(null, 100)).toBeUndefined();
   });
-});
 
-describe("binLeavesKg", () => {
-  it("is what the bin keeps after this line", () => {
-    expect(binLeavesKg(1000, 400)).toBe(600);
-  });
-
-  it("never goes below zero", () => {
-    expect(binLeavesKg(300, 400)).toBe(0);
+  it("compares at stored precision, so the exact prefill of a fractional order completes it", () => {
+    // 0.3 - 0.1 is 0.19999999999999998 in floats; the prefill writes 0.2.
+    expect(lineOrderHint({ code: "OR-033", openKg: 0.3 - 0.1 }, 0.2)).toBe("Completes OR-033");
+    expect(lineOrderHint({ code: "OR-033", openKg: 0.3 - 0.1 }, 0.5)).toBe("0.3 kg more than OR-033 has open");
   });
 });

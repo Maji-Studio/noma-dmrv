@@ -36,6 +36,22 @@ async function createOrder(page: Page, seededData: SeededChainData, quantityKg: 
   await waitForSideSheetClose(page);
 }
 
+/** Opens the application recorded on this field and checks the delivery and order it drew from with its applied mass. */
+async function expectApplication(page: Page, seededData: SeededChainData, field: string, deliveryCode: string, orderCode: string, appliedKg: string) {
+  // From the whole list, so the count below waits for this search and not the last one.
+  await page.goto(`/applications?facility=${seededData.facility.id}`);
+  await waitForFacilityHydration(page, seededData.facility.name);
+  const rows = page.locator("table tbody tr").filter({ has: page.locator("[data-row-link]") });
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel("Search applications").fill(field);
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await waitForSideSheet(page);
+  const sheet = page.locator('[role="dialog"]');
+  await expect(sheet.getByText(`${deliveryCode} · ${orderCode}`, { exact: true })).toBeVisible();
+  await expect(sheet.getByText(appliedKg, { exact: true }).first()).toBeVisible();
+}
+
 /** Picks the order with this open mass in a row's order select, and returns the code the row then shows. */
 async function pickOrder(page: Page, rowIndex: number, openText: string) {
   const row = page.getByTestId(`delivery-order-${rowIndex}`);
@@ -46,14 +62,13 @@ async function pickOrder(page: Page, rowIndex: number, openText: string) {
   return ((await trigger.textContent()) ?? "").match(/OR-[A-Z0-9-]+/)![0];
 }
 
-async function createApplication(page: Page, seededData: SeededChainData, orderCode: string, field: string) {
+async function createApplication(page: Page, seededData: SeededChainData, deliveryId: string, orderCode: string, field: string) {
   await page.goto(`/applications?facility=${seededData.facility.id}`);
   await waitForFacilityHydration(page, seededData.facility.name);
   await page.click('button:has-text("New application")');
   await waitForSideSheet(page);
-  // The delivery carries two orders, so none is picked until the operator chooses.
-  await page.getByTestId("entity-select-trigger").first().click();
-  await page.locator('[role="option"][data-testid^="entity-option-"]').first().click();
+  // This test's delivery, by its ID; its option names its orders. It carries two orders, so none is picked until the operator chooses.
+  await selectEntity(page, "Delivery", deliveryId);
   // The radio is visually hidden under its card: press the card, as the operator does.
   const radio = page.getByRole("radio", { name: new RegExp(orderCode) });
   await page.locator("label").filter({ has: radio }).click();
@@ -109,6 +124,9 @@ test.describe("Delivery with several orders", () => {
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(TRIP_LOAD_KG);
     await expect(rows.first().locator("td").nth(2)).toContainText(",");
+    const deliveryLink = rows.first().locator("[data-row-link]");
+    const deliveryCode = (await deliveryLink.innerText()).trim();
+    const deliveryId = new URL((await deliveryLink.getAttribute("href")) ?? "", "http://x").searchParams.get("delivery")!;
 
     // Both orders draw from one bin: the saved delivery opens without a lock and takes a mass change.
     await page.getByRole("button", { name: /Actions for/ }).first().click();
@@ -125,14 +143,11 @@ test.describe("Delivery with several orders", () => {
     await expect(page.locator("tbody tr").first()).toContainText("1,500 kg");
 
     // Each order gets its own application from the same delivery.
-    await createApplication(page, seededData, largeOrder, "E2E-Field-A");
-    await createApplication(page, seededData, smallOrder, "E2E-Field-B");
-    await page.goto(`/applications?facility=${seededData.facility.id}`);
-    await waitForFacilityHydration(page, seededData.facility.name);
-    await expect(page.locator("tbody tr")).toHaveCount(2);
-    // Each application took what its order delivered: 900 kg on the large order, 600 kg on the small one.
-    await expect(page.locator("tbody tr").filter({ hasText: "900 kg" })).toHaveCount(1);
-    await expect(page.locator("tbody tr").filter({ hasText: "600 kg" })).toHaveCount(1);
+    await createApplication(page, seededData, deliveryId, largeOrder, "E2E-Field-A");
+    await createApplication(page, seededData, deliveryId, smallOrder, "E2E-Field-B");
+    // Each application took what its own order delivered: 900 kg on the large order, 600 kg on the small one.
+    await expectApplication(page, seededData, "E2E-Field-A", deliveryCode, largeOrder, "900 kg");
+    await expectApplication(page, seededData, "E2E-Field-B", deliveryCode, smallOrder, "600 kg");
   });
 
   test("the order rows work with the keyboard and name their order", async ({ adminPage: page, seededData, cleanupTestData }) => {
