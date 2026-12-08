@@ -419,9 +419,13 @@ runtime.
 - React Query provider mounted once in `src/app/layout.tsx`.
 - **Always check `src/hooks/` first** — every entity has a hook file. Never write
   an inline `useQuery` when a hook already covers the server action.
-- Query keys come from typed factories per hook (e.g.
-  `facilityKeys.detailWithRelations(facilityId)`), not hand-built arrays.
-  Certification keys live in `src/hooks/certification-query-keys.ts`. A kind of
+- Query keys come from typed factories (e.g.
+  `facilityKeys.detailWithRelations(facilityId)`), not hand-built arrays. Each
+  exported factory lives in a plain `src/hooks/<entity>-query-keys.ts` module
+  (bin stock keys: `feedstock-bin-stock-keys.ts`),
+  never in the hook file: hooks import server actions, so taking keys from a
+  hook loads the whole server graph into every test that imports it. ESLint
+  keeps key and invalidation modules off `@/fn` and `use-*` hooks. A kind of
   change that makes several reads stale gets one named function in
   `src/hooks/stale-reads.ts`. Put new kinds there rather than hand-listing
   keys in a mutation hook.
@@ -945,7 +949,7 @@ helpers and numeric/mass/ratio constants — see [forms.md](./forms.md)) ·
 
 ## CI/CD
 
-`.github/workflows/`: `ci.yml` (lint/typecheck/build, Vitest in two shards) ·
+`.github/workflows/`: `ci.yml` (lint/typecheck/build, Vitest in four shards) ·
 `migrate.yml`
 (auto-migrate on schema push to `main`/`staging`; manual reset/seed via
 `workflow_dispatch`) · `migration-gate.yml` (validates migration, seed and bootstrap

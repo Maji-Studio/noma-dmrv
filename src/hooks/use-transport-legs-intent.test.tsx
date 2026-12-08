@@ -9,8 +9,6 @@ import type { CreateTransportLegData } from "@/schemas/transport-legs";
 const { create } = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@/fn/transport-legs", () => ({ createTransportLegFn: create }));
 vi.mock("./stale-reads", () => ({ invalidateCertificationReadiness: vi.fn() }));
-vi.mock("./use-dashboard-overview", () => ({ dashboardOverviewKeys: { all: ["dashboard"] } }));
-vi.mock("./use-chain-of-custody", () => ({ chainOfCustodyKeys: { all: ["chain"] } }));
 afterEach(cleanup);
 
 // Key keeping and rotation are useIntentMutation's (use-create-intent-key.test.tsx);

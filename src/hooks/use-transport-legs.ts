@@ -21,19 +21,10 @@ import type {
 } from "@/schemas/transport-legs";
 import type { TransportLeg } from "@/db/schema";
 import { unwrap, type MutationCallbacks } from "./types";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const transportLegKeys = {
-  all: ["transportLegs"] as const,
-  byEntity: (entityType: TransportEntityTypeValue, entityId: string) =>
-    [...transportLegKeys.all, entityType, entityId] as const,
-};
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 
 // ============================================
 // Query Hooks

@@ -10,7 +10,6 @@ import { TransportLegsEditor } from "./transport-legs-editor";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@/hooks/use-transport-legs", () => ({
-  transportLegKeys: { all: ["transportLegs"] },
   useCreateTransportLeg: () => ({ isPending: false, mutateAsync: mocks.create, startDraft: vi.fn() }),
   useDeleteTransportLeg: () => ({ isPending: false }),
   useUpdateTransportLeg: () => ({ isPending: false, mutateAsync: vi.fn() }),
