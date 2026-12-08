@@ -15,6 +15,7 @@ import {
   SUBMISSION_EXTERNAL_MUTATIONS,
   SUBMISSION_METADATA_KEYS,
 } from "@/lib/certification/submission-metadata";
+import { readGhgDraftsSettled } from "@/lib/certification/read-ghg-drafts-settled";
 import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source";
 import { DomainError } from "@/lib/domain-errors";
 import { IsometricApiError, isRetryableIsometricReadError } from "@/lib/isometric/client";
@@ -74,6 +75,7 @@ async function findDetachableGhgDrafts(
       sql`${ledger.payloadSnapshot} #>> '{semantic,externalId}' = ${ledger.externalId}`,
       sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.remoteStatus} = ${GHG_STATEMENT_DRAFT_STATUS}`,
       sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.submittedToVerifierAt} is null`,
+      sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.seenByVerifier} is null`,
       sql`(${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} is null
         or ${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} = ${SUBMISSION_EXTERNAL_MUTATIONS.none})`,
       notExists(executor.select({ id: history.id }).from(history).where(and(
@@ -103,6 +105,11 @@ async function findDetachableGhgDrafts(
 
 function isRetryableRegistryRefreshFailure(error: unknown): boolean {
   return error instanceof IsometricApiError && isRetryableIsometricReadError(error);
+}
+
+/** The first failure that is not worth retrying, else the first failure; `reasons` is not empty. */
+function pickRefreshFailure(reasons: unknown[]): unknown {
+  return reasons.find((reason) => !isRetryableRegistryRefreshFailure(reason)) ?? reasons[0];
 }
 
 function registryRefreshFailure(ctx: OrgContext, facilityId: string, error: unknown): DomainError {
@@ -141,7 +148,7 @@ export async function refreshDetachableGhgDrafts(
     throw registryRefreshFailure(ctx, facilityId, error);
   });
   let registryListings: Promise<{ projectVisible: boolean; statementIds: Set<string> }> | undefined;
-  const reads = await Promise.allSettled(mirrors.map(async (mirror) => {
+  const reads = await readGhgDraftsSettled(mirrors, async (mirror) => {
     try {
       const remote = await getGhgStatement(client, mirror.externalId);
       if (remote.id !== mirror.externalId || remote.project_id !== externalProjectId) {
@@ -151,18 +158,24 @@ export async function refreshDetachableGhgDrafts(
     } catch (error) {
       if (!isMissingIsometricResource(error, null, mirror.externalId)) throw error;
       // The statement listing is account-wide, so absence is only meaningful for a visible project.
-      registryListings ??= Promise.all([
+      // Wait for both listings before the mapping locks can be released.
+      registryListings ??= Promise.allSettled([
         listProjects(client),
         listGhgStatementsForProject(client, externalProjectId),
-      ]).then(([projects, statements]) => ({
-        projectVisible: projects.some(({ id }) => id === externalProjectId),
-        statementIds: new Set(statements.map(({ id }) => id)),
-      }));
+      ]).then(([projects, statements]) => {
+        if (projects.status === "fulfilled" && statements.status === "fulfilled") {
+          return {
+            projectVisible: projects.value.some(({ id }) => id === externalProjectId),
+            statementIds: new Set(statements.value.map(({ id }) => id)),
+          };
+        }
+        throw pickRefreshFailure([projects, statements].flatMap((listing) => listing.status === "rejected" ? [listing.reason] : []));
+      });
       const { projectVisible, statementIds } = await registryListings;
       if (!projectVisible || statementIds.has(mirror.externalId)) throw error;
       return [mirror, null] as const;
     }
-  }));
+  });
   for (const read of reads) {
     if (read.status !== "fulfilled") continue;
     const [mirror, remote] = read.value;
@@ -172,9 +185,8 @@ export async function refreshDetachableGhgDrafts(
     }
     refreshed.set(mirror.id, { externalId: mirror.externalId, remote });
   }
-  const failedReads = reads.filter((read) => read.status === "rejected");
-  const failedRead = failedReads.find(({ reason }) => !isRetryableRegistryRefreshFailure(reason)) ?? failedReads[0];
-  if (failedRead) throw registryRefreshFailure(ctx, facilityId, failedRead.reason);
+  const failedReads = reads.flatMap((read) => read.status === "rejected" ? [read.reason] : []);
+  if (failedReads.length) throw registryRefreshFailure(ctx, facilityId, pickRefreshFailure(failedReads));
   return refreshed;
 }
 

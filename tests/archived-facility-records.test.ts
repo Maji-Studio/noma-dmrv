@@ -60,7 +60,9 @@ describe("archived facility linked production runs", () => {
     expect(await getLinkedProductionRunById(f.ctx, run.id)).toEqual(before);
     await archiveFacility(f.ctx, f.facility.id, f.facility.version);
     const linked = await getLinkedProductionRunById(f.ctx, run.id);
-    expect(linked).toEqual({ ...before, version: before.version + 1 });
+    expect(before.archivedAt).toBeNull();
+    expect(linked.archivedAt).toBeInstanceOf(Date);
+    expect(linked).toEqual({ ...before, archivedAt: linked.archivedAt, version: before.version + 1 });
     expect(linked.feedstocks.length).toBeGreaterThan(0);
     expect(linked.feedstockDraws.length).toBeGreaterThan(0);
     expect(linked.biocharStorageLocationCode).toBe(f.source.code);

@@ -745,6 +745,26 @@ describe("switching projects after syncing a draft GHG Statement", () => {
     },
   );
 
+  it("keeps a returned draft after syncing verifier status without a submission timestamp", async () => {
+    const { mapping, mirror, remote, ledgerId, rebind } = await syncDraft();
+    const lookup = { facilityId: mapping.facilityId, externalId: remote.id };
+    remote.status = "AWAITING_VERIFICATION";
+    remote.submitted_at = null;
+    await reconcileGhgStatementsForFacility(ctx, mapping.facilityId);
+    expect((await getGhgStatementSubmissionForFacility(ctx, lookup))?.metadata)
+      .toMatchObject({ remoteStatus: "AWAITING_VERIFICATION" });
+
+    remote.status = "DRAFT";
+    await reconcileGhgStatementsForFacility(ctx, mapping.facilityId);
+    const returned = await getGhgStatementSubmissionForFacility(ctx, lookup);
+    expect(returned?.metadata).toMatchObject({ remoteStatus: "DRAFT" });
+    expect(returned?.metadata).not.toHaveProperty("submittedToVerifierAt");
+
+    await expect(rebind()).rejects.toMatchObject({ code: "certification_locked" });
+    expect(await getGhgStatementSubmissionForFacility(ctx, lookup)).toMatchObject({ id: ledgerId, localEntityId: mirror.id });
+    expect(await getCertifierProjectByFacility(ctx, mapping.facilityId)).toMatchObject(mapping);
+  });
+
   it("keeps an imported draft when it has since been submitted to a verifier", async () => {
     const { mapping, mirror, remote, rebind } = await syncDraft();
     // A verifier return changes the remote status back to DRAFT, while Noma

@@ -36,6 +36,7 @@ import {
 } from "@/lib/certification/submission-lock";
 import { SafeError } from "@/lib/errors";
 import { and, eq, exists, inArray, or, sql, type SQL } from "drizzle-orm";
+import { submissionIsNotDeleted } from "./certifier-document-uploads";
 import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { requireOrgScope } from "./utils";
 import { readRecordLockLineage, type StatementReads } from "./record-lock-lineage";
@@ -103,6 +104,7 @@ function countedTransportCondition(ctx: OrgContext, feedstockId: string | SQL, r
       and ${certificationSubmissions.localEntityType} = 'removal'
       and ${certificationSubmissions.submissionType} = 'removal'
       and ${removalCondition}
+      and ${submissionIsNotDeleted()}
       and not ${neverSentSubmissionCondition()}
       and ${certificationSubmissions.payloadSnapshot} is not null
       and ((${includeLegacy} and not (${certificationSubmissions.payloadSnapshot} ? ${TRANSPORT_FEEDSTOCK_IDS_KEY}))

@@ -1,6 +1,6 @@
 import type { HeldDeliveryTrip } from "./delivery-transport-ownership";
 import type { UnownedDeliveryCounts } from "@/lib/certification/delivery-vehicle-types";
-import { deliveryContractForFigure, deliveryFigureFor, type DeliveryComponentFigures } from "./delivery-component-figures";
+import { lookupDeliveryComponentFromFigures, type DeliveryComponentFigure, type DeliveryComponentFigures } from "./delivery-component-figures";
 import { LINE_FILE_MISSING_INSTRUCTION, EMPTY_REMOVAL_LINE, REENTER_EMISSION_ENTRY, ENTRY_FILE_MISSING_INSTRUCTION } from "@/lib/certification/emission-entry-messages";
 import { sumFigures, SOURCE_UNITS, UNIT_MISMATCH_COPY, UNIT_MISMATCH_MESSAGE, type EmissionFigure } from "./emission-figures";
 import { ownValue } from "@/lib/isometric/semantic-binding-catalog";
@@ -119,11 +119,17 @@ export function componentAutomaticFigure(
   facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "deliveryComponentFigures" | "omittedAutomaticSources">,
   componentId: string, contract: LineContract | undefined,
 ) {
-  const filteredDelivery = deliveryFigureFor(facts.deliveryComponentFigures, componentId, contract);
-  const automaticFigure = filteredDelivery || contract?.vehicleTypes
+  const { figure: filteredDelivery } = lookupDeliveryComponentFromFigures(componentId, contract, facts.deliveryComponentFigures);
+  return { filteredDelivery, automaticFigure: automaticFigureFor(facts, contract, filteredDelivery) };
+}
+
+function automaticFigureFor(
+  facts: Pick<BatchEmissionLineFacts, "automaticFigures" | "omittedAutomaticSources">,
+  contract: LineContract | undefined, filteredDelivery: DeliveryComponentFigure | undefined,
+) {
+  return filteredDelivery || contract?.vehicleTypes
     ? filteredDelivery?.magnitude == null ? null : { magnitude: String(filteredDelivery.magnitude), unit: SOURCE_UNITS["delivery-transport"] }
     : contract?.automaticSource && !facts.omittedAutomaticSources?.includes(contract.automaticSource) ? ownValue(facts.automaticFigures, contract.automaticSource) ?? null : null;
-  return { filteredDelivery, automaticFigure };
 }
 
 function deliveryRecordLinks(facts: BatchEmissionAutomaticFacts, componentId: string) {
@@ -149,19 +155,19 @@ export function deriveBatchEmissionLines(facts: BatchEmissionLineFacts) {
   return facts.definition.groups.flatMap((group, groupIndex) => group.components.map((component, componentIndex) => {
     const stored = ownValue(facts.lineSources, component.id);
     const contract = stored ? effectiveContract(stored) : undefined;
+    const delivery = lookupDeliveryComponentFromFigures(component.id, stored, facts.deliveryComponentFigures);
     const filePolicy: FilePolicy = contract ? effectiveFilePolicy(contract) : "entryFiles";
-    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: deliveryContractForFigure(stored, deliveryFigureFor(facts.deliveryComponentFigures, component.id, stored)), problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
+    const decision = emissionLineBindingDecision({ component, groupKey: group.key, contract: delivery.contract, problems, enrichmentComplete: facts.enrichmentComplete, entriesCanSubmit: facts.entriesCanSubmit });
     const entries = facts.entries.filter((entry) => entry.componentId === component.id);
     const counting = entries.filter((entry) => entry.counts);
     const values = counting.filter((entry) => entry.kind === "value");
-    const componentFigure = componentAutomaticFigure(facts, component.id, contract);
-    const { filteredDelivery } = componentFigure;
-    const hasUnownedTrips = (contract?.automaticSource === "delivery-transport" || contract?.vehicleMappingEntry) &&
+    const { figure: filteredDelivery } = delivery;
+    const hasUnownedTrips = delivery.carriesDeliveryTrips &&
       !!(facts.unownedDeliveryCounts?.missingVehicle || facts.unownedDeliveryCounts?.unmappedType);
     const deliveryLinks = contract?.automaticSource === "delivery-transport" || filteredDelivery
       ? deliveryRecordLinks(facts, component.id) : {};
     const hasLinkedTrips = deliveryLinks.heldDeliveryTrips || deliveryLinks.tripsCountedOn || deliveryLinks.notHeld || deliveryLinks.noEligibleRemoval || deliveryLinks.awaitingFirstSend;
-    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count && !hasLinkedTrips ? null : componentFigure.automaticFigure;
+    const automaticFigure = hasUnownedTrips && !filteredDelivery?.count && !hasLinkedTrips ? null : automaticFigureFor(facts, contract, filteredDelivery);
     const calculatedByIsometric = contract?.automaticSource === "sequestration" && (facts.automaticRecordCounts?.sequestration ?? 0) > 0;
     const recordSource = contract?.automaticSource ?? (filteredDelivery || hasUnownedTrips ? "delivery-transport" : undefined);
     const records: EmissionLineRecords | null = recordSource ? {

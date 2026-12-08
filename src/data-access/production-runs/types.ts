@@ -50,6 +50,8 @@ export interface ProductionRunWithRelations {
   feedstockMassDryKg: number | null;
   /** True only when an uploaded sensor-data document is saved for this run. */
   hasReadingsFile: boolean;
+  /** Set when the run was archived (with its facility); an archived run is read only. */
+  archivedAt: Date | null;
   createdAt: Date;
   version: number;
   updatedAt: Date;

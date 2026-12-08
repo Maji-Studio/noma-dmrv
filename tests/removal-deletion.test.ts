@@ -54,7 +54,9 @@ import { buildMeasurementSampleReference } from "@/lib/isometric/measurement-sam
 import { deliveries } from "@/db/schema/logistics";
 import { applications } from "@/db/schema/application";
 import { facilities } from "@/db/schema/facilities";
-import { feedstockTypes } from "@/db/schema/feedstock";
+import { feedstockFixtureValues, cleanupFeedstockFixtureParents } from "./helpers/feedstock-fixture";
+import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
+import { feedstocks, feedstockTypes } from "@/db/schema/feedstock";
 import { productionProcesses } from "@/db/schema/production-processes";
 import {
   claimRemovalDeletion,
@@ -614,12 +616,21 @@ describe("deleteRemoval", () => {
     expect(await removalExists(fixture.removalId)).toBe(true);
   });
 
-  it("releases the claim and keeps the Removal when the registry refuses the delete", async () => {
+  it("releases the claim and keeps the Removal when the registry refuses the delete", async ({ onTestFinished }) => {
     const fixture = await createFixture();
+    const [trip] = await db.insert(feedstocks).values(await feedstockFixtureValues(db, {
+      organizationId: TEST_ORG_ID, facilityId: fixture.facilityId, feedstockTypeId: fixture.feedstockTypeId,
+      code: `FI-DEL-${fixture.runId}`, massDryKg: 1,
+    })).returning({ id: feedstocks.id });
+    onTestFinished(async () => {
+      await db.delete(feedstocks).where(eq(feedstocks.id, trip.id));
+      await cleanupFeedstockFixtureParents(db);
+    });
     const entry = registry.seedGhgEntry({ status: "AWAITING_VERIFICATION" });
     const submissionId = await insertLedgerRow(fixture, {
       status: "draft",
       externalId: entry.id,
+      payloadSnapshot: { transportFeedstockIds: [trip.id] },
       metadata: interruptedMetadata(),
     });
     registry.failNext(`DELETE /ghg_entries/${entry.id}`, "reject-before-commit", {
@@ -636,6 +647,8 @@ describe("deleteRemoval", () => {
 
     expect(registry.ghgEntries).toHaveLength(1);
     expect(await removalExists(fixture.removalId)).toBe(true);
+    const counts = await getTransportFeedstockCountedRemovals(makeTestOrgContext(), [trip.id]);
+    expect(counts.get(trip.id)).toEqual(new Set([fixture.removalId]));
     const row = await ledgerRow(submissionId);
     expect(row.status).toBe("draft");
     expect(row.lockedAt).toBeNull();
