@@ -19,6 +19,8 @@ import { failedRunFixture } from "./helpers/failed-run-fixture";
 const ROLLBACK = new Error("rollback failed figures fixture");
 const TRIP_DISTANCE_KM = 10;
 const TRIP_LOAD_KG = 1000;
+const KG_PER_TONNE = 1000;
+const TRIP_TKM = String(TRIP_DISTANCE_KM * TRIP_LOAD_KG / KG_PER_TONNE);
 
 beforeAll(() => ensureTestOrg());
 it("counts full failed production and transport with no material membership or stored mass", async () => {
@@ -91,6 +93,7 @@ it.each([null, 0])("preserves a failed electricity reading of %s", async electri
 
 it.each([
   { name: "superseded never sent", submission: { status: "superseded", supersededAt: new Date() }, counted: false },
+  { name: "superseded after send", submission: { status: "superseded", supersededAt: new Date(), submittedAt: new Date() }, counted: true },
   { name: "submitted", submission: { status: "submitted", submittedAt: new Date() }, counted: true },
   { name: "locked draft", submission: { status: "draft", lockedAt: new Date() }, counted: true },
   { name: "unlocked draft", submission: { status: "draft" }, counted: false },
@@ -109,14 +112,14 @@ it.each([
     expect(countedRemovals.get(f.stock.id) ?? new Set()).toEqual(new Set(counted ? [holder.id] : []));
     const facts = (await loadBatchesEmissionAutomaticFacts(ctx, [f.batch!.id], { removalId: current.id }, tx))[f.batch!.id];
     const figure = facts.automaticFigures["feedstock-transport"];
-    expect(figure).toEqual({ magnitude: counted ? "0" : "10", unit: "km * tonne" });
+    expect(figure).toEqual({ magnitude: counted ? "0" : TRIP_TKM, unit: "km * tonne" });
     expect(facts.automaticRecordCounts?.["feedstock-transport"]).toBe(counted ? 0 : 1);
     const manifest = await loadProductionSourceManifest(ctx, [f.batch!.id], tx, current.id);
     expect(manifest.failedContributors.map(run => run.runId)).toEqual([f.run.id]);
     expect(manifest.countedTransportFeedstockIds).toEqual(counted ? [] : [f.stock.id]);
     // Its own historical snapshot must not remove transport on a retry.
     expect((await loadProductionSourceManifest(ctx, [f.batch!.id], tx, holder.id)).countedTransportFeedstockIds).toEqual([f.stock.id]);
-    if (submission.status === "superseded") {
+    if (!counted && submission.status === "superseded") {
       await tx.update(creditBatches).set({ productionEmissionsClaimedByRemovalId: current.id }).where(eq(creditBatches.id, f.batch!.id));
       const allocation = await getEmissionAllocation(ctx, { removalId: current.id }, tx);
       const trip = allocation.records.find(record => record.group === "feedstockTransport" && record.id === f.stock.id);
@@ -152,7 +155,7 @@ it("restores the replacement Removal's transport figure after the sent Removal i
       metadata: { [SUBMISSION_METADATA_KEYS.deletion]: { deletedAt: new Date().toISOString() } },
     }).where(eq(certificationSubmissions.id, sent.id));
     expect((await counts()).has(f.stock.id)).toBe(false);
-    expect(await figure()).toEqual({ magnitude: "10", unit: "km * tonne" });
+    expect(await figure()).toEqual({ magnitude: TRIP_TKM, unit: "km * tonne" });
     expect((await loadProductionSourceManifest(ctx, [batchId], tx, replacement.id)).countedTransportFeedstockIds)
       .toEqual([f.stock.id]);
     throw ROLLBACK;
