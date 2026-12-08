@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { oauthGrantKeys, useOAuthGrants, useRevokeOAuthGrant } from "./use-oauth-grants";
+import { oauthGrantKeys } from "./oauth-grants-query-keys";
+import { useOAuthGrants, useRevokeOAuthGrant } from "./use-oauth-grants";
 import { STALE_VERSION_MESSAGE, StaleVersionError } from "@/lib/stale-version";
 
 const actions = vi.hoisted(() => ({ list: vi.fn(), revoke: vi.fn() }));

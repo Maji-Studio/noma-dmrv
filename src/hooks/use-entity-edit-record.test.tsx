@@ -5,8 +5,10 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useCanManageFeedstockTypes, useEntityEditRecord, type EditableEntityType } from "./use-entity-edit-record";
 import { useSupplier } from "./use-suppliers";
-import { useFormulation, formulationKeys } from "./use-formulations";
-import { useCustomerWithRelations, customerKeys } from "./use-customers";
+import { useFormulation } from "./use-formulations";
+import { formulationKeys } from "./formulations-query-keys";
+import { useCustomerWithRelations } from "./use-customers";
+import { customerKeys } from "./customer-query-keys";
 import { supplierKeys } from "./supplier-query-keys";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), permission: vi.fn() }));

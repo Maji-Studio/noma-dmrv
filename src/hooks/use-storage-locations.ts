@@ -14,8 +14,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { StorageLocation } from "@/db/schema";
-import { outputStockKeys } from "./use-output-stock";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { outputStockKeys } from "./output-stock-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import type {
   StorageLocationFilterData,
   CreateStorageLocationData,
@@ -33,31 +33,13 @@ import {
   updateStorageLocationFn,
   deleteStorageLocationFn,
 } from "@/fn/storage-locations";
-import { facilityKeys } from "@/hooks/use-facilities";
+import { facilityKeys } from "@/hooks/facilities-query-keys";
 import { invalidateEntityTypeQueries } from "@/hooks/entity-query-keys";
 import { throwActionError, StaleVersionError } from "@/lib/stale-version";
 
 import type { MutationCallbacks, OptimisticUpdateOptions } from "./types";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const storageLocationKeys = {
-  all: ["storageLocations"] as const,
-  lists: () => [...storageLocationKeys.all, "list"] as const,
-  list: (filters?: Partial<StorageLocationFilterData>) =>
-    [...storageLocationKeys.lists(), filters] as const,
-  details: () => [...storageLocationKeys.all, "detail"] as const,
-  detail: (id: string) => [...storageLocationKeys.details(), id] as const,
-  detailWithFacility: (id: string) =>
-    [...storageLocationKeys.details(), id, "facility"] as const,
-  byFacility: (facilityId: string) =>
-    [...storageLocationKeys.all, "byFacility", facilityId] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...storageLocationKeys.all, "codeCheck", code, excludeId] as const,
-};
+import { storageLocationKeys } from "./storage-locations-query-keys";
 
 // ============================================
 // Query Hooks

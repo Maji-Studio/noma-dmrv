@@ -6,7 +6,6 @@ import { STALE_VERSION_CONFLICT_CODE, STALE_VERSION_MESSAGE, StaleVersionError }
 // Keep certification invalidation and unrelated server actions out of these cache tests.
 vi.mock("./stale-reads", () => ({ invalidateCertificationReadiness: vi.fn() }));
 
-vi.mock("./use-output-stock", () => ({ outputStockKeys: { all: ["outputStock"] } }));
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), remove: vi.fn(), list: vi.fn() }));
 vi.mock("@/fn/facilities", () => ({ updateFacilityFn: mocks.update, archiveFacilityFn: mocks.remove }));
@@ -18,9 +17,12 @@ vi.mock("@/fn/formulations", () => ({ updateFormulationFn: mocks.update, deleteF
 vi.mock("@/fn/feedstock-types", () => ({ updateFeedstockTypeFn: mocks.update, deleteFeedstockTypeFn: mocks.remove, listFeedstockTypesFn: mocks.list }));
 import { useUpdateFacility, useArchiveFacility } from "./use-facilities";
 import { useUpdateReactor, useDeleteReactor } from "./use-reactors";
-import { storageLocationKeys, useUpdateStorageLocation, useDeleteStorageLocation } from "./use-storage-locations";
-import { supplierKeys, useUpdateSupplier, useDeleteSupplier, useUpdateSupplierLocation, useDeleteSupplierLocation } from "./use-suppliers";
-import { customerKeys, useUpdateCustomer, useDeleteCustomer, useUpdateCustomerLocation, useDeleteCustomerLocation } from "./use-customers";
+import { storageLocationKeys } from "./storage-locations-query-keys";
+import { useUpdateStorageLocation, useDeleteStorageLocation } from "./use-storage-locations";
+import { supplierKeys } from "./supplier-query-keys";
+import { useUpdateSupplier, useDeleteSupplier, useUpdateSupplierLocation, useDeleteSupplierLocation } from "./use-suppliers";
+import { customerKeys } from "./customer-query-keys";
+import { useUpdateCustomer, useDeleteCustomer, useUpdateCustomerLocation, useDeleteCustomerLocation } from "./use-customers";
 import { useUpdateFormulation, useDeleteFormulation } from "./use-formulations";
 import { useFeedstockTypeList, useUpdateFeedstockType, useDeleteFeedstockType } from "./use-feedstock-types";
 const ID = "33333333-3333-4333-8333-333333333333";

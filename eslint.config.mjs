@@ -2,6 +2,17 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+const isometricCredentialRestrictions = [
+  "@/lib/isometric",
+  "@/lib/isometric/index",
+  "@/lib/isometric/client-env",
+].map((name) => ({
+  name,
+  importNames: ["getIsometricClientFromEnv"],
+  message:
+    "Environment credentials are scripts-only. Use resolveIsometricClient(ctx) from '@/data-access/certifier-credentials'.",
+}));
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -98,16 +109,26 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          paths: [
-            "@/lib/isometric",
-            "@/lib/isometric/index",
-            "@/lib/isometric/client-env",
-          ].map((name) => ({
-            name,
-            importNames: ["getIsometricClientFromEnv"],
-            message:
-              "Environment credentials are scripts-only. Use resolveIsometricClient(ctx) from '@/data-access/certifier-credentials'.",
-          })),
+          paths: isometricCredentialRestrictions,
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/hooks/*-query-keys.ts", "src/hooks/*-keys.ts", "src/hooks/*-invalidation.ts"],
+    // Hooks such as use-api-keys.ts are allowed to call server actions.
+    ignores: ["src/hooks/use-*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: isometricCredentialRestrictions,
+          patterns: [
+            {
+              group: ["@/fn/*", "./use-*", "@/hooks/use-*"],
+              message: "Key modules must not load server actions because tests importing them would load the whole server graph.",
+            },
+          ],
         },
       ],
     },

@@ -14,17 +14,7 @@ import {
 } from "@/fn/production-run-readings";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import { unwrap, type MutationCallbacks } from "./types";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const productionRunReadingKeys = {
-  all: ["productionRunReadings"] as const,
-  lists: () => [...productionRunReadingKeys.all, "list"] as const,
-  list: (productionRunId?: string, facilityId?: string) =>
-    [...productionRunReadingKeys.lists(), productionRunId, facilityId] as const,
-};
+import { productionRunReadingKeys } from "./production-run-readings-query-keys";
 
 // ============================================
 // Query Hooks

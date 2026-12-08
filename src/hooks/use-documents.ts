@@ -1,7 +1,6 @@
 "use client";
 
 import { documentKeys } from "./document-query-keys";
-export { documentKeys } from "./document-query-keys";
 import { documentLockRefresh } from "./document-lock-refresh";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,13 +19,13 @@ import type { ActionResult } from "@/types/actions";
 import type { z } from "zod";
 import type { updateApplicationEvidenceMetadataSchema } from "@/schemas/documents";
 
-import { feedstockKeys } from "./use-feedstocks";
-import { deliveryKeys } from "./use-deliveries";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { feedstockKeys } from "./feedstocks-query-keys";
+import { deliveryKeys } from "./deliveries-query-keys";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
-import { transportLegKeys } from "./use-transport-legs";
-import { productionRunKeys } from "./use-production-runs";
-import { sampleKeys } from "./use-samples";
+import { transportLegKeys } from "./transport-legs-query-keys";
+import { productionRunKeys } from "./production-runs-query-keys";
+import { sampleKeys } from "./samples-query-keys";
 import { activityKeys } from "./activity-query-keys";
 
 function unwrap<T>(result: ActionResult<T>): T {

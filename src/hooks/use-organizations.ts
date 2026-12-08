@@ -29,6 +29,7 @@ import { NO_ORGANIZATION_MESSAGE } from "@/lib/errors";
 import { stashPendingWarning } from "@/lib/pending-warning";
 import { suppressUnloadWarning } from "@/lib/leave-guard";
 import { stashOrgSwitchNotice, type OrgSwitchTarget } from "@/lib/org-switch-notice";
+import { organizationKeys } from "./organizations-query-keys";
 
 // How many times the active-organization read is re-attempted after a
 // transport or server fault before the sidebar settles on an error. A
@@ -37,16 +38,6 @@ const ACTIVE_ORGANIZATION_MAX_RETRIES = 3;
 
 /** Where an organization switch lands unless the caller names a page. */
 const ORG_SWITCH_LANDING_HREF = "/dashboard";
-
-export const organizationKeys = {
-  all: ["organizations"] as const,
-  members: () => [...organizationKeys.all, "members"] as const,
-  invitations: () => [...organizationKeys.all, "invitations"] as const,
-  apiAccess: () => [...organizationKeys.all, "api-access"] as const,
-  platformDirectory: () => [...organizationKeys.all, "platform-directory"] as const,
-  directory: () => [...organizationKeys.all, "directory"] as const,
-  activeProfile: () => [...organizationKeys.all, "active-profile"] as const,
-};
 
 /**
  * The active org's profile via our own override-aware server helper. The

@@ -4,8 +4,9 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionError } from "@/lib/action-error";
 import type { CreditBatchFormData } from "@/schemas/credit-batches";
-import { creditBatchKeys, useCreateCreditBatch } from "./use-credit-batches";
-import { onboardingKeys } from "./use-onboarding";
+import { creditBatchKeys } from "./credit-batch-query-keys";
+import { useCreateCreditBatch } from "./use-credit-batches";
+import { onboardingKeys } from "./onboarding-query-keys";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), readiness: vi.fn() }));
 vi.mock("@/fn/credit-batches", () => ({ createCreditBatchFn: mocks.create }));

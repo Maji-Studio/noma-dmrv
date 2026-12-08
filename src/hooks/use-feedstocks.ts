@@ -29,29 +29,12 @@ import {
   deleteFeedstockFn,
 } from "@/fn/feedstocks";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
-import { storageLocationKeys } from "./use-storage-locations";
+import { storageLocationKeys } from "./storage-locations-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { invalidateAfterFeedstockReplan } from "./feedstock-replan-invalidation";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const feedstockKeys = {
-  all: ["feedstocks"] as const,
-  lists: () => [...feedstockKeys.all, "list"] as const,
-  list: (filters?: Partial<FeedstockFilterData>) =>
-    [...feedstockKeys.lists(), filters] as const,
-  details: () => [...feedstockKeys.all, "detail"] as const,
-  detail: (id: string) => [...feedstockKeys.details(), id] as const,
-  stats: (scope?: Partial<FeedstockStatsFilterData>) =>
-    [...feedstockKeys.all, "stats", scope] as const,
-  options: () => [...feedstockKeys.all, "options"] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...feedstockKeys.all, "codeCheck", code, excludeId] as const,
-};
+import { feedstockKeys } from "./feedstocks-query-keys";
 
 // ============================================
 // Query Hooks

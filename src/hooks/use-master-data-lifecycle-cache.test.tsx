@@ -8,15 +8,16 @@ vi.mock("./stale-reads", () => ({
     queryClient.invalidateQueries({ queryKey: ["certification"] }),
 }));
 
-vi.mock("./use-output-stock", () => ({ outputStockKeys: { all: ["outputStock"] } }));
 
 const mocks = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock("@/fn/facilities", () => ({ archiveFacilityFn: mocks.save, restoreFacilityFn: mocks.save }));
 vi.mock("@/fn/storage-locations", () => ({ archiveStorageLocationFn: mocks.save, restoreStorageLocationFn: mocks.save }));
 vi.mock("@/fn/feedstock-types", () => ({ archiveFeedstockTypeFn: mocks.save, unarchiveFeedstockTypeFn: mocks.save }));
 
-import { facilityKeys, useArchiveFacility, useRestoreFacility } from "./use-facilities";
-import { storageLocationKeys, useArchiveStorageLocation, useRestoreStorageLocation } from "./use-storage-locations";
+import { facilityKeys } from "./facilities-query-keys";
+import { useArchiveFacility, useRestoreFacility } from "./use-facilities";
+import { storageLocationKeys } from "./storage-locations-query-keys";
+import { useArchiveStorageLocation, useRestoreStorageLocation } from "./use-storage-locations";
 import { useArchiveFeedstockType, useUnarchiveFeedstockType } from "./use-feedstock-types";
 
 const ID = "33333333-3333-4333-8333-333333333333";

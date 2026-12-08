@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getLinkedApplicationDeliveryFn } from "@/fn/linked-application-delivery";
-import { applicationKeys } from "./use-applications";
+import { applicationKeys } from "./applications-query-keys";
 import { unwrap } from "./types";
 
 /** Dedicated read-only cache, separate from form options and edit details. */

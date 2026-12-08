@@ -13,8 +13,6 @@ import {
 import { unwrap } from "@/hooks/types";
 import { chainOfCustodyKeys } from "@/hooks/chain-of-custody-query-keys";
 
-export { chainOfCustodyKeys };
-
 const STALE_TIME_MS = 30_000;
 
 export function useChainOfCustody(applicationId: string | null) {

@@ -29,8 +29,8 @@ import { useToast } from "@/components/ui/toast";
 import { LIST_SEARCH_DEBOUNCE_MS } from "@/config/list-controls";
 import type { Application } from "@/db/schema/application";
 import type { ApplicationListItem } from "@/data-access/applications";
+import { applicationKeys } from "@/hooks/applications-query-keys";
 import {
-  applicationKeys,
   useApplicationDeliveryOptions,
   useApplications,
   useApplicationStats,

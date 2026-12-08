@@ -5,14 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createApiKeyFn, listApiKeysFn, revokeApiKeyFn, updateApiKeyFn } from "@/fn/api-keys";
 import { getStaleVersionConflict, throwActionError } from "@/lib/stale-version";
 import type { CreateApiKeyInput, RevokeApiKeyInput, UpdateApiKeyInput } from "@/schemas/api-keys";
+import { apiKeyKeys } from "./api-keys-query-keys";
+
 type ActionData<T> = T extends { success: true; data: infer Data } ? Data : never;
 export type ApiKeyListItem = ActionData<Awaited<ReturnType<typeof listApiKeysFn>>>[number];
 type CreatedApiKey = ActionData<Awaited<ReturnType<typeof createApiKeyFn>>>;
-
-export const apiKeyKeys = {
-  all: ["api-keys"] as const,
-  list: (organizationId: string) => [...apiKeyKeys.all, "list", organizationId] as const,
-};
 
 export function useApiKeys(organizationId: string) {
   return useQuery({

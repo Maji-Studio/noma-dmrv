@@ -4,19 +4,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DeliveryFilterData } from "@/schemas/deliveries";
-import { deliveryKeys, useDeliveries, useUpdateDelivery } from "./use-deliveries";
+import { deliveryKeys } from "./deliveries-query-keys";
+import { useDeliveries, useUpdateDelivery } from "./use-deliveries";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn() }));
 vi.mock("@/fn/deliveries", () => ({ getDeliveriesFn: mocks.list, updateDeliveryFn: mocks.update }));
 vi.mock("./transport-distance-query-keys", () => ({ invalidateRecordedTransport: vi.fn() }));
-vi.mock("./use-output-stock", () => ({ invalidateAfterFailedStockSave: vi.fn(), outputStockKeys: {} }));
-vi.mock("./use-biochar-products", () => ({ biocharProductKeys: {} }));
-vi.mock("./use-chain-of-custody", () => ({ chainOfCustodyKeys: {} }));
-vi.mock("./use-orders", () => ({ orderKeys: {} }));
-vi.mock("./use-storage-locations", () => ({ storageLocationKeys: {} }));
+vi.mock("./use-output-stock", () => ({ invalidateAfterFailedStockSave: vi.fn() }));
 import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-vi.mock("./use-dashboard-overview", () => ({ dashboardOverviewKeys: {} }));
 
 const CHUNK_SIZE = 100;
 const EXACT_ID_COUNT = CHUNK_SIZE * 2 + 1;

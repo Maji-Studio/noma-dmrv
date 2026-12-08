@@ -9,7 +9,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
 import { entityKeys } from "./entity-query-keys";
-import { onboardingKeys } from "./use-onboarding";
+import { onboardingKeys } from "./onboarding-query-keys";
 import type {
   CreateSupplierWithLocationsData,
   UpdateSupplierData,

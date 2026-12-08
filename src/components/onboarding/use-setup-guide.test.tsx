@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OnboardingStatus } from "@/data-access/onboarding";
 import { onboardingGuideCollapsedKey } from "./onboarding-constants";
-import { onboardingKeys } from "@/hooks/use-onboarding";
+import { onboardingKeys } from "@/hooks/onboarding-query-keys";
 import { useSetupGuide, type SetupGuideState } from "./use-setup-guide";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), sessionPending: false, userId: "user-1" }));

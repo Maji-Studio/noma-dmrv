@@ -5,13 +5,6 @@ import type { DocumentRow } from "@/data-access/documents";
 const documentsForEntity = vi.fn();
 
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: {
-    forEntity: (entityType: string, entityId: string) => [
-      "documents",
-      entityType,
-      entityId,
-    ],
-  },
   useDeleteDocument: () => ({
     isPending: false,
     mutateAsync: vi.fn(),

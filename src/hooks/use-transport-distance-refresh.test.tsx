@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { useRefreshTransportDistance, transportDistanceKeys } from "./use-transport-distance-refresh";
-import { feedstockKeys } from "./use-feedstocks";
-import { deliveryKeys } from "./use-deliveries";
-import { transportLegKeys } from "./use-transport-legs";
+import { useRefreshTransportDistance } from "./use-transport-distance-refresh";
+import { transportDistanceKeys } from "./transport-distance-query-keys";
+import { feedstockKeys } from "./feedstocks-query-keys";
+import { deliveryKeys } from "./deliveries-query-keys";
+import { transportLegKeys } from "./transport-legs-query-keys";
 import { StaleVersionError } from "@/lib/stale-version";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));

@@ -1,7 +1,8 @@
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
-import { invalidateAfterFailedStockSave, outputStockKeys } from "./use-output-stock";
+import { invalidateAfterFailedStockSave } from "./use-output-stock";
+import { outputStockKeys } from "./output-stock-query-keys";
 /**
  * Biochar Products React Query Hooks
  * Client-side state management for biochar product operations
@@ -32,25 +33,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { invalidateAfterFeedstockReplan } from "./feedstock-replan-invalidation";
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const biocharProductKeys = {
-  all: ["biocharProducts"] as const,
-  lists: () => [...biocharProductKeys.all, "list"] as const,
-  list: (filters?: Partial<BiocharProductFilterData>) =>
-    [...biocharProductKeys.lists(), filters] as const,
-  stats: (filters?: { facilityId?: string }) =>
-    [...biocharProductKeys.all, "stats", filters] as const,
-  statsPrefix: () => [...biocharProductKeys.all, "stats"] as const,
-  details: () => [...biocharProductKeys.all, "detail"] as const,
-  detail: (id: string) => [...biocharProductKeys.details(), id] as const,
-  options: () => [...biocharProductKeys.all, "options"] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...biocharProductKeys.all, "codeCheck", code, excludeId] as const,
-};
+import { biocharProductKeys } from "./biochar-products-query-keys";
 
 // ============================================
 // Biochar Product Query Hooks

@@ -25,13 +25,7 @@ import type {
 } from "@/schemas/feedstock-types";
 import { invalidateCertificationReadiness } from "./stale-reads";
 import { recordLockKeys } from "./record-lock-query-keys";
-
-export const feedstockTypeKeys = {
-  all: ["feedstock-types"] as const,
-  canManage: () => [...feedstockTypeKeys.all, "can-manage"] as const,
-  detail: (id: string) => ["feedstock-types", "detail", id] as const,
-  list: () => ["feedstock-types", "list"] as const,
-};
+import { feedstockTypeKeys } from "./feedstock-types-query-keys";
 
 export function useFeedstockTypeList(enabled = true) {
   return useQuery({

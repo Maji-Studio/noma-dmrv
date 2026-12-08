@@ -4,16 +4,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { getOAuthConsentViewFn, getOAuthOrganizationChoicesFn, selectOAuthOrganizationFn } from "@/fn/oauth";
 import { continueOAuthAuthorization, submitOAuthConsent } from "@/lib/auth/oauth-client";
 import { unwrap } from "./types";
+import { oauthFlowKeys } from "./oauth-flow-query-keys";
 
 type ActionData<T> = T extends { success: true; data: infer Data } ? Data : never;
 export type OAuthOrganizationChoices = ActionData<Awaited<ReturnType<typeof getOAuthOrganizationChoicesFn>>>;
 export type OAuthConsentView = ActionData<Awaited<ReturnType<typeof getOAuthConsentViewFn>>>;
-
-export const oauthFlowKeys = {
-  all: ["oauth-flow"] as const,
-  organizations: (oauthQuery: string) => [...oauthFlowKeys.all, "organizations", oauthQuery] as const,
-  consent: (oauthQuery: string) => [...oauthFlowKeys.all, "consent", oauthQuery] as const,
-};
 
 // A signed query is single-purpose: never reuse a cached read after a failure or a mutation.
 const FLOW_QUERY = { staleTime: 0, retry: false, refetchOnMount: "always", refetchOnWindowFocus: false } as const;

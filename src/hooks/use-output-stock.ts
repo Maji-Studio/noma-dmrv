@@ -8,28 +8,19 @@ import type { LinkedOutputBinInventoryInput, OutputStockPostInput, OutputStockPr
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { biocharProductKeys } from "./use-biochar-products";
-import { orderKeys } from "./use-orders";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { deliveryKeys } from "./use-deliveries";
-import { storageLocationKeys } from "./use-storage-locations";
+import { biocharProductKeys } from "./biochar-products-query-keys";
+import { orderKeys } from "./orders-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { deliveryKeys } from "./deliveries-query-keys";
+import { storageLocationKeys } from "./storage-locations-query-keys";
 import { certificationKeys } from "./certification-query-keys";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { unwrap } from "@/hooks/types";
 import type { BiocharProductRecord, Delivery } from "@/db/schema";
 import type { RemoveLossData } from "@/schemas/bin-movements";
 import { throwRecordLossError } from "./use-bin-movements";
 import { activityKeys } from "./activity-query-keys";
-
-export const outputStockKeys = {
-  all: ["outputStock"] as const,
-  preview: (input: OutputStockPreviewInput | null) => ["outputStock", "preview", input] as const,
-  balance: (storageLocationId: string, facilityId: string, occurredAt?: string) => ["outputStock", "balance", storageLocationId, facilityId, occurredAt ?? "now"] as const,
-  history: (id: string) => ["outputStock", "history", id] as const,
-  subBins: (input: OutputSubBinsInput | null) => ["outputStock", "subBins", input] as const,
-  linkedInventory: (input: LinkedOutputBinInventoryInput | null) => [...outputStockKeys.all, "linkedInventory", input] as const,
-  matching: (facilityId: string, formulationId: string) => ["outputStock", "matching", facilityId, formulationId] as const,
-};
+import { outputStockKeys } from "./output-stock-query-keys";
 
 export function useOutputStockPreview(input: OutputStockPreviewInput | null) {
   return useQuery({

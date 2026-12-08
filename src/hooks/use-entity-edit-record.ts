@@ -10,11 +10,11 @@ import { throwActionError } from "@/lib/stale-version";
 import { formulationQueryOptions } from "./use-formulations";
 import { supplierQueryOptions } from "./use-suppliers";
 import { customerWithRelationsQueryOptions } from "./use-customers";
-import { feedstockTypeKeys } from "./use-feedstock-types";
-import { reactorKeys } from "./use-reactors";
-import { orderKeys } from "./use-orders";
-import { storageLocationKeys } from "./use-storage-locations";
-import { fleetKeys } from "./use-fleet";
+import { feedstockTypeKeys } from "./feedstock-types-query-keys";
+import { reactorKeys } from "./reactors-query-keys";
+import { orderKeys } from "./orders-query-keys";
+import { storageLocationKeys } from "./storage-locations-query-keys";
+import { fleetKeys } from "./fleet-query-keys";
 
 const readers = {
   feedstockType: (id: string) => getFeedstockTypeByIdFn(id),
