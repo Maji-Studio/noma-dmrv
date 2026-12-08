@@ -5,7 +5,7 @@ import {
 } from "@/fn/certifier-credentials";
 import type { CertifierCredentialsFormInput } from "@/schemas/organizations";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
-import { organizationKeys } from "@/hooks/use-organizations";
+import { organizationKeys } from "@/hooks/organization-query-keys";
 import { unwrap } from "@/hooks/types";
 
 const certifierCredentialKeys = {

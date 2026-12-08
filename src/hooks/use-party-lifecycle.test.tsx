@@ -17,8 +17,10 @@ vi.mock("@/fn/customers", () => ({
   deleteCustomerLocationFn: vi.fn(),
   archiveCustomerFn: actions.archiveCustomer, restoreCustomerFn: actions.restoreCustomer,
 }));
-import { supplierKeys, useArchiveSupplier, useRestoreSupplier } from "./use-suppliers";
-import { customerKeys, useArchiveCustomer, useRestoreCustomer } from "./use-customers";
+import { supplierKeys } from "./supplier-query-keys";
+import { useArchiveSupplier, useRestoreSupplier } from "./use-suppliers";
+import { customerKeys } from "./customer-query-keys";
+import { useArchiveCustomer, useRestoreCustomer } from "./use-customers";
 import { entityKeys } from "./entity-query-keys";
 import { STALE_VERSION_CONFLICT_CODE, StaleVersionError } from "@/lib/stale-version";
 

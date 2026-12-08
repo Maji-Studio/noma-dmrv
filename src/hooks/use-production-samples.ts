@@ -21,19 +21,9 @@ import {
   updateProductionSampleFn,
   deleteProductionSampleFn,
 } from "@/fn/production-samples";
-import { productionRunKeys } from "@/hooks/use-production-runs";
+import { productionRunKeys } from "@/hooks/production-run-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const productionSampleKeys = {
-  all: ["productionSamples"] as const,
-  lists: () => [...productionSampleKeys.all, "list"] as const,
-  list: (productionRunId: string) =>
-    [...productionSampleKeys.lists(), productionRunId] as const,
-};
+import { productionSampleKeys } from "./production-sample-query-keys";
 
 // ============================================
 // Query Hooks

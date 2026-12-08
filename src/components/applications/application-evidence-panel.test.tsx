@@ -10,12 +10,8 @@ import { TEST_GIS_BOUNDARY } from "../../../tests/helpers/application-evidence-f
 const documentsForEntity = vi.fn();
 
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: (type: string, id: string) => [type, id] },
   useDeleteDocument: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useDocumentsForEntity: (...args: unknown[]) => documentsForEntity(...args),
-}));
-vi.mock("@/hooks/use-applications", () => ({
-  applicationKeys: { lists: () => ["applications", "list"] },
 }));
 vi.mock("@/hooks/use-record-certification-lock", () => ({
   useIsRecordCertificationLocked: () => false,

@@ -2,7 +2,7 @@ import { activityKeys } from "./activity-query-keys";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { onboardingKeys } from "./use-onboarding";
+import { onboardingKeys } from "./onboarding-query-keys";
 import { SubmissionStreamStalledError } from "@/lib/certification/submission-progress-client";
 
 const reactQueryMocks = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
 
 import { getRemovalCertifyRefetchInterval, getRemovalPreflightRefetchInterval, getRemovalsHubRefetchInterval, useFacilityCertifierSummary, useRemovalPreflightSummaries, useRemovalsForFacility, useSaveFacilityCertifierMapping, useSubmitGhgStatementToVerifier, useCreateRemovalWithBatches, useDeleteRemoval, useSubmitRemoval } from "./use-certification";
 import { certificationKeys } from "./certification-query-keys";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
 describe("certificationKeys", () => {
   it("keys removal enrichment by selected facility and removal id", () => {

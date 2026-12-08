@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: () => ["documents"] },
   useDeleteDocument: () => ({ isPending: false }),
   useDocumentsForEntity: () => ({
     data: mocks.documents,

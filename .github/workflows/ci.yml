@@ -128,14 +128,14 @@ jobs:
   quality-tests:
     name: quality-tests (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    # Shard 1 takes 9 to 15 minutes depending on the runner; a passing shard was
-    # cancelled at 15 minutes (#1570). Keep 2 shards because the staging ruleset's
-    # required checks are named per shard.
+    # The staging ruleset's required checks are named per shard: change the
+    # shard count and the ruleset together. Two shards took about 16 minutes
+    # each (2026-12-08), so four bring the wall clock to about 9.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
 
     services:
       postgres:
