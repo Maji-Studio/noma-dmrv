@@ -1,32 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  aggregateProductionRuns,
-  enrichWithTransportLegs,
-  type ProductionRunForCertification,
-} from "@/lib/isometric";
+import { describe, expect, it, vi } from "vitest";
+import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import { buildRemovalLedgerPreview, LEGS_CANNOT_BE_SUMMED, NO_LEGS_RECORDED } from "./removal-ledger-preview";
 
-vi.mock("@/lib/isometric", () => ({
-  aggregateProductionRuns: vi.fn(),
-  enrichWithTransportLegs: vi.fn(),
-}));
+vi.mock(import("@/lib/isometric/utils/aggregation"), async (importOriginal) => {
+  const aggregation = await importOriginal();
+  return {
+    ...aggregation,
+    aggregateBiocharTransportMassDistance: vi.fn(aggregation.aggregateBiocharTransportMassDistance),
+  };
+});
 
 vi.mock("@/lib/log", () => ({
   logger: { warn: vi.fn() },
   sanitizeErrorMessage: (error: unknown) => String(error),
 }));
-
-const AGGREGATE = {
-  heldSliceDryMassKg: 2_500,
-  totalBiocharDryMassKg: 2_500,
-  totalFeedstockDryMassKg: 5_000,
-  totalDieselLitres: 12,
-  totalElectricityKwh: 30,
-  feedstockTransportMassDistanceTonneKm: 40,
-  biocharTransportMassDistanceTonneKm: 50,
-  sampleTransportMassDistanceTonneKm: 6,
-};
 
 function lineage(
   applicationId: string,
@@ -38,17 +26,11 @@ function lineage(
   } as ChainOfCustodyData;
 }
 
-function run(id: string): ProductionRunForCertification {
-  return { id, code: id.toUpperCase() } as ProductionRunForCertification;
+function run(id: string): Parameters<typeof buildRemovalLedgerPreview>[0]["runs"][number] {
+  return { id, code: id.toUpperCase(), endTime: new Date("2026-01-02"), status: "complete" };
 }
 
-
 describe("buildRemovalLedgerPreview", () => {
-  beforeEach(() => {
-    vi.mocked(aggregateProductionRuns).mockReturnValue(AGGREGATE as never);
-    vi.mocked(enrichWithTransportLegs).mockReturnValue(AGGREGATE as never);
-  });
-
   it("projects mixed production claims, transport inputs, and batch-aware links", () => {
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-current",
@@ -57,7 +39,6 @@ describe("buildRemovalLedgerPreview", () => {
           creditBatchId: "batch-1",
           code: "CB-1",
           claimedByRemovalId: null,
-          productionRunIds: ["run-1"],
           applicationIds: ["application-1"],
           applicationSlices: [{ applicationId: "application-1" }],
         },
@@ -66,7 +47,6 @@ describe("buildRemovalLedgerPreview", () => {
           code: "CB-2",
           claimedByRemovalId: "removal-previous",
           claimingRemovalCode: "RM-26-001",
-          productionRunIds: ["run-2"],
           applicationIds: ["application-1", "application-2"],
           applicationSlices: [
             { applicationId: "application-1" },
@@ -80,25 +60,15 @@ describe("buildRemovalLedgerPreview", () => {
         lineage("application-2", "AP-2"),
       ],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
-      attributionByRunId: new Map(),
       requiredTransportCategories: ["feedstock", "biochar", "sample"],
     });
 
-    expect(aggregateProductionRuns).toHaveBeenCalledWith(
-      expect.anything(),
-      new Map(),
-      { productionRunIds: new Set(["run-1"]) },
-    );
     expect(preview.claims[1].claimingRemovalCode).toBe("RM-26-001");
     expect(preview.claims.map((claim) => claim.contribution)).toEqual([
       "production-and-delivery",
       "delivery-only",
     ]);
     expect(preview.inputs.map((entry) => entry.id)).toEqual([
-      "biochar-dry-mass",
-      "feedstock-dry-mass",
-      "diesel",
-      "grid-electricity",
       "feedstock-transport",
       "biochar-transport",
     ]);
@@ -114,7 +84,7 @@ describe("buildRemovalLedgerPreview", () => {
     ]);
   });
 
-  it("suppresses production inputs for a delivery-only Removal", () => {
+  it("projects only biochar transport for a delivery-only Removal", () => {
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-current",
       memberBatchClaims: [{
@@ -122,42 +92,31 @@ describe("buildRemovalLedgerPreview", () => {
         code: "CB-1",
         claimedByRemovalId: "removal-previous",
           claimingRemovalCode: "RM-26-001",
-        productionRunIds: ["run-1"],
         applicationIds: ["application-1"],
       }],
       runs: [run("run-1")],
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
-      attributionByRunId: new Map(),
       requiredTransportCategories: ["biochar"],
     });
 
     expect(preview.inputs.map((entry) => entry.id)).toEqual([
-      "biochar-dry-mass",
       "biochar-transport",
     ]);
   });
 
   it("keeps a required transport input it cannot sum and says why", () => {
-    vi.mocked(enrichWithTransportLegs).mockReturnValue({
-      ...AGGREGATE,
-      feedstockTransportMassDistanceTonneKm: null,
-      biocharTransportMassDistanceTonneKm: null,
-    } as never);
-
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-1",
       memberBatchClaims: [{
         creditBatchId: "batch-1",
         code: "CB-1",
         claimedByRemovalId: null,
-        productionRunIds: ["run-1"],
         applicationIds: ["application-1"],
       }],
       runs: [run("run-1")],
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [{} as never], sample: [] },
-      attributionByRunId: new Map(),
       requiredTransportCategories: ["feedstock", "biochar"],
     });
 
@@ -168,13 +127,12 @@ describe("buildRemovalLedgerPreview", () => {
     expect(byId.get("biochar-transport")).toEqual(
       expect.objectContaining({ magnitude: null, missingReason: LEGS_CANNOT_BE_SUMMED }),
     );
-    expect(byId.get("diesel")?.missingReason).toBeNull();
   });
 
   it("keeps an earlier truck claim and a missing trike distance on their own components", () => {
     const source = { scope: "operating", origin: "reviewed", entryPolicy: "additive", automaticSource: "delivery-transport" } as const;
     const preview = buildRemovalLedgerPreview({
-      removalId: "current", memberBatchClaims: [], runs: [run("run")], lineages: [], attributionByRunId: new Map(),
+      removalId: "current", memberBatchClaims: [], runs: [run("run")], lineages: [],
       requiredTransportCategories: ["biochar"],
       lineSources: { trucks: { ...source, vehicleTypes: ["truck"] }, trikes: { ...source, vehicleTypes: ["trike"] } },
       transportLegs: { feedstock: [], sample: [], biocharEarlierComponentIds: ["trucks"],
@@ -189,25 +147,17 @@ describe("buildRemovalLedgerPreview", () => {
   it.each([
     ["earlier claim", true], ["live reservation", false], ["released holder after a frozen zero", false],
   ] as const)("attributes a zero transport input for %s", (_cause, sentEarlier) => {
-    vi.mocked(enrichWithTransportLegs).mockReturnValue({
-      ...AGGREGATE,
-      feedstockTransportMassDistanceTonneKm: 0,
-      biocharTransportMassDistanceTonneKm: 0,
-    } as never);
-
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-1",
       memberBatchClaims: [{
         creditBatchId: "batch-1",
         code: "CB-1",
         claimedByRemovalId: null,
-        productionRunIds: ["run-1"],
         applicationIds: ["application-1"],
       }],
       runs: [run("run-1")],
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [], feedstockTransportOwnedElsewhere: true, biocharTransportOwnedElsewhere: true, biocharTransportSentEarlier: sentEarlier },
-      attributionByRunId: new Map(),
       requiredTransportCategories: ["feedstock", "biochar"],
     });
 
@@ -216,11 +166,25 @@ describe("buildRemovalLedgerPreview", () => {
     expect(byId.get("feedstock-transport")?.sentEarlier).toBeUndefined();
     expect(byId.get("biochar-transport")).toMatchObject({ magnitude: 0, missingReason: null });
     expect(byId.get("biochar-transport")?.sentEarlier).toBe(sentEarlier || undefined);
-    expect(byId.get("diesel")?.sentEarlier).toBeUndefined();
   });
 
-  it("keeps claims and source records when numeric aggregation fails", () => {
-    vi.mocked(aggregateProductionRuns).mockImplementation(() => {
+  it.each([
+    { label: "no runs", runs: [] },
+    { label: "an open run", runs: [{ ...run("run-1"), status: "running", endTime: null }] },
+    { label: "only a failed run", runs: [{ ...run("run-1"), status: "failed" }] },
+  ] as const)("marks transport unavailable with $label", ({ runs }) => {
+    const preview = buildRemovalLedgerPreview({
+      removalId: "removal-1", memberBatchClaims: [], runs, lineages: [],
+      transportLegs: { feedstock: [], biochar: [], sample: [] },
+      requiredTransportCategories: ["biochar"],
+    });
+
+    expect(preview.inputs).toEqual([]);
+    expect(preview.inputsUnavailable).toBe(true);
+  });
+
+  it("keeps claims and source records when transport aggregation fails", () => {
+    vi.mocked(aggregateBiocharTransportMassDistance).mockImplementationOnce(() => {
       throw new Error("incomplete source data");
     });
 
@@ -230,13 +194,11 @@ describe("buildRemovalLedgerPreview", () => {
         creditBatchId: "batch-1",
         code: "CB-1",
         claimedByRemovalId: null,
-        productionRunIds: ["run-1"],
         applicationIds: ["application-1"],
       }],
       runs: [run("run-1")],
       lineages: [lineage("application-1", "AP-1")],
       transportLegs: { feedstock: [], biochar: [], sample: [] },
-      attributionByRunId: new Map(),
       requiredTransportCategories: ["biochar"],
     });
 
