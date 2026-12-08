@@ -13,15 +13,20 @@ const ids = vi.hoisted(() => ({
   vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000007", movement: "00000000-0000-4000-8000-000000000005", lineTwo: "00000000-0000-4000-8000-000000000008", movementTwo: "00000000-0000-4000-8000-000000000009", orderTwo: "00000000-0000-4000-8000-00000000000c", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
 const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null, siblings: false, mix: false,
+  historyPending: false, creditPreview: vi.fn(),
   sources: [[{ layerId: "", moisturePercent: 20 }], [{ layerId: "", moisturePercent: 20 }]] as { layerId: string; moisturePercent: number }[][] }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
   getTransportDistanceDriftFn: (...args: unknown[]) => state.drift(...args),
   refreshDeliveryDistanceFn: (...args: unknown[]) => state.refresh(...args),
   refreshFeedstockDistanceFn: vi.fn(),
 }));
+vi.mock("@/fn/record-credit-batches", () => ({
+  getRecordCreditBatchesFn: async () => ({ success: true, data: { batches: [], heldOut: false } }),
+  previewRecordCreditBatchesFn: (...args: unknown[]) => state.creditPreview(...args),
+}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/fn/output-stock", () => ({
-  getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
+  getOutputStockHistoryFn: async () => state.historyPending ? new Promise(() => {}) : ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
     editLockedReason: state.lockedReason, sources: state.sources[0] },
   ...(state.siblings ? [{ id: ids.movementTwo, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.lineTwo,
     editLockedReason: state.lockedReason, sources: state.sources[1] }] : [])] }),
@@ -61,6 +66,8 @@ beforeEach(() => {
   state.lockedReason = null;
   state.siblings = false;
   state.mix = false;
+  state.historyPending = false;
+  state.creditPreview.mockReset().mockResolvedValue({ success: true, data: { batches: [], heldOut: false, basis: "planned", sourceRunCount: 0, unbatchedRunCount: 0 } });
   state.sources = [[{ layerId: ids.a, moisturePercent: 20 }], [{ layerId: ids.a, moisturePercent: 20 }]];
   Element.prototype.scrollIntoView = vi.fn();
   window.matchMedia = vi.fn().mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
@@ -129,6 +136,59 @@ it("treats a saved reading typed again as 20.0 as unchanged, so the line is not 
   expect(line).not.toHaveProperty("correctsMovementId");
   expect(line.sources).toBeUndefined();
   expect(state.preview).not.toHaveBeenCalled();
+});
+
+it("keeps a saved single-moisture draw on a split bin as saved on a metadata-only save", async () => {
+  // Posted through the API with one moisture and no sub-bin readings: valid on a split bin.
+  state.sources = [[], []];
+  const save = vi.fn();
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={delivery} onSubmit={save} /></QueryClientProvider>);
+  await screen.findByRole("spinbutton", { name: /^P1 moisture/ });
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  // No readings are asked for, and the line is not posted again.
+  expect(screen.queryByText("Enter the measured moisture.")).toBeNull();
+  expect(save).toHaveBeenCalledTimes(1);
+  const [line] = save.mock.calls[0][0].lines;
+  expect(line).toMatchObject({ id: ids.line, deliveredWetMassKg: 100, moisturePercent: 20, sources: undefined });
+  expect(line).not.toHaveProperty("correctsMovementId");
+  expect(state.preview).not.toHaveBeenCalled();
+});
+
+it("asks a saved single-moisture draw on a split bin for readings once its wet mass changes", async () => {
+  state.sources = [[], []];
+  const save = vi.fn();
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={delivery} onSubmit={save} /></QueryClientProvider>);
+  await screen.findByRole("spinbutton", { name: /^P1 moisture/ });
+  fireEvent.change(screen.getByRole("spinbutton", { name: /^Wet mass/ }), { target: { value: "90" } });
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("asks a saved single-moisture draw for readings once another order posts its bin again", async () => {
+  state.siblings = true;
+  state.sources = [[], [{ layerId: ids.a, moisturePercent: 20 }]];
+  const save = vi.fn();
+  const two = { ...delivery, lines: [delivery.lines[0], { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 40, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={save} /></QueryClientProvider>);
+  const row = (index: number) => screen.getByTestId(`delivery-order-${index}`);
+  fireEvent.click(within(await screen.findByTestId("delivery-order-1")).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  fireEvent.change(await within(row(1)).findByRole("spinbutton", { name: /Wet mass/ }), { target: { value: "50" } });
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  expect(save).not.toHaveBeenCalled();
+  // The save draws the first order again, so it needs its sub-bin reading.
+  await waitFor(() => expect(within(row(0)).getByText("Enter the measured moisture.")).toBeTruthy());
+});
+
+it("holds the trip's credit batch line while a bin posted again has no restore movement yet", async () => {
+  state.siblings = true;
+  state.historyPending = true;
+  const two = { ...delivery, lines: [delivery.lines[0], { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 40, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={vi.fn()} /></QueryClientProvider>);
+  // Removing the first saved order posts the bin again: the order left would otherwise plan against today's stock.
+  fireEvent.click(await screen.findByRole("button", { name: "Remove OR-26-001" }));
+  await waitFor(() => expect(screen.getAllByTestId(/^delivery-order-\d+$/)).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  expect(state.creditPreview).not.toHaveBeenCalled();
 });
 
 it("keeps an unknown saved moisture unknown on a metadata-only save", async () => {

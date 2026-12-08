@@ -2,6 +2,7 @@ import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import type { DeliveryFormData, deliveryFormSchema } from "@/schemas/deliveries";
 import type { DeliveryDrawRequest } from "@/lib/delivery-line-group";
+import type { SubBinTake } from "@/lib/output-stock/sub-bin-draw";
 import type { TripDrawPreview } from "@/schemas/record-credit-batches";
 
 export type DeliveryFormValues = z.input<typeof deliveryFormSchema>;
@@ -28,10 +29,8 @@ export interface DeliveryLineStatus {
   stockChanged?: boolean;
   /** The stock preview refuses this draw or failed to load, which keeps Save disabled. */
   stockBlocked?: boolean;
-  /** Solids this order takes from each sub-bin of a split bin, for the orders after it; null until known. */
-  drawnSolids?: Readonly<Record<string, number>> | null;
-  /** Wet mass this order takes from each sub-bin, for the orders after it; null until known. */
-  drawnWet?: Readonly<Record<string, number>> | null;
+  /** What this order takes from each sub-bin of a split bin, for the orders after it; null until known. */
+  takes?: Readonly<Record<string, SubBinTake>> | null;
   /** This order in the trip's credit batch line beside Save; null until it has a bin. */
   creditBatchPreview?: DeliveryDrawPreview | null;
 }

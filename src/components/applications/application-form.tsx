@@ -211,7 +211,10 @@ export function ApplicationForm({
   });
   // `deliveryPick` is form-only: it makes picking a trip of several orders an edit, so Cancel asks before
   // dropping it. The schema strips it, so the operation still gets only the line.
-  const defaultValues = { ...valuesForRecord(application), deliveryPick: "" };
+  // Its baseline is the saved delivery, so picking that delivery again is no change.
+  const withDeliveryPick = (record: Application | undefined) => ({ ...valuesForRecord(record),
+    deliveryPick: deliveries.find((delivery) => delivery.id === record?.deliveryLineId)?.deliveryId ?? "" });
+  const defaultValues = withDeliveryPick(application);
 
   const {
     register,
@@ -450,7 +453,7 @@ export function ApplicationForm({
     await onSubmit({
       ...data,
       gisBoundary: data.evidenceMethod === "boundary" ? data.gisBoundary : null,
-    }, refuseSave, (record) => reset(valuesForRecord(record), { keepValues: true, keepSubmitCount: true, keepIsSubmitted: true, keepDirty: true }));
+    }, refuseSave, (record) => reset(withDeliveryPick(record), { keepValues: true, keepSubmitCount: true, keepIsSubmitted: true, keepDirty: true }));
   }));
 
   return (

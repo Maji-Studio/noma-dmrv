@@ -177,3 +177,23 @@ it("asks for the order once the operator leaves a trip's order group without one
   fireEvent.blur(first);
   expect(await screen.findByText("Select the order this field received.")).toBeTruthy();
 });
+
+it("stays clean when an edited application picks its saved delivery again", async () => {
+  const used = { ...LINE, alreadyAppliedWetKg: 1_000 };
+  const other = { ...LINE, id: "line-3", deliveryId: "trip-2", code: "DL-26-002", orderCode: "OR-26-003" };
+  const { states } = renderReportingDirty(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApplicationForm
+        deliveries={[used, other]}
+        application={{ id: "application-1", deliveryLineId: "line-1", applicationDate: new Date("2026-10-02T00:00:00Z"), biocharAppliedTons: 0.6, biocharAppliedDryTons: 0.27, fieldSizeHa: 2, evidenceMethod: "customer_location" } as never}
+        lock={{ level: "open", heldBy: [], usedBy: [], freeFields: [], howToFree: null, returnedBy: [] }}
+        onSubmit={() => undefined}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByTestId("entity-select-trigger"));
+  fireEvent.click(await screen.findByTestId("entity-option-trip-1"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(states.length).toBeGreaterThan(0);
+  expect(states.at(-1)).toBe(false);
+});

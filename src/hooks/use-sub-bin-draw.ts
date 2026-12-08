@@ -1,6 +1,6 @@
 "use client";
 
-import { afterEarlierDraws, drawnSolidsByLayer, drawnWetByLayer, orderSubBins, planSubBinRows, subBinSources } from "@/lib/output-stock/sub-bin-draw";
+import { afterEarlierDraws, orderSubBins, planSubBinRows, subBinSources, takesByLayer, type SubBinTake } from "@/lib/output-stock/sub-bin-draw";
 import type { OutputStockPreviewInput, OutputSubBin } from "@/types/output-stock";
 import { useState } from "react";
 import { useOutputSubBins } from "./use-output-stock";
@@ -12,12 +12,10 @@ interface SubBinDrawOptions {
   /** A correction reads the sub-bins as they were before the entry, and starts from its saved order and readings. */
   correction?: { movementId: string; kind: OutputStockPreviewInput["kind"]; sources?: { layerId: string; moisturePercent: number }[] };
   /**
-   * Solids that earlier loads of the same save take from each sub-bin (the
-   * orders above this one on a delivery). The rows start from what they leave.
+   * What earlier loads of the same save take from each sub-bin, in list order
+   * (the orders above this one on a delivery). The rows start from what they leave.
    */
-  drawnBefore?: Readonly<Record<string, number>>;
-  /** The wet mass those earlier loads take from each sub-bin. */
-  drawnWetBefore?: Readonly<Record<string, number>>;
+  drawsBefore?: readonly Readonly<Record<string, SubBinTake>>[];
   /**
    * A new load on a bin the save posts again: the saved draw to read the sub-bins back from, as they
    * were before this delivery. Only the lookup uses it; the load keeps its own choices.
@@ -49,7 +47,7 @@ function parseReading(raw: string | undefined): number | null {
  * a draw the form does not split, and the form then keeps its single moisture
  * field. `pending` covers the first load, so neither field flashes.
  */
-export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawnBefore, drawnWetBefore, restoreFrom }: SubBinDrawOptions) {
+export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore, restoreFrom }: SubBinDrawOptions) {
   const validTime = typeof occurredAt === "string" && !Number.isNaN(Date.parse(occurredAt)) ? new Date(occurredAt).toISOString() : null;
   const enabled = bin !== null && validTime !== null;
   const query = useOutputSubBins(bin && validTime ? {
@@ -68,7 +66,7 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawnBefore,
   const savedReadings = Object.fromEntries((saved ?? []).map(s => [s.layerId, String(s.moisturePercent)]));
   const changed = JSON.stringify(choices.order) !== JSON.stringify(saved ? saved.map(s => s.layerId) : null) ||
     Object.entries(choices.readings).some(([id, raw]) => raw !== savedReadings[id]);
-  const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? afterEarlierDraws(query.data.subBins, drawnBefore, drawnWetBefore) : [];
+  const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? afterEarlierDraws(query.data.subBins, drawsBefore) : [];
   const active = subBins.length > 0;
   // An earlier order on the same save can empty a ticked sub-bin: the ticks keep the ones still holding
   // stock, and with none left the load drains the bin's default order, so a reading row always shows.
@@ -105,10 +103,8 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawnBefore,
     /** Raw choices differ from the opened draw, even while its readings or order are invalid. */
     changed,
     sources,
-    /** Solids this load takes from each sub-bin, for the loads after it; null until the walk completes. */
-    drawnSolids: subBins.length > 0 ? drawnSolidsByLayer(capacities, readings, plan) : null,
-    /** Wet mass this load takes from each sub-bin, for the loads after it; null until the walk completes. */
-    drawnWet: subBins.length > 0 ? drawnWetByLayer(plan) : null,
+    /** What this load takes from each sub-bin, for the loads after it; null until the walk completes. */
+    takes: subBins.length > 0 ? takesByLayer(capacities, readings, plan) : null,
     untickCode,
     needsTick,
     restoreSaved: () => setStored({

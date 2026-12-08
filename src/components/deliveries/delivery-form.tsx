@@ -228,12 +228,13 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   for (const destination of destinations.data ?? []) {
     locationParts.set(destination.id, { customer: destination.customerName, location: destination.name, openOrders: 0 });
   }
-  // A new delivery goes only to an active location of an active customer; orders only count what is open there.
+  // A new delivery goes to an active location of an active customer, or to an archived one that still has an
+  // open order: archiving keeps the order, so it can still be fulfilled. Orders count what is open there.
   for (const order of orders) {
     const known = locationParts.get(order.customerLocationId);
     const open = openKgOf(order) > 0 ? 1 : 0;
     if (known) known.openOrders += open;
-    else if (isEditMode) locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? UNNAMED_LOCATION, openOrders: open });
+    else if (isEditMode || open) locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? UNNAMED_LOCATION, openOrders: open });
   }
   if (delivery && !locationParts.has(delivery.customerLocationId)) {
     locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? UNNAMED_LOCATION, openOrders: 0 });

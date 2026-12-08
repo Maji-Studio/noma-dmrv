@@ -23,6 +23,8 @@ const previewDrawSchema = z.object({
   wetMassKg: wetMassSchema(),
   moisturePercent: moistureSchema().nullable().optional(),
   sources: orderedSourcesSchema.optional(),
+  /** A saved draw this one corrects, as the stock preview sends it (docs/forms.md). */
+  correctsMovementId: uuidSchema().optional(),
 }).nullable();
 
 /**

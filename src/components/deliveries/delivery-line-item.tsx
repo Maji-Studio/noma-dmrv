@@ -53,13 +53,6 @@ const binFilter = (facilityId: string | null | undefined, formulationId: string 
     // Strict matching without a formulation lists nothing, so the picker waits for the order.
     : { formulationMatch: STRICT_FORMULATION_MATCH };
 
-/** Adds up what each earlier order on the bin takes from its sub-bins (solids, or wet mass). */
-function sumDrawn(draws: readonly (Readonly<Record<string, number>> | null | undefined)[]) {
-  const total: Record<string, number> = {};
-  for (const draw of draws) for (const [layerId, kg] of Object.entries(draw ?? {})) total[layerId] = (total[layerId] ?? 0) + kg;
-  return total;
-}
-
 interface DeliveryLineItemProps {
   index: number;
   /** The field array's stable id for this row. */
@@ -130,8 +123,7 @@ export function DeliveryLineItem({
   const restoreMovementId = liveDeliveryMovement(binHistory.data, firstSavedOnBin?.id)?.id;
   const drawsBefore = lineStatuses.filter((status, i) => i < index && !!binId && lines[i]?.storageLocationId === binId
     && status?.request?.storageLocationId === binId && (reposting || isSaved === !!lines[i]?.id));
-  const drawnBefore = sumDrawn(drawsBefore.map((status) => status?.drawnSolids));
-  const drawnWetBefore = sumDrawn(drawsBefore.map((status) => status?.drawnWet));
+  const takesBefore = drawsBefore.flatMap((status) => (status?.takes ? [status.takes] : []));
 
   // ---- Stock: this order's own bin, draw and preview ----
   const stockEdit = useDeliveryStockEdit(savedLine);
@@ -144,17 +136,21 @@ export function DeliveryLineItem({
     occurredAt: deliveryDate ? String(deliveryDate) : null,
     wetKg: wetMass,
     correction: openedMovement ? { movementId: openedMovement.id, kind: "delivery", sources: openedMovement.sources } : undefined,
-    drawnBefore,
-    drawnWetBefore,
+    drawsBefore: takesBefore,
     restoreFrom: !isSaved && reposting ? restoreMovementId : undefined,
   });
   const watchedSources = line?.sources;
   // An unknown saved reading left empty is unchanged.
   const moistureUnchanged = Number.isNaN(moisture) ? savedLine?.moistureContentPercent == null : moisture === savedLine?.moistureContentPercent;
+  // A draw saved at one moisture on a split bin (the API allows it) keeps that mode until the operator ticks
+  // or types a reading, changes the wet mass or date, or another order posts the bin again.
+  const savedSingleMoisture = isSaved && !openedMovement?.sources?.length;
+  const othersRepost = !!binId && repostsBin(reportedRows.map((row, i) => (i === index ? { ...row, stockChanged: false } : row)), binId, savedLines);
   // Sub-bins compare as the save will: the submitted readings as numbers, not as typed ("20.0" is 20).
   // Readings that are not complete (a cleared reading, a sub-bin the orders above emptied) need the operator.
   const sourcesChanged = draw.active
-    ? draw.sources === null || JSON.stringify(draw.sources) !== JSON.stringify(openedMovement?.sources)
+    ? savedSingleMoisture && !othersRepost ? draw.changed
+      : draw.sources === null || JSON.stringify(draw.sources) !== JSON.stringify(openedMovement?.sources)
     : watchedSources != null && JSON.stringify(watchedSources) !== JSON.stringify(openedMovement?.sources);
   const massChanged = isSaved && (wetMass !== savedLine.deliveredWetMassKg || (!draw.active && !moistureUnchanged) || sourcesChanged);
   const stockChanged = !isSaved || (!stockLocked && (massChanged || dateChanged));
@@ -211,8 +207,12 @@ export function DeliveryLineItem({
     ...(openedMovement?.sources?.length ? { sources: openedMovement.sources } : {}) } : null;
   const previewDraw = ownCreditBatch?.kind === "delivery" ? (unchangedSaved ? savedDraw : ownCreditBatch.draw) : null;
   const previewGroup = group ?? (isSaved && stockChanged && ownRequest ? { lines: [ownRequest], position: 0 } : null);
+  // A bin posted again plans from the stock before this delivery: without its restore movement (history
+  // loading or failed) today's stock would be the wrong start, so the trip's line waits.
+  const restorePending = reposts && !!firstSavedOnBin && !restoreMovementId;
   const creditBatchPreview: DeliveryDrawPreview | null = keptAsSaved && savedLine
     ? { deliveryId: savedLine.deliveryId, deliveryLineId: savedLine.id }
+    : restorePending ? null
     : ownCreditBatch?.kind === "delivery"
       ? { bin: ownCreditBatch.bin, draw: previewDraw, ...(previewGroup && previewDraw ? { group: { lines: previewGroup.lines, position: previewGroup.position,
         ...(reposts && restoreMovementId ? { restoreMovementId } : {}) } } : {}) }
@@ -235,8 +235,7 @@ export function DeliveryLineItem({
       stockChanged: isSaved && stockChanged,
       // A failed sub-bin lookup keeps the preview from running, so it holds Save too.
       stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error),
-      drawnSolids: draw.drawnSolids,
-      drawnWet: draw.drawnWet,
+      takes: draw.takes,
       creditBatchPreview,
     }, {
       beginSubmit,
@@ -468,7 +467,7 @@ export function DeliveryLineItem({
       </div>
 
       {draw.active && (
-        <SubBinDrawField draw={draw} timeZone={timeZone} idPrefix={`delivery-line-${index}`} disabled={massDisabled} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />
+        <SubBinDrawField draw={draw} timeZone={timeZone} idPrefix={`delivery-line-${index}`} disabled={massDisabled} showErrors={attempted && stockChanged} hideDeviationWarning={showsReestimate(stockPreview.data)} />
       )}
       {draw.query.error && (
         <Notice tone="warning" action={<Button type="button" variant="weak" size="small" busy={draw.query.isFetching} onClick={() => void draw.query.refetch()}>{TRY_AGAIN_LABEL}</Button>}>

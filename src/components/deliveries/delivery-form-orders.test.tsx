@@ -177,15 +177,21 @@ it("keeps the entered orders when the same location is picked again", async () =
   expect(wetMass(1).value).toBe("300");
 });
 
-it("offers only active customer locations on a new delivery, even one an order still names", async () => {
-  // The order's location is not among the active destinations (archived, or its customer is).
-  state.orders = [{ ...order(ids.orderOne, "OR-1", 500, ids.formulation), customerLocationId: ids.orderTwo }];
+it("offers an archived location on a new delivery only while one of its orders is still open", async () => {
+  // Neither location is among the active destinations (archived, or its customer is).
+  const archivedOpen = "00000000-0000-4000-8000-0000000000a1";
+  const archivedDone = "00000000-0000-4000-8000-0000000000a2";
+  state.orders = [
+    { ...order(ids.orderOne, "OR-1", 500, ids.formulation), customerLocationId: archivedOpen },
+    { ...order(ids.orderTwo, "OR-2", 300, ids.formulation), customerLocationId: archivedDone, totalDeliveredKg: 300 },
+  ];
   renderForm();
   const trigger = screen.getByRole("combobox", { name: /^Customer location/ });
   await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
   fireEvent.click(trigger);
   await screen.findByTestId(`entity-option-${ids.location}`);
-  expect(screen.queryByTestId(`entity-option-${ids.orderTwo}`)).toBeNull();
+  expect(screen.getByTestId(`entity-option-${archivedOpen}`)).toBeTruthy();
+  expect(screen.queryByTestId(`entity-option-${archivedDone}`)).toBeNull();
 });
 
 it("offers to try a failed sub-bin lookup again beside its message", async () => {

@@ -321,7 +321,9 @@ describe("credit batch preview agrees with the save (real database)", () => {
     const [firstDraw] = delivery.lines.map((line) => history.find((entry) => entry.kind === "delivery" && entry.deliveryLineId === line.id)!);
     // The first order shrinks to 100 kg: both orders now fit in the older product, so the newer one's batch drops out.
     const edited = [{ ...lines[0], deliveredWetMassKg: TRIP_SECOND_WET_KG }, lines[1]];
-    const draws = edited.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE },
+    // The corrected order carries its own movement, as the stock preview sends it; both share the restore anchor.
+    const draws = edited.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE,
+      ...(position === 0 ? { correctsMovementId: firstDraw.id } : {}) },
       group: { lines: edited, position, restoreMovementId: firstDraw.id } }));
     const trip = await previewRecordCreditBatches(f.ctx, { kind: "delivery-trip", draws });
     expect(ids(trip.batches)).toEqual([f.early.id]);

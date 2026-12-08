@@ -9,7 +9,12 @@
  * as the operator types.
  */
 
+import { decimal } from './exact';
+import { estimateStock, type LayerMoistureBasis } from './moisture-estimate';
+
 const PERCENT = 100;
+/** Decimals a form figure keeps when replayed through the exact ledger. */
+const LEDGER_DECIMALS = 9;
 /**
  * Floating-point slack only: the planner closes a sub-bin at its exact wet
  * content and no further, so a load even a gram over reaches the next row.
@@ -118,36 +123,51 @@ export function drawnSolidsByLayer(ordered: readonly SubBinCapacity[], readings:
   return drawn;
 }
 
-/** The wet mass a planned load takes from each sub-bin it reaches; null while the walk is incomplete. */
-export function drawnWetByLayer(plan: SubBinRowPlan): Record<string, number> | null {
-  if (!plan.complete || plan.rows.some(row => row.wetKg === null)) return null;
-  return Object.fromEntries(plan.rows.map(row => [row.layerId, row.wetKg!]));
+/** What one load takes from one sub-bin: its solids, its wet mass, and the reading it was drawn at. */
+export interface SubBinTake { solidsKg: number; wetKg: number; moisturePercent: number | null }
+
+/** What a planned load takes from each sub-bin it reaches; null while the walk is incomplete. */
+export function takesByLayer(ordered: readonly SubBinCapacity[], readings: SubBinReadings, plan: SubBinRowPlan): Record<string, SubBinTake> | null {
+  const solids = drawnSolidsByLayer(ordered, readings, plan);
+  if (!solids || plan.rows.some(row => row.wetKg === null)) return null;
+  return Object.fromEntries(plan.rows.map(row => [row.layerId, {
+    solidsKg: solids[row.layerId], wetKg: row.wetKg!,
+    moisturePercent: usablePercent(readings[row.layerId]) ?? usablePercent(ordered.find(s => s.layerId === row.layerId)?.estimatedMoisturePercent),
+  }]));
 }
 
+/** A form figure as an exact decimal for the ledger's replay (sub-gram float noise rounded away). */
+const exactKg = (kg: number) => decimal(Math.max(0, kg).toFixed(LEDGER_DECIMALS));
+
 /**
- * The sub-bins as a later load on the same delivery finds them: what earlier
- * loads drew is taken out, and a sub-bin they emptied is gone. The wet stock
- * loses the wet mass actually drawn, as the stock ledger does; when that would
- * leave less wet stock than solids, the ledger re-estimates, so the solids
- * share stands in.
+ * The sub-bins as a later load on the same delivery finds them: the earlier
+ * loads, in list order, are replayed through the stock ledger's own wet rule
+ * (`estimateStock`): each takes its wet mass off the wet stock, and when that
+ * would leave less wet mass than solids, what stays is re-estimated at that
+ * load's reading. A sub-bin they emptied is gone.
  */
-export function afterEarlierDraws<T extends { layerId: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null }>(
+export function afterEarlierDraws<T extends { layerId: string; placedAt: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null; moisturePercent: number | null }>(
   subBins: readonly T[],
-  drawn: Readonly<Record<string, number>> | undefined,
-  drawnWet?: Readonly<Record<string, number>>,
+  earlier: readonly Readonly<Record<string, SubBinTake>>[] = [],
 ): T[] {
-  if (!drawn) return [...subBins];
   return subBins.flatMap(subBin => {
-    const taken = drawn[subBin.layerId] ?? 0;
-    if (taken <= 0) return [subBin];
-    const solidsKg = subBin.solidsKg - taken;
+    const takes = earlier.flatMap(load => (load[subBin.layerId] && load[subBin.layerId].solidsKg > 0 ? [load[subBin.layerId]] : []));
+    if (takes.length === 0) return [subBin];
+    const solidsKg = subBin.solidsKg - takes.reduce((sum, take) => sum + take.solidsKg, 0);
     if (solidsKg <= CLOSE_TOLERANCE_KG) return [];
-    // The sub-bin's own figures shrink with its solids, so its row states what is left.
-    const share = solidsKg / subBin.solidsKg;
-    const wetTaken = drawnWet?.[subBin.layerId];
-    const wetLeft = subBin.wetEstimateKg === null ? null
-      : wetTaken !== undefined && subBin.wetEstimateKg - wetTaken >= solidsKg ? subBin.wetEstimateKg - wetTaken
-        : subBin.wetEstimateKg * share;
-    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * share, wetEstimateKg: wetLeft }];
+    let left = subBin.solidsKg;
+    const basis: LayerMoistureBasis = {
+      layerId: subBin.layerId, placedAt: subBin.placedAt, remainingSolidsKg: exactKg(solidsKg),
+      recorded: subBin.wetEstimateKg === null ? null : { solidsKg: exactKg(subBin.solidsKg), wetKg: exactKg(subBin.wetEstimateKg) },
+      readings: [],
+      removals: takes.map((take, i) => {
+        left -= take.solidsKg;
+        return { wetKg: exactKg(take.wetKg), solidsKg: exactKg(left), moisturePercent: take.moisturePercent,
+          occurredAt: subBin.placedAt, kind: 'delivery', sequence: BigInt(i + 1) };
+      }),
+    };
+    const estimate = estimateStock([basis], subBin.placedAt);
+    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * (solidsKg / subBin.solidsKg),
+      wetEstimateKg: estimate.wetKg, moisturePercent: estimate.moisturePercent ?? subBin.moisturePercent }];
   });
 }

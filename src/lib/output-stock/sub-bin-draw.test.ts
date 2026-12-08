@@ -112,13 +112,30 @@ describe('moveSubBin', () => {
 });
 
 describe('afterEarlierDraws', () => {
-  const layer = { layerId: 'p1', solidsKg: 80, dryMassKg: 80, wetEstimateKg: 100 };
+  const layer = { layerId: 'p1', placedAt: '2026-09-12T12:00:00.000Z', solidsKg: 80, dryMassKg: 80, wetEstimateKg: 100, moisturePercent: 20 };
   it('takes the wet mass actually drawn off the wet stock, as the ledger does', () => {
     // 20 kg wet at 50% takes 10 kg of solids: 70 kg of solids stay in 80 kg wet, not the 87.5 kg a solids share gives.
-    expect(afterEarlierDraws([layer], { p1: 10 }, { p1: 20 })).toEqual([{ layerId: 'p1', solidsKg: 70, dryMassKg: 70, wetEstimateKg: 80 }]);
+    const [left] = afterEarlierDraws([layer], [{ p1: { solidsKg: 10, wetKg: 20, moisturePercent: 50 } }]);
+    expect(left).toMatchObject({ solidsKg: 70, dryMassKg: 70, wetEstimateKg: 80 });
+    // The ledger keeps the sub-bin's moisture until a re-estimate or a count.
+    expect(left.moisturePercent).toBeCloseTo(20);
   });
-  it('falls back to the solids share when the wet stock would drop below its solids', () => {
-    expect(afterEarlierDraws([layer], { p1: 10 }, { p1: 40 })[0].wetEstimateKg).toBeCloseTo(87.5);
+  it('re-estimates what stays at the draw\'s reading when wet stock would drop below its solids', () => {
+    // 100 kg wet at 80% takes 20 kg of solids; 0 kg wet would hold 60 kg: the ledger reads 60 kg at 80%, 300 kg wet.
+    const [left] = afterEarlierDraws([layer], [{ p1: { solidsKg: 20, wetKg: 100, moisturePercent: 80 } }]);
+    expect(left.wetEstimateKg).toBeCloseTo(300);
+    expect(left.moisturePercent).toBeCloseTo(80);
+  });
+  it('replays earlier loads in list order, each at its own reading', () => {
+    // The first load re-estimates at 80% (300 kg wet for 60 kg); the second takes 50 kg wet at 80%, 10 kg of solids.
+    const [left] = afterEarlierDraws([layer], [
+      { p1: { solidsKg: 20, wetKg: 100, moisturePercent: 80 } },
+      { p1: { solidsKg: 10, wetKg: 50, moisturePercent: 80 } },
+    ]);
+    expect(left.solidsKg).toBe(50);
+    expect(left.wetEstimateKg).toBeCloseTo(250);
+  });
+  it('drops a sub-bin the earlier loads emptied', () => {
+    expect(afterEarlierDraws([layer], [{ p1: { solidsKg: 80, wetKg: 100, moisturePercent: 20 } }])).toEqual([]);
   });
 });
-
