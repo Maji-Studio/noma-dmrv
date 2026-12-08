@@ -10,6 +10,7 @@
 import type { ReactNode } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { CaretDownIcon, TrashIcon } from "@phosphor-icons/react/dist/ssr";
+import { REVEAL_EVENT } from "@/components/forms/form-error-summary-dom";
 import { Button } from "@/components/ui/button";
 import { ICON_BUTTON_TOUCH_PROPS } from "@/components/ui/touch-target";
 import { formatMassKg } from "@/lib/format-utils";
@@ -144,7 +145,19 @@ export function DeliveryLineRow({ index, summary, open, hasError, panelId, remov
       <Collapsible.Root open={open}>
         <Collapsible.Panel id={panelId} keepMounted className={PANEL_MOTION}>
           {/* The well's first label row centres on the same line as a closed row and the action column. */}
-          <div className="flex flex-col gap-20 bg-[var(--color-surface-light)] px-16 pt-16 pb-20">{children}</div>
+          {/* An error summary link to a field in a closed order opens it (form-error-summary-dom). */}
+          <div
+            data-reveal=""
+            ref={(node) => {
+              if (!node) return;
+              const reveal = () => { if (!open) onToggle(); };
+              node.addEventListener(REVEAL_EVENT, reveal);
+              return () => node.removeEventListener(REVEAL_EVENT, reveal);
+            }}
+            className="flex flex-col gap-20 bg-[var(--color-surface-light)] px-16 pt-16 pb-20"
+          >
+            {children}
+          </div>
         </Collapsible.Panel>
       </Collapsible.Root>
     </li>

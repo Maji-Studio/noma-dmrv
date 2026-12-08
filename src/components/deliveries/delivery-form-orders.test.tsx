@@ -23,6 +23,7 @@ const order = (id: string, code: string, quantityKg: number, formulationId: stri
 
 const state = vi.hoisted(() => ({
   orders: [] as unknown[],
+  subBinFailures: 0,
   preview: vi.fn(),
   matching: vi.fn(),
 }));
@@ -30,12 +31,12 @@ const state = vi.hoisted(() => ({
 vi.mock("@/fn/orders", () => ({ getOrdersForSelectFn: async () => ({ success: true, data: state.orders }) }));
 vi.mock("@/fn/customers", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/fn/customers")>(),
-  getDeliveryDestinationsFn: async () => ({ success: true, data: [] }),
+  getDeliveryDestinationsFn: async () => ({ success: true, data: [{ id: ids.location, name: "Site", customerName: "Customer" }] }),
 }));
 vi.mock("@/fn/output-stock", () => ({
   getOutputStockHistoryFn: async () => ({ success: true, data: [] }),
   // Sub-bin P1 holds 400 kg of solids at 20%, so 500 kg wet; P2 holds 1,000 kg.
-  getOutputSubBinsFn: async () => ({ success: true, data: { stockMode: "split", drawOrder: "oldest_first", subBins: [[ids.a, "P1", 400], [ids.b, "P2", 1000]].map(([layerId, code, solidsKg]) => ({
+  getOutputSubBinsFn: async () => state.subBinFailures-- > 0 ? { success: false, error: "Sub-bins could not be loaded." } : ({ success: true, data: { stockMode: "split", drawOrder: "oldest_first", subBins: [[ids.a, "P1", 400], [ids.b, "P2", 1000]].map(([layerId, code, solidsKg]) => ({
     layerId, code, placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: solidsKg, solidsKg, wetEstimateKg: Number(solidsKg) * 1.25, moisturePercent: 20, basis: null, recentMovements: [], ingredients: [],
   })) } }),
   getMatchingOutputBinsFn: (input: { formulationId: string }) => state.matching(input),
@@ -59,6 +60,7 @@ let client: QueryClient;
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   state.orders = [order(ids.orderOne, "OR-1", 500, ids.formulation), order(ids.orderTwo, "OR-2", 300, ids.formulation)];
+  state.subBinFailures = 0;
   state.preview.mockReset().mockResolvedValue({ success: true, data: { basisFingerprint: "basis", blockingMessage: null, reestimate: null, discrepancySolidsKg: 0 } });
   state.matching.mockReset().mockResolvedValue({ success: true, data: [{ id: ids.bin, code: "B1", name: "Bin 05", dryMassKg: 1400, estimatedWetMassKg: 1750 }] });
   Element.prototype.scrollIntoView = vi.fn();
@@ -159,4 +161,41 @@ it("offers no Add order on a Sent delivery that only takes its first vehicle", a
   // OR-2 is still open at the location, yet the trip's orders are fixed.
   await waitFor(() => expect(screen.getByRole("combobox", { name: /^Customer location/ }).textContent).toContain("Site"));
   expect(screen.queryByRole("button", { name: "Add order" })).toBeNull();
+});
+
+it("keeps the entered orders when the same location is picked again", async () => {
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("500"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe("300"));
+  await pickLocation();
+  expect(screen.getAllByTestId(/^delivery-order-\d+$/)).toHaveLength(2);
+  expect(wetMass(0).value).toBe("500");
+  expect(wetMass(1).value).toBe("300");
+});
+
+it("offers only active customer locations on a new delivery, even one an order still names", async () => {
+  // The order's location is not among the active destinations (archived, or its customer is).
+  state.orders = [{ ...order(ids.orderOne, "OR-1", 500, ids.formulation), customerLocationId: ids.orderTwo }];
+  renderForm();
+  const trigger = screen.getByRole("combobox", { name: /^Customer location/ });
+  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(trigger);
+  await screen.findByTestId(`entity-option-${ids.location}`);
+  expect(screen.queryByTestId(`entity-option-${ids.orderTwo}`)).toBeNull();
+});
+
+it("offers to try a failed sub-bin lookup again beside its message", async () => {
+  state.subBinFailures = 1;
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  const first = screen.getByTestId("delivery-order-0");
+  expect(await within(first).findByText("Sub-bins could not be loaded.")).toBeTruthy();
+  fireEvent.click(within(first).getByRole("button", { name: "Try again" }));
+  expect(await within(first).findByRole("spinbutton", { name: /^P1 moisture/ })).toBeTruthy();
+  expect(within(first).queryByText("Sub-bins could not be loaded.")).toBeNull();
 });

@@ -96,6 +96,11 @@ describe("unpostedDrawsByBin", () => {
 });
 
 describe("lineOrderHint", () => {
+  it("shows a one-gram balance at stored precision instead of a 0 kg one", () => {
+    expect(lineOrderHint({ code: "OR-033", openKg: 500 }, 499.999)).toBe("0.001 kg stays open on OR-033");
+    expect(lineOrderHint({ code: "OR-033", openKg: 500 }, 500.001)).toBe("0.001 kg more than OR-033 has open");
+  });
+
   it("names what is left on the order before a mass is entered", () => {
     expect(lineOrderHint(ORDER, null)).toBe("1,200 kg left on OR-031");
   });

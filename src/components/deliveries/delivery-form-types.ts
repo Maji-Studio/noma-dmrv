@@ -2,14 +2,14 @@ import type { UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import type { DeliveryFormData, deliveryFormSchema } from "@/schemas/deliveries";
 import type { DeliveryDrawRequest } from "@/lib/delivery-line-group";
-import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batches";
+import type { TripDrawPreview } from "@/schemas/record-credit-batches";
 
 export type DeliveryFormValues = z.input<typeof deliveryFormSchema>;
 export type DeliveryFormApi = UseFormReturn<DeliveryFormValues, unknown, DeliveryFormData>;
 export type DeliveryLineData = DeliveryFormData["lines"][number];
 
-/** One order's draw as the credit batch preview plans it, after the orders above it on its bin. */
-export type DeliveryDrawPreview = Extract<RecordCreditBatchPreviewInput, { kind: "delivery" }>;
+/** One order in the trip's credit batch preview: its draw as the save plans it, or a saved order the edit leaves posted. */
+export type DeliveryDrawPreview = TripDrawPreview;
 
 /** The save gate of one order's stock draw, reported to the form that owns the button. */
 export interface DeliveryLineStatus {
@@ -30,7 +30,9 @@ export interface DeliveryLineStatus {
   stockBlocked?: boolean;
   /** Solids this order takes from each sub-bin of a split bin, for the orders after it; null until known. */
   drawnSolids?: Readonly<Record<string, number>> | null;
-  /** A new order's credit batch preview input, for the trip's line beside Save; null until it has a bin. */
+  /** Wet mass this order takes from each sub-bin, for the orders after it; null until known. */
+  drawnWet?: Readonly<Record<string, number>> | null;
+  /** This order in the trip's credit batch line beside Save; null until it has a bin. */
   creditBatchPreview?: DeliveryDrawPreview | null;
 }
 

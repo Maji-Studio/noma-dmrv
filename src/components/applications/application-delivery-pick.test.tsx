@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
 import type { ApplicationDeliveryOption } from "./mass-utils";
 
 vi.mock("@/hooks/use-organization-settings", async () => {
@@ -25,6 +26,7 @@ vi.mock("./field-position-field", async (importOriginal) => ({
   FieldPositionField: () => null,
 }));
 
+import { deliveryPickOptions } from "./application-delivery-pick";
 import { ApplicationForm } from "./application-form";
 
 const LINE: ApplicationDeliveryOption = {
@@ -124,7 +126,54 @@ describe("ApplicationDeliveryPick", () => {
   });
 });
 
+describe("deliveryPickOptions", () => {
+  it("names a trip by its delivery code, and leaves its wet mass out while an order has none", () => {
+    const [trip] = deliveryPickOptions([LINE, SECOND_LINE], undefined);
+    expect(trip.name).toMatch(/^DL-26-001 · OR-26-001, OR-26-002 · .* · 1,500 kg wet mass$/);
+    const [unmassed] = deliveryPickOptions([LINE, { ...SECOND_LINE, deliveredWetMassKg: null }], undefined);
+    expect(unmassed.name).not.toMatch(/wet mass/);
+  });
+
+  it("marks a trip with nothing left to apply as fully applied, unless it holds this application's own mass", () => {
+    const usedUp = [{ ...LINE, alreadyAppliedWetKg: 1_000 }, { ...SECOND_LINE, alreadyAppliedWetKg: 500 }];
+    const [trip] = deliveryPickOptions(usedUp, undefined);
+    expect(trip.name).toMatch(/ · fully applied$/);
+    expect(trip.disabled).toBe(true);
+    const [own] = deliveryPickOptions(usedUp, { lineId: "line-1", appliedKg: 600 });
+    expect(own.name).not.toMatch(/fully applied/);
+    expect(own.disabled).toBe(false);
+  });
+});
+
+it("makes picking a delivery with several orders an unsaved change, before any order is picked", async () => {
+  const { states } = renderReportingDirty(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApplicationForm deliveries={[LINE, SECOND_LINE]} onSubmit={() => undefined} />
+    </QueryClientProvider>,
+  );
+  await pickDelivery();
+  await screen.findAllByRole("radio");
+  await waitFor(() => expect(states.at(-1)).toBe(true));
+});
+
 vi.mock("@/hooks/use-facility-context", () => ({
   useFacilityContext: () => ({ facilityId: "facility-1" }),
   useFacilityClock: () => ({ timeZone: "UTC", hint: "" }),
 }));
+
+it("asks for the delivery once the operator leaves its picker empty", async () => {
+  renderForm([LINE, SECOND_LINE]);
+  const trigger = screen.getByTestId("entity-select-trigger");
+  fireEvent.focus(trigger);
+  fireEvent.blur(trigger);
+  expect(await screen.findByText("Select a delivery.")).toBeTruthy();
+});
+
+it("asks for the order once the operator leaves a trip's order group without one", async () => {
+  renderForm([LINE, SECOND_LINE]);
+  await pickDelivery();
+  const [first] = await screen.findAllByRole("radio");
+  fireEvent.focus(first);
+  fireEvent.blur(first);
+  expect(await screen.findByText("Select the order this field received.")).toBeTruthy();
+});

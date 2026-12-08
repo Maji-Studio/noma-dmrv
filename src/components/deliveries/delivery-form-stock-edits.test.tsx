@@ -12,7 +12,8 @@ const ids = vi.hoisted(() => ({
   facility: "00000000-0000-4000-8000-000000000003", order: "00000000-0000-4000-8000-000000000004",
   vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000007", movement: "00000000-0000-4000-8000-000000000005", lineTwo: "00000000-0000-4000-8000-000000000008", movementTwo: "00000000-0000-4000-8000-000000000009", orderTwo: "00000000-0000-4000-8000-00000000000c", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
-const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null, siblings: false, mix: false }));
+const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null, siblings: false, mix: false,
+  sources: [[{ layerId: "", moisturePercent: 20 }], [{ layerId: "", moisturePercent: 20 }]] as { layerId: string; moisturePercent: number }[][] }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
   getTransportDistanceDriftFn: (...args: unknown[]) => state.drift(...args),
   refreshDeliveryDistanceFn: (...args: unknown[]) => state.refresh(...args),
@@ -21,9 +22,9 @@ vi.mock("@/fn/transport-distance-refresh", () => ({
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/fn/output-stock", () => ({
   getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
-    editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] },
+    editLockedReason: state.lockedReason, sources: state.sources[0] },
   ...(state.siblings ? [{ id: ids.movementTwo, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.lineTwo,
-    editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] }] : [])] }),
+    editLockedReason: state.lockedReason, sources: state.sources[1] }] : [])] }),
   getOutputSubBinsFn: async () => ({ success: true, data: state.mix ? { stockMode: "mix", drawOrder: "oldest_first", subBins: [] } : { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
     layerId, code: index === 0 ? "P1" : "P2", placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: 1000, solidsKg: 1000,
     wetEstimateKg: 1250, moisturePercent: 20, basis: null, recentMovements: [], ingredients: [],
@@ -60,6 +61,7 @@ beforeEach(() => {
   state.lockedReason = null;
   state.siblings = false;
   state.mix = false;
+  state.sources = [[{ layerId: ids.a, moisturePercent: 20 }], [{ layerId: ids.a, moisturePercent: 20 }]];
   Element.prototype.scrollIntoView = vi.fn();
   window.matchMedia = vi.fn().mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 });
@@ -119,6 +121,16 @@ it("allows a metadata-only save without requesting a stock correction preview", 
   expect(state.preview).not.toHaveBeenCalled();
 });
 
+it("treats a saved reading typed again as 20.0 as unchanged, so the line is not posted again", async () => {
+  const { save, reading, form } = await open();
+  fireEvent.change(reading, { target: { value: "20.0" } });
+  await act(async () => { fireEvent.submit(form); });
+  const [line] = save.mock.calls[0][0].lines;
+  expect(line).not.toHaveProperty("correctsMovementId");
+  expect(line.sources).toBeUndefined();
+  expect(state.preview).not.toHaveBeenCalled();
+});
+
 it("keeps an unknown saved moisture unknown on a metadata-only save", async () => {
   state.mix = true;
   const save = vi.fn();
@@ -132,6 +144,11 @@ it("keeps an unknown saved moisture unknown on a metadata-only save", async () =
   expect(line.moisturePercent).toBeUndefined();
   expect(line).not.toHaveProperty("correctsMovementId");
   expect(state.preview).not.toHaveBeenCalled();
+  // The reading is not marked required until the order's stock changes.
+  const moistureLabel = () => (screen.getByRole("spinbutton", { name: /^Moisture/ }) as HTMLInputElement).labels?.[0]?.textContent ?? "";
+  expect(moistureLabel()).not.toContain("Required");
+  fireEvent.change(screen.getByRole("spinbutton", { name: /^Wet mass/ }), { target: { value: "410" } });
+  await waitFor(() => expect(moistureLabel()).toContain("Required"));
 });
 
 it("previews a changed order beside a saved sibling on its bin with every line, its place and the bin's first saved draw", async () => {
@@ -153,6 +170,50 @@ it("previews a changed order beside a saved sibling on its bin with every line, 
     1,
     ids.movement,
   ));
+});
+
+// Each sub-bin holds 1,000 kg of solids (1,250 kg wet at 20%). The first saved order took 1,000 kg wet
+// (800 kg solids) from P1; the second took 400 kg wet: P1's last 250 kg, then 150 kg from P2.
+async function openSplitSiblings() {
+  state.siblings = true;
+  state.sources = [[{ layerId: ids.a, moisturePercent: 20 }], [{ layerId: ids.a, moisturePercent: 20 }, { layerId: ids.b, moisturePercent: 20 }]];
+  const two = { ...delivery, lines: [{ ...delivery.lines[0], deliveredWetMassKg: 1000 },
+    { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 400, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={vi.fn()} /></QueryClientProvider>);
+  const row = (index: number) => screen.getByTestId(`delivery-order-${index}`);
+  const openRow = async (index: number) => fireEvent.click(within(await screen.findByTestId(`delivery-order-${index}`)).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  return { row, openRow };
+}
+
+it("reads a changed saved order's sub-bins after the saved order above it, as the save posts the bin again", async () => {
+  const { row, openRow } = await openSplitSiblings();
+  await openRow(1);
+  await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/ });
+  fireEvent.change(within(row(1)).getByRole("spinbutton", { name: /Wet mass/ }), { target: { value: "410" } });
+  // P1 still holds only what the first order leaves, so the load reaches P2 and keeps both readings.
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(
+    expect.objectContaining({ wetMassKg: 410, correctsMovementId: ids.movementTwo, sources: [{ layerId: ids.a, moisturePercent: 20 }, { layerId: ids.b, moisturePercent: 20 }] }),
+    [expect.objectContaining({ id: ids.line }), expect.objectContaining({ id: ids.lineTwo, deliveredWetMassKg: 410 })],
+    1,
+    ids.movement,
+  ));
+  expect(within(row(1)).queryByText(/Untick/)).toBeNull();
+});
+
+it("moves the saved order below to the next sub-bin once the order above empties P1", async () => {
+  const { row, openRow } = await openSplitSiblings();
+  await openRow(0);
+  await within(row(0)).findByRole("spinbutton", { name: /^P1 moisture/ });
+  fireEvent.change(within(row(0)).getByRole("spinbutton", { name: /Wet mass/ }), { target: { value: "1250" } });
+  // The first order now takes all of P1: the second draws from P2 alone, and posts again with it.
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(
+    expect.objectContaining({ wetMassKg: 400, correctsMovementId: ids.movementTwo, sources: [{ layerId: ids.b, moisturePercent: 20 }] }),
+    [expect.objectContaining({ id: ids.line, deliveredWetMassKg: 1250 }), expect.objectContaining({ id: ids.lineTwo, sources: [{ layerId: ids.b, moisturePercent: 20 }] })],
+    1,
+    ids.movement,
+  ));
+  await openRow(1);
+  expect(within(row(1)).queryByRole("spinbutton", { name: /^P1 moisture/ })).toBeNull();
 });
 
 it("clears a legacy zero distance override when saving a metadata edit", async () => {
@@ -333,6 +394,14 @@ it("locks the date with the mass and explains why once", async () => {
   expect(await screen.findAllByText(LOCKED_REASON)).toHaveLength(1);
   expect(dateInput().disabled).toBe(true);
   expect((screen.getByRole("spinbutton", { name: /^Wet mass/ }) as HTMLInputElement).disabled).toBe(true);
+});
+
+it("names the locked order and its bin in the notice from two orders on", async () => {
+  state.lockedReason = LOCKED_REASON;
+  state.siblings = true;
+  const two = { ...delivery, lines: [...delivery.lines, { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 60, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={vi.fn()} /></QueryClientProvider>);
+  expect(await screen.findAllByText(`OR-26-001, Bin: ${LOCKED_REASON}`)).toHaveLength(1);
 });
 
 it("restores the saved delivery mass after a lineage refusal", async () => {

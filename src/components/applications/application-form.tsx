@@ -72,6 +72,8 @@ import {
   wholeStockDrawKg,
 } from "@/lib/stock-overdraw";
 import { allocateTrackedDryBiocharKg } from "@/lib/biochar-mass-accounting";
+
+type ApplicationFormValues = z.input<typeof applicationFormSchema> & { deliveryPick?: string };
 import { numberInputConstraintsFor } from "@/lib/number-input-constraints";
 
 /** Native min, max and step for each number input, read from the schema. */
@@ -207,7 +209,9 @@ export function ApplicationForm({
     soilTemperatureSource: (record?.soilTemperatureSource as SoilTemperatureSource) ?? "",
     soilTemperatureC: record?.soilTemperatureC ?? null,
   });
-  const defaultValues = valuesForRecord(application);
+  // `deliveryPick` is form-only: it makes picking a trip of several orders an edit, so Cancel asks before
+  // dropping it. The schema strips it, so the operation still gets only the line.
+  const defaultValues = { ...valuesForRecord(application), deliveryPick: "" };
 
   const {
     register,
@@ -222,7 +226,7 @@ export function ApplicationForm({
     getValues,
     clearErrors,
     formState: { errors },
-  } = useForm<z.input<typeof applicationFormSchema>, unknown, ApplicationFormData>({
+  } = useForm<ApplicationFormValues, unknown, ApplicationFormData>({
     resolver: zodResolver(applicationFormSchema),
     // onTouched so spine markers can flag errors on blur, not only on submit.
     mode: "onTouched",
@@ -250,7 +254,6 @@ export function ApplicationForm({
 
   // Only delivered deliveries accept applications (issue #284) — undelivered
   // ones stay visible but disabled so operators see why they can't pick them.
-  const deliveryOptions = deliveryPickOptions(deliveries, application?.deliveryLineId);
   const selectedDelivery = deliveries.find((delivery) => delivery.id === selectedDeliveryLineId);
   // The delivery is picked first; it is held apart from the line because a delivery with several
   // orders has no line until the operator picks one.
@@ -354,6 +357,7 @@ export function ApplicationForm({
   const savedPick = isEditMode && application?.deliveryLineId
     ? { lineId: application.deliveryLineId, appliedKg: applicationTonsToKg(application.biocharAppliedTons) ?? 0 }
     : undefined;
+  const deliveryOptions = deliveryPickOptions(deliveries, savedPick);
   // Picking an order line fills in what is still left to apply on it, unless the operator typed an applied mass.
   const pickLine = (lineId: string) => {
     deliveryField.onChange(lineId);
@@ -487,11 +491,13 @@ export function ApplicationForm({
             deliveryCue={stockCues.deliveryCue}
             onDeliveryChange={(id) => {
               setPickedDeliveryId(id);
+              setValue("deliveryPick", id, { shouldDirty: true });
               const lines = deliveries.filter((line) => line.deliveryId === id);
               // A delivery with one order needs no choice: that order is the product.
               pickLine(lines.length === 1 ? lines[0].id : "");
             }}
             onLineChange={pickLine}
+            onBlur={deliveryField.onBlur}
           />
         </div>
 

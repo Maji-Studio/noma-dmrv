@@ -10,6 +10,7 @@ import { DeliveryForm } from "./delivery-form";
 type FormDelivery = NonNullable<React.ComponentProps<typeof DeliveryForm>["delivery"]>;
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
 import { orderKeys } from "@/hooks/use-orders";
+import { customerKeys } from "@/hooks/customer-query-keys";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
 
 const LOCATION = "00000000-0000-4000-8000-000000000007";
@@ -26,7 +27,7 @@ vi.mock("@/fn/orders", () => ({
   },
 }));
 vi.mock("@/fn/customers", () => ({
-  getDeliveryDestinationsFn: async () => ({ success: true, data: [] }),
+  getDeliveryDestinationsFn: async () => ({ success: true, data: [{ id: LOCATION, name: "Site", customerName: "Customer" }] }),
   createCustomerLocationFn: (...args: unknown[]) => state.save(...args),
   updateCustomerLocationFn: (...args: unknown[]) => state.save(...args),
   deleteCustomerLocationFn: (...args: unknown[]) => state.save(...args),
@@ -133,6 +134,7 @@ it("keeps the existing delivery's customer location read-only", () => {
 it.each(["create", "update", "delete"] as const)("preserves the open delivery's recorded distance after a nested location %s without saving its parents", async (operation) => {
   const parentSave = vi.fn();
   client.setQueryData(orderKeys.select("other-facility"), []);
+  client.setQueryData(customerKeys.deliveryDestinations(), []);
   render(<DeliveryForm delivery={delivery} onSubmit={parentSave} />, { wrapper });
   await waitFor(() => expect((screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement).value).toBe("12"));
   const { result } = renderHook(() => ({
@@ -146,6 +148,8 @@ it.each(["create", "update", "delete"] as const)("preserves the open delivery's 
   await waitFor(() => expect(client.getQueryData<{ destinationDistanceKm: number }[]>(orderKeys.select("facility-one", "delivery-one"))?.[0]?.destinationDistanceKm).toBe(34));
   expect((screen.getByRole("spinbutton", { name: /One-way distance/ }) as HTMLInputElement).value).toBe("12");
   expect(client.getQueryState(orderKeys.select("other-facility"))?.isInvalidated).toBe(true);
+  // A new, renamed or removed location reaches the new-delivery destination picker.
+  expect(client.getQueryState(customerKeys.deliveryDestinations())?.isInvalidated).toBe(true);
   expect(state.read).toHaveBeenCalledTimes(2);
   expect(parentSave).not.toHaveBeenCalled();
 });

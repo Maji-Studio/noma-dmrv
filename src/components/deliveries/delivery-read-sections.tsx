@@ -25,9 +25,9 @@ const ROUTE_EMPTY =
 export type DeliverySheetRecord = Omit<DeliveryWithRelations, "proofOfDeliveryCount">;
 
 /**
- * The orders on the trip, one row each: code, product and bin, then the order's wet mass at its moisture and
- * the batches it drew. A lone order's wet mass is the trip's, stated once under Mass and moisture with its
- * certification tag, so its row leaves the figure out.
+ * The orders on the trip, one row each: code, product and bin, then, from two orders on, the order's wet
+ * mass at its moisture and the batches it drew. A lone order's wet mass is the trip's, stated once under
+ * Mass and moisture with its certification tag, and its batches follow it there.
  */
 function DeliveryOrdersRead({ lines }: { lines: DeliverySheetRecord["lines"] }) {
   const perOrderMass = lines.length >= MIN_ORDERS_FOR_TRIP_LOAD;
@@ -41,7 +41,9 @@ function DeliveryOrdersRead({ lines }: { lines: DeliverySheetRecord["lines"] }) 
               {[line.formulationName, line.binName].filter(Boolean).join(", ")}
             </span>
           </span>
-          <DeliveryStockDetails deliveryLineId={line.id} storageLocationId={line.storageLocationId} wetMassKg={line.deliveredWetMassKg} dryMassKg={line.massDryKg} showWetMass={perOrderMass} />
+          {perOrderMass && (
+            <DeliveryStockDetails deliveryLineId={line.id} storageLocationId={line.storageLocationId} wetMassKg={line.deliveredWetMassKg} dryMassKg={line.massDryKg} showWetMass />
+          )}
         </li>
       ))}
     </ul>
@@ -57,6 +59,7 @@ export function deliverySheetSections(
   options: { readOnly?: boolean } = {},
 ): DetailPanelSection[] {
   const load = deliveryLoad(delivery.lines);
+  const lone = delivery.lines.length === 1 ? delivery.lines[0] : undefined;
   return [
     {
       title: "Delivery information",
@@ -88,6 +91,8 @@ export function deliverySheetSections(
           value: formatMoisturePercent(load.moisturePercent),
         },
       ],
+      // A lone order's batches read after the wet mass and moisture they were drawn as.
+      ...(lone ? { content: <DeliveryStockDetails deliveryLineId={lone.id} storageLocationId={lone.storageLocationId} wetMassKg={lone.deliveredWetMassKg} dryMassKg={lone.massDryKg} showWetMass={false} /> } : {}),
     },
     {
       title: "Transport",

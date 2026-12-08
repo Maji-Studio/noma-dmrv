@@ -70,11 +70,12 @@ const UNNAMED_LOCATION = "Unnamed location";
 
 const NO_SAVED_LINES: readonly DeliveryLineWithNames[] = [];
 
-/** The trip's credit batch preview: one order's own, or every order's once each has a bin. */
+/** The trip's credit batch preview: one new order's own, or every order's once each has a bin. */
 function tripCreditBatchPreview(orders: readonly (DeliveryDrawPreview | null)[]): RecordCreditBatchPreviewInput | null {
   if (orders.length === 0 || orders.some((order) => order === null)) return null;
   const draws = orders as DeliveryDrawPreview[];
-  return draws.length === 1 ? draws[0] : { kind: "delivery-trip", draws: draws.map(({ bin, draw, group }) => ({ bin, draw, ...(group ? { group } : {}) })) };
+  const [only] = draws;
+  return draws.length === 1 && "bin" in only ? { kind: "delivery", ...only } : { kind: "delivery-trip", draws };
 }
 
 const BLANK_LINE = {
@@ -87,15 +88,17 @@ const BLANK_LINE = {
 
 /**
  * "Customer · Location". On a phone the location alone, so the picker never
- * truncates, unless another customer has a location of the same name: then
- * both names stay and the label wraps, so the customer is always identifiable.
+ * truncates, unless the customer must stay: another customer has a location of
+ * the same name, or the picker is locked (a saved delivery, which cannot be
+ * opened to check). Then both names stay and the label wraps.
  */
-function LocationLabel({ option, parts }: { option: EntityOption; parts: ReadonlyMap<string, { customer: string | null; location: string; shared?: boolean }> }) {
+function LocationLabel({ option, parts, keepCustomer }: { option: EntityOption; parts: ReadonlyMap<string, { customer: string | null; location: string; shared?: boolean }>; keepCustomer: boolean }) {
   const known = parts.get(option.id);
   if (!known) return <span className="truncate">{option.name}</span>;
+  const both = keepCustomer || known.shared;
   return (
-    <span className={known.shared ? "min-w-0 max-sm:whitespace-normal max-sm:break-words sm:truncate" : "min-w-0 truncate"}>
-      {known.customer && <span className={known.shared ? undefined : "hidden sm:inline"}>{known.customer} · </span>}
+    <span className={both ? "min-w-0 max-sm:whitespace-normal max-sm:break-words sm:truncate" : "min-w-0 truncate"}>
+      {known.customer && <span className={both ? undefined : "hidden sm:inline"}>{known.customer} · </span>}
       {known.location}
     </span>
   );
@@ -225,11 +228,12 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   for (const destination of destinations.data ?? []) {
     locationParts.set(destination.id, { customer: destination.customerName, location: destination.name, openOrders: 0 });
   }
+  // A new delivery goes only to an active location of an active customer; orders only count what is open there.
   for (const order of orders) {
     const known = locationParts.get(order.customerLocationId);
     const open = openKgOf(order) > 0 ? 1 : 0;
     if (known) known.openOrders += open;
-    else locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? UNNAMED_LOCATION, openOrders: open });
+    else if (isEditMode) locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? UNNAMED_LOCATION, openOrders: open });
   }
   if (delivery && !locationParts.has(delivery.customerLocationId)) {
     locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? UNNAMED_LOCATION, openOrders: 0 });
@@ -303,12 +307,14 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         : current > index ? current - 1 : current);
     registry.forget([keys[index]]);
     remove(index);
-    // The deleted row took the focus with it: it goes to the row now at that place (or the one before), else to the location.
+    // The deleted row took the focus with it: it goes to the row now at that place (or the one before). An
+    // emptied list offers its own action (Add order, or Open orders); the location only when it can be changed.
     const landing = Math.min(index, remaining - 1);
     const focusLanding = () => {
+      const location = document.getElementById("customerLocationId") as HTMLButtonElement | null;
       const target = landing >= 0
         ? document.querySelector<HTMLElement>(`[data-testid="delivery-order-${landing}"] button[aria-controls]`)
-        : document.getElementById("customerLocationId");
+        : document.querySelector<HTMLElement>("[data-orders-empty-action]") ?? (location && !location.disabled ? location : null);
       target?.focus();
     };
     // Two frames: the removal has committed and the row's panels have settled by the second.
@@ -316,6 +322,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   };
   // A delivery goes to one location: a new location drops the orders of the old one, and opens an empty order.
   const changeLocation = (nextId: string) => {
+    // The same location again keeps the orders entered for it.
+    if (nextId === locationId) return;
     setValue("customerLocationId", nextId, SET_VALUE_OPTS);
     const hasOpenOrders = orders.some((order) => order.customerLocationId === nextId && openKgOf(order) > 0);
     registry.forget(keys);
@@ -340,21 +348,26 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const lineStatuses = keys.map((key) => registry.statusOf(key));
   const prefillGuard = { begin: registry.beginPrefill, isCurrent: registry.isCurrentPrefill };
   const submitDisabled = !locationId || gate.submitDisabled;
-  const tripLoadKg = totalDeliveryWetKg(lines.map((line) => {
-    const kg = Number(line.deliveredWetMassKg);
-    return { deliveredWetMassKg: Number.isFinite(kg) && kg > 0 && kg <= Number.MAX_SAFE_INTEGER / GRAMS_PER_KG ? kg : 0 };
-  }));
+  // The trip load is known once every order's wet mass is: a partial sum would read as measured.
+  const lineKgs = lines.map((line) => Number(line.deliveredWetMassKg));
+  const tripLoadKg = lines.length > 0 && lineKgs.every((kg) => Number.isFinite(kg) && kg > 0 && kg <= Number.MAX_SAFE_INTEGER / GRAMS_PER_KG)
+    ? totalDeliveryWetKg(lineKgs.map((kg) => ({ deliveredWetMassKg: kg })))
+    : null;
   // A refusal caused by the new time alone belongs under the date, not a mass.
   const notes = registry.notesFor(keys);
   const stockLocked = isEditMode && !!notes.lockedReason;
   const deliveryDateError = errors.deliveryDate?.message ?? notes.dateBlockingMessage;
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
-  // A saved delivery reads its saved batches. A new one names the batches of all its orders once, beside
-  // Save: each order's draw planned after the orders above it on its bin, as the save plans them.
-  const footerCreditBatch = isEditMode
-    ? <RecordCreditBatchLine kind="delivery" id={delivery?.id} facilityId={formFacilityId} />
-    : <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId} />;
+  // Beside Save, the batches of all the trip's orders once: a saved delivery reads its saved batches until an
+  // order is added, removed or its stock changes; then, like a new one, each order's draw is planned after
+  // the orders above it on its bin, as the save draws them, and an order the save leaves posted keeps its own.
+  const keptIds = new Set(lines.map((line) => line.id).filter(Boolean));
+  const draftChanged = !isEditMode || lines.some((line) => !line.id) || lineStatuses.some((status) => status?.stockChanged)
+    || (delivery?.lines ?? []).some((saved) => !keptIds.has(saved.id));
+  const footerCreditBatch = draftChanged
+    ? <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId} />
+    : <RecordCreditBatchLine kind="delivery" id={delivery?.id} facilityId={formFacilityId} />;
 
   // A refused override edit goes back to the saved override as a whole, and the panel follows it.
   const restoreSavedOverride = () => {
@@ -431,7 +444,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             options={locationOptions}
             isLoading={ordersLoading || destinations.isLoading}
             loadError={ordersError ?? destinations.error}
-            formatSelectedLabel={(option) => <LocationLabel option={option} parts={locationParts} />}
+            formatSelectedLabel={(option) => <LocationLabel option={option} parts={locationParts} keepCustomer={isEditMode} />}
             emptyHint={{
               message: "A delivery fulfils an order. Record the customer order first.",
               href: formFacilityId ? `/orders?facility=${encodeURIComponent(formFacilityId)}` : "/orders",
@@ -576,7 +589,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           }}
           distanceKm={effectiveDistanceKm}
           distanceSource={effectiveDraftDistanceSource}
-          loadMassKg={tripLoadKg > 0 ? tripLoadKg : null}
+          loadMassKg={tripLoadKg != null && tripLoadKg > 0 ? tripLoadKg : null}
           emptyMessage={ROUTE_EMPTY}
         />
       </FormSection>

@@ -187,11 +187,20 @@ function preferredOption(element: HTMLElement): HTMLElement {
   return element;
 }
 
-/** Open any closed `<details>` around the control so it can take focus. */
-function revealControl(element: HTMLElement): void {
+/** Asks a collapsed container marked `data-reveal` (a closed order that keeps its fields mounted) to open. */
+export const REVEAL_EVENT = "form:reveal";
+
+/** Opens what hides the control; true when a container was asked to open, which lays out a frame later. */
+function revealControl(element: HTMLElement): boolean {
+  let asked = false;
   for (let node = element.parentElement; node; node = node.parentElement) {
     if (node instanceof HTMLDetailsElement && !node.open) node.open = true;
+    if (node.hasAttribute("data-reveal")) {
+      node.dispatchEvent(new CustomEvent(REVEAL_EVENT));
+      asked = true;
+    }
   }
+  return asked;
 }
 
 /**
@@ -203,12 +212,13 @@ export function focusField(form: HTMLElement | null, path: string, options: { fo
   if (!form) return false;
   const control = findControl(form, path);
   if (!control) return false;
-  revealControl(control);
-  // A just-opened <details> lays out on the next frame.
-  requestAnimationFrame(() => {
+  const asked = revealControl(control);
+  // A just-opened <details> lays out on the next frame; a container that opens through React, one later.
+  const land = () => {
     // A locked field is disabled, or about to be: scroll to it, leave focus alone.
     if (options.focus !== false) control.focus({ preventScroll: true });
     control.scrollIntoView({ block: "center" });
-  });
+  };
+  requestAnimationFrame(() => (asked ? requestAnimationFrame(land) : land()));
   return true;
 }

@@ -33,23 +33,34 @@ const lineTitle = (line: ApplicationDeliveryOption) =>
 const lineDescription = (line: ApplicationDeliveryOption, saved: SavedPick | undefined) =>
   [line.productBinName && `From ${line.productBinName}`, `${formatStockLimitKg(lineAvailableToKg(line, saved))} left to apply`].filter(Boolean).join(", ");
 
-/** One option per delivery. A delivery with one order reads like that order; several read as the trip. */
-export function deliveryPickOptions(deliveries: readonly ApplicationDeliveryOption[], savedLineId: string | undefined): EntityOption[] {
+/**
+ * One option per delivery. A delivery with one order reads like that order; several read as the trip:
+ * its code, orders, day and wet mass (left out while an order has none), and "fully applied" once no
+ * order has anything left for this application.
+ */
+export function deliveryPickOptions(deliveries: readonly ApplicationDeliveryOption[], saved: SavedPick | undefined): EntityOption[] {
   const byTrip = new Map<string, ApplicationDeliveryOption[]>();
   for (const line of deliveries) byTrip.set(line.deliveryId, [...(byTrip.get(line.deliveryId) ?? []), line]);
   return Array.from(byTrip.values(), (lines) => {
-    const first = lines.find((line) => line.id === savedLineId) ?? lines[0];
+    const first = lines.find((line) => line.id === saved?.lineId) ?? lines[0];
     const delivered = first.status === "delivered";
-    const name = lines.length === 1
-      ? formatApplicationDeliveryOptionLabel(first)
-      : [
-          lines.map((line) => line.orderCode).filter(Boolean).join(", "),
-          formatApplicationDeliveryDay(first),
-          `${formatMassKg(lines.reduce((total, line) => total + (line.deliveredWetMassKg ?? 0), 0))} wet mass`,
-        ].join(" · ");
+    if (lines.length === 1) {
+      const name = formatApplicationDeliveryOptionLabel(first);
+      return { id: first.deliveryId, code: first.code, name: delivered ? name : `${name} · not yet delivered`, disabled: !delivered };
+    }
+    const allMassed = lines.every((line) => line.deliveredWetMassKg != null);
+    const fullyApplied = delivered && lines.every((line) => lineAvailableToKg(line, saved) <= 0);
+    const name = [
+      first.code,
+      lines.map((line) => line.orderCode).filter(Boolean).join(", "),
+      formatApplicationDeliveryDay(first),
+      allMassed && `${formatMassKg(lines.reduce((total, line) => total + (line.deliveredWetMassKg ?? 0), 0))} wet mass`,
+      !delivered && "not yet delivered",
+      fullyApplied && "fully applied",
+    ].filter(Boolean).join(" · ");
     // Several orders name their products below, so a search by formulation finds the trip too.
-    const products = lines.length > 1 ? [...new Set(lines.map((line) => line.formulationName).filter(Boolean))].join(", ") : "";
-    return { id: first.deliveryId, code: first.code, name: delivered ? name : `${name} · not yet delivered`, disabled: !delivered, ...(products ? { subtitle: products } : {}) };
+    const products = [...new Set(lines.map((line) => line.formulationName).filter(Boolean))].join(", ");
+    return { id: first.deliveryId, code: first.code, name, disabled: !delivered || fullyApplied, ...(products ? { subtitle: products } : {}) };
   });
 }
 
@@ -68,10 +79,12 @@ interface ApplicationDeliveryPickProps {
   deliveryCue?: string;
   onDeliveryChange: (deliveryId: string) => void;
   onLineChange: (lineId: string) => void;
+  /** The line field's blur: on the delivery while it picks the line, on the order group once there is one. */
+  onBlur?: () => void;
 }
 
 export function ApplicationDeliveryPick({
-  deliveries, options, deliveryId, lineId, saved, disabled, deliveryError, lineError, deliveryCue, onDeliveryChange, onLineChange,
+  deliveries, options, deliveryId, lineId, saved, disabled, deliveryError, lineError, deliveryCue, onDeliveryChange, onLineChange, onBlur,
 }: ApplicationDeliveryPickProps) {
   const lines = deliveries.filter((line) => line.deliveryId === deliveryId);
   return (
@@ -87,6 +100,7 @@ export function ApplicationDeliveryPick({
           error={!!deliveryError}
           options={options}
           value={deliveryId}
+          onBlur={lines.length > 1 ? undefined : onBlur}
           onChange={(id) => onDeliveryChange(id ?? "")}
         />
       </FormField>
@@ -109,6 +123,7 @@ export function ApplicationDeliveryPick({
             radioIndicator
             value={lineId}
             onValueChange={onLineChange}
+            onBlur={onBlur}
             error={!!lineError}
             disabled={disabled}
             options={lines.map((line) => ({

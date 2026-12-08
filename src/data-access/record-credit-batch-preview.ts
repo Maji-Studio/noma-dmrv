@@ -9,7 +9,7 @@
  * the runs whose stock the source holds at that time (`basis: "source"`): the
  * mass decides which of their batches the record joins.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import { deliveryLines } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
@@ -21,6 +21,7 @@ import { deliveryBinGroup } from "@/lib/output-stock/delivery-bin-group";
 import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batches";
 import type { OutputStockPreviewInput } from "@/types/output-stock";
 import type { RecordCreditBatchPreview } from "@/types/record-credit-batches";
+import { deliverySourceRunIds } from "./credit-batch-lineage-filter";
 import { getCreditBatchesForSourceRuns } from "./credit-batch-source-runs";
 import { appliedOnDeliveryLine, planApplicationShares } from "./delivery-allocation-provenance";
 import { getMixDrawnSources } from "./mix-bin-credit-hold";
@@ -68,7 +69,8 @@ async function outputDrawRuns(ctx: OrgContext, tx: DbTransaction, input: OutputP
     const draw: OutputStockPreviewInput = { ...input.bin, kind: DRAW_KIND[input.kind], ...input.draw };
     // A draw after other orders on its bin is planned after them, as the save plans it.
     const group = input.kind === "delivery" && input.group ? deliveryBinGroup(input.group.lines, input.bin.storageLocationId, input.group.position) : null;
-    const prepared = await prepareOutputStock(ctx, draw, tx, "preview", group?.sameBin, group?.binPosition).catch(refusedAsNull);
+    const restore = input.kind === "delivery" ? input.group?.restoreMovementId : undefined;
+    const prepared = await prepareOutputStock(ctx, draw, tx, "preview", group?.sameBin, group?.binPosition, restore).catch(refusedAsNull);
     if (!prepared?.plan || prepared.preview.blockingMessage) return null;
     return { runIds: sourceRuns(input.kind, prepared.preview.allocations), basis: "planned" };
   }
@@ -90,6 +92,12 @@ async function previewDeliveryTrip(ctx: OrgContext, tx: DbTransaction, input: Tr
   const runIds = new Set<string>();
   let basis: "planned" | "source" = "planned";
   for (const draw of input.draws) {
+    if ("deliveryLineId" in draw) {
+      // A saved order the edit leaves posted keeps the runs its saved draw holds.
+      const rows = await tx.execute<{ production_run_id: string }>(deliverySourceRunIds(ctx, draw.deliveryId, sql`${draw.deliveryLineId}`));
+      for (const row of rows.rows) runIds.add(row.production_run_id);
+      continue;
+    }
     const runs = await outputDrawRuns(ctx, tx, { kind: "delivery", ...draw });
     if (!runs) return nothingToResolve("refused");
     if (runs.basis === "source") basis = "source";

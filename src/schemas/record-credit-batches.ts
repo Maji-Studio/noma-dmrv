@@ -3,9 +3,6 @@ import { massKgSchema, stockEventInstantSchema, uuidSchema } from "./helpers";
 import { deliveryLinesInput } from "./delivery-input";
 import { moistureSchema, orderedSourcesSchema, wetMassSchema } from "./output-stock";
 
-/** More orders than one trip carries; bounds the planning work of one trip preview. */
-const MAX_TRIP_PREVIEW_DRAWS = 50;
-
 /** Only persisted records have provenance to resolve. */
 export const recordCreditBatchesSchema = z.object({
   kind: z.enum(["feedstock", "biochar-product", "delivery", "application"]),
@@ -28,17 +25,23 @@ const previewDrawSchema = z.object({
   sources: orderedSourcesSchema.optional(),
 }).nullable();
 
-/** The save's lines and this draw's position among them: lines above it on its bin are planned first. */
-const previewGroupSchema = z.object({ lines: deliveryLinesInput, position: z.number().int().nonnegative() });
+/**
+ * The save's lines and this draw's position among them: lines above it on its bin are planned first. On a
+ * bin an edit posts again, the saved draw its plan restores the bin from.
+ */
+const previewGroupSchema = z.object({ lines: deliveryLinesInput, position: z.number().int().nonnegative(), restoreMovementId: uuidSchema().optional() });
 
-/** One order's draw on a new delivery. */
+/** One order's draw, planned as the save plans it. */
 const deliveryDrawPreviewSchema = z.object({ bin: previewBinSchema, draw: previewDrawSchema, group: previewGroupSchema.optional() });
+
+/** A saved order an edit leaves posted: its saved batches. */
+const keptLinePreviewSchema = z.strictObject({ deliveryId: uuidSchema(), deliveryLineId: uuidSchema() });
 
 /** An unsaved record's source, as its form holds it (#1350). */
 export const recordCreditBatchPreviewSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("delivery"), ...deliveryDrawPreviewSchema.shape }),
-  /** A new delivery of several orders: the batches of all its draws, named once. */
-  z.object({ kind: z.literal("delivery-trip"), draws: z.array(deliveryDrawPreviewSchema).min(2).max(MAX_TRIP_PREVIEW_DRAWS) }),
+  /** A delivery's orders as the form holds them (an edit's kept orders included): their batches, named once. As many as the save takes. */
+  z.object({ kind: z.literal("delivery-trip"), draws: z.array(z.union([deliveryDrawPreviewSchema, keptLinePreviewSchema])).min(1) }),
   z.object({ kind: z.literal("biochar-product"), bin: previewBinSchema, draw: previewDrawSchema }),
   z.object({
     kind: z.literal("application"),
@@ -51,4 +54,5 @@ export const recordCreditBatchPreviewSchema = z.discriminatedUnion("kind", [
 ]);
 
 export type RecordCreditBatchPreviewInput = z.infer<typeof recordCreditBatchPreviewSchema>;
-export type DeliveryDrawPreviewInput = z.infer<typeof deliveryDrawPreviewSchema>;
+/** One order in a trip's credit batch preview. */
+export type TripDrawPreview = z.infer<typeof deliveryDrawPreviewSchema> | z.infer<typeof keptLinePreviewSchema>;

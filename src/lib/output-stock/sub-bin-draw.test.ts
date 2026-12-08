@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveSubBin, orderSubBins, planSubBinRows, subBinSources, type SubBinCapacity } from './sub-bin-draw';
+import { afterEarlierDraws, moveSubBin, orderSubBins, planSubBinRows, subBinSources, type SubBinCapacity } from './sub-bin-draw';
 
 // The plan's split example: B-0412 holds 843.2 kg solids, B-0419 637.0 kg.
 const B0412: SubBinCapacity = { layerId: 'b0412', solidsKg: 843.2, estimatedMoisturePercent: 32 };
@@ -110,3 +110,15 @@ describe('moveSubBin', () => {
     expect(moveSubBin(['a', 'b', 'c'], 'a', { to: 2 })).toEqual(['b', 'c', 'a']);
   });
 });
+
+describe('afterEarlierDraws', () => {
+  const layer = { layerId: 'p1', solidsKg: 80, dryMassKg: 80, wetEstimateKg: 100 };
+  it('takes the wet mass actually drawn off the wet stock, as the ledger does', () => {
+    // 20 kg wet at 50% takes 10 kg of solids: 70 kg of solids stay in 80 kg wet, not the 87.5 kg a solids share gives.
+    expect(afterEarlierDraws([layer], { p1: 10 }, { p1: 20 })).toEqual([{ layerId: 'p1', solidsKg: 70, dryMassKg: 70, wetEstimateKg: 80 }]);
+  });
+  it('falls back to the solids share when the wet stock would drop below its solids', () => {
+    expect(afterEarlierDraws([layer], { p1: 10 }, { p1: 40 })[0].wetEstimateKg).toBeCloseTo(87.5);
+  });
+});
+

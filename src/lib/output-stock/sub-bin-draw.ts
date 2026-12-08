@@ -118,11 +118,24 @@ export function drawnSolidsByLayer(ordered: readonly SubBinCapacity[], readings:
   return drawn;
 }
 
+/** The wet mass a planned load takes from each sub-bin it reaches; null while the walk is incomplete. */
+export function drawnWetByLayer(plan: SubBinRowPlan): Record<string, number> | null {
+  if (!plan.complete || plan.rows.some(row => row.wetKg === null)) return null;
+  return Object.fromEntries(plan.rows.map(row => [row.layerId, row.wetKg!]));
+}
+
 /**
  * The sub-bins as a later load on the same delivery finds them: what earlier
- * loads drew is taken out, and a sub-bin they emptied is gone.
+ * loads drew is taken out, and a sub-bin they emptied is gone. The wet stock
+ * loses the wet mass actually drawn, as the stock ledger does; when that would
+ * leave less wet stock than solids, the ledger re-estimates, so the solids
+ * share stands in.
  */
-export function afterEarlierDraws<T extends { layerId: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null }>(subBins: readonly T[], drawn: Readonly<Record<string, number>> | undefined): T[] {
+export function afterEarlierDraws<T extends { layerId: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null }>(
+  subBins: readonly T[],
+  drawn: Readonly<Record<string, number>> | undefined,
+  drawnWet?: Readonly<Record<string, number>>,
+): T[] {
   if (!drawn) return [...subBins];
   return subBins.flatMap(subBin => {
     const taken = drawn[subBin.layerId] ?? 0;
@@ -131,6 +144,10 @@ export function afterEarlierDraws<T extends { layerId: string; solidsKg: number;
     if (solidsKg <= CLOSE_TOLERANCE_KG) return [];
     // The sub-bin's own figures shrink with its solids, so its row states what is left.
     const share = solidsKg / subBin.solidsKg;
-    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * share, wetEstimateKg: subBin.wetEstimateKg === null ? null : subBin.wetEstimateKg * share }];
+    const wetTaken = drawnWet?.[subBin.layerId];
+    const wetLeft = subBin.wetEstimateKg === null ? null
+      : wetTaken !== undefined && subBin.wetEstimateKg - wetTaken >= solidsKg ? subBin.wetEstimateKg - wetTaken
+        : subBin.wetEstimateKg * share;
+    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * share, wetEstimateKg: wetLeft }];
   });
 }

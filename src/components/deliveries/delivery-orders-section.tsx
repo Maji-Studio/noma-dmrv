@@ -13,6 +13,8 @@ import { FieldErrorRow } from "@/components/forms/form-error";
 import { FormSection } from "@/components/forms/form-section";
 import { SPINE_SECTION_TAG, type SpineMeta } from "@/components/forms/form-spine";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PHONE_TOUCH_TARGET } from "@/components/ui/touch-target";
+import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InfoHint } from "@/components/ui/tooltip";
 import { formatMassKg } from "@/lib/format-utils";
@@ -29,8 +31,8 @@ interface DeliveryOrdersSectionProps {
   openOrderCount: number;
   /** The facility's orders page, for a location with nothing open. */
   ordersHref: string;
-  /** Sum of the orders' wet mass: the trip load the route and transport emissions use. */
-  tripLoadKg: number;
+  /** Sum of the orders' wet mass: the trip load the route and transport emissions use. Null until every order has one. */
+  tripLoadKg: number | null;
   /** Set when a save was tried without an order. */
   error?: string;
   /** False on a Sent delivery that only takes its first vehicle: Add order is not offered. */
@@ -42,16 +44,16 @@ interface DeliveryOrdersSectionProps {
   __spine?: SpineMeta;
 }
 
-function AddOrderButton({ onAdd, disabled }: { onAdd: () => void; disabled?: boolean }) {
+function AddOrderButton({ onAdd, disabled, emptyAction }: { onAdd: () => void; disabled?: boolean; emptyAction?: boolean }) {
   return (
-    <Button type="button" variant="default" size="small" disabled={disabled} onClick={onAdd}>
+    <Button type="button" variant="default" size="small" className={PHONE_TOUCH_TARGET} disabled={disabled} onClick={onAdd} data-orders-empty-action={emptyAction || undefined}>
       <PlusIcon size={16} weight="bold" />
       Add order
     </Button>
   );
 }
 
-function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadKg: number }) {
+function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadKg: number | null }) {
   return (
     <div className="flex min-h-48 items-center px-16 py-8 [border-top:var(--hair-2)]" data-testid="delivery-trip-load">
       <span className={ROW_COLUMNS}>
@@ -62,7 +64,8 @@ function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadK
           </InfoHint>
         </span>
         <span className="col-start-2 whitespace-nowrap text-right body-medium font-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
-          {formatMassKg(tripLoadKg)}
+          {/* A sum is left out until every order has its wet mass. */}
+          {tripLoadKg != null ? formatMassKg(tripLoadKg) : null}
         </span>
       </span>
     </div>
@@ -82,8 +85,8 @@ export function DeliveryOrdersSection({ location, orderCount, openOrderCount, or
       description={openOrderCount > 0
         ? `${location.name} has ${openOrderCount} open ${openOrderCount === 1 ? "order" : "orders"} to choose from.`
         : `${location.name} has no open orders. Record the customer's order first.`}
-      action={offerAdd ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} />
-        : canAdd ? <Link href={ordersHref} className={buttonVariants({ variant: "default", size: "small" })}>Open orders</Link> : undefined}
+      action={offerAdd ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} emptyAction />
+        : canAdd ? <Link href={ordersHref} data-orders-empty-action className={cn(buttonVariants({ variant: "default", size: "small" }), PHONE_TOUCH_TARGET)}>Open orders</Link> : undefined}
     />
   ) : null;
   return (
