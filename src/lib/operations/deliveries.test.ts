@@ -22,7 +22,7 @@ it("returns only delivery facts from registered PATCH, leaving native UI rows av
   const delivery = { ...({ id: ID, code: "DL-001", version: VERSION + 1 } as Delivery), lines: [] };
   mocks.update.mockResolvedValue({ ...delivery, savedProducts: [] });
   expect(await updateDeliveryOperation.execute(scope, input)).toEqual(delivery);
-  expect(mocks.update).toHaveBeenCalledWith(ctx, scope.tx, ID, { vehicleId: ID, expectedVersion: VERSION }, scope.activity.capture);
+  expect(mocks.update).toHaveBeenCalledWith(ctx, scope.tx, ID, { vehicleId: ID, expectedVersion: VERSION }, scope.activity.capture, expect.any(Function));
   expect(await updatePostedDelivery.execute(scope, updatePostedDelivery.input.parse(input))).toEqual({ ...delivery, savedProducts: [] });
   expect(updatePostedDelivery.describe!(input, { ...delivery, savedProducts: [] })).toEqual({
     outcome: "updated", entityType: "delivery", entityIds: [ID], versionBefore: VERSION,
