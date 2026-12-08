@@ -474,6 +474,12 @@ it("names the locked order and its bin in the notice from two orders on", async 
   const two = { ...delivery, lines: [...delivery.lines, { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 60, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
   render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={vi.fn()} /></QueryClientProvider>);
   expect(await screen.findAllByText(`OR-26-001, Bin: ${LOCKED_REASON}`)).toHaveLength(1);
+  // A locked order is refused on save, so neither order offers Remove; each says why.
+  for (const code of ["OR-26-001", "OR-26-002"]) {
+    const remove = screen.getByRole("button", { name: `Remove ${code}` });
+    expect(remove.hasAttribute("disabled")).toBe(true);
+    expect(remove.getAttribute("aria-description")).toBe(LOCKED_REASON);
+  }
 });
 
 it("restores the saved delivery mass after a lineage refusal", async () => {
@@ -503,4 +509,25 @@ it("restores a changed sub-bin reading when only sources are refused", async () 
   await act(async () => { fireEvent.submit(form); });
   await waitFor(() => expect((reading as HTMLInputElement).value).toBe("20"));
   expect(screen.getByText("Locked. Your change was not saved.")).toBeTruthy();
+});
+
+it("restores a refused order's own saved mass after an order above it was removed", async () => {
+  state.siblings = true;
+  const save = vi.fn((_data, onRefusal) => onRefusal(new ActionError({
+    error: "Sent to a Removal.", code: "certification_locked",
+    issues: [{ path: ["lines", 0, "deliveredWetMassKg"], code: "certification_locked", message: "Sent to a Removal." }],
+  }), "Delivery was not saved."));
+  const two = { ...delivery, lines: [delivery.lines[0], { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: 40, orderCode: "OR-26-002" }] } as unknown as FormDelivery;
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={two} onSubmit={save} /></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove OR-26-001" }));
+  await waitFor(() => expect(screen.getAllByTestId(/^delivery-order-\d+$/)).toHaveLength(1));
+  // The second order now sits where the first was; a refusal of its mass (the save posts its bin again) puts
+  // back its own 40 kg, not the first order's 100 kg.
+  const mass = await within(screen.getByTestId("delivery-order-0")).findByRole("spinbutton", { name: /^Wet mass/ }) as HTMLInputElement;
+  expect(mass.value).toBe("40");
+  const button = screen.getByRole("button", { name: "Update delivery" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  await waitFor(() => expect(mass.value).toBe("40"));
 });

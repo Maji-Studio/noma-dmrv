@@ -3,13 +3,13 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { orderKeys, useOrders, useOrdersForSelect, useUpdateOrder } from "./use-orders";
+import { orderKeys, useCreateOrder, useDeleteOrder, useOrders, useOrdersForSelect, useUpdateOrder } from "./use-orders";
 
 import type { OrderFilterData } from "@/schemas/orders";
 import { MAX_ORDER_LIST_SIZE as CHUNK_SIZE } from "@/schemas/orders";
 
-const mocks = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), list: vi.fn() }));
-vi.mock("@/fn/orders", () => ({ getOrdersFn: mocks.list, getOrdersForSelectFn: mocks.select, updateOrderFn: mocks.update }));
+const mocks = vi.hoisted(() => ({ select: vi.fn(), update: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() }));
+vi.mock("@/fn/orders", () => ({ getOrdersFn: mocks.list, getOrdersForSelectFn: mocks.select, updateOrderFn: mocks.update, createOrderFn: mocks.create, deleteOrderFn: mocks.remove }));
 afterEach(cleanup);
 
 it("refreshes formulation and destination data in every order-select scope after an update", async () => {
@@ -32,6 +32,22 @@ it("refreshes formulation and destination data in every order-select scope after
   expect(mocks.select).toHaveBeenCalledWith("facility", undefined);
   for (const scope of [undefined, "other-facility"]) {
     expect(client.getQueryState(orderKeys.select(scope))?.isInvalidated).toBe(true);
+  }
+  unmount();
+  client.clear();
+});
+
+it("refreshes every order picker after an order is created or deleted", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const scopes = [orderKeys.select("facility"), orderKeys.select("facility", "delivery")];
+  mocks.create.mockResolvedValue({ success: true, data: { id: "order", version: 1 } });
+  mocks.remove.mockResolvedValue({ success: true, data: undefined });
+  const { result, unmount } = renderHook(() => ({ create: useCreateOrder(), remove: useDeleteOrder() }), { wrapper });
+  for (const run of [() => result.current.create.mutateAsync({} as never), () => result.current.remove.mutateAsync({ orderId: "order" } as never)]) {
+    for (const key of scopes) client.setQueryData(key, []);
+    await act(async () => { await run(); });
+    for (const key of scopes) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   }
   unmount();
   client.clear();

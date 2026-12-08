@@ -40,11 +40,12 @@ const ACTION_COLUMN = "absolute right-16 top-12 z-[1] flex items-center gap-12";
 const PANEL_MOTION =
   "h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-out data-[starting-style]:h-0 data-[ending-style]:h-0 motion-reduce:transition-none";
 
-function RowActions({ name, open, panelId, disabled, onToggle, onRemove }: {
+function RowActions({ name, open, panelId, disabled, disabledReason, onToggle, onRemove }: {
   name: string;
   open: boolean;
   panelId: string;
   disabled: boolean;
+  disabledReason?: string;
   onToggle: () => void;
   onRemove: () => void;
 }) {
@@ -60,6 +61,7 @@ function RowActions({ name, open, panelId, disabled, onToggle, onRemove }: {
           onRemove();
         }}
         aria-label={`Remove ${name}`}
+        aria-description={disabledReason}
       >
         <TrashIcon size={16} weight="bold" />
       </Button>
@@ -122,13 +124,15 @@ function RowSummary({ index, summary, hasError, onOpen }: {
  * The fields stay mounted while the row is closed, so a refusal the server files
  * on a closed order still finds its control, and an entered value is not lost.
  */
-export function DeliveryLineRow({ index, summary, open, hasError, panelId, removeDisabled = false, onToggle, onRemove, children }: {
+export function DeliveryLineRow({ index, summary, open, hasError, panelId, removeDisabled = false, removeLockedReason, onToggle, onRemove, children }: {
   index: number;
   summary: DeliveryLineSummary;
   open: boolean;
   hasError: boolean;
   panelId: string;
   removeDisabled?: boolean;
+  /** Why a locked saved order cannot be removed; the lock notice above the form states it too. */
+  removeLockedReason?: string;
   onToggle: () => void;
   onRemove: () => void;
   children: ReactNode;
@@ -136,7 +140,7 @@ export function DeliveryLineRow({ index, summary, open, hasError, panelId, remov
   const name = summary.orderCode ?? `order ${index + 1}`;
   return (
     <li className={cn("relative", ROW_DIVIDER)} data-testid={`delivery-order-${index}`}>
-      <RowActions name={name} open={open} panelId={panelId} disabled={removeDisabled} onToggle={onToggle} onRemove={onRemove} />
+      <RowActions name={name} open={open} panelId={panelId} disabled={removeDisabled || !!removeLockedReason} disabledReason={removeLockedReason} onToggle={onToggle} onRemove={onRemove} />
       <Collapsible.Root open={!open}>
         <Collapsible.Panel className={PANEL_MOTION}>
           <RowSummary index={index} summary={summary} hasError={hasError} onOpen={onToggle} />

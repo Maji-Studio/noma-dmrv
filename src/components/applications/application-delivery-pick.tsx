@@ -29,6 +29,9 @@ const lineAvailableToKg = (line: ApplicationDeliveryOption, saved: SavedPick | u
 const lineTitle = (line: ApplicationDeliveryOption) =>
   [line.orderCode, line.formulationName].filter(Boolean).join(" · ");
 
+/** "From Blend bay 3": the bin the order was loaded from. */
+const lineSource = (line: ApplicationDeliveryOption) => (line.productBinName ? `From ${line.productBinName}` : undefined);
+
 /** "From Blend bay 3, 800 kg left to apply": the bin the order was loaded from, then what is left. */
 const lineDescription = (line: ApplicationDeliveryOption, saved: SavedPick | undefined) =>
   [line.productBinName && `From ${line.productBinName}`, `${formatStockLimitKg(lineAvailableToKg(line, saved))} left to apply`].filter(Boolean).join(", ");
@@ -129,7 +132,8 @@ export function ApplicationDeliveryPick({
             options={lines.map((line) => ({
               value: line.id,
               title: lineTitle(line),
-              description: lineDescription(line, saved),
+              // The picked order's remainder is stated once, beside the applied mass; the others keep theirs to compare.
+              description: line.id === lineId ? lineSource(line) : lineDescription(line, saved),
               disabled: lineAvailableToKg(line, saved) <= 0 && line.id !== lineId,
             }))}
           />

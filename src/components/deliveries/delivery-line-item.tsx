@@ -351,6 +351,9 @@ export function DeliveryLineItem({
       hasError={hasError}
       panelId={panelId}
       removeDisabled={isSubmitting || linesLocked}
+      // A saved order whose stock is locked (an application uses it, or it was sent) is refused on save, so
+      // Remove is not offered; locked fields behave the same way.
+      removeLockedReason={isSaved ? stockEdit.movement?.editLockedReason ?? undefined : undefined}
       onToggle={onToggle}
       onRemove={onRemove}
     >

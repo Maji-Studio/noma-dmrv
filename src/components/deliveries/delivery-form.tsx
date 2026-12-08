@@ -25,6 +25,7 @@ import { VehicleQuickAddDialog } from "@/components/forms/entity-select/vehicle-
 import { useQuickAddDialog } from "@/components/forms/entity-select";
 import type { EntityOption } from "@/components/forms/entity-select/types";
 import { Notice } from "@/components/ui/notice";
+import { DiscardChangesDialog } from "@/components/ui/discard-changes-dialog";
 import { ActionableFocusTarget } from "@/components/ui/actionable-focus-target";
 import { TransportRoutePreview } from "@/components/transport-legs";
 import type { Delivery } from "@/db/schema";
@@ -300,8 +301,12 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const canAddOrder = !vehicleOnly;
   const addOrder = () => {
     if (!canAddOrder || isSubmitting) return;
-    setOpenIndex(getValues("lines").length);
+    const added = getValues("lines").length;
+    setOpenIndex(added);
     append({ ...BLANK_LINE });
+    // The new row opens on its Order picker, the choice that unlocks the rest of it. Two frames: the row has
+    // mounted and its panel has opened by the second.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`lines.${added}.orderId`)?.focus()));
   };
   const removeOrder = (index: number) => {
     // The open order stays open; an order left alone opens, so its fields stay in view.
@@ -325,9 +330,16 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     requestAnimationFrame(() => requestAnimationFrame(focusLanding));
   };
   // A delivery goes to one location: a new location drops the orders of the old one, and opens an empty order.
+  // Orders already picked are not dropped silently: the operator confirms first.
+  const [pendingLocationId, setPendingLocationId] = useState<string | null>(null);
+  const enteredOrderCount = lines.filter((line) => line.orderId).length;
   const changeLocation = (nextId: string) => {
     // The same location again keeps the orders entered for it.
     if (nextId === locationId) return;
+    if (getValues("lines").some((line) => line.orderId)) setPendingLocationId(nextId);
+    else applyLocation(nextId);
+  };
+  const applyLocation = (nextId: string) => {
     setValue("customerLocationId", nextId, SET_VALUE_OPTS);
     const hasOpenOrders = orders.some((order) => order.customerLocationId === nextId && openKgOf(order) > 0);
     registry.forget(keys);
@@ -387,13 +399,22 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     resetField: (field) => {
       if ((OVERRIDE_FIELDS as readonly string[]).includes(field)) restoreSavedOverride();
       else {
-        resetField(field);
-        // A refused mass, moisture, bin or sources puts that order's saved sub-bin readings back.
+        // A refused mass, moisture, bin or sources puts that order's saved values and sub-bin readings back.
+        // The rows shift when an order above is removed, so the saved values come from the row's own saved
+        // line, not from the defaults at its position.
         const line = /^lines\.(\d+)\.(deliveredWetMassKg|moisturePercent|sources|storageLocationId)$/.exec(field);
-        if (line) {
-          registry.submitFor(keys[Number(line[1])])?.restoreDraw();
-          resetField(`lines.${line[1]}.sources` as never);
+        if (!line) {
+          resetField(field);
+          return;
         }
+        const index = Number(line[1]);
+        const name = line[2] as "deliveredWetMassKg" | "moisturePercent" | "sources" | "storageLocationId";
+        const saved = defaultValues.lines.find((candidate) => candidate.id === getValues(`lines.${index}.id`));
+        if (saved && saved === defaultValues.lines[index]) resetField(field);
+        else if (saved) setValue(`lines.${index}.${name}`, saved[name] as never);
+        // Every saved line's sources default to none, so this reset holds at any position.
+        resetField(`lines.${index}.sources`);
+        registry.submitFor(keys[index])?.restoreDraw();
       }
     },
     isChanged: (field) => {
@@ -623,6 +644,17 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         submitLabel={submitLabel}
         defaultSubmitLabel={defaultSubmitLabel}
         preview={footerCreditBatch}
+      />
+
+      <DiscardChangesDialog
+        isOpen={pendingLocationId !== null}
+        onClose={() => setPendingLocationId(null)}
+        onDiscard={() => {
+          const nextId = pendingLocationId;
+          setPendingLocationId(null);
+          if (nextId !== null) applyLocation(nextId);
+        }}
+        description={`A delivery goes to one customer location. Changing it removes the ${enteredOrderCount === 1 ? "order" : `${enteredOrderCount} orders`} entered for ${locationName ?? "this location"}.`}
       />
 
       <VehicleQuickAddDialog

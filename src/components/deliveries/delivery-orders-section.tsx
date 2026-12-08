@@ -53,7 +53,7 @@ function AddOrderButton({ onAdd, disabled, emptyAction }: { onAdd: () => void; d
   );
 }
 
-function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadKg: number | null }) {
+function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadKg: number }) {
   return (
     <div className="flex min-h-48 items-center px-16 py-8 [border-top:var(--hair-2)]" data-testid="delivery-trip-load">
       <span className={ROW_COLUMNS}>
@@ -64,8 +64,7 @@ function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadK
           </InfoHint>
         </span>
         <span className="col-start-2 whitespace-nowrap text-right body-medium font-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
-          {/* A sum is left out until every order has its wet mass. */}
-          {tripLoadKg != null ? formatMassKg(tripLoadKg) : null}
+          {formatMassKg(tripLoadKg)}
         </span>
       </span>
     </div>
@@ -101,7 +100,8 @@ export function DeliveryOrdersSection({ location, orderCount, openOrderCount, or
       {empty ?? (
         <div className="[border:var(--hair-2)] bg-[var(--color-background-white)]">
           <ul className="flex flex-col">{children}</ul>
-          {orderCount >= MIN_ORDERS_FOR_TRIP_LOAD && <TripLoadRow orderCount={orderCount} tripLoadKg={tripLoadKg} />}
+          {/* A sum: left out until every order has its wet mass, each of which shows its own gap. */}
+          {orderCount >= MIN_ORDERS_FOR_TRIP_LOAD && tripLoadKg != null && <TripLoadRow orderCount={orderCount} tripLoadKg={tripLoadKg} />}
         </div>
       )}
       <FieldErrorRow id="lines-error" message={error} />

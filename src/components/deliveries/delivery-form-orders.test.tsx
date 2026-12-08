@@ -205,3 +205,38 @@ it("offers to try a failed sub-bin lookup again beside its message", async () =>
   expect(await within(first).findByRole("spinbutton", { name: /^P1 moisture/ })).toBeTruthy();
   expect(within(first).queryByText("Sub-bins could not be loaded.")).toBeNull();
 });
+
+it("asks before another location drops the orders entered, and keeps them on Keep editing", async () => {
+  const otherLocation = "00000000-0000-4000-8000-0000000000b1";
+  const otherOrder = "00000000-0000-4000-8000-0000000000b2";
+  state.orders = [...state.orders, { ...order(otherOrder, "OR-3", 200, ids.formulation), customerLocationId: otherLocation, destinationName: "Other site" }];
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("500"));
+  const pickOther = async () => {
+    fireEvent.click(screen.getByRole("combobox", { name: /^Customer location/ }));
+    fireEvent.click(await screen.findByTestId(`entity-option-${otherLocation}`));
+  };
+  await pickOther();
+  expect(await screen.findByText("A delivery goes to one customer location. Changing it removes the order entered for Site.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  await waitFor(() => expect(screen.queryByText("Discard unsaved changes?")).toBeNull());
+  expect(wetMass(0).value).toBe("500");
+  expect(screen.getByRole("combobox", { name: /^Customer location/ }).textContent).toContain("Site");
+
+  await pickOther();
+  fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: /^Customer location/ }).textContent).toContain("Other site"));
+  expect(screen.getAllByTestId(/^delivery-order-\d+$/)).toHaveLength(1);
+  expect(within(screen.getByTestId("delivery-order-0")).getByRole("combobox", { name: /^Order/ }).textContent).not.toContain("OR-1");
+});
+
+it("puts the focus on the new order's Order picker after Add order", async () => {
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("500"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await waitFor(() => expect(document.activeElement?.id).toBe("lines.1.orderId"));
+});

@@ -133,8 +133,9 @@ export function useCreateOrder(
       await callbacks?.onMutate?.(variables);
     },
     onSuccess: async (data, variables) => {
-      // Invalidate all order lists
+      // Invalidate all order lists, and the pickers a delivery offers its orders from.
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: orderKeys.selects() });
       queryClient.invalidateQueries({ queryKey: orderKeys.statsPrefix() });
       invalidateStockEntityQueries(queryClient, "order");
       // Order writes record activity on the batches their deliveries reach.
@@ -330,8 +331,9 @@ export function useDeleteOrder(callbacks?: MutationCallbacks<void, DeleteOrderDa
       queryClient.removeQueries({
         queryKey: orderKeys.detailWithRelations(orderId),
       });
-      // Invalidate lists for consistency
+      // Invalidate lists for consistency, and the pickers a delivery offers its orders from.
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: orderKeys.selects() });
       queryClient.invalidateQueries({ queryKey: orderKeys.statsPrefix() });
       invalidateStockEntityQueries(queryClient, "order");
       // Order writes record activity on the batches their deliveries reach.

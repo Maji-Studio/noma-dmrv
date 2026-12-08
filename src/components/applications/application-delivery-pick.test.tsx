@@ -118,8 +118,10 @@ describe("ApplicationDeliveryPick", () => {
         />
       </QueryClientProvider>,
     );
+    // The picked order's remainder is stated once, beside the applied mass, not again on its radio.
     const saved = await screen.findByRole("radio", { name: /OR-26-001/ });
-    expect(saved.closest("label, [role='radio']")?.textContent ?? document.body.textContent).toContain("600 kg left to apply");
+    expect(saved.closest("label")?.textContent).not.toContain("left to apply");
+    expect(screen.getByText("600 kg available to this application")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: /OR-26-002/ }));
     // Switching away by mistake leaves the way back open.
     expect((screen.getByRole("radio", { name: /OR-26-001/ }) as HTMLInputElement).disabled).toBe(false);

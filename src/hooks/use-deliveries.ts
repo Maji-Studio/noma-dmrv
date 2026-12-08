@@ -11,7 +11,7 @@ import { invalidateAfterFailedStockSave, outputStockKeys } from "./use-output-st
  */
 
 import type {
-  DeliveryWithRelations,
+  DeliveryLineWithNames,
   PaginatedDeliveries,
 } from "@/data-access/deliveries";
 import type { Delivery, DeliveryWithLines } from "@/db/schema";
@@ -29,7 +29,7 @@ import type {
   UpdateDeliveryData,
   DeleteDeliveryData,
 } from "@/schemas/deliveries";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { MAX_DELIVERY_LIST_SIZE as EXACT_ID_CHUNK_SIZE } from "@/schemas/deliveries";
 
 import { invalidateStockEntityQueries } from "./entity-query-keys";
@@ -70,6 +70,27 @@ export const deliveryKeys = {
   codeCheck: (code: string, excludeId?: string) =>
     [...deliveryKeys.all, "codeCheck", code, excludeId] as const,
 };
+
+/**
+ * Merges a saved delivery into a cached one. A write returns bare lines, while the cached ones carry the
+ * order, product and bin names the Orders sheet reads: each saved line keeps the names its cached line had.
+ * An added order has none to keep until the refetch the write also starts.
+ */
+function withLineNames<T extends object>(old: T, saved: DeliveryWithLines): T {
+  const named = new Map(((old as { lines?: DeliveryLineWithNames[] }).lines ?? []).map((line) => [line.id, line]));
+  if (!saved.lines) return { ...old, ...saved };
+  return { ...old, ...saved, lines: saved.lines.map((line) => ({ ...named.get(line.id), ...line })) };
+}
+
+/** Patches every cached list row and detail read of a saved delivery, keeping its line names. */
+export function patchDeliveryCachesWithSavedRow(queryClient: QueryClient, saved: DeliveryWithLines): void {
+  queryClient.setQueriesData<PaginatedDeliveries>({ queryKey: deliveryKeys.lists() }, (old) => old && {
+    ...old,
+    items: old.items.map((item) => item.id === saved.id ? withLineNames(item, saved) : item),
+  });
+  // The detail prefix covers the plain detail and the relations read.
+  queryClient.setQueriesData<object>({ queryKey: deliveryKeys.detail(saved.id) }, (old) => old && withLineNames(old, saved));
+}
 
 // ============================================
 // Query Hooks
@@ -270,10 +291,8 @@ export function useUpdateDelivery(
         }
       }
       void queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
-      patchListCachesWithSavedRow(queryClient, deliveryKeys.lists(), data);
-      // Update cache with actual server data
-      queryClient.setQueryData(deliveryKeys.detail(data.id), data);
-      queryClient.setQueryData(deliveryKeys.detailWithRelations(data.id), (old: DeliveryWithRelations | undefined) => old ? { ...old, ...data } : old);
+      // Update cache with actual server data, keeping the names each cached line is read by.
+      patchDeliveryCachesWithSavedRow(queryClient, data);
 
       // Invalidate to ensure consistency
       queryClient.invalidateQueries({

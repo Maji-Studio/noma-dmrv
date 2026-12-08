@@ -426,7 +426,9 @@ export function ApplicationList({ deliveries = [] }: ApplicationListProps) {
             // Leaving the opened-on snapshot in place
             // would get the operator's next Save refused as stale against
             // their own write (#768).
-            const saved = result.data;
+            // A move to another order or delivery carries that line's labels, which the write does not return.
+            const moved = deliveryOptions.find((option) => option.id === result.data.deliveryLineId);
+            const saved = moved ? { ...result.data, deliveryCode: moved.code, orderCode: moved.orderCode ?? null } : result.data;
             onCommitted({ ...displaySideSheet.entity, ...saved });
             setSideSheet((prev) =>
               prev?.entity && prev.entity.id === applicationId

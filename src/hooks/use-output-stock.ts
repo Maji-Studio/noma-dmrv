@@ -11,7 +11,7 @@ import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { biocharProductKeys } from "./use-biochar-products";
 import { orderKeys } from "./use-orders";
 import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { deliveryKeys } from "./use-deliveries";
+import { deliveryKeys, patchDeliveryCachesWithSavedRow } from "./use-deliveries";
 import { storageLocationKeys } from "./use-storage-locations";
 import { certificationKeys } from "./certification-query-keys";
 import { dashboardOverviewKeys } from "./use-dashboard-overview";
@@ -160,8 +160,7 @@ export function useRemoveOutputLoss() {
 function updateOutputStockCaches(client: QueryClient, data: { savedProducts: BiocharProductRecord[]; savedDeliveries: DeliveryWithLines[] }) {
   void client.invalidateQueries({ queryKey: activityKeys.all });
   for (const row of data.savedDeliveries) {
-    patchListCachesWithSavedRow(client, deliveryKeys.lists(), row);
-    client.setQueriesData({ queryKey: deliveryKeys.detail(row.id) }, (old: object | undefined) => old ? { ...old, ...row } : old);
+    patchDeliveryCachesWithSavedRow(client, row);
   }
   for (const row of data.savedProducts) {
     patchListCachesWithSavedRow(client, biocharProductKeys.lists(), row);

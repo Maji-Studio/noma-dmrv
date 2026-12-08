@@ -99,3 +99,23 @@ it("refreshes application balances and line choices after replacing lines", asyn
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["applications", "deliveryOptions", ids[1]] });
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ["applications", "deliveryOptions", undefined] });
 });
+
+it("keeps each cached line's order, product and bin names when an update returns bare lines", async () => {
+  const named = { id: ids[5], deliveredWetMassKg: 100, orderCode: "OR-26-001", formulationName: "Pure biochar", binName: "Bin A" };
+  const listKey = deliveryKeys.list({ page: 1 } as Partial<DeliveryFilterData>);
+  client.setQueryData(listKey, { items: [{ id: ids[0], version: 1, lines: [named] }], total: 1, page: 1, pageSize: 20, totalPages: 1 });
+  client.setQueryData(deliveryKeys.detailWithRelations(ids[0]), { id: ids[0], version: 1, lines: [named] });
+  const bare = { id: ids[5], deliveredWetMassKg: 120 };
+  mocks.update.mockResolvedValueOnce({ success: true, data: { id: ids[0], version: 2, lines: [bare], savedProducts: [] } });
+  const { result } = renderHook(() => useUpdateDelivery(), { wrapper: Wrapper });
+  await result.current.mutateAsync({ deliveryId: ids[0], expectedVersion: 1, vehicleId: ids[1] });
+  const kept = { ...named, deliveredWetMassKg: 120 };
+  expect(client.getQueryData<{ items: object[] }>(listKey)?.items[0]).toMatchObject({ version: 2, lines: [kept] });
+  expect(client.getQueryData(deliveryKeys.detailWithRelations(ids[0]))).toMatchObject({ version: 2, lines: [kept] });
+
+  // An order added keeps the retained order's names and takes its own saved values.
+  const added = { id: ids[6], deliveredWetMassKg: 5 };
+  mocks.update.mockResolvedValueOnce({ success: true, data: { id: ids[0], version: 3, lines: [bare, added], savedProducts: [] } });
+  await result.current.mutateAsync({ deliveryId: ids[0], expectedVersion: 2, vehicleId: ids[1] });
+  expect(client.getQueryData(deliveryKeys.detailWithRelations(ids[0]))).toMatchObject({ version: 3, lines: [kept, added] });
+});
