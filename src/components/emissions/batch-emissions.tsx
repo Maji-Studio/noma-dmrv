@@ -32,7 +32,6 @@ import { EmissionLineList, lineRowId } from "./emission-line-list";
 import { buildCo2eBalance, notInRemovalLine, type Co2eStored } from "./co2e-balance-model";
 import { MUTED } from "./co2e-parts";
 import { cn } from "@/lib/utils";
-import { useCanManageTemplates } from "./template-permission";
 import { GroupFilterLine } from "./co2e-group-filter-line";
 import { Co2eWaterfall, type Co2eSelection } from "./co2e-waterfall";
 import {
@@ -118,8 +117,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
   const restoreEntry = useRestoreEmissionEntry(scope);
   const lines = linesQuery.data ?? [];
   const formLine = form ? (lines.find((line) => line.componentId === form.componentId) ?? null) : null;
-  const canManageTemplates = useCanManageTemplates();
-  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored, linesQuery.displacedTripGaps) : null;
+  const balance = co2eStored ? buildCo2eBalance(lines, co2eStored) : null;
   const selectedGroup = balance?.groups.find((group) => group.key === selection?.groupKey);
   const selectedStepExists =
     selectedGroup?.lines.some((step) => step.componentId === selection?.key)
@@ -233,7 +231,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
             <Notice tone="error" action={<Button size="small" variant="default" busy={batchRefreshError.busy} onClick={batchRefreshError.retry}>{TRY_AGAIN_LABEL}</Button>}>
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
-          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} withFix={canManageTemplates} />}
+          ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
           <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
           <div
             className="flex flex-col gap-12"

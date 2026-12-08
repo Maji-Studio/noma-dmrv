@@ -62,8 +62,8 @@ export async function restoreEmissionEntryFn(
   return withAction((ctx) => restoreEmissionEntry(ctx, emissionEntryVersionSchema.parse(input)));
 }
 type BatchEmissionLinesPayload =
-  | Omit<Extract<BatchEmissionLinesResult, { status: "ready" }>, "storedEntries">
-  | Omit<Extract<BatchEmissionLinesResult, { status: "blocked" }>, "storedEntries">;
+  | { status: "ready"; lines: Extract<BatchEmissionLinesResult, { status: "ready" }>["lines"] }
+  | { status: "blocked"; blocker: Extract<BatchEmissionLinesResult, { status: "blocked" }>["blocker"] };
 
 export async function getBatchEmissionLinesFn(input: {
   facilityId: string;
@@ -73,7 +73,7 @@ export async function getBatchEmissionLinesFn(input: {
     const data = z.object({ facilityId: uuidSchema(), creditBatchId: uuidSchema() }).parse(input);
     const result = await loadBatchEmissionLines(ctx, data.facilityId, data.creditBatchId);
     return result.status === "ready"
-      ? { status: "ready", lines: result.lines, displacedTripGaps: result.displacedTripGaps }
+      ? { status: "ready", lines: result.lines }
       : { status: "blocked", blocker: result.blocker };
   });
 }

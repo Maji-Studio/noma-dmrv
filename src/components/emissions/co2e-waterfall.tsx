@@ -53,21 +53,12 @@ interface Co2eWaterfallProps {
   selection: Co2eSelection | null;
   /** `viaKeyboard`: the step was activated with the keyboard, so focus should follow the opened component. */
   onSelect: (selection: Co2eSelection | null, options?: { viaKeyboard?: boolean }) => void;
-  /** False for a viewer who cannot change Removal templates: the warnings lose their fix link. */
-  withFix?: boolean;
 }
 
-export function Co2eWaterfall({ balance, selection, onSelect, withFix = true }: Co2eWaterfallProps) {
+export function Co2eWaterfall({ balance, selection, onSelect }: Co2eWaterfallProps) {
   const [width, measure] = useMeasuredWidth();
   const [hovered, setHovered] = useState<string | null>(null);
-  if (balance.countedLines === 0) {
-    // Sent trips left out are still something to say: no chart, the headline and the warning.
-    return isEmptyBalance(balance) ? <NoEmissionsYet balance={balance} /> : (
-      <section aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col px-16 py-16")}>
-        <NetHeadline balance={balance} size="medium" withStoredGap={false} withFix={withFix} />
-      </section>
-    );
-  }
+  if (isEmptyBalance(balance)) return <NoEmissionsYet balance={balance} />;
   const model = buildChartModel(balance, { perGroup: false, breakAxis: true });
   // Rows on a phone, and whenever the columns are too close for their value labels.
   const rows = width < ROWS_BELOW_PX || !chartFits(model, width - CHART_INSET_X);
@@ -83,7 +74,7 @@ export function Co2eWaterfall({ balance, selection, onSelect, withFix = true }: 
   return (
     <section ref={measure} aria-label="CO₂e balance" className={cn(PANEL, "flex min-w-0 flex-col")}>
       <div className="px-16 pt-16 pb-8">
-        <NetHeadline balance={balance} size="medium" withStoredGap={false} withFix={withFix} />
+        <NetHeadline balance={balance} size="medium" withStoredGap={false} />
       </div>
       {rows ? (
         <div className="px-8 pb-12">

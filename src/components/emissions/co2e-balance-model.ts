@@ -9,7 +9,6 @@
  * line (`balanceSentence`) says what is missing.
  */
 import type { ApplicationCo2eStoredPreview, CreditBatchCo2eStoredPreview } from "@/data-access/credit-batch-accounting-types";
-import type { DisplacedTripGap as ReadModelDisplacedTripGap } from "@/lib/read-models/batches-emission-lines";
 import { carbonEstimateGap } from "@/lib/certification/carbon-estimate-gap";
 import { co2eFloorReasons, countsInBatchCo2ePreview, lineCo2eKg, sumBatchCo2ePreview, type Co2eFloorReasons } from "@/lib/certification/emission-co2e-preview";
 import { formatCo2ePreview } from "@/lib/format-utils";
@@ -34,13 +33,6 @@ const NO_FLOOR_REASONS: Co2eFloorReasons = {
 export function isBlankRequiredLine(line: Pick<EmissionLine, "state" | "contract" | "blocker"> & { removedFromTemplate?: boolean }): boolean {
   return !line.removedFromTemplate && line.state === "empty"
     && (line.blocker?.code === "lineHasNoSource" || (line.contract?.scope === "operating" && line.contract.entryPolicy !== "none"));
-}
-
-/** A delivery line kept only because its sent trips are left out of the preview, with no records or entries of its own: the warning names those trips, so the line is a trip cause. */
-function isRetainedDisplacedLine(line: EmissionLine): boolean {
-  const { records } = line;
-  return records?.source === "deliveries" && records.displacedTrips === true && records.count === 0
-    && !records.countedOn?.length && countingValueEntryCount(line) === 0;
 }
 
 /** Applications no Removal holds yet: CO₂e stored counts them, the net does not (#1779). */
@@ -113,10 +105,7 @@ export interface Co2eGroupStep extends Co2eFloorReasons {
   notInPreview: Co2eLineStep[];
 }
 
-type DisplacedTripGap = Pick<ReadModelDisplacedTripGap, "componentId" | "tripCount" | "fact" | "instruction" | "href" | "eligible">;
-
 export interface Co2eBalance {
-  displacedTripGaps: readonly DisplacedTripGap[];
   /** CO₂e stored of the applications a Removal holds: the stored side of the net. */
   storedKg: number | null;
   storedGap: string | null;
@@ -126,7 +115,7 @@ export interface Co2eBalance {
   emissionsKg: number;
   previewedLines: number;
   hasPreview: boolean;
-  /** Previewed lines plus lines with activity that could not be previewed. Sent trips on a displaced component are not lines: see `displacedTripGaps`. */
+  /** Previewed lines plus lines with activity that could not be previewed. */
   countedLines: number;
   notInPreviewCount: number;
   unresolvedSourceCount: number;
@@ -145,11 +134,11 @@ export interface Co2eBalance {
   netKg: number | null;
   /** Why the net can only be lower: components without figures, delivery trips the preview cannot place, or both. */
   netLowerCauses: { components: boolean; trips: boolean };
-  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
+  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a delivery trip has no vehicle type or no component: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
   netIsUpperBound: boolean;
 }
 
-export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored, displacedTripGaps: readonly DisplacedTripGap[] = []): Co2eBalance {
+export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eStored): Co2eBalance {
   const sum = sumBatchCo2ePreview(lines);
   const incompleteIds = new Set(sum.incomplete);
   const groups = new Map<string, Co2eGroupStep>();
@@ -163,7 +152,7 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
   for (const line of lines) {
     // A line with records (even without readings) is a preview gap, not a blank component.
     if (!countsInBatchCo2ePreview(line)) {
-      if (isBlankRequiredLine(line) && !isRetainedDisplacedLine(line)) blankCount++;
+      if (isBlankRequiredLine(line)) blankCount++;
       continue;
     }
     // The same trips are counted on every delivery component, so take the largest count, not the sum.
@@ -200,13 +189,12 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
     }
     groups.set(line.groupKey, group);
   }
-  const trips = displacedTripGaps.length > 0 || unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0;
+  const trips = unownedTrips.missingVehicle > 0 || unownedTrips.unmappedType > 0;
   const gapSteps = [...groups.values()].flatMap((group) => [...group.lines.filter((step) => step.incomplete), ...group.notInPreview]);
   const netLowerCauses = { components: blankCount > 0 || gapSteps.some(stepHasComponentCause), trips };
   const storedKg = stored.tonnes === null ? null : stored.tonnes * KG_PER_TONNE;
   const hasPreview = sum.previewedLines > 0;
   return {
-    displacedTripGaps,
     storedKg,
     storedGap: storedKg === null ? stored.gap : null,
     notInRemoval: stored.notInRemoval ?? null,
@@ -237,10 +225,9 @@ export function buildCo2eBalance(lines: readonly EmissionLine[], stored: Co2eSto
  * component cause that assigning the vehicle would not clear.
  */
 function isTripOnlyGap(step: Co2eLineStep): boolean {
-  const retained = isRetainedDisplacedLine(step.line);
-  if (!(step.missingVehicle || step.unmappedTrips || retained)) return false;
+  if (!(step.missingVehicle || step.unmappedTrips)) return false;
   if (step.missingReading || step.awaitingConfirmation || step.needsReentry || step.stoppedEntry) return false;
-  return retained || step.kg !== null || previewGap(step.line) === "noPreview";
+  return step.kg !== null || previewGap(step.line) === "noPreview";
 }
 
 const stepHasComponentCause = (step: Co2eLineStep) => !isTripOnlyGap(step);
@@ -318,12 +305,8 @@ export function co2eContributionText(
  * the net after emissions, or the emissions alone when there is no stored
  * figure. Null when no component has a preview yet (nothing to say).
  */
-export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "emissionsKg" | "hasPreview" | "displacedTripGaps" | "notInRemoval">): string | null {
-  if (!balance.hasPreview) {
-    const trips = displacedTripCount(balance);
-    if (trips === 0) return null;
-    return trips === 1 ? "One sent delivery trip is not in the preview" : `${trips} sent delivery trips are not in the preview`;
-  }
+export function netPreviewLine(balance: Pick<Co2eBalance, "netKg" | "emissionsKg" | "hasPreview" | "notInRemoval">): string | null {
+  if (!balance.hasPreview) return null;
   const figure = netText(balance) ?? emissionsText(balance);
   // While applications are left out, the net names its basis so it does not read as the whole batch's.
   const basis = balance.netKg === null ? "emissions" : `${storedQualifier(balance)} after emissions`.trimStart();
@@ -441,20 +424,9 @@ function noPreviewSentence(balance: Co2eBalance): string {
   ].filter(Boolean).join(" ");
 }
 
-/** The delivery trips sent on a component the template can no longer take them on, as a reason in the sentence. */
-function displacedTripsReason(balance: Pick<Co2eBalance, "displacedTripGaps">, { first }: { first: boolean }): string | null {
-  const trips = displacedTripCount(balance);
-  if (trips === 0) return null;
-  return trips === 1 ? `${first ? "One" : "1"} delivery trip is not in this preview` : `${trips} delivery trips are not in this preview`;
-}
-
-function displacedTripCount(balance: Pick<Co2eBalance, "displacedTripGaps">): number {
-  return balance.displacedTripGaps.reduce((total, gap) => total + gap.tripCount, 0);
-}
-
-/** Nothing recorded and no sent trip left out: the empty state. A gap alone is not empty, though `countedLines` stays 0. */
-export function isEmptyBalance(balance: Pick<Co2eBalance, "countedLines" | "displacedTripGaps">): boolean {
-  return balance.countedLines === 0 && balance.displacedTripGaps.length === 0;
+/** Nothing recorded yet: the empty state. */
+export function isEmptyBalance(balance: Pick<Co2eBalance, "countedLines">): boolean {
+  return balance.countedLines === 0;
 }
 
 /** One sentence under the net figure: how it is made, in the batch's own numbers, then the applications it leaves out. */
@@ -483,8 +455,6 @@ function howTheNetIsMade(balance: Co2eBalance): string | null {
   pushManualEntryReasons(reasons, balance);
   pushBlankReason(reasons, balance);
   pushUnownedTripReasons(reasons, balance);
-  const trips = displacedTripsReason(balance, { first: reasons.length === 0 });
-  if (trips) reasons.push(trips);
   const consequence = balance.storedKg === null ? "so emissions could be higher" : "so the net can only be lower";
   const bound = reasons.length ? ` ${reasons.join(" and ")}, ${consequence}.` : "";
   if (balance.storedKg === null) return `${componentCountText(balance.previewedLines)} with a preview.${bound}`;

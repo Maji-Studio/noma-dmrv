@@ -5,12 +5,10 @@ import type { EmissionLine } from "./emission-line-display";
 import type { LineActions, RowUndo } from "./emission-line-list";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 import { EmissionLinesBlockedError } from "@/lib/certification/emission-lines-blocked-error";
-import { TemplatePermissionProvider } from "./template-permission";
 import { removalTemplateBlocker } from "@/lib/certification/removal-template-blockers";
 
 const mocks = vi.hoisted(() => ({
   lines: [] as unknown[],
-  displacedTripGaps: undefined as unknown[] | undefined,
   width: 0,
   linesError: null as Error | null,
   filter: null as string | null,
@@ -27,7 +25,7 @@ vi.mock("@/hooks/use-facility-context", () => ({
   useFacilityClock: () => ({ timeZone: "UTC", hint: "" }),
 }));
 vi.mock("@/hooks/use-emission-entries", () => ({
-  useBatchEmissionLines: () => ({ data: mocks.linesError ? undefined : mocks.lines, displacedTripGaps: mocks.displacedTripGaps, isLoading: false, error: mocks.linesError, refetch: mocks.refetchLines }),
+  useBatchEmissionLines: () => ({ data: mocks.linesError ? undefined : mocks.lines, isLoading: false, error: mocks.linesError, refetch: mocks.refetchLines }),
   useDeleteEmissionEntry: () => ({ isPending: false, mutateAsync: mocks.deleteEntry }),
   useRestoreEmissionEntry: () => ({ isPending: false, mutateAsync: mocks.restoreEntry }),
 }));
@@ -66,7 +64,6 @@ const COUNTING = makeLine({ state: "filled", entries: [makeEntry({ version: 4 })
 
 beforeEach(() => {
   mocks.lines = [COUNTING];
-  mocks.displacedTripGaps = undefined;
   mocks.width = 0;
   mocks.linesError = null;
   mocks.filter = null;
@@ -226,28 +223,6 @@ describe("BatchEmissions pager", () => {
     mocks.fromList = true;
     renderBatch();
     expect(screen.getByRole("navigation", { name: "Credit batches" })).toBeTruthy();
-  });
-});
-
-describe("BatchEmissions displaced sent trips", () => {
-  const gap = { componentId: "truck", tripCount: 3, eligible: true, href: "/setup", fact: "3 delivery trips were sent to Isometric on Truck transport.", instruction: "Map a vehicle type to Truck transport in the Removal template setup." };
-  const renderTab = (canManage: boolean) => {
-    mocks.lines = [];
-    mocks.displacedTripGaps = [gap];
-    render(<TemplatePermissionProvider canManage={canManage}><BatchEmissions facilityId="fac" batch={BATCH} co2eStored={{ tonnes: 4, gap: null }} /></TemplatePermissionProvider>);
-  };
-
-  it("offers the fix link to a template manager, even on a read-only batch", () => {
-    renderTab(true);
-    expect(screen.getByRole("link", { name: "Map vehicle types" }).getAttribute("href")).toBe("/setup");
-    expect(screen.getByText(/Map a vehicle type to Truck transport/)).toBeTruthy();
-  });
-
-  it("gives everyone else the fact and an Admin handoff, without instruction or link", () => {
-    renderTab(false);
-    expect(screen.queryByRole("link", { name: "Map vehicle types" })).toBeNull();
-    expect(screen.queryByText(/Map a vehicle type to Truck transport/)).toBeNull();
-    expect(screen.getByText(/3 delivery trips were sent to Isometric on Truck transport\. Ask an Admin to update the Removal template\./)).toBeTruthy();
   });
 });
 
