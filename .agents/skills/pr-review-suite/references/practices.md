@@ -69,7 +69,11 @@ payloads. Prioritize concrete failures involving:
 
 For every finding, `basis` must name the violated rule or invariant, `evidence`
 must name the execution path, and `problem` must state the observable
-consequence. Do not report speculative preferences.
+consequence as an **operator scenario**: who does what in the app, in which
+order, at human speed, and the wrong figure that then reaches Isometric or a
+screen (`docs/code-style.md`, "Guard what an operator can reach"). A window
+inside one user action whose worst outcome is a refusal the user retries, and
+a defect the target did not introduce, go in `residual_risks`.
 
 ## Design
 

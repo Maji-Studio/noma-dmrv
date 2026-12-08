@@ -18,8 +18,11 @@ linting, dependency advice, and routine style feedback.
    partial external failure, stale client state, archived parents, empty data,
    boundary values, and a different active facility.
 5. Before commenting, state the concrete execution path, the invariant that is
-   violated, and the observable user, security, accounting, or data consequence.
-   Do not report speculative preferences as defects.
+   violated, and the **operator scenario**: who does what in the app, in which
+   order, at human speed, and what wrong figure or data then reaches Isometric,
+   a screen, or another organization (`docs/code-style.md`, "Guard what an
+   operator can reach"). A concurrency window whose worst outcome is a refusal
+   the user retries has no operator scenario; leave it unreported.
 
 ## Domain-critical invariants
 
@@ -51,7 +54,8 @@ linting, dependency advice, and routine style feedback.
 Pay special attention to:
 
 - list/detail/aggregate queries that scope or filter differently;
-- read-check-write sequences that are safe only without concurrency;
+- read-check-write sequences where two operators' ordinary work interleaves and
+  a wrong figure is saved or sent;
 - multi-row mutations or external calls that can partially succeed;
 - duplicated SQL and TypeScript implementations of one readiness or accounting
   rule;

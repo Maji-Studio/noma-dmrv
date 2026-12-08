@@ -92,6 +92,16 @@ such methods, fails closed even for harmless uses and has no waiver.
   it must not be memoized, or the compiled reader caches first-render reads (#1280,
   `src/components/ui/data-table/index.tsx`).
 
+## Guard what an operator can reach
+
+Build and review for the states an operator reaches through the app at human speed. The operator is responsible for their data; the system stays small and predictable (Kenji, 2026-10-23 and the 2026-12-08 audit).
+
+- A correctness finding, and any new guard, needs an **operator scenario**: who does what in the app, in which order, and what wrong figure then reaches Isometric or a screen.
+- Two people acting in the same second, or a window between two statements inside one action, has no operator scenario when the worst outcome is a refusal the user retries or a late entry that goes with the next Removal. Record it as one line in [open-questions.md](./open-questions.md#same-second-windows-2026-12-08-audit) when it is worth remembering, and build nothing.
+- A defect the change did not introduce belongs to its own issue, with its own operator scenario.
+- Always guarded: organization isolation, sent records staying locked, and blockers that stop a wrong figure reaching the registry.
+- A fix is the smallest diff that removes the reported scenario.
+
 ## Adding a feature
 
 Build bottom-up through the layers ([architecture.md](./architecture.md)); the worked,
