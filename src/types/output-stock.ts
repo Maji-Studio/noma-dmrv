@@ -139,8 +139,13 @@ export interface OutputStockHistoryEntry {
   /** Product bins: the ingredient solids this entry moved, by material, signed like the stock change. */
   ingredientSolidsDeltas?: SubBinIngredient[];
   allocations: OutputStockAllocationView[];
-  /** Split draws: the sub-bins and readings the entry was posted with. */
+  /**
+   * Split draws: the sub-bins and readings of the entry. Posted readings when
+   * `sourcesPosted`; otherwise rebuilt from a default draw's allocations.
+   */
   sources?: { layerId: string; moisturePercent: number }[];
+  /** True when the entry was posted with its own sub-bin readings (not one moisture). */
+  sourcesPosted?: boolean;
   /** "Moisture updated" entries: the count whose readings reset the estimate, and the change. */
   measuredByMovementId?: string;
   moistureReset?: OutputMoistureReset;

@@ -6,6 +6,7 @@
  */
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { GRAMS_PER_KG } from "@/lib/calculations/gram-allocation";
 import { totalDeliveryWetKg } from "@/lib/delivery-wet-mass";
 import { useLatchedSubmit } from "@/hooks/use-latched-submit";
@@ -51,6 +52,7 @@ import { DeliveryEvidenceSection } from "./delivery-trailing-sections";
 import { DeliveryLineItem, isDeliveryCertifyField, type DeliveryOrder } from "./delivery-line-item";
 import type { DeliveryDrawPreview } from "./delivery-form-types";
 import { DeliveryOrdersSection } from "./delivery-orders-section";
+import { outputStockKeys } from "@/hooks/use-output-stock";
 import type { DeliveryLineData } from "./delivery-form-types";
 import { useDeliveryLineRegistry } from "./use-delivery-line-registry";
 
@@ -204,6 +206,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const { fields, append, remove, replace } = useFieldArray({ control, name: "lines" });
   const keys = fields.map((field) => field.id);
   const registry = useDeliveryLineRegistry();
+  const queryClient = useQueryClient();
 
   // CERT chips reflect the saved record (frozen), neutral while creating.
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
@@ -366,8 +369,12 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const keptIds = new Set(lines.map((line) => line.id).filter(Boolean));
   const draftChanged = !isEditMode || lines.some((line) => !line.id) || lineStatuses.some((status) => status?.stockChanged)
     || (delivery?.lines ?? []).some((saved) => !keptIds.has(saved.id));
+  // A bin posted again waits for its history (the restore movement): the line says so instead of asking for a bin.
+  const creditBatchWait = lineStatuses.find((status) => status?.creditBatchWait)?.creditBatchWait;
   const footerCreditBatch = draftChanged
-    ? <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId} />
+    ? <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId}
+      waiting={creditBatchWait === "error" ? { state: "error", retry: () => void queryClient.invalidateQueries({ queryKey: [...outputStockKeys.all, "history"] }) }
+        : creditBatchWait ? { state: "pending" } : undefined} />
     : <RecordCreditBatchLine kind="delivery" id={delivery?.id} facilityId={formFacilityId} />;
 
   // A refused override edit goes back to the saved override as a whole, and the panel follows it.

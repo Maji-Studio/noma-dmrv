@@ -19,6 +19,7 @@ import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { getOutputStockHistory } from "@/data-access/output-stock-history";
 import { updateDelivery } from "@/lib/operations/deliveries";
 import { recordOrder } from "@/lib/operations/orders";
+import { recordCreditBatchPreviewSchema } from "@/schemas/record-credit-batches";
 import { runOperationInProcess } from "@/lib/operations/runner";
 import { createTestApplication } from "./helpers/application-writers";
 import { createDelivery } from "./helpers/create-delivery";
@@ -315,6 +316,32 @@ describe("credit batch preview agrees with the save (real database)", () => {
   }, TEST_TIMEOUT_MS);
 
   it("previews a corrected order on a shared bin from the stock before the delivery, as the save posts the bin again", async () => {
+    const { f, bin, lines, save } = await tripOnOneBin();
+    const delivery = await save(lines);
+    const history = await getOutputStockHistory(f.ctx, f.bin.id);
+    const [firstDraw, secondDraw] = delivery.lines.map((line) => history.find((entry) => entry.kind === "delivery" && entry.deliveryLineId === line.id)!);
+    expect(secondDraw.id).not.toBe(firstDraw.id);
+    // The second order is corrected: it carries its own movement, and the bin restores from the first order's.
+    const edited = [lines[0], { ...lines[1], deliveredWetMassKg: TRIP_SECOND_WET_KG / 2 }];
+    const draws = edited.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE,
+      ...(position === 1 ? { correctsMovementId: secondDraw.id } : {}) },
+      group: { lines: edited, position, restoreMovementId: firstDraw.id } }));
+    // Through the action's own schema, so a field it strips would fail here.
+    const request = recordCreditBatchPreviewSchema.parse({ kind: "delivery-trip", draws });
+    expect(request.kind === "delivery-trip" && "draw" in request.draws[1] ? request.draws[1].draw?.correctsMovementId : null).toBe(secondDraw.id);
+    const trip = await previewRecordCreditBatches(f.ctx, request);
+    expect(trip.basis).toBe("planned");
+
+    const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", wetMassKg: edited[1].deliveredWetMassKg, moisturePercent: MOISTURE, correctsMovementId: secondDraw.id },
+      edited.map((line, i) => ({ ...line, id: delivery.lines[i].id })), 1, firstDraw.id);
+    await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, lines: [
+      { ...edited[0], id: delivery.lines[0].id },
+      { ...edited[1], id: delivery.lines[1].id, correctsMovementId: secondDraw.id, basisFingerprint: stock.basisFingerprint },
+    ] });
+    expect(await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id })).toEqual({ batches: trip.batches, heldOut: false });
+  }, TEST_TIMEOUT_MS);
+
+  it("previews a shrunk first order from the stock before the delivery, so the newer product drops out", async () => {
     const { f, bin, lines, save } = await tripOnOneBin();
     const delivery = await save(lines);
     const history = await getOutputStockHistory(f.ctx, f.bin.id);

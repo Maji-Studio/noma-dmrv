@@ -30,7 +30,7 @@ import { useMatchingOutputBins, useMatchingOutputBinsLoader, useOutputStockHisto
 import { useOutputDrawDraft } from "@/hooks/use-output-draw-draft";
 import { useSubBinDraw } from "@/hooks/use-sub-bin-draw";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
-import { deliveryDrawGroup, repostsBin, type DeliveryDrawRequest, type DeliveryGroupRow } from "@/lib/delivery-line-group";
+import { deliveryDrawGroup, repostsBin, savedLineEdited, type DeliveryDrawRequest, type DeliveryGroupRow } from "@/lib/delivery-line-group";
 import { lineOrderHint, openKgOf, prefillLine, unpostedDrawsByBin } from "@/lib/delivery-line-prefill";
 import { TRY_AGAIN_LABEL } from "@/lib/copy-utils";
 import { formatMassKg } from "@/lib/format-utils";
@@ -140,19 +140,15 @@ export function DeliveryLineItem({
     restoreFrom: !isSaved && reposting ? restoreMovementId : undefined,
   });
   const watchedSources = line?.sources;
-  // An unknown saved reading left empty is unchanged.
-  const moistureUnchanged = Number.isNaN(moisture) ? savedLine?.moistureContentPercent == null : moisture === savedLine?.moistureContentPercent;
-  // A draw saved at one moisture on a split bin (the API allows it) keeps that mode until the operator ticks
-  // or types a reading, changes the wet mass or date, or another order posts the bin again.
-  const savedSingleMoisture = isSaved && !openedMovement?.sources?.length;
-  const othersRepost = !!binId && repostsBin(reportedRows.map((row, i) => (i === index ? { ...row, stockChanged: false } : row)), binId, savedLines);
-  // Sub-bins compare as the save will: the submitted readings as numbers, not as typed ("20.0" is 20).
-  // Readings that are not complete (a cleared reading, a sub-bin the orders above emptied) need the operator.
-  const sourcesChanged = draw.active
-    ? savedSingleMoisture && !othersRepost ? draw.changed
-      : draw.sources === null || JSON.stringify(draw.sources) !== JSON.stringify(openedMovement?.sources)
-    : watchedSources != null && JSON.stringify(watchedSources) !== JSON.stringify(openedMovement?.sources);
-  const massChanged = isSaved && (wetMass !== savedLine.deliveredWetMassKg || (!draw.active && !moistureUnchanged) || sourcesChanged);
+  // Only this row's own edits count (`savedLineEdited`): readings it shows count once the operator touches
+  // them, so a draw saved at one moisture, or readings another order's repost would plan differently, stay
+  // as saved until then.
+  const savedStock = savedLine ? { deliveredWetMassKg: savedLine.deliveredWetMassKg, moistureContentPercent: savedLine.moistureContentPercent ?? null,
+    openedSources: openedMovement?.sources ?? null } : null;
+  const draftStock = { wetMassKg: wetMass, moisturePercent: Number.isNaN(moisture) ? null : moisture,
+    ...(draw.active ? { sources: draw.sources, readingsTouched: draw.changed }
+      : watchedSources != null ? { sources: watchedSources, readingsTouched: true } : {}) };
+  const massChanged = !!savedStock && savedLineEdited(savedStock, draftStock, false);
   const stockChanged = !isSaved || (!stockLocked && (massChanged || dateChanged));
 
   // This line as the save will send it (see `payload` below), once complete: the other rows on its bin plan with it.
@@ -204,7 +200,8 @@ export function DeliveryLineItem({
   const ownCreditBatch = keptAsSaved ? null
     : outputDrawCreditBatchPreview("delivery", { storageLocationId: binId, facilityId, occurredAt: deliveryDate }, unchangedSaved ? null : drawInput);
   const savedDraw = savedLine ? { wetMassKg: savedLine.deliveredWetMassKg, moisturePercent: savedLine.moistureContentPercent ?? null,
-    ...(openedMovement?.sources?.length ? { sources: openedMovement.sources } : {}) } : null;
+    // As the save posts it again: its posted readings, or its one moisture.
+    ...(openedMovement?.sourcesPosted && openedMovement.sources?.length ? { sources: openedMovement.sources } : {}) } : null;
   const previewDraw = ownCreditBatch?.kind === "delivery" ? (unchangedSaved ? savedDraw : ownCreditBatch.draw) : null;
   const previewGroup = group ?? (isSaved && stockChanged && ownRequest ? { lines: [ownRequest], position: 0 } : null);
   // A bin posted again plans from the stock before this delivery: without its restore movement (history
@@ -236,6 +233,7 @@ export function DeliveryLineItem({
       // A failed sub-bin lookup keeps the preview from running, so it holds Save too.
       stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error),
       takes: draw.takes,
+      creditBatchWait: restorePending ? (binHistory.error ? "error" : "pending") : undefined,
       creditBatchPreview,
     }, {
       beginSubmit,
@@ -467,7 +465,7 @@ export function DeliveryLineItem({
       </div>
 
       {draw.active && (
-        <SubBinDrawField draw={draw} timeZone={timeZone} idPrefix={`delivery-line-${index}`} disabled={massDisabled} showErrors={attempted && stockChanged} hideDeviationWarning={showsReestimate(stockPreview.data)} />
+        <SubBinDrawField draw={draw} timeZone={timeZone} idPrefix={`delivery-line-${index}`} disabled={massDisabled} showErrors={attempted} readingsRequired={stockChanged} hideDeviationWarning={showsReestimate(stockPreview.data)} />
       )}
       {draw.query.error && (
         <Notice tone="warning" action={<Button type="button" variant="weak" size="small" busy={draw.query.isFetching} onClick={() => void draw.query.refetch()}>{TRY_AGAIN_LABEL}</Button>}>

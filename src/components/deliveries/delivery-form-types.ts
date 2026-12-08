@@ -31,6 +31,8 @@ export interface DeliveryLineStatus {
   stockBlocked?: boolean;
   /** What this order takes from each sub-bin of a split bin, for the orders after it; null until known. */
   takes?: Readonly<Record<string, SubBinTake>> | null;
+  /** Why this order's credit batch preview waits although it has a bin: its bin's history is loading or failed. */
+  creditBatchWait?: "pending" | "error";
   /** This order in the trip's credit batch line beside Save; null until it has a bin. */
   creditBatchPreview?: DeliveryDrawPreview | null;
 }

@@ -135,6 +135,18 @@ describe('afterEarlierDraws', () => {
     expect(left.solidsKg).toBe(50);
     expect(left.wetEstimateKg).toBeCloseTo(250);
   });
+  it('keeps the sub-bin\'s own moisture basis apart from its wet balance', () => {
+    // 80 kg of solids in 85 kg wet, estimated at 20%: a draw that does not re-estimate leaves 20%, not 5.9%.
+    const held = { ...layer, wetEstimateKg: 85 };
+    const [left] = afterEarlierDraws([held], [{ p1: { solidsKg: 4, wetKg: 5, moisturePercent: 20 } }]);
+    expect(left.wetEstimateKg).toBeCloseTo(80);
+    expect(left.moisturePercent).toBeCloseTo(20);
+  });
+  it('keeps a draft reading the ledger cannot store out of the replay instead of throwing', () => {
+    const replay = () => afterEarlierDraws([layer], [{ p1: { solidsKg: 20, wetKg: 100, moisturePercent: 80.1234567890123 } }]);
+    expect(replay).not.toThrow();
+    expect(replay()[0].solidsKg).toBe(60);
+  });
   it('drops a sub-bin the earlier loads emptied', () => {
     expect(afterEarlierDraws([layer], [{ p1: { solidsKg: 80, wetKg: 100, moisturePercent: 20 } }])).toEqual([]);
   });
