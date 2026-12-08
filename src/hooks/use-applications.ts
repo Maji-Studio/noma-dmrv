@@ -7,6 +7,7 @@ import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
 import type { DeleteApplicationInput } from "@/schemas/application-input";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
+import { outputStockKeys } from "./use-output-stock";
 import {
   useMutation,
   useQuery,
@@ -93,6 +94,8 @@ export function useCreateApplication() {
       // membership isn't known here, so invalidate the whole credit-batch
       // scope rather than guessing a single detail key.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
       invalidateCertificationReadiness(queryClient);
     },
@@ -130,6 +133,8 @@ export function useUpdateApplication() {
       // batch's derived figures; batch membership isn't known here, so
       // invalidate the whole credit-batch scope rather than guessing.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       // Batch membership is not returned by the write; refresh application
       // geography and every batch/run projection that may include it.
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
@@ -168,6 +173,8 @@ export function useDeleteApplication() {
       // it belonged to; batch membership isn't known here, so invalidate
       // the whole credit-batch scope rather than guessing.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
       invalidateCertificationReadiness(queryClient);
     },

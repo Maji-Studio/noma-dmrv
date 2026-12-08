@@ -232,7 +232,7 @@ export function DeliveryLineItem({
       request: ownRequest,
       stockChanged: isSaved && stockChanged,
       // A failed sub-bin lookup keeps the preview from running, so it holds Save too.
-      stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error),
+      stockBlocked: stockChanged && !blockedByDate && (!!blockingMessage || !!stockPreview.error || !!draw.query.error || draw.ticksEmptied),
       // A saved draw left as it is is planned for the orders below as the save posts it: one posted at a
       // single moisture takes the sub-bins at that moisture, not at the editor's estimates.
       takes: savedLine && !stockChanged && !openedMovement?.sourcesPosted && savedLine.moistureContentPercent != null && draw.active

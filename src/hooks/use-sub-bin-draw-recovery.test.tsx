@@ -42,3 +42,11 @@ it("never moves a load to a sub-bin the operator left out once their ticks are e
   expect(result.current.ticksEmptied).toBe(false);
   expect(result.current.sources).toEqual([{ layerId: "p1", moisturePercent: 20 }]);
 });
+
+it("keeps an untouched saved draw on the bin's default order when the orders above empty its sub-bins", () => {
+  const options = { bin: { storageLocationId: "bin", facilityId: "facility" }, occurredAt: "2026-10-01T12:00:00Z", wetKg: 100,
+    correction: { movementId: "m1", kind: "delivery" as const, sources: [{ layerId: "p1", moisturePercent: 20 }] } };
+  const { result, rerender } = renderHook(({ drawsBefore }: { drawsBefore?: Record<string, SubBinTake>[] }) => useSubBinDraw({ ...options, drawsBefore }), { initialProps: {} });
+  rerender({ drawsBefore: [{ p1: { solidsKg: 1000, wetKg: 1250, moisturePercent: 20 } }] });
+  expect(result.current.ticksEmptied).toBe(false);
+});

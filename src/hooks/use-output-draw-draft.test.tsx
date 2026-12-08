@@ -99,6 +99,11 @@ describe("useOutputDrawDraft", () => {
     expect(render({ draw: { active: true, sources: null, needsTick: true } }).gate().submitDisabled).toBe(true);
   });
 
+  it("disables the button when the orders above empty every ticked sub-bin", () => {
+    mocks.preview = { data: undefined, isFetching: false, error: null };
+    expect(render({ draw: { active: true, sources: null, ticksEmptied: true } }).gate().submitDisabled).toBe(true);
+  });
+
   it("estimates moisture for the chosen bin and exposes the preview's basis", () => {
     const draft = render({});
     expect(mocks.estimateArgs.slice(0, 3)).toEqual(["bin-1", "fac-1", baseEntry.occurredAt]);

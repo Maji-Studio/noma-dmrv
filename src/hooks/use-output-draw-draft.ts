@@ -44,7 +44,7 @@ interface OutputDrawDraftOptions {
 export function useOutputDrawDraft({ draw, singleMoistureReady, entry, moisturePercent, estimateFor, bypass = false, writeReadings, group }: OutputDrawDraftOptions) {
   const readingsReady = draw.active ? draw.sources !== null : draw.usesSingleMoisture && singleMoistureReady;
   // Save stays pressable while a reached row is empty, so pressing it names the missing reading.
-  const awaitingReadings = draw.active && draw.sources === null && !draw.untickCode && !draw.needsTick;
+  const awaitingReadings = draw.active && draw.sources === null && !draw.untickCode && !draw.needsTick && !draw.ticksEmptied;
   const readings = draw.active ? { sources: draw.sources ?? undefined } : { moisturePercent };
   const input = !bypass && readingsReady && entry ? { ...entry, ...readings } : null;
   const preview = useOutputStockPreview(input, input ? group : null);

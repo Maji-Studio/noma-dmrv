@@ -73,7 +73,8 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
   // operator chooses again: the load must never move to a sub-bin they left out.
   const liveTicks = active ? choices.order?.filter(id => subBins.some(s => s.layerId === id)) ?? null : choices.order;
   const order = liveTicks?.length ? liveTicks : null;
-  const ticksEmptied = active && !!choices.order?.length && !liveTicks?.length;
+  // Only a choice made in this form: an untouched saved draw keeps the save's own default draw.
+  const ticksEmptied = active && changed && !!choices.order?.length && !liveTicks?.length;
   const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
   const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent }));
