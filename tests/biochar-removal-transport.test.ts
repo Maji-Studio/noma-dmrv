@@ -1,3 +1,5 @@
+import { pinDeliveryTransportTemplate, tripTemplate, withTripMember } from "./helpers/delivery-transport-template-fixture";
+import { deriveBatchEmissionLines } from "@/lib/certification/emission-lines";
 import { deliveryTransportTemplate } from "./helpers/template-line-sources";
 import { updateDelivery } from "@/lib/operations/deliveries";
 import { getRecordLockViews } from "@/data-access/record-lock-views";
@@ -6,25 +8,25 @@ import { deliveryComponentFigures, deliveryComponentTrips } from "@/lib/certific
 import { buildSubmissionLineageBlockers } from "@/lib/certification/certify-lineage-blockers";
 import { loadBiocharDeliveryTransportLegs } from "@/data-access/biochar-delivery-transport";
 import { getVehicle, updateVehicle } from "@/data-access/vehicles";
-import { insertRemovalFixture } from "./helpers/removal-fixture";
 import { markSubmissionSubmitted } from "@/data-access/submission-ledger-transitions";
-import { reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
+import { rejectSubmissionAndReleaseProductionClaims, reserveProductionEmissionsClaims } from "@/data-access/production-claim-reservations";
 import { updateCustomerLocation } from "./helpers/customer-location-operations";
-import { customerLocations, customerLocationFacilityDistances, certificationSubmissions, certifierRemovals, vehicles } from "@/db/schema";
+import { customerLocations, customerLocationFacilityDistances, certificationSubmissions, certifierRemovals, removalTemplateObservations, vehicles } from "@/db/schema";
 import { createTestApplication } from "./helpers/application-writers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applicationOutputAllocations, applications, biocharProducts, creditBatchApplications, deliveries, orders, productionRuns, transportLegs } from "@/db/schema";
+import { applicationOutputAllocations, applications, biocharProducts, creditBatchApplications, creditBatches, deliveries, orders, productionRuns, transportLegs } from "@/db/schema";
 import { buildMassAccounting } from "@/lib/certification/mass-accounting";
 import { tonnesToKg } from "@/lib/calculations/unit-conversions";
-import { resolveScopeForRemoval } from "@/lib/certification/certify-context-core";
+import { transportTemplate } from "./fixtures/certify-context";
+import { buildCreditBatchContexts, buildRemovalContext, type FacilityCertifierFacts, resolveScopeForRemoval } from "@/lib/certification/certify-context-core";
 import { loadTransportLegsByCategory } from "@/lib/certification/shared";
 import { updateTransportLeg } from "@/data-access/transport-legs";
 
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
-import { withLineageFixture } from "./helpers/certification-lineage-fixture";
+import { withLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
 import { deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, ensureOutputFixtureActor, outputProductFixtureValues, preparePureOutputProductFixture } from "./helpers/output-contract-fixtures";
 import { createDelivery } from "./helpers/create-delivery";
 import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
@@ -64,6 +66,37 @@ function finalizeTransport(row: TransportAttempt) {
   });
 }
 
+async function withTransportFixture(run: (fixture: LineageFixture) => Promise<void>, blockingVia: Parameters<typeof withLineageFixture>[1] = "removal") {
+  await withLineageFixture(async fixture => {
+    const cleanup = await pinDeliveryTransportTemplate(fixture.batchId);
+    try { await run(fixture); } finally { await cleanup(); }
+  }, blockingVia);
+}
+
+async function withViewerTemplate(batchId: string, vehicleTypes: string[] | undefined, run: (facts: FacilityCertifierFacts) => Promise<void>) {
+  const template = transportTemplate(crypto.randomUUID(), ["feedstock", "sample"]);
+  template.groups[0].components[0].id = "transport";
+  const setup = deliveryTransportTemplate({ transport: { ...tripTemplate.lineSources.transport, vehicleTypes } });
+  const cleanup = await pinDeliveryTransportTemplate(batchId, template.id, setup);
+  try {
+    const [observation] = await db.update(removalTemplateObservations).set({
+      enrichment: { transport: { mass_distance: { unit: "tonne * km" } } },
+    }).where(and(eq(removalTemplateObservations.organizationId, ctx.organizationId),
+      eq(removalTemplateObservations.externalTemplateId, template.id))).returning();
+    const templateFacts = { template, observation, enrichmentProblems: [], lineSourceProblems: [], blueprintsForTemplate: [],
+      unresolvedBlueprintKeys: [], unbindableTemplateInputs: [], requiredTransportCategories: ["biochar" as const] };
+    await run({ ...templateFacts, facilityTimezone: "UTC", hasOrgCredentials: false, mapping: null, project: null,
+      currentTemplate: template, missingCurrentTemplateId: null, templatesById: { [template.id]: templateFacts } });
+  } finally {
+    await cleanup();
+  }
+}
+
+/** The delivery transport line of a batch, by its automatic source rather than template order. */
+function transportLine<T extends { contract?: { automaticSource?: string } | null }>(lines: readonly T[] | undefined) {
+  return lines?.find(line => line.contract?.automaticSource === "delivery-transport");
+}
+
 beforeAll(async () => { await ensureTestOrg(); await ensureOutputFixtureActor(ctx); });
 
 describe("Removal delivery transport", () => {
@@ -72,11 +105,17 @@ describe("Removal delivery transport", () => {
     { blockingVia: "removal", status: "accepted" },
     { blockingVia: "ghgStatement", status: "submitted" },
   ] as const)("freezes location and pair edits under $status $blockingVia", async ({ blockingVia, status }) => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       await db.update(certificationSubmissions).set({ status }).where(and(
         eq(certificationSubmissions.organizationId, TEST_ORG_ID),
         eq(certificationSubmissions.localEntityId, fixture.ghgStatementId ?? fixture.removalId),
       ));
+      if (blockingVia === "removal") {
+        await db.update(deliveries).set({ transportClaimedByRemovalId: fixture.removalId }).where(eq(deliveries.id, fixture.deliveryId));
+      } else {
+        const [trip] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+        expect(trip.transportClaimedByRemovalId).toBeNull();
+      }
       const [order] = await db.select().from(orders).where(eq(orders.id, fixture.orderId));
       const [location] = await db.select().from(customerLocations).where(eq(customerLocations.id, order.customerLocationId));
       await db.insert(customerLocationFacilityDistances).values({ organizationId: TEST_ORG_ID, locationId: location.id, facilityId: fixture.facilityId, distanceKm: DISTANCE_KM, distanceSource: "manual" });
@@ -95,8 +134,143 @@ describe("Removal delivery transport", () => {
     }, blockingVia);
   });
 
+  it("previews the whole unclaimed trip in the New Removal wizard for an unassigned batch", async () => {
+    await withLineageFixture(async fixture => {
+      const completedAt = new Date("2026-06-13T12:00:00Z");
+      await db.update(productionRuns).set({ status: "complete", endTime: completedAt, outputPostedAt: completedAt })
+        .where(eq(productionRuns.id, fixture.productionRunId));
+      await preparePureOutputProductFixture(db, fixture.productId);
+      await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.applicationId, fixture.applicationId));
+      const [delivery] = await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM })
+        .where(eq(deliveries.id, fixture.deliveryId)).returning({ code: deliveries.code });
+      await withViewerTemplate(fixture.batchId, undefined, async facts => {
+        const { contextsByBatch } = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
+        const preview = contextsByBatch[fixture.batchId];
+        expect(preview.removalId).toBeNull();
+        expect(preview.transportCoverage.biochar.legIds).toEqual([fixture.deliveryId]);
+        expect(preview.emissionsLedger.inputs.find(input => input.id === "biochar-transport"))
+          .toMatchObject({ magnitude: EXPECTED_TONNE_KM, unit: "t·km" });
+        expect(transportLine(preview.emissionLinesByBatchId?.[fixture.batchId])?.records).toMatchObject({
+          count: 0, figure: { magnitude: "0" },
+        });
+        await withTripMember(fixture, async other => {
+          const ids = [fixture.deliveryId];
+          const holder = await draftTransport(other.id, 1, ids);
+          await reserveTransport(holder, ids, ids);
+          try {
+            const reserved = await buildCreditBatchContexts(ctx, [fixture.batchId], facts, { unassignedOnly: true });
+            const view = reserved.contextsByBatch[fixture.batchId];
+            expect(view.removalId).toBeNull();
+            expect(transportLine(view.emissionLinesByBatchId?.[fixture.batchId])?.records).toMatchObject({
+              count: 0, figure: { magnitude: "0" }, heldDeliveryTrips: [{
+                deliveryId: fixture.deliveryId, deliveryCode: delivery.code,
+                removalId: other.id, removalCode: other.code, reason: "reserved",
+              }],
+            });
+          } finally {
+            await rejectSubmissionAndReleaseProductionClaims(ctx, { submissionId: holder.id,
+              expectedLockedAt: holder.lockedAt!, errorMessage: "fixture cleanup" });
+          }
+        });
+      });
+    }, "none");
+  });
+
+  it("keeps the van mapping blocker when only the other member draft maps vans", async () => {
+    await withLineageFixture(async fixture => {
+      await db.update(vehicles).set({ vehicleType: "van" }).where(eq(vehicles.id, fixture.vehicleId));
+      const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, fixture.batchId));
+      const [otherBatch] = await db.insert(creditBatches).values({ ...batch, id: crypto.randomUUID(),
+        code: `CB-VAN-${crypto.randomUUID()}` }).returning();
+      try {
+        await withTripMember(fixture, async other => {
+          await db.update(creditBatchApplications).set({ creditBatchId: otherBatch.id }).where(eq(creditBatchApplications.removalId, other.id));
+          await withViewerTemplate(otherBatch.id, ["van"], async () => {
+            await withViewerTemplate(batch.id, ["truck"], async facts => {
+              const otherLegs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: other.id });
+              expect(otherLegs.map(leg => leg.id)).toEqual([fixture.deliveryId]);
+              const review = await buildRemovalContext(ctx, await resolveScopeForRemoval(ctx, fixture.removalId), facts);
+              expect(review.transportLegs.biochar).toEqual([]);
+              expect(review.transportCoverage.biochar.legIds).toEqual([fixture.deliveryId]);
+              expect(review.submissionLineageBlockers).toContainEqual(expect.objectContaining({
+                kind: "deliveryVehicle", vehicleCause: "unmappedType", record: expect.objectContaining({ id: fixture.deliveryId }),
+              }));
+            });
+          });
+        });
+      } finally {
+        await db.delete(creditBatches).where(eq(creditBatches.id, otherBatch.id));
+      }
+    }, "none");
+  });
+
+  it("counts zero trips for a submitted Removal with an unclaimed, unreserved delivery", async () => {
+    await withTransportFixture(async fixture => {
+      const [trip] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+      expect(trip).toMatchObject({ transportClaimedByRemovalId: null, transportReservedBySubmissionId: null });
+      const scope = await resolveScopeForRemoval(ctx, fixture.removalId);
+      const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [], sampleIds: [] },
+        scope.lineages, ["biochar"], fixture.removalId);
+      expect(legs.biochar).toEqual([]);
+      expect(legs.biocharTransportOwnedElsewhere).toBe(false);
+      expect(aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere).massDistanceTonneKm).toBeNull();
+    });
+  });
+
+  it("sends zero while another member reserves the trip and restores the whole trip after definitive failure", async () => {
+    await withTransportFixture(async fixture => {
+      await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
+      await preparePureOutputProductFixture(db, fixture.productId);
+      await withTripMember(fixture, async sender => {
+        const ids = [fixture.deliveryId];
+        const held = await draftTransport(fixture.removalId, 1, ids);
+        await reserveTransport(held, ids, ids);
+        try {
+          const scope = await resolveScopeForRemoval(ctx, sender.id);
+          const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [], sampleIds: [] },
+            scope.lineages, ["biochar"], sender.id);
+          expect(legs.biocharTransportSentEarlier).toBe(false);
+          expect(scope.lineages.map(lineage => lineage.delivery.id)).toContain(fixture.deliveryId);
+          expect(aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere).massDistanceTonneKm).toBe(0);
+          const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], {
+            removalId: sender.id, templatesByBatch: { [fixture.batchId]: tripTemplate },
+          });
+          const [holder] = await db.select().from(certifierRemovals).where(eq(certifierRemovals.id, fixture.removalId));
+          const lines = deriveBatchEmissionLines({ ...facts[fixture.batchId], ...tripTemplate, problems: [], enrichmentComplete: true, entries: [] });
+          expect(lines[0].records).toMatchObject({ count: 0, figure: { magnitude: "0" },
+            heldDeliveryTrips: [{ deliveryId: fixture.deliveryId, deliveryCode: scope.lineages[0].delivery.code, removalId: holder.id, removalCode: holder.code, reason: "reserved" }] });
+          const counted = deliveryComponentTrips(tripTemplate.lineSources, legs.biochar).map(trip => trip.deliveryId);
+          expect(counted).toEqual([]);
+          const attempt = await draftTransport(sender.id, 1, counted);
+          await reserveTransport(attempt, ids, counted);
+          await finalizeTransport(attempt);
+          const [sent] = await db.select().from(certificationSubmissions).where(eq(certificationSubmissions.id, attempt.id));
+          expect(sent).toMatchObject({ status: "submitted", payloadSnapshot: { semantic: { transportDeliveryIds: [] } } });
+          const [trip] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+          expect(trip).toMatchObject({ transportClaimedByRemovalId: null, transportReservedBySubmissionId: held.id });
+          await rejectSubmissionAndReleaseProductionClaims(ctx, { submissionId: held.id, expectedLockedAt: held.lockedAt!, errorMessage: "fixture rejection" });
+          const [released] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
+          expect(released.transportReservedBySubmissionId).toBeNull();
+          await withTripMember(fixture, async next => {
+            const nextScope = await resolveScopeForRemoval(ctx, next.id);
+            const nextLegs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [], sampleIds: [] },
+              nextScope.lineages, ["biochar"], next.id);
+            expect(nextLegs.biochar.map(leg => leg.id)).toEqual(ids);
+            expect(aggregateBiocharTransportMassDistance(nextLegs.biochar).massDistanceTonneKm).toBe(EXPECTED_TONNE_KM);
+          });
+        } finally {
+          await db.update(deliveries).set({ transportReservedBySubmissionId: null }).where(and(
+            eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, fixture.deliveryId),
+            eq(deliveries.transportReservedBySubmissionId, held.id),
+          ));
+        }
+      });
+    }, "none");
+  });
+
   it("keeps both frozen product slices from one application and source run", async () => {
-    await withLineageFixture(async (fixture) => {
+    await withTransportFixture(async (fixture) => {
+      await db.update(deliveries).set({ transportClaimedByRemovalId: fixture.removalId }).where(eq(deliveries.id, fixture.deliveryId));
       const [product] = await db.insert(biocharProducts).values(await outputProductFixtureValues(db, {
         organizationId: TEST_ORG_ID,
         facilityId: fixture.facilityId,
@@ -151,7 +325,7 @@ describe("Removal delivery transport", () => {
   });
 
   it("keeps Removal tonne-km frozen after a later delivery, application and live mass edit", async () => {
-    await withLineageFixture(async (fixture) => {
+    await withTransportFixture(async (fixture) => {
       // Leave stock for a later posting while retaining the original owned slice.
       await db.update(productionRuns).set({
         status: "complete", outputPostedAt: new Date("2026-06-13T12:00:00Z"), endTime: new Date("2026-06-13T12:00:00Z"),
@@ -224,20 +398,20 @@ describe("Removal delivery transport", () => {
   });
 
   it("holds a delivery without a vehicle on a single unfiltered owner", async () => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       await preparePureOutputProductFixture(db, fixture.productId);
       await db.update(deliveries).set({ vehicleId: null }).where(eq(deliveries.id, fixture.deliveryId));
       const sources = { owner: { scope: "operating", entryPolicy: "additive", origin: "reviewed", automaticSource: "delivery-transport" } } as const;
       const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { templatesByBatch: { [fixture.batchId]: deliveryTransportTemplate(sources) } });
       expect(facts[fixture.batchId]).toMatchObject({ unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 }, deliveryComponentFigures: { owner: { count: 0, magnitude: "0" } } });
-      const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: fixture.removalId });
+      const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [fixture.deliveryId], removalId: fixture.removalId, includeExcluded: true });
       expect(buildSubmissionLineageBlockers([], [], {}, [], undefined, { facilityId: fixture.facilityId, sources, legs }))
         .toMatchObject([{ kind: "deliveryVehicle", fixTarget: "deliveries", record: { id: fixture.deliveryId } }]);
     }, "none");
   });
 
   it.each([false, true])("limits a sent delivery lock to the claimed trip (claimed %s)", async claimed => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       const [delivery] = await db.update(deliveries).set({ vehicleId: null,
         transportClaimedByRemovalId: claimed ? fixture.removalId : null }).where(eq(deliveries.id, fixture.deliveryId)).returning();
       const assign = { vehicleId: fixture.vehicleId, expectedVersion: delivery.version };
@@ -259,7 +433,7 @@ describe("Removal delivery transport", () => {
   });
 
   it("allows a vehicle type edit when only a rejected attempt still reserves the delivery", async () => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       const ids = [fixture.deliveryId];
       const attempt = await draftTransport(fixture.removalId, 1, ids);
       await reserveTransport(attempt, ids, ids);
@@ -273,7 +447,7 @@ describe("Removal delivery transport", () => {
   });
 
   it.each(["remap", "retype"])("rebuilds its own submitted trip on the original component after a %s", async change => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       await db.update(deliveries).set({ distanceKmOverride: DISTANCE_KM }).where(eq(deliveries.id, fixture.deliveryId));
       const scope = { removalId: fixture.removalId, deliveryIds: [fixture.deliveryId] };
       const owner = { automaticSource: "delivery-transport", scope: "operating", origin: "reviewed", entryPolicy: "additive" } as const;
@@ -304,11 +478,10 @@ describe("Removal delivery transport", () => {
   });
 
   it("reserves a shared trip before POST and stamps only the exact attempt", async () => {
-    await withLineageFixture(async fixture => {
-      const [other] = await insertRemovalFixture(db, { organizationId: TEST_ORG_ID, facilityId: fixture.facilityId });
+    await withTransportFixture(async fixture => {
       const deliveryIds = [fixture.deliveryId];
       const reserve = (row: TransportAttempt) => reserveTransport(row, deliveryIds, deliveryIds);
-      try {
+      await withTripMember(fixture, async other => {
         const first = await draftTransport(fixture.removalId, 1, deliveryIds);
         const rival = await draftTransport(other.id, 1, deliveryIds);
         const [trip] = await db.select({ code: deliveries.code }).from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
@@ -338,18 +511,14 @@ describe("Removal delivery transport", () => {
         await finalizeTransport(retry);
         const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
         expect(delivery).toMatchObject({ transportClaimedByRemovalId: fixture.removalId, transportReservedBySubmissionId: null });
-      } finally {
-        await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, other.id));
-        await db.delete(certifierRemovals).where(eq(certifierRemovals.id, other.id));
-      }
+      });
     }, "none");
   });
 
   it("resumes a frozen zero after the prior transport claim is released, but refuses a fresh zero", async () => {
-    await withLineageFixture(async fixture => {
-      const [other] = await insertRemovalFixture(db, { organizationId: TEST_ORG_ID, facilityId: fixture.facilityId });
+    await withTransportFixture(async fixture => {
       const ids = [fixture.deliveryId];
-      try {
+      await withTripMember(fixture, async other => {
         const first = await draftTransport(fixture.removalId, 1, ids);
         await reserveTransport(first, ids, ids);
         await finalizeTransport(first);
@@ -367,15 +536,12 @@ describe("Removal delivery transport", () => {
         expect(submission.status).toBe("submitted");
         const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
         expect(delivery).toMatchObject({ transportClaimedByRemovalId: null, transportReservedBySubmissionId: null });
-      } finally {
-        await db.delete(certificationSubmissions).where(eq(certificationSubmissions.localEntityId, other.id));
-        await db.delete(certifierRemovals).where(eq(certifierRemovals.id, other.id));
-      }
+      });
     }, "none");
   });
 
   it.each([ { counted: [] as string[] }, { counted: undefined } ])("refuses a replacement that drops its claimed trip (counted $counted)", async ({ counted }) => {
-    await withLineageFixture(async fixture => {
+    await withTransportFixture(async fixture => {
       const ids = [fixture.deliveryId];
       const first = await draftTransport(fixture.removalId, 1, ids);
       await reserveTransport(first, ids, ids);
@@ -390,7 +556,7 @@ describe("Removal delivery transport", () => {
   });
 
   it("rejects direct edits to a saved biochar leg", async () => {
-    await withLineageFixture(async (fixture) => {
+    await withTransportFixture(async (fixture) => {
       const [leg] = await db.insert(transportLegs).values({
         organizationId: TEST_ORG_ID, entityType: "biochar", entityId: fixture.productId,
         distanceKm: DISTANCE_KM, loadMassKg: HALF_WET_KG,

@@ -221,6 +221,32 @@ describe("componentRows", () => {
       expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note: "Sent with an earlier Removal" });
     });
 
+    it.each([
+      [[{ deliveryCode: "DL-26-014", removalCode: "RM-26-002", reason: "reserved" }], "DL-26-014 · Being sent with RM-26-002"],
+      [[{ deliveryCode: "DL-26-014", removalCode: "RM-26-002", reason: "claimed" }], "DL-26-014 · Sent with RM-26-002"],
+      [[
+        { deliveryCode: "DL-26-016", removalCode: "RM-26-002", reason: "claimed" },
+        { deliveryCode: "DL-26-014", removalCode: "RM-26-002", reason: "claimed" },
+        { deliveryCode: "DL-26-015", removalCode: "RM-26-003", reason: "reserved" },
+      ], "DL-26-014, DL-26-016 · Sent with RM-26-002. DL-26-015 · Being sent with RM-26-003"],
+    ] as const)("a delivery-transport component names each held trip and its Removal (%j)", (held, note) => {
+      const heldDeliveryTrips = held.map((trip, index) => ({ ...trip, deliveryId: `d${index}`, removalId: trip.removalCode }));
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" },
+        records: { count: 0, figure: null, heldDeliveryTrips } as never })]], {
+        review: review([binding("t", 0, "km * tonne")]),
+        ledger: { claims: [HERE], inputs: [{ id: "biochar-transport", component: "Transport", input: "Mass and distance", magnitude: 0, unit: "t·km", missingReason: null, sentEarlier: true }] },
+      }));
+      expect(row.figure).toEqual({ text: "0 t·km", quiet: false, note });
+    });
+
+    it("a delivery-transport component with its own positive figure still names the trip another Removal holds", () => {
+      const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "delivery-transport" },
+        records: { count: 1, figure: null, heldDeliveryTrips: [{ deliveryId: "d", deliveryCode: "DL-26-014", removalId: "r", removalCode: "RM-26-002", reason: "reserved" }] } as never })]], {
+        review: review([binding("t", 4, "km * tonne")]),
+      }));
+      expect(row.figure).toEqual({ text: "4 t·km", quiet: false, note: "DL-26-014 · Being sent with RM-26-002" });
+    });
+
     it("a feedstock-transport component never gets the sent-earlier label, whatever the ledger says", () => {
       const [row] = componentRows(input([[line({ componentId: "t", state: "filled", contract: { automaticSource: "feedstock-transport" } })]], {
         review: review([binding("t", 0, "km * tonne")]),

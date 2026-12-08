@@ -117,14 +117,12 @@ describe("allocation transport parity with the Emissions tab (real database)", (
         const [firstTrip] = await tx.select().from(deliveries).where(eq(deliveries.id, fixture.deliveryId));
         const [secondTrip] = await tx.insert(deliveries).values({ ...firstTrip, id: undefined,
           code: `E2E-DL-${crypto.randomUUID()}`, transportClaimedByRemovalId: secondRemoval.id }).returning();
-        const one = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([[firstTrip.id, fixture.removalId]]) }, tx));
-        const both = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([
-          [firstTrip.id, fixture.removalId], [secondTrip.id, secondRemoval.id],
-        ]) }, tx));
+        const one = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [secondTrip.id] }, tx));
+        const both = await countQueries(() => loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [firstTrip.id, secondTrip.id] }, tx));
         expect(both.result.map(trip => trip.id).sort()).toEqual([firstTrip.id, secondTrip.id].sort());
         expect(both.queries).toBe(one.queries);
         expect(both.queries).toBeLessThanOrEqual(2);
-        expect((await loadBiocharDeliveryTransportLegs(ctx, { removalByDelivery: new Map([[secondTrip.id, fixture.removalId]]) }, tx))).toEqual([]);
+        expect((await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: [secondTrip.id], removalId: fixture.removalId }, tx))).toEqual([]);
         const templateId = crypto.randomUUID();
         await tx.insert(removalTemplateObservations).values({ ...org, provider: "isometric", externalProjectId: "parity",
           externalTemplateId: templateId, semanticFingerprint: "template", fullFingerprint: "template",
@@ -290,6 +288,7 @@ describe("Removal allocation parity with submission (real database)", () => {
     { attempt: "registry-confirmed resend retaining a possible mutation", status: "superseded", previouslySent: true, registryMissing: true, counts: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
     { attempt: "confirmed mutation without confirmed registry absence", status: "superseded", previouslySent: true, counts: false, mutation: SUBMISSION_EXTERNAL_MUTATIONS.confirmed },
     { attempt: "superseded Removal without confirmed registry absence", status: "superseded", previouslySent: true, counts: false },
+    { attempt: "interrupted draft that froze zero", status: "draft", previouslySent: false, counts: true, frozenZero: true, mutation: SUBMISSION_EXTERNAL_MUTATIONS.possible },
     { attempt: "live-locked draft", status: "draft", previouslySent: false, counts: true, locked: true },
     { attempt: "rejection without an external ID", status: "rejected", previouslySent: false, counts: true },
     { attempt: "submitted Removal", status: "submitted", previouslySent: true, counts: false },
@@ -312,6 +311,7 @@ describe("Removal allocation parity with submission (real database)", () => {
         const now = new Date();
         await tx.insert(certificationSubmissions).values({ organizationId, provider: "isometric", submissionType: "removal",
           localEntityType: "removal", localEntityId: fixture.removalId, status, externalId, lockedAt: "locked" in scenario ? now : null,
+          ...("frozenZero" in scenario ? { payloadSnapshot: { semantic: { transportDeliveryIds: [] } } } : {}),
           submittedAt: previouslySent ? now : null, supersededAt: retired ? now : null,
           metadata: {
             ...("registryMissing" in scenario && scenario.registryMissing ? {
@@ -324,8 +324,9 @@ describe("Removal allocation parity with submission (real database)", () => {
         expect(preview.removals.find(row => row.id === fixture.removalId)?.canSendProduction).toBe(counts);
         const delivery = preview.records.find(record => record.id === fixture.deliveryId);
         expect(delivery?.quantities).toMatchObject([{ unit: "t·km", value: kgToTonnes(DRAFT_DELIVERY_KG) * DISTANCE_KM }]);
-        expect(delivery?.removalParts).toMatchObject([{ key: counts ? fixture.removalId : NOT_YET, fraction: 1,
-          basis: [{ kind: counts ? "wouldClaim" : "notYet", kg: DRAFT_DELIVERY_KG }] }]);
+        const countsTrip = counts && !("frozenZero" in scenario);
+        expect(delivery?.removalParts).toMatchObject([{ key: countsTrip ? fixture.removalId : NOT_YET, fraction: 1,
+          basis: [{ kind: countsTrip ? "wouldClaim" : "notYet", kg: DRAFT_DELIVERY_KG }] }]);
         throw ROLLBACK;
       })).rejects.toBe(ROLLBACK);
     }, "none");

@@ -22,6 +22,7 @@ import type { RemovalCompilationView } from "@/fn/certification";
 import type { MemberCreditBatch } from "@/fn/certification/certify-context";
 import type { RemovalLedgerPreview } from "@/lib/certification/removal-ledger-preview";
 import type { BatchEmissionLine } from "@/lib/certification/emission-lines";
+import type { HeldDeliveryTrip } from "@/lib/certification/delivery-transport-ownership";
 import {
   OPEN_REMOVAL_TEMPLATES_LINK_LABEL,
   removalTemplatesSettingsHref,
@@ -188,6 +189,27 @@ function figureGap(
 /** Shown beside a 0 t·km figure (never a positive one) when an earlier Removal already sent the biochar delivery's trips. */
 export const TRANSPORT_SENT_EARLIER = "Sent with an earlier Removal";
 
+const HELD_TRIP_VERB: Record<HeldDeliveryTrip["reason"], string> = { claimed: "Sent with", reserved: "Being sent with" };
+
+/**
+ * Names each delivery this component leaves out and the Removal holding it:
+ * "DL-26-014 · Being sent with RM-26-002". The delivery code keeps the note
+ * apart from a figure the component still sends.
+ */
+export function heldTripsNote(trips: readonly HeldDeliveryTrip[]): string | null {
+  const groups = new Map<string, { verb: string; removalCode: string; deliveryCodes: Set<string> }>();
+  for (const trip of trips) {
+    const key = `${trip.reason}:${trip.removalCode}`;
+    const group = groups.get(key) ?? { verb: HELD_TRIP_VERB[trip.reason], removalCode: trip.removalCode, deliveryCodes: new Set<string>() };
+    group.deliveryCodes.add(trip.deliveryCode);
+    groups.set(key, group);
+  }
+  const parts = [...groups.values()]
+    .sort((a, b) => a.removalCode.localeCompare(b.removalCode) || a.verb.localeCompare(b.verb))
+    .map((group) => `${[...group.deliveryCodes].sort().join(", ")} · ${group.verb} ${group.removalCode}`);
+  return parts.length ? parts.join(". ") : null;
+}
+
 /** Biochar delivery transport only: feedstock transport belongs to a batch, never to "a Removal sent it". */
 function transportSentEarlier(
   componentId: string,
@@ -318,14 +340,17 @@ export function componentRows(input: ComponentTableInput): ComponentRow[] {
     // A manual entry on top of trips an earlier Removal sent still sends a figure: show it, not the label.
     const positiveFigure = shown.some((binding) => Number(binding.wireMagnitude) > 0);
     const gap = figures.length === 0 ? figureGap(first.componentId, lines, input.ledger.inputs) : null;
+    // Named trips can sit beside a figure; the generic label only beside a zero.
+    const sentNote = heldTripsNote(lines.flatMap((line) => line.records?.heldDeliveryTrips ?? []))
+      ?? (!positiveFigure && transportSentEarlier(first.componentId, lines, input.ledger.inputs) ? TRANSPORT_SENT_EARLIER : null);
     return {
       ...included,
       source: parts.length ? parts.join(", ") : fixed ? SENT_SOURCE.template : SENT_SOURCE.none,
       // No figure and no known reason: the cell stays empty, since the source says what feeds it.
-      figure: !positiveFigure && transportSentEarlier(first.componentId, lines, input.ledger.inputs)
+      figure: sentNote
         ? figures.length
-          ? { text: figures.join(", "), quiet: false, note: TRANSPORT_SENT_EARLIER }
-          : { text: TRANSPORT_SENT_EARLIER, quiet: true }
+          ? { text: figures.join(", "), quiet: false, note: sentNote }
+          : { text: sentNote, quiet: true }
         : figures.length
         ? { text: figures.join(", "), quiet: false }
         : gap
