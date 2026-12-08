@@ -12,9 +12,7 @@ const REFUSAL = "This file is referenced by a certification review, so it cannot
 const harness = vi.hoisted(() => ({ remove: vi.fn() }));
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock("@/hooks/use-applications", () => ({ applicationKeys: { lists: () => ["applications"] } }));
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: () => ["documents"] },
   useDocumentsForEntity: () => ({ data: [DOC], isLoading: false, error: null }),
   useDeleteDocument: () => ({ isPending: false, mutateAsync: harness.remove }),
 }));

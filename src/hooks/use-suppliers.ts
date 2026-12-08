@@ -1,7 +1,7 @@
 import { useIntentMutation } from "./use-create-intent-key";
-import { transportLegKeys } from "./use-transport-legs";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { feedstockKeys } from "./use-feedstocks";
+import { transportLegKeys } from "./transport-leg-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { feedstockKeys } from "./feedstock-query-keys";
 import { invalidateCertificationReadiness } from "./stale-reads";
 /**
  * Suppliers React Query Hooks
@@ -56,8 +56,6 @@ import { patchArrayListCacheByExactKeyWithSavedRow, patchListCachesWithSavedRow 
 import { invalidateOnboardingProgress } from "./use-onboarding";
 import { supplierKeys } from "./supplier-query-keys";
 import { entityKeys, invalidateEntityTypeQueries } from "./entity-query-keys";
-
-export { supplierKeys } from "./supplier-query-keys";
 
 const SUPPLIER_ENTITY_TYPE: EntityType = "supplier";
 

@@ -21,7 +21,6 @@ const REFUSAL = "This document is referenced by a certification review, so it ca
 const harness = vi.hoisted(() => ({ remove: vi.fn() }));
 
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: () => ["documents"] },
   useCanChangeDocumentVisibility: () => false,
   useDocumentsForEntity: () => ({ data: [DOC], isLoading: false, error: null }),
   useSetDocumentVisibility: () => ({ isPending: false, mutateAsync: vi.fn() }),

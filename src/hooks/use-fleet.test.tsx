@@ -27,7 +27,8 @@ vi.mock("@/fn/fleet", () => ({
 
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { certificationKeys } from "./certification-query-keys";
-import { fleetKeys, useDeleteOperator, useUpdateVehicle } from "./use-fleet";
+import { fleetKeys } from "./fleet-query-keys";
+import { useDeleteOperator, useUpdateVehicle } from "./use-fleet";
 
 const vehicle: Vehicle = {
   id: "veh-1",

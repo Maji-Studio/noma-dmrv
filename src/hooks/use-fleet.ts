@@ -35,15 +35,15 @@ import type { EntityOption } from "@/components/forms/entity-select/types";
 import { formatVehicleType } from "@/schemas/vehicles";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { certificationKeys } from "./certification-query-keys";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { deliveryKeys } from "./use-deliveries";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 import { entityKeys, invalidateEntityTypeQueries } from "./entity-query-keys";
 import { patchArrayListCacheByExactKeyWithSavedRow } from "./list-cache-utils";
-import { feedstockKeys } from "./use-feedstocks";
-import { productionIncidentKeys } from "./use-production-incidents";
-import { productionRunKeys } from "./use-production-runs";
-import { productionSampleKeys } from "./use-production-samples";
-import { transportLegKeys } from "./use-transport-legs";
+import { feedstockKeys } from "./feedstock-query-keys";
+import { productionIncidentKeys } from "./production-incident-query-keys";
+import { productionRunKeys } from "./production-run-query-keys";
+import { productionSampleKeys } from "./production-sample-query-keys";
+import { transportLegKeys } from "./transport-leg-query-keys";
 import { fleetKeys } from "./fleet-query-keys";
 import { activityKeys } from "./activity-query-keys";
 
@@ -53,7 +53,6 @@ export interface FleetRecords {
   operator: Operator;
 }
 
-export { fleetKeys } from "./fleet-query-keys";
 
 /** Records whose screens show this kind, refreshed after an edit or delete. */
 const DEPENDENT_KEYS: Record<FleetKind, readonly QueryKey[]> = {

@@ -2,7 +2,8 @@ import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ useInfiniteQuery: vi.fn(), useQuery: vi.fn(), summary: vi.fn(), read: vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useInfiniteQuery: mocks.useInfiniteQuery, useQuery: mocks.useQuery }));
 vi.mock("@/lib/read-api/client", () => ({ getCreditBatchActivityRead: mocks.read, getCreditBatchActivitySummaryRead: mocks.summary }));
-import { useCreditBatchActivity, useCreditBatchActivitySummary, activityKeys } from "./use-credit-batch-activity";
+import { useCreditBatchActivity, useCreditBatchActivitySummary } from "./use-credit-batch-activity";
+import { activityKeys } from "./activity-query-keys";
 
 it("fetches cursor pages with cancellation and keeps the activity query fresh", async () => {
   useCreditBatchActivity("batch", { limit: 5 });

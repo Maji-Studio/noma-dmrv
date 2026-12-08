@@ -14,8 +14,6 @@ vi.mock("@/fn/storage-locations", () => ({
     return { success: true, data: { id: "one", code: "1", name, facilityId: "facility", version: 2 } };
   },
 }));
-vi.mock("./use-output-stock", () => ({ outputStockKeys: { all: ["outputStock"] } }));
-vi.mock("./use-facilities", () => ({ facilityKeys: { storageLocations: (id: string) => ["facilities", id, "storageLocations"] } }));
 vi.mock("@/fn/entities", () => ({
   searchEntitiesFn: async () => ({ success: true, data: [{ id: "one", code: "1", name: state.name }] }),
   getEntityByIdFn: async () => ({ success: true, data: { id: "one", code: "1", name: state.name } }),
