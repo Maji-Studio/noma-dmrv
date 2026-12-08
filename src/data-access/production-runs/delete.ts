@@ -14,7 +14,7 @@ import { db, type DbTransaction } from "@/db";
 import { outputStockRunAllocations, creditBatches, creditBatchProductionRuns, incidentReports, productionRuns, productionRunFeedstockDraws, productionRunFeedstocks, productionRunReadings } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { conflictCode, type ConflictRef } from "@/lib/conflict-ref";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { assertRowVersion } from "../row-version";
 import { assertCanMutateCertifiedLineage } from "../certification-lineage-guards";
 import { retireDocumentsForEntities } from "../documents";
@@ -59,7 +59,11 @@ export async function deleteProductionRunInTransaction(
       biocharStorageLocationId: productionRuns.biocharStorageLocationId,
     })
     .from(productionRuns)
-    .where(and(eq(productionRuns.id, productionRunId), eq(productionRuns.organizationId, ctx.organizationId)));
+    .where(and(
+      eq(productionRuns.id, productionRunId),
+      eq(productionRuns.organizationId, ctx.organizationId),
+      isNull(productionRuns.archivedAt),
+    ));
 
   if (!existing) {
     throw runReferenceNotFound("Production run not found");
@@ -91,6 +95,7 @@ export async function deleteProductionRunInTransaction(
     .where(and(
       eq(productionRuns.id, productionRunId),
       eq(productionRuns.organizationId, ctx.organizationId),
+      isNull(productionRuns.archivedAt),
     ))
     .for("update");
 
