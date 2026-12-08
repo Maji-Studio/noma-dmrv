@@ -57,6 +57,21 @@ import {
 import { hasUploadedProductionReadingsFile } from "./readings-evidence";
 
 /**
+ * Runs that are active, or archived together with their facility. Facility archive stamps
+ * its active children with the same timestamp, so matching it keeps independently archived
+ * runs hidden. Needs `facilities` joined on the run's facility.
+ */
+function facilityCascadeArchivePredicate(): SQL {
+  return or(
+    isNull(productionRuns.archivedAt),
+    and(
+      isNotNull(facilities.archivedAt),
+      eq(productionRuns.archivedAt, facilities.archivedAt),
+    ),
+  ) as SQL;
+}
+
+/**
  * Get all production runs with pagination and filtering
  * Supports search, facility/reactor filter, date range, sorting, and pagination
  */
@@ -81,10 +96,10 @@ export async function getProductionRuns(
     sortOrder = "desc",
   } = filters ?? {};
 
-  // Build where conditions — archived runs (facility archive cascade) are hidden,
-  // except for an exact-id read: a link names those records and opens them read only.
+  // Build where conditions — archived runs are hidden, except for an exact-id read:
+  // a link names those records, and only runs archived with their facility open read only.
   const conditions: SQL[] = [eq(productionRuns.organizationId, ctx.organizationId)];
-  if (!ids?.length) conditions.push(isNull(productionRuns.archivedAt));
+  conditions.push(ids?.length ? facilityCascadeArchivePredicate() : isNull(productionRuns.archivedAt));
 
   if (ids?.length) {
     conditions.push(inArray(productionRuns.id, ids));
@@ -140,6 +155,7 @@ export async function getProductionRuns(
   const [{ totalCount }] = await db
     .select({ totalCount: count() })
     .from(productionRuns)
+    .leftJoin(facilities, and(eq(productionRuns.facilityId, facilities.id), eq(facilities.organizationId, ctx.organizationId)))
     .where(whereClause);
 
   const total = Number(totalCount);
@@ -407,13 +423,7 @@ async function getProductionRunDetail(
 
   const archivedPredicate = archiveVisibility === "active"
     ? isNull(productionRuns.archivedAt)
-    : or(
-        isNull(productionRuns.archivedAt),
-        and(
-          isNotNull(facilities.archivedAt),
-          eq(productionRuns.archivedAt, facilities.archivedAt),
-        ),
-      );
+    : facilityCascadeArchivePredicate();
 
   const [run] = await executor
     .select({

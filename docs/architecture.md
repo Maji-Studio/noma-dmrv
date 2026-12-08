@@ -307,7 +307,9 @@ routed credit batch page keeps the working facility where it is and still opens 
 a reload of an archived facility's batch. Production runs, batch members and
 application deliveries read through linked reads (`getLinkedProductionRunById`,
 `getLinkedCreditBatchMembers`, `getLinkedApplicationDelivery`) that return only rows
-archived with their facility and never authorize a write. Output bins in an archived
+archived with their facility and never authorize a write; the runs list reads the
+same rows when it is narrowed to exact `ids` (an archived batch's Emissions link) and
+shows them with Open details only. Output bins in an archived
 facility read their stock through `getLinkedOutputBinInventory` (read-only sheet
 only); feedstock bin reads already include archived rows. Gaps:
 [open-questions.md](./open-questions.md#records-in-archived-facilities-1502).

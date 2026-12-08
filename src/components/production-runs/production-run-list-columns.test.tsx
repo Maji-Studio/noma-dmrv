@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { createColumns } from "./production-run-list";
+import type { ProductionRunWithRelations } from "@/data-access/production-runs";
+import type { RecordLockView } from "@/lib/record-lock-view";
+import { createColumns, productionRunRowActions } from "./production-run-list";
 
 describe("production run list columns", () => {
   it("labels the output columns Output, never Biochar, for every run", () => {
@@ -17,12 +19,11 @@ describe("production run list columns", () => {
   });
 
   it("keeps Edit and Delete out of the row menu of a run that opens read only", () => {
-    const actions = (readOnly: boolean) => {
-      const column = createColumns(() => {}, () => {}, { "run-1": { level: "open" } } as never, () => readOnly).find((candidate) => candidate.id === "actions");
-      const cell = (column?.cell as (context: { row: { original: unknown } }) => { props: { children: { props: { actions: { label: string }[] } } } })({ row: { original: { id: "run-1", code: "RUN-1", facilityId: "f1" } } });
-      return cell.props.children.props.actions.map((action) => action.label);
-    };
-    expect(actions(false)).toEqual(["Open details", "Edit", "Delete"]);
-    expect(actions(true)).toEqual(["Open details"]);
+    const run = { id: "run-1", code: "RUN-1", facilityId: "f1" } as ProductionRunWithRelations;
+    const lock: RecordLockView = { level: "open", heldBy: [], usedBy: [], freeFields: [], howToFree: null, returnedBy: [] };
+    const labels = (readOnly: boolean) =>
+      productionRunRowActions({ run, lock, readOnly, onEdit: () => {}, onDelete: () => {} }).map((action) => action.label);
+    expect(labels(false)).toEqual(["Open details", "Edit", "Delete"]);
+    expect(labels(true)).toEqual(["Open details"]);
   });
 });
