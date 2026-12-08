@@ -69,9 +69,11 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
   const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? afterEarlierDraws(query.data.subBins, drawsBefore) : [];
   const active = subBins.length > 0;
   // An earlier order on the same save can empty a ticked sub-bin: the ticks keep the ones still holding
-  // stock, and with none left the load drains the bin's default order, so a reading row always shows.
+  // stock. With none left the reading rows follow the bin's default order, but nothing is sent until the
+  // operator chooses again: the load must never move to a sub-bin they left out.
   const liveTicks = active ? choices.order?.filter(id => subBins.some(s => s.layerId === id)) ?? null : choices.order;
   const order = liveTicks?.length ? liveTicks : null;
+  const ticksEmptied = active && !!choices.order?.length && !liveTicks?.length;
   const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
   const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent }));
@@ -82,7 +84,7 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
   // A chosen order the load outgrows while other sub-bins sit unticked needs
   // another tick, not a count: the bin holds more than the ticks do.
   const needsTick = Boolean(order && plan.complete && plan.shortfallWetKg > 0 && subBins.some(s => !order.includes(s.layerId)));
-  const sources = active && !untickCode && !needsTick ? subBinSources(plan, readings) : null;
+  const sources = active && !untickCode && !needsTick && !ticksEmptied ? subBinSources(plan, readings) : null;
   const pending = enabled && query.data === undefined && !query.error;
   return {
     query,
@@ -107,6 +109,8 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
     takes: subBins.length > 0 ? takesByLayer(capacities, readings, plan) : null,
     untickCode,
     needsTick,
+    /** Every sub-bin the operator ticked is emptied by the orders above; they choose again under Change. */
+    ticksEmptied,
     restoreSaved: () => setStored({
       binId, correctionId: correction?.movementId,
       order: saved ? saved.map(source => source.layerId) : null,

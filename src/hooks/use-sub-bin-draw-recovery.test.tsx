@@ -12,7 +12,7 @@ vi.mock("./use-output-stock", () => ({
   useOutputSubBins: () => ({ data: { stockMode: "split", drawOrder: "oldest_first", subBins: [subBin("p1", "P1"), subBin("p2", "P2")] } }),
 }));
 
-it("drops a ticked sub-bin that an earlier order on the save empties, and drains the bin's order when none is left", () => {
+it("drops a ticked sub-bin that an earlier order on the save empties, and asks again when none is left", () => {
   const options = { bin: { storageLocationId: "bin", facilityId: "facility" }, occurredAt: "2026-10-01T12:00:00Z", wetKg: 100 };
   const { result, rerender } = renderHook(({ drawsBefore }: { drawsBefore?: Record<string, SubBinTake>[] }) => useSubBinDraw({ ...options, drawsBefore }), { initialProps: {} });
   act(() => result.current.setOrder(["p1"]));
@@ -22,4 +22,23 @@ it("drops a ticked sub-bin that an earlier order on the save empties, and drains
   expect(result.current.order).toBeNull();
   expect(result.current.untickCode).toBeNull();
   expect(result.current.needsTick).toBe(false);
+  expect(result.current.ticksEmptied).toBe(true);
+  expect(result.current.sources).toBeNull();
+});
+
+it("never moves a load to a sub-bin the operator left out once their ticks are emptied", () => {
+  const options = { bin: { storageLocationId: "bin", facilityId: "facility" }, occurredAt: "2026-10-01T12:00:00Z", wetKg: 100 };
+  const { result, rerender } = renderHook(({ drawsBefore }: { drawsBefore?: Record<string, SubBinTake>[] }) => useSubBinDraw({ ...options, drawsBefore }), { initialProps: {} });
+  // A P1 reading typed first stays in the draft after the operator ticks only P2.
+  act(() => result.current.setReading("p1", "20"));
+  act(() => result.current.setOrder(["p2"]));
+  act(() => result.current.setReading("p2", "20"));
+  expect(result.current.sources).toEqual([{ layerId: "p2", moisturePercent: 20 }]);
+  rerender({ drawsBefore: [{ p2: { solidsKg: 1000, wetKg: 1250, moisturePercent: 20 } }] });
+  expect(result.current.ticksEmptied).toBe(true);
+  expect(result.current.sources).toBeNull();
+  // Choosing again clears it.
+  act(() => result.current.setOrder(["p1"]));
+  expect(result.current.ticksEmptied).toBe(false);
+  expect(result.current.sources).toEqual([{ layerId: "p1", moisturePercent: 20 }]);
 });

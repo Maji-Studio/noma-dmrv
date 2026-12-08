@@ -62,7 +62,7 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
         <span className="body-small font-medium text-[var(--color-text-secondary)]">Load from</span>
         <span className="body-small">{summary}</span>
-        {draw.subBins.length > 1 && (
+        {(draw.subBins.length > 1 || draw.ticksEmptied) && (
           <Button type="button" size="small" variant="noOutline" disabled={disabled} onClick={() => setChanging(true)} aria-label="Change the sub-bins in this load">
             Change
           </Button>
@@ -72,6 +72,11 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
       {draw.untickCode && (
         <Notice tone="error">
           This load is used up before it reaches {draw.untickCode}. Untick it under Change.
+        </Notice>
+      )}
+      {draw.ticksEmptied && (
+        <Notice tone="error">
+          The orders above use up every sub-bin ticked for this load. Choose sub-bins under Change.
         </Notice>
       )}
       {draw.needsTick && (
