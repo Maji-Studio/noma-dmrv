@@ -37,11 +37,13 @@ const ids = async (runIds: string[]) => (await getProductionRuns(fixture.ctx, { 
 describe("getProductionRuns with an archived run", { timeout: TIMEOUT_MS }, () => {
   it("finds a run archived with its facility by exact id and hides it from a plain list", async () => {
     const row = await seedRun();
+    expect((await ids([row.id])).items[0].archivedAt).toBeNull();
     await archiveWorkingFacility();
 
     const exact = await ids([row.id]);
     expect(exact.items.map((run) => run.id)).toEqual([row.id]);
     expect(exact.total).toBe(1);
+    expect(exact.items[0].archivedAt).toBeInstanceOf(Date);
 
     const plain = await getProductionRuns(fixture.ctx, {});
     expect(plain.items.map((run) => run.id)).not.toContain(row.id);

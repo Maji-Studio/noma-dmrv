@@ -94,6 +94,8 @@ const PRODUCTION_RUN_COLUMNS_HIDDEN_BY_DEFAULT = {
   dieselGensetLiters: false,
 };
 
+const ARCHIVED_RUN_READ_ONLY = { tone: "info", message: "This production run is archived, so it is read-only." } as const;
+
 export function productionRunRowActions({ run, lock, readOnly, onEdit, onDelete }: {
   run: ProductionRunWithRelations;
   lock: RecordLockView | undefined;
@@ -108,11 +110,19 @@ export function productionRunRowActions({ run, lock, readOnly, onEdit, onDelete 
   ];
 }
 
+/**
+ * A run opens read only outside the working facility, and always once archived: an exact-id
+ * list holds runs archived with their facility, even while a stale working facility names it.
+ */
+export function isReadOnlyRun(run: Pick<ProductionRunWithRelations, "facilityId" | "archivedAt">, facilityId: string | null | undefined): boolean {
+  return run.facilityId !== facilityId || run.archivedAt != null;
+}
+
 export function createColumns(
   onEdit: (run: ProductionRunWithRelations) => void,
   onDelete: (runId: string) => void,
   locks: RecordLockViews,
-  /** Runs outside the working facility only open read only: no Edit or Delete in the row menu. */
+  /** Runs outside the working facility, or archived, only open read only: no Edit or Delete in the row menu. */
   isReadOnlyRun: (run: ProductionRunWithRelations) => boolean = () => false,
 ): ColumnDef<ProductionRunWithRelations>[] {
   return [
@@ -465,7 +475,7 @@ export function ProductionRunList() {
     affectedRunIds.length > 0;
 
   // Edit and the side sheet only handle the working facility's runs; an exact-id list can hold others.
-  const columns = createColumns(openEdit, handleDelete, runLocks.locks, (run) => run.facilityId !== facilityId);
+  const columns = createColumns(openEdit, handleDelete, runLocks.locks, (run) => isReadOnlyRun(run, facilityId));
 
   useEffect(() => {
     if (!focusedRunId) {
@@ -539,7 +549,9 @@ export function ProductionRunList() {
 
   // A link into an archived facility opens its record read only, over the
   // "Select a facility" empty state too when no facility is active.
-  const sheetReadOnly = linkedRecordReadOnly(linkedRecord, sideSheetEntity, "production run");
+  // An archived run stays read only even before the facility read settles.
+  const sheetReadOnly = linkedRecordReadOnly(linkedRecord, sideSheetEntity, "production run")
+    ?? (sideSheetEntity?.archivedAt ? ARCHIVED_RUN_READ_ONLY : undefined);
   // With no working facility only a read-only link opens the sheet; create
   // needs a facility. The sheet stays mounted so it slides in as elsewhere.
   const sideSheetAllowed = !!facilityId || !!linkedRecord.readOnly;

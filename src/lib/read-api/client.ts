@@ -210,6 +210,7 @@ const FACILITY_DATE_FIELDS = dateFields<Facility>()({
 const PRODUCTION_RUN_DATE_FIELDS = dateFields<ProductionRunWithRelations>()({
   startTime: true,
   endTime: true,
+  archivedAt: true,
   createdAt: true,
   updatedAt: true,
 });
