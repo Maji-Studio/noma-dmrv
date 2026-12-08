@@ -61,8 +61,8 @@ const updateDeliveryInput = updateDeliveryApiInput.extend({ deliveryId: uuidSche
 export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Delivery & { lines: DeliveryLine[] }> = {
   id: "update_delivery", input: updateDeliveryInput, supportsDryRun: true,
   describe: describeUpdatedDelivery,
-  execute: async ({ ctx, tx, afterCommit, activity, snapshotStock }, { deliveryId, ...changes }) => {
-    if (snapshotStock && changes.lines) throw deliveryValidationFailed(["lines"], "Dry runs are unavailable for delivery line changes.");
+  execute: async ({ ctx, tx, afterCommit, activity }, { deliveryId, ...changes }) => {
+    if ("lines" in changes) throw deliveryValidationFailed(["lines"], "Edit delivery lines in the app.");
     const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture);
     activity.link({ facilityId: saved.facilityId });
     afterCommit(async () => { await processPendingStorageObjectDeletions(ctx); });

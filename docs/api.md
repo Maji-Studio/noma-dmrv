@@ -568,7 +568,7 @@ MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
 PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
-Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the trip identifier and now returns balances for each line. Stock movement history includes both the line and parent trip UUID. PATCH replaces the complete ordered list when supplied. Dry runs that include lines return 422 at `/lines`.
+Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the delivery identifier and now returns balances for each line. Stock movement history includes both the line and parent delivery UUID. PATCH updates metadata. Edit delivery lines in the app. Application creates and updates now return `deliveryBalance` for the selected line. Use the delivery application-balance read for the whole delivery.
 
 Create records one finished-product delivery, distinct from feedstock intake.
 Send one destination `customerLocationId` and one line per distinct order. Each
@@ -613,18 +613,14 @@ solids. The mode at the delivery instant governs source eligibility. Every
 output-stock command refuses `sources` on a bin that is mix at that instant
 with a validation error on the sources field. Never infer a new reading from historical bin estimates.
 
-PATCH accepts code, driver, vehicle, distance metadata and a complete ordered
-`lines` array. Include ids for retained lines. Omit id for each new line.
-Omitting a saved line removes it unless it has applications. Omit the entire
-array to preserve all lines. The trip destination and each existing line’s order
-and source bin are immutable. Null clears a distance override and its source
+PATCH accepts code, driver, vehicle and distance metadata. Edit delivery lines in the app. Metadata PATCH supports dry runs. Null clears a distance override and its source
 unless documentary provenance is explicitly supplied. Overrides are positive one-way km.
 
 Delivery representation revision 3 returns `customerLocationId` and its existing
-`destinationCustomerLocationId` alias from the trip. Each entry in `lines`
+`destinationCustomerLocationId` alias from the delivery. Each entry in `lines`
 contains `id`, `position`, `orderId`, `storageLocationId`, `deliveredWetMassKg`,
 `moisturePercent` and `massDryKg`. Lists support `customerLocationId`. Filtering
-by order or source bin selects entire trips that contain a matching line.
+by order or source bin selects entire deliveries that contain a matching line.
 Lists use `(createdAt desc, id desc)` keysets, shipping-facility filters and
 explicit-offset `deliveredFrom` inclusive / `deliveredBefore` exclusive bounds.
 Drawn products are available through stock movements under `biochar-products:read`.
@@ -692,7 +688,7 @@ merging PATCH. Removing that boundary without changing the method answers 422
 at `/gisBoundary` in both the app and API.
 
 POST returns 201 with Location and ETag; PATCH returns 200. Both return `data`,
-`allocations`, target `deliveryBalance` before/after and optional `warnings`.
+`allocations`, selected line’s `deliveryBalance` before/after and optional `warnings`.
 Repointing rebuilds shares and reports the target delivery's balance only.
 A missing If-Match on PATCH or DELETE answers 428; a stale tag answers 412 with
 `current`, the current application representation. Optional mutation keys replay

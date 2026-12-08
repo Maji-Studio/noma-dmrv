@@ -43,6 +43,7 @@ export async function getDeliveryStats(
         ctx,
         filters.creditBatchId,
         deliveries.id,
+        deliveryLines.id,
       ),
     );
   }

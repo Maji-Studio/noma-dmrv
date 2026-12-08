@@ -234,9 +234,10 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
       if (deliveryDate.getTime() !== delivery.deliveryDate.getTime()) {
         const siblings = await tx.select({ id: deliveryLines.id }).from(deliveryLines)
           .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.deliveryId, delivery.id))).limit(2);
-        if (siblings.length > 1) throw new SafeError('Change the trip date on the delivery.');
+        if (siblings.length > 1) throw new SafeError(`Delivery ${delivery.code} carries several orders. Change the delivery date and time on the delivery.`);
       }
-      savedDeliveries.push(...await tx.update(deliveries).set({ deliveryDate, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id))).returning());
+      await tx.update(deliveries).set({ deliveryDate, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id)));
+      savedDeliveries.push(...await currentDelivery(ctx, tx, delivery.id));
       await syncBiocharProductTransportLegs(ctx, tx, [...productIds]);
     }
   }
@@ -245,13 +246,21 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
     .where(and(eq(biocharProducts.organizationId, ctx.organizationId), inArray(biocharProducts.id, [...productIds]))).returning());
   return { movement, preview, savedProducts, savedDeliveries, moisturePercent: postedMoisturePercent(prepared) };
 }
+async function currentDelivery(ctx: OrgContext, tx: DbTransaction, id: string) {
+  requireOrgScope(ctx);
+  const [header] = await tx.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, id))).for('share');
+  if (!header) return [];
+  const lines = await tx.select().from(deliveryLines).where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.deliveryId, id))).orderBy(deliveryLines.position);
+  return [{ ...header, lines }];
+}
+
 export interface RecordedOutputStockMovement {
   movementId: string;
   /** The stock basis the movement was planned on; a dry run's value is what a write may send back. */
   basisFingerprint: string;
   preview: OutputStockPreview;
   savedProducts: BiocharProductRecord[];
-  savedDeliveries: Delivery[];
+  savedDeliveries: Awaited<ReturnType<typeof currentDelivery>>;
 }
 
 export interface RecordOutputStockMovementOptions extends OutputStockPostingOptions {
@@ -302,7 +311,7 @@ export async function recordOutputStockMovementInTransaction(ctx: OrgContext, tx
     replay: async (replayTx, existing) => {
       const preview = existing.inputSnapshot!.preview as unknown as OutputStockPreview;
       return { savedDeliveries: existing.inputSnapshot?.deliveryId
-        ? await replayTx.select().from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, String(existing.inputSnapshot.deliveryId))))
+        ? await currentDelivery(ctx, replayTx, String(existing.inputSnapshot.deliveryId))
         : [], movementId: existing.id, basisFingerprint: existing.basisFingerprint ?? preview.basisFingerprint, preview,
         savedProducts: (await replayTx.select().from(biocharProducts).where(and(eq(biocharProducts.organizationId, ctx.organizationId), eq(biocharProducts.storageLocationId, input.storageLocationId)))).map(toBiocharProductRecord) };
     },

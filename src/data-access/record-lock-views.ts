@@ -156,10 +156,10 @@ async function latestBinRecords(ctx: OrgContext, binIds: readonly string[]): Pro
     db.selectDistinctOn([biocharProducts.storageLocationId], { binId: biocharProducts.storageLocationId, id: biocharProducts.id, code: biocharProducts.code, facilityId: biocharProducts.facilityId, at: biocharProducts.createdAt })
       .from(biocharProducts).where(and(eq(biocharProducts.organizationId, org), inArray(biocharProducts.storageLocationId, ids)))
       .orderBy(biocharProducts.storageLocationId, desc(biocharProducts.createdAt)),
-    db.selectDistinctOn([deliveryLines.storageLocationId], { binId: deliveryLines.storageLocationId, id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId, at: deliveries.createdAt })
+    db.selectDistinctOn([deliveryLines.storageLocationId], { binId: deliveryLines.storageLocationId, id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId, at: deliveryLines.createdAt })
       .from(deliveries).innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, org)))
       .where(and(eq(deliveries.organizationId, org), inArray(deliveryLines.storageLocationId, ids)))
-      .orderBy(deliveryLines.storageLocationId, desc(deliveries.createdAt)),
+      .orderBy(deliveryLines.storageLocationId, desc(deliveryLines.createdAt)),
   ]);
   const latest = new Map<string, RecordLockLink & { at: Date }>();
   for (const [kind, rows] of [["feedstock", intakes], ["productionRun", runs], ["biocharProduct", products], ["delivery", deliveryRows]] as const) {

@@ -92,13 +92,14 @@ describe.each(cases)("$entity version caches", testCase => {
 });
 
 it("merges corrected delivery versions into cached edit rows", async () => {
-  mocks.post.mockResolvedValueOnce({ success: true, data: { savedProducts: [], savedDeliveries: [saved] } });
+  const lines = [{ id: "line", deliveredWetMassKg: 80, version: SAVED_VERSION }];
+  mocks.post.mockResolvedValueOnce({ success: true, data: { savedProducts: [], savedDeliveries: [{ ...saved, lines }] } });
   const client = new QueryClient();
   const key = ["deliveries", "list", "one"];
   client.setQueryData(key, { items: [{ lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION }] });
   await harness(usePostOutputStock, client, {}, async invoke => {
     await act(async () => { await invoke(); });
-    expect(client.getQueryData(key)).toMatchObject({ items: [{ version: SAVED_VERSION }] });
+    expect(client.getQueryData(key)).toMatchObject({ items: [{ version: SAVED_VERSION, lines }] });
   });
 });
 

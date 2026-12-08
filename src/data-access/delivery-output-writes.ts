@@ -408,8 +408,10 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
       if (!input.id) continue;
       const saved = savedById.get(input.id);
       if (!saved) throw deliveryReferenceNotFound(['lines', position, 'id'], 'Delivery line');
+      if (!input.sources && input.moisturePercent === undefined && !recordFieldEqual('deliveredWetMassKg', saved.deliveredWetMassKg, input.deliveredWetMassKg))
+        throw deliveryValidationFailed(['lines', position, 'moisturePercent'], 'Enter the measured moisture.');
       if (saved.orderId !== input.orderId || saved.storageLocationId !== input.storageLocationId)
-        throw deliveryValidationFailed(['lines', position], 'The order and source bin of a posted line cannot be changed.');
+        throw deliveryValidationFailed(['lines', position], 'The order and source bin are fixed once saved. Remove the order and add it again.');
     }
     if (addedTargets.length) await withFeedstockErrors(() => assertLockedLineagesAllowMutation(ctx, tx, lineageKeys,
       addedTargets.map(target => ({ target, mutation: 'create' }))), 'certification_locked', ['lines']);
@@ -432,18 +434,21 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         [...affected].map(([entityId, mutation]) => ({ target: { entityType: 'biocharProduct', entityId }, mutation }))), 'certification_locked', ['lines']);
     }
     if (appliedCandidates.length) {
-      const applied = await tx.select({ id: deliveryLines.id, orderCode: orders.code })
+      const applied = await tx.select({ id: deliveryLines.id, orderCode: orders.code, applicationCode: applications.code })
         .from(deliveryLines)
         .innerJoin(applications, and(eq(applications.deliveryLineId, deliveryLines.id), eq(applications.organizationId, ctx.organizationId)))
         .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
         .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.id, appliedCandidates.map(line => line.id))))
-        .orderBy(deliveryLines.position);
+        .orderBy(deliveryLines.position, applications.code);
       const blocked = applied.map(row => ({ ...row, position: removedIds.has(row.id) ? savedById.get(row.id)!.position :
         requested.findIndex(input => input.id === row.id) })).sort((a, b) => a.position - b.position)[0];
-      if (blocked) throw inUseDeleteRefusal(
-        `${blocked.orderCode} has applications that use this bin's draw. Delete them first, or leave this bin's orders unchanged.`,
+      if (blocked) {
+        const codes = applied.filter(row => row.id === blocked.id).map(row => row.applicationCode);
+        throw inUseDeleteRefusal(
+        `${codes.join(', ')} ${codes.length === 1 ? 'uses' : 'use'} ${blocked.orderCode} on this delivery. Delete ${codes.length === 1 ? 'it' : 'them'} first, or leave the order unchanged.`,
         ['lines', blocked.position], { code: 'certification_locked' },
-      );
+        );
+      }
     }
     const holders = (await readDeliveryApplicationHolders(ctx, tx, [deliveryId])).map(row => ({ ...row, kind: 'application' }));
     assertRecordLockFields(recordLocks.delivery({ removals: [], dependents: holders }), existing, { ...changes, lines: undefined });
@@ -498,6 +503,7 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
           const lineId = input.id ?? randomUUID();
           const repost = repostBins.has(input.storageLocationId);
           const draw = { ...input, basisFingerprint: undefined,
+            moisturePercent: input.moisturePercent ?? (input.id ? savedById.get(input.id)?.moistureContentPercent ?? undefined : undefined),
             sources: input.sources ?? (repost ? savedSources(movement?.inputSnapshot ?? null) : undefined) };
           const result = await postDeliveryLine(ctx, tx, trip, draw, position, `${requestKey}:line:${lineId}`,
             { deliveryId, version: existing.version, input }, { newLineId: lineId, lockedLineageKeys: lineageKeys, repost, recordedBasisFingerprint: input.basisFingerprint });

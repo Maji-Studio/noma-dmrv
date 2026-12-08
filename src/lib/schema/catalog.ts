@@ -219,13 +219,13 @@ const TABLE_META: Record<string, TableMeta> = {
   deliveries: {
     area: "Logistics",
     modulePath: "src/db/schema/logistics.ts",
-    summary: "Trips carrying customer orders to one destination.",
+    summary: "Deliveries carrying customer orders to one destination.",
     useCases: ["Transport evidence", "Proof of delivery"],
   },
   delivery_lines: {
     area: "Logistics",
     modulePath: "src/db/schema/logistics.ts",
-    summary: "Orders, source bins and measured loads carried on each trip.",
+    summary: "Orders, source bins and measured loads carried on each delivery.",
     useCases: ["Order fulfillment", "Application capacity"],
   },
   transport_legs: {

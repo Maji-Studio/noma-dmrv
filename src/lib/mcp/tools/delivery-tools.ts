@@ -39,7 +39,7 @@ export const deliveryWriteTools: WriteTool[] = [
   {
     kind: "write", name: "update_delivery", scope: "deliveries:write", requiredScopes: () => ["deliveries:write"], input: updateInput, output: deliveryUpdateEnvelopeSchema,
     annotations: { ...annotations, destructiveHint: true },
-    description: `Update delivery metadata and optionally replace its ordered lines array. Include ids for every retained line and omit id for a new line. Missing saved lines are removed unless they have applications. Customer location cannot change. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Send only changed fields; omission preserves fields and null clears clearable fields. Correct line mass and moisture in lines using deliveredWetMassKg and moisturePercent. Dry runs accept metadata changes only. Call get_delivery first and pass version as expectedVersion; a stale version returns the current record. Distance is one-way km. distanceKmOverride must be above 0 or null to clear it. ${guidance}`,
+    description: `Update delivery metadata. Edit line stock in the app. Customer location cannot change. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Send only changed fields; omission preserves fields and null clears clearable fields. Dry runs accept metadata changes only. Call get_delivery first and pass version as expectedVersion; a stale version returns the current record. Distance is one-way km. distanceKmOverride must be above 0 or null to clear it. ${guidance}`,
     async execute(context, raw) {
       const { input, dryRun, requestKey } = parseControls(raw, updateContract);
       const parsed = updateDeliveryOperation.input.safeParse(input);

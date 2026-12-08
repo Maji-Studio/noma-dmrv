@@ -251,7 +251,8 @@ PATCH /deliveries/{idOrCode} added the pattern `^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-
 
 # Issue #1797: delivery trips, line-level stock and applications. Remove after the base advances.
 # Application reads and output stock movements add deliveryLineId and retain deliveryId.
-# Application balances add per-line balances and the trip's remaining dry mass.
+# Delivery PATCH remains metadata-only. Edit stock in the app.
+# Application writes report deliveryBalance for the selected line. The balance read includes the delivery total.
 # Committed allocations gain deliveryLineId. Previews gain position and orderId.
 POST /applications removed the request property `deliveryId` [request-property-removed].
 POST /applications added the new required request property `deliveryLineId` [new-required-request-property].

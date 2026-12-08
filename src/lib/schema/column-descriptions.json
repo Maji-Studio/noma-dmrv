@@ -397,9 +397,9 @@
   "delivery_lines": {
     "id": "Unique delivery line identifier",
     "organization_id": "Owning organization identifier",
-    "delivery_id": "FK to the trip carrying this order",
+    "delivery_id": "FK to the delivery carrying this order",
     "customer_location_id": "Required FK to the delivery destination location",
-    "position": "Zero-based line position on the trip",
+    "position": "Zero-based line position on the delivery",
     "version": "Line version for optimistic concurrency",
     "order_id": "FK to the parent order",
     "storage_location_id": "FK to the source storage location",

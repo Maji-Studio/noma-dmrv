@@ -94,7 +94,7 @@ function outerId(id: string | SQLWrapper) {
 }
 
 /** Source runs with positive net posted dry mass, netted separately per product/run. */
-export function deliverySourceRunIds(ctx: OrgContext, deliveryId: string | SQLWrapper): SQL {
+export function deliverySourceRunIds(ctx: OrgContext, deliveryId: string | SQLWrapper, lineId?: SQLWrapper): SQL {
   requireOrgScope(ctx);
   return sql`
     select osra.production_run_id from output_stock_allocations osa
@@ -107,18 +107,19 @@ export function deliverySourceRunIds(ctx: OrgContext, deliveryId: string | SQLWr
     join biochar_products source_product on source_product.id = osa.biochar_product_id and source_product.organization_id = ${ctx.organizationId}
       and source_product.facility_id = source_delivery.facility_id
     where osa.organization_id = ${ctx.organizationId} and source_line.delivery_id = ${outerId(deliveryId)}
+    ${lineId ? sql`and source_line.id = ${outerId(lineId)}` : sql.empty()}
     group by osa.biochar_product_id, osra.production_run_id
     having sum(osra.dry_mass_kg) > 0
   `;
 }
 
 /** Delivery membership comes exclusively from net posted source-run effects. */
-export function inDeliveryCreditBatchLineage(ctx: OrgContext, creditBatchId: string | SQLWrapper, deliveryId: string | SQLWrapper): SQL {
+export function inDeliveryCreditBatchLineage(ctx: OrgContext, creditBatchId: string | SQLWrapper, deliveryId: string | SQLWrapper, lineId?: SQLWrapper): SQL {
   requireOrgScope(ctx);
   return sql`exists (
     select 1 from credit_batch_production_runs cbpr
     where cbpr.organization_id = ${ctx.organizationId} and cbpr.credit_batch_id = ${outerId(creditBatchId)}
-      and cbpr.production_run_id in (${deliverySourceRunIds(ctx, deliveryId)})
+      and cbpr.production_run_id in (${deliverySourceRunIds(ctx, deliveryId, lineId)})
   )`;
 }
 

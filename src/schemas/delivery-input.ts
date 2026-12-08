@@ -18,7 +18,7 @@ const metadata = {
   distanceNote: z.string().max(DELIVERY_DISTANCE_NOTE_MAX_LENGTH).nullable().optional().describe("Distance evidence note. Omission preserves it on update; null clears it."),
 };
 
-const newDeliveryLineInput = z.strictObject({
+const lineFields = z.strictObject({
   orderId: uuidSchema("Select an order.").describe("Order UUID. The order determines the shipping facility and formulation."),
   storageLocationId: uuidSchema().describe("Source product bin UUID, in the order facility and holding its formulation."),
   deliveredWetMassKg: requiredPositiveMassKgSchema(
@@ -31,14 +31,15 @@ const newDeliveryLineInput = z.strictObject({
     layerId: uuidSchema().describe("Product layerId from get_bin_stock."),
   })).min(1).max(MAX_STOCK_ENTRY_ITEMS)
     .refine(sources => new Set(sources.map(source => source.layerId)).size === sources.length, "Choose each sub-bin once.").optional().describe("Split-bin products in operator draw order. Get each product layerId from get_bin_stock and supply its measured moisturePercent."),
-  basisFingerprint: z.string().min(1).optional().describe("Stock basis from the dry run. Send on the real write to refuse it if stock changed."),
-}).superRefine((value, ctx) => {
+  basisFingerprint: z.string().min(1).optional().describe("Fingerprint for this source bin. Use binBasisFingerprints[storageLocationId] from the delivery dry run."),
+});
+const newDeliveryLineInput = lineFields.superRefine((value, ctx) => {
   if (!value.sources && value.moisturePercent === undefined) ctx.addIssue({ code: "custom", path: ["moisturePercent"], message: "Biochar product moisture is required" });
 });
-export const deliveryLineInput = newDeliveryLineInput.safeExtend({
+export const deliveryLineInput = lineFields.extend({
   id: uuidSchema().optional().describe("Saved line UUID. Omit to add a line."),
   correctsMovementId: uuidSchema().optional().describe("Current stock movement UUID to correct for this saved line."),
-}).refine(value => !value.correctsMovementId || value.id, {
+}).refine(value => value.id || value.sources || value.moisturePercent !== undefined, { path: ["moisturePercent"], message: "Biochar product moisture is required" }).refine(value => !value.correctsMovementId || value.id, {
   path: ["correctsMovementId"], message: "Choose a saved delivery line to correct.",
 });
 
@@ -54,10 +55,10 @@ export const deliveryLinesInput = z.array(deliveryLineInput).min(MIN_DELIVERY_LI
   }, "Choose each delivery line once.");
 
 export const recordDeliveryInput = z.strictObject({
-  customerLocationId: uuidSchema().describe("Customer location UUID shared by every order on this trip."),
+  customerLocationId: uuidSchema().describe("Customer location UUID shared by every order on this delivery."),
   lines: z.array(newDeliveryLineInput).min(MIN_DELIVERY_LINES, LINE_REQUIRED).refine(distinctOrders, UNIQUE_ORDERS)
     .describe("One line per shipped order in display order."),
-  basisFingerprint: z.string().min(1).optional().describe("Stock basis for all bins on this delivery."),
+  basisFingerprint: z.string().min(1).optional().describe("Combined basisFingerprint from the delivery dry run, covering every source bin."),
   deliveredAt: eventInstantSchema.describe("Delivery instant, resolved in the order facility time zone. Cannot be in the future; local DST gaps and folds are refused."),
   ...metadata,
 });
@@ -67,7 +68,6 @@ export const updateDeliveryApiInput = z.strictObject({
   code: z.string().min(1).max(DELIVERY_CODE_MAX_LENGTH).regex(DELIVERY_CODE_PATTERN).optional().describe("Unique delivery code within the organization."),
   ...metadata,
   vehicleId: metadata.vehicleId.optional().describe("Vehicle UUID. Omit to keep the saved vehicle."),
-  lines: deliveryLinesInput.optional().describe("Complete ordered list of retained and new lines. Missing saved lines are removed."),
   customerLocationId: uuidSchema().optional().describe("Immutable destination. If supplied, it must match the saved customer location."),
   expectedVersion: expectedVersionSchema,
 });

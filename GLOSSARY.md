@@ -638,6 +638,8 @@ latest failed attempt as proof that earlier submissions no longer hold the recor
 The upstream trace from one **application** to its originating feedstock
 batches, through the custody path Feedstock (+ Reactor) → Production Run
 → Biochar Product → Order → Delivery → Application.
+
+A **delivery line** records one order shipped from one source bin on a delivery.
 _Avoid_: trace-back, upstream graph.
 
 **Roll-forward**:
