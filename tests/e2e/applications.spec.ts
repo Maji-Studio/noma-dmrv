@@ -23,6 +23,7 @@ import {
 } from "./fixtures/page-helpers";
 import { fillStockMoisture } from "./helpers/stock-moisture";
 import { chooseRunStatus } from "./helpers/run-status";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const PRODUCTION_RUN_DATE = "2025-06-15";
 
@@ -137,10 +138,7 @@ test.describe("Application + Credit Batch UI CRUD", () => {
 
     // Applications require a delivered delivery (issue #284)
     // The location comes first; its first open order row then opens on its own.
-    await selectEntity(page, "Customer location", seededData.customerLocation.id, seededData.customerLocation.name);
-    await page.getByTestId("delivery-order-0").locator('[data-testid="entity-select-trigger"]').first().click();
-    await page.locator('[role="option"][data-testid^="entity-option-"]').first().click();
-    await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+    await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
     await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
     await page.fill('input[name="lines.0.deliveredWetMassKg"]', "10000");
     await fillStockMoisture(page, "delivery", "10");

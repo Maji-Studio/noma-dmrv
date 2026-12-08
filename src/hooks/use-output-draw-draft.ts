@@ -2,7 +2,7 @@
 
 import type { OutputStockPreviewInput } from "@/types/output-stock";
 import { useOutputMoistureEstimate } from "./use-output-moisture-estimate";
-import { useOutputStockPreview } from "./use-output-stock";
+import { useOutputStockPreview, type OutputDrawGroup } from "./use-output-stock";
 import type { useSubBinDraw } from "./use-sub-bin-draw";
 
 type Sources = NonNullable<OutputStockPreviewInput["sources"]>;
@@ -25,6 +25,8 @@ interface OutputDrawDraftOptions {
   bypass?: boolean;
   /** Writes the draw's readings into the form just before its submit runs; `split` is true for a split draw. */
   writeReadings: (sources: Sources | undefined, split: boolean) => void;
+  /** Other draws on the same bin that the save plans with this one (a delivery's orders). */
+  group?: OutputDrawGroup | null;
 }
 
 /**
@@ -39,13 +41,13 @@ interface OutputDrawDraftOptions {
  * readings; that preview is created after this hook, so it enters the gate as
  * `gate({ unavailable, basisFingerprint })` and its basis wins.
  */
-export function useOutputDrawDraft({ draw, singleMoistureReady, entry, moisturePercent, estimateFor, bypass = false, writeReadings }: OutputDrawDraftOptions) {
+export function useOutputDrawDraft({ draw, singleMoistureReady, entry, moisturePercent, estimateFor, bypass = false, writeReadings, group }: OutputDrawDraftOptions) {
   const readingsReady = draw.active ? draw.sources !== null : draw.usesSingleMoisture && singleMoistureReady;
   // Save stays pressable while a reached row is empty, so pressing it names the missing reading.
   const awaitingReadings = draw.active && draw.sources === null && !draw.untickCode && !draw.needsTick;
   const readings = draw.active ? { sources: draw.sources ?? undefined } : { moisturePercent };
   const input = !bypass && readingsReady && entry ? { ...entry, ...readings } : null;
-  const preview = useOutputStockPreview(input);
+  const preview = useOutputStockPreview(input, input ? group : null);
   const estimate = useOutputMoistureEstimate(bypass || draw.active ? null : estimateFor.storageLocationId, estimateFor.facilityId, estimateFor.occurredAt, preview.data?.moistureEstimate);
   const previewReady = !!input && !!preview.data && !preview.isFetching && !preview.error && !preview.data.blockingMessage;
   /** `extra`: another preview the save also waits on, and the basis it saves against. */

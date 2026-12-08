@@ -100,3 +100,37 @@ export function moveSubBin(order: readonly string[], layerId: string, move: -1 |
   next.splice(to, 0, layerId);
   return next;
 }
+
+/**
+ * The solids a planned load takes from each sub-bin it reaches: an emptied
+ * sub-bin gives all it holds, the last one the load's remaining wet mass at
+ * its moisture. Null while the walk is incomplete, since the take is unknown.
+ */
+export function drawnSolidsByLayer(ordered: readonly SubBinCapacity[], readings: SubBinReadings, plan: SubBinRowPlan): Record<string, number> | null {
+  if (!plan.complete) return null;
+  const drawn: Record<string, number> = {};
+  for (const row of plan.rows) {
+    const subBin = ordered.find(s => s.layerId === row.layerId);
+    const moisture = usablePercent(readings[row.layerId]) ?? usablePercent(subBin?.estimatedMoisturePercent);
+    if (!subBin || moisture === null || row.wetKg === null) return null;
+    drawn[row.layerId] = row.emptied ? subBin.solidsKg : Math.min(subBin.solidsKg, row.wetKg * (1 - moisture / PERCENT));
+  }
+  return drawn;
+}
+
+/**
+ * The sub-bins as a later load on the same delivery finds them: what earlier
+ * loads drew is taken out, and a sub-bin they emptied is gone.
+ */
+export function afterEarlierDraws<T extends { layerId: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null }>(subBins: readonly T[], drawn: Readonly<Record<string, number>> | undefined): T[] {
+  if (!drawn) return [...subBins];
+  return subBins.flatMap(subBin => {
+    const taken = drawn[subBin.layerId] ?? 0;
+    if (taken <= 0) return [subBin];
+    const solidsKg = subBin.solidsKg - taken;
+    if (solidsKg <= CLOSE_TOLERANCE_KG) return [];
+    // The sub-bin's own figures shrink with its solids, so its row states what is left.
+    const share = solidsKg / subBin.solidsKg;
+    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * share, wetEstimateKg: subBin.wetEstimateKg === null ? null : subBin.wetEstimateKg * share }];
+  });
+}

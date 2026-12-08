@@ -40,6 +40,11 @@ vi.mock("@/hooks/use-entities", () => ({
 vi.mock("@/components/transport-legs", () => ({ TransportRoutePreview: () => null }));
 vi.mock("./delivery-stock-details", () => ({ DeliveryStockDetails: () => null }));
 vi.mock("./delivery-trailing-sections", () => ({ DeliveryEvidenceSection: () => null }));
+// The real preview renders the notice; here it only hands back the delivery form's action.
+vi.mock("@/components/storage-locations/output-stock-preview", () => ({
+  OutputStockPreview: ({ preview, onMeasureAgain }: { preview: { reestimate?: unknown }; onMeasureAgain?: () => void }) =>
+    preview.reestimate ? <button type="button" onClick={onMeasureAgain}>Edit the moisture</button> : null,
+}));
 const delivery = { id: ids.delivery, facilityId: ids.facility, orderId: ids.order, storageLocationId: ids.bin,
   deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100, moistureContentPercent: 20,
   lines: [{ id: ids.line, orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moistureContentPercent: 20, orderCode: "OR-26-001", formulationName: "Pure biochar", binName: "Bin" }], customerLocationId: "00000000-0000-4000-8000-000000000007", distanceKmOverride: null, distanceSource: null } as unknown as FormDelivery;

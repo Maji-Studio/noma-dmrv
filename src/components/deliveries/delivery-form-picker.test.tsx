@@ -106,12 +106,13 @@ it("keeps the existing delivery's source bin picker read-only and shows the save
   const trigger = screen.getByRole("combobox", { name: /^Source bin/ });
   expect(trigger.hasAttribute("disabled")).toBe(true);
   expect(trigger.getAttribute("aria-readonly")).toBe("true");
-  expect(trigger.textContent).toBe("Bin");
+  // The bin picker searches the server, so the saved bin reads by its record's name.
+  expect(trigger.textContent).toBe("Source bin");
   expect(within(trigger.parentElement!).queryByTestId("entity-select-clear")).toBeNull();
   fireEvent.click(trigger);
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   expect(screen.queryByTestId("entity-select-listbox")).toBeNull();
-  expect(trigger.textContent).toBe("Bin");
+  expect(trigger.textContent).toBe("Source bin");
 });
 
 it("keeps the existing delivery's customer location read-only", () => {

@@ -95,10 +95,32 @@ describe("ApplicationDeliveryPick", () => {
     await pickDelivery();
 
     const readOnly = await screen.findByTestId("application-order-readonly");
-    expect(readOnly.textContent).toContain("OR-26-001");
+    // Only the order is new: the delivery's option names the bin, and the applied mass what is left.
+    expect(readOnly.textContent).toBe("Order on this deliveryOR-26-001");
+    expect(screen.queryByText(/left to apply/)).toBeNull();
     expect(screen.queryAllByRole("radio")).toHaveLength(0);
     // The line is picked: its remainder (1,000 - 400) is in the applied mass.
     expect(await screen.findByDisplayValue("600")).toBeTruthy();
+  });
+
+  it("keeps an edited application's saved order pickable and credits its own mass back", async () => {
+    // The application used the whole of OR-26-001: 1,000 delivered, 1,000 applied, 600 of it this one.
+    const used = { ...LINE, alreadyAppliedWetKg: 1_000 };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApplicationForm
+          deliveries={[used, SECOND_LINE]}
+          application={{ id: "application-1", deliveryLineId: "line-1", applicationDate: new Date("2026-10-02T00:00:00Z"), biocharAppliedTons: 0.6, biocharAppliedDryTons: 0.27, fieldSizeHa: 2, evidenceMethod: "customer_location" } as never}
+          lock={{ level: "open", heldBy: [], usedBy: [], freeFields: [], howToFree: null, returnedBy: [] }}
+          onSubmit={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+    const saved = await screen.findByRole("radio", { name: /OR-26-001/ });
+    expect(saved.closest("label, [role='radio']")?.textContent ?? document.body.textContent).toContain("600 kg left to apply");
+    fireEvent.click(screen.getByRole("radio", { name: /OR-26-002/ }));
+    // Switching away by mistake leaves the way back open.
+    expect((screen.getByRole("radio", { name: /OR-26-001/ }) as HTMLInputElement).disabled).toBe(false);
   });
 });
 

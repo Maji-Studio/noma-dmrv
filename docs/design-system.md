@@ -620,6 +620,11 @@ Always use `Button`; never a raw `<button>` with manual styling.
   row (kind mark, code, figure, caret, at least 44px tall) that moves the focus and the
   sheet. `Button` has no row layout, so it stays a raw `<button>` with the trace tile's
   focus ring (`ROW_FOCUS_CLASS`, `map/trace-tile.tsx`).
+- **Exception: delivery Orders rows.** A closed order on the delivery form
+  (`delivery-line-row.tsx`) is a full-width disclosure row (code, product, bin, wet
+  mass, at least 56px tall). `Button` has no row layout, so it stays a raw `<button>`.
+  The keyboard opens the order through the chevron in the row's action column, which
+  keeps the focus ring, so the row itself is `tabIndex={-1}` with no ring.
 - **A confirm dialog keeps its label.** `DeleteConfirmDialog` and
   `ConfirmActionDialog` show the spinner through `busy` and never swap the text
   ("Deleting...", "Submitting…"); Cancel is disabled and Escape, the backdrop

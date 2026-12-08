@@ -8,6 +8,7 @@ import { dateOrStringSchema, expectedVersionSchema } from "./helpers";
  * Delivery dry biochar is derived server-side from the linked product.
  */
 
+import type { FieldPath } from "react-hook-form";
 import { z } from "zod";
 import {
   DISTANCE_NOTE_MAX_MESSAGE,
@@ -200,6 +201,8 @@ export type DeleteDeliveryData = z.infer<typeof deleteDeliverySchema>;
  * `occurredAt` and `wetMassKg` are the stock posting's names for the delivery
  * date and load mass on an edit.
  */
+type DeliveryFormPath = FieldPath<z.output<typeof createDeliverySchema>>;
+
 export const DELIVERY_REFUSAL_ALIASES = {
   deliveredAt: "deliveryDate",
   occurredAt: "deliveryDate",
@@ -208,7 +211,7 @@ export const DELIVERY_REFUSAL_ALIASES = {
   // `*` is the order's position: every order's sources refusal shows at its own wet mass.
   "lines.*.sources": "lines.*.deliveredWetMassKg",
   "lines.*.sources.*.moisturePercent": "lines.*.deliveredWetMassKg",
-} as const satisfies Readonly<Record<string, string>>;
+} as const satisfies Readonly<Record<string, DeliveryFormPath | `lines.*.${FieldPath<z.output<typeof deliveryLinesInput>[number]>}`>>;
 
 /** The form's facility mirror is ignored; the order supplies the authoritative facility. */
 export function deliveryOperationInput(data: z.output<typeof createDeliverySchema>): z.input<typeof recordDeliveryInput> & { code?: string; idempotencyKey: string } {

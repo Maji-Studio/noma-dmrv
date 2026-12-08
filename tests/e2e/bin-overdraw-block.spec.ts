@@ -20,7 +20,6 @@ import {
   getCreatedActionCode,
   getListedActionCodes,
   selectEntity,
-  selectEntityByText,
   waitForFacilityHydration,
   waitForSideSheet,
   waitForSideSheetClose,
@@ -28,6 +27,7 @@ import {
 import { fillStockMoisture } from "./helpers/stock-moisture";
 import { FIFO_BROWSER_TIME, seedOutputStockBrowserFixture } from "./helpers/output-stock-browser-fixture";
 import { chooseRunStatus } from "./helpers/run-status";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const PRODUCTION_RUNS_URL = "/production-runs";
 const BIOCHAR_PRODUCTS_URL = "/biochar-products";
@@ -357,8 +357,7 @@ async function openDeliveredDeliveryForm(
   await waitForSideSheet(page);
 
   await page.fill('input[name="deliveryDate"]', `${DELIVERY_DATE}T12:00`);
-  await selectEntityByText(page, "Order", seededData.customer.name);
-  await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
   await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="lines.0.deliveredWetMassKg"]', wetMassKg);
   await fillStockMoisture(page, "delivery", "10");
@@ -596,7 +595,7 @@ test.describe("createDelivery product-batch guard", () => {
     await createOrder(page, seededData);
     await openDeliveredDeliveryForm(page, seededData, "100001");
 
-    const error = page.locator("#deliveredWetMassKg-error");
+    const error = page.locator('[id="lines.0.deliveredWetMassKg-error"]');
     await expect(error).toBeVisible({ timeout: 10000 });
 
     await page.fill('input[name="lines.0.deliveredWetMassKg"]', "90000");
@@ -626,8 +625,8 @@ test.describe("createDelivery order-balance guard", () => {
     await createOrder(page, seededData, "100");
     await openDeliveredDeliveryForm(page, seededData, "101");
     await submitDeliveryCreate(page);
-    await expect(page.locator("#deliveredWetMassKg-error")).toContainText("Only 100 kg remains on this order");
-    await expect(page.locator('[role="alert"]:not(#deliveredWetMassKg-error)').filter({ hasText: /order/i })).toHaveCount(0);
+    await expect(page.locator('[id="lines.0.deliveredWetMassKg-error"]')).toContainText("Only 100 kg remains on this order");
+    await expect(page.locator('[role="alert"]:not([id="lines.0.deliveredWetMassKg-error"])').filter({ hasText: /order/i })).toHaveCount(0);
     await expect(page.locator('[role="dialog"]')).toBeVisible();
     await page.fill('input[name="lines.0.deliveredWetMassKg"]', "100");
     await submitDeliveryCreate(page);
@@ -682,7 +681,7 @@ test("edits delivery mass, links its saved source and locks it after a dependent
   await waitForFacilityHydration(page, f.facility.name);
   await page.getByRole("button", { name: "Edit delivery", exact: true }).click();
   await expect(wet).toBeDisabled();
-  await expect(page.locator('input[name="moistureContentPercent"]')).toBeDisabled();
+  await expect(page.locator('input[name="lines.0.moisturePercent"]')).toBeDisabled();
   await expect(page.locator('input[name="deliveryDate"]')).toBeDisabled();
   await expect(page.getByRole("dialog")).toContainText("Correction blocked by a later lost mass:");
 });

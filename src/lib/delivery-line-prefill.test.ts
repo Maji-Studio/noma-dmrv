@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { binLeavesKg, lineOrderHint, prefillLine, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
+import { binLeavesKg, lineOrderHint, prefillLine, unpostedDrawsByBin, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
 
 const ORDER = { code: "OR-031", openKg: 1200 };
-const blank: LineDraft = { binId: "", wetMassKg: null, autoWetMassKg: null };
+const blank: LineDraft = { binId: "", wetMassKg: null, massTyped: false };
 const context = (overrides: Partial<PrefillContext> = {}): PrefillContext => ({
   order: ORDER,
   bins: [{ id: "bin-a", wetKg: 5000 }],
@@ -12,18 +12,18 @@ const context = (overrides: Partial<PrefillContext> = {}): PrefillContext => ({
 
 describe("prefillLine", () => {
   it("picks the only bin with stock and fills the open mass of the order", () => {
-    expect(prefillLine(blank, context())).toEqual({ binId: "bin-a", wetMassKg: 1200, autoWetMassKg: 1200 });
+    expect(prefillLine(blank, context())).toEqual({ binId: "bin-a", wetMassKg: 1200, massTyped: false });
   });
 
   it("caps the wet mass at what the bin holds", () => {
     expect(prefillLine(blank, context({ bins: [{ id: "bin-a", wetKg: 800 }] }))).toEqual({
-      binId: "bin-a", wetMassKg: 800, autoWetMassKg: 800,
+      binId: "bin-a", wetMassKg: 800, massTyped: false,
     });
   });
 
   it("leaves the bin to the operator when several bins hold stock", () => {
     const result = prefillLine(blank, context({ bins: [{ id: "bin-a", wetKg: 500 }, { id: "bin-b", wetKg: 900 }] }));
-    expect(result).toEqual({ binId: "", wetMassKg: null, autoWetMassKg: null });
+    expect(result).toEqual({ binId: "", wetMassKg: null, massTyped: false });
   });
 
   it("ignores bins without stock when it looks for the only one", () => {
@@ -38,16 +38,21 @@ describe("prefillLine", () => {
 
   it("keeps a bin the operator picked and fills the mass for it", () => {
     const result = prefillLine({ ...blank, binId: "bin-b" }, context({ bins: [{ id: "bin-a", wetKg: 500 }, { id: "bin-b", wetKg: 900 }] }));
-    expect(result).toEqual({ binId: "bin-b", wetMassKg: 900, autoWetMassKg: 900 });
+    expect(result).toEqual({ binId: "bin-b", wetMassKg: 900, massTyped: false });
   });
 
   it("never overwrites a wet mass the operator typed", () => {
-    const typed: LineDraft = { binId: "bin-a", wetMassKg: 300, autoWetMassKg: 1200 };
+    const typed: LineDraft = { binId: "bin-a", wetMassKg: 300, massTyped: true };
     expect(prefillLine(typed, context()).wetMassKg).toBe(300);
   });
 
+  it("keeps a typed wet mass even when it equals the last prefill", () => {
+    const typed: LineDraft = { binId: "bin-a", wetMassKg: 1200, massTyped: true };
+    expect(prefillLine(typed, context({ bins: [{ id: "bin-a", wetKg: 700 }] })).wetMassKg).toBe(1200);
+  });
+
   it("refills a value that is still the one it filled in itself", () => {
-    const filled: LineDraft = { binId: "bin-a", wetMassKg: 1200, autoWetMassKg: 1200 };
+    const filled: LineDraft = { binId: "bin-a", wetMassKg: 1200, massTyped: false };
     expect(prefillLine(filled, context({ bins: [{ id: "bin-a", wetKg: 700 }] })).wetMassKg).toBe(700);
   });
 
@@ -57,6 +62,36 @@ describe("prefillLine", () => {
 
   it("fills no mass when the order has nothing open", () => {
     expect(prefillLine(blank, context({ order: { code: "OR-031", openKg: 0 } })).wetMassKg).toBeNull();
+  });
+
+  it("fills a partly delivered fractional order at stored kilogram precision", () => {
+    // 0.3 - 0.1 is 0.19999999999999998 in floating point; the field takes whole grams.
+    expect(prefillLine(blank, context({ order: { code: "OR-033", openKg: 0.3 - 0.1 } })).wetMassKg).toBe(0.2);
+  });
+
+  it("finds the only stocked bin across every matching bin, and reads an unknown stock as empty", () => {
+    const bins = [...Array.from({ length: 60 }, (_, i) => ({ id: `empty-${i}`, wetKg: 0 })), { id: "unknown", wetKg: null }, { id: "bin-z", wetKg: 300 }];
+    expect(prefillLine(blank, context({ bins })).binId).toBe("bin-z");
+  });
+});
+
+describe("unpostedDrawsByBin", () => {
+  const saved = [{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 600 }];
+
+  it("counts a new line's whole mass", () => {
+    expect(unpostedDrawsByBin([{ storageLocationId: "bin-a", deliveredWetMassKg: 400 }, { storageLocationId: "bin-a" }], 1, [])).toEqual({ "bin-a": 400 });
+  });
+
+  it("counts an unchanged saved line as nothing, since the bin's stock already excludes it", () => {
+    expect(unpostedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 600 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 0 });
+  });
+
+  it("counts only the change of an edited saved line", () => {
+    expect(unpostedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 700 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 100 });
+  });
+
+  it("gives a removed saved line's mass back to its bin", () => {
+    expect(unpostedDrawsByBin([{ storageLocationId: "" }], 0, saved)).toEqual({ "bin-a": -600 });
   });
 });
 

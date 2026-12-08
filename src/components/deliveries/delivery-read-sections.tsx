@@ -17,6 +17,7 @@ import type { DeliveryWithRelations } from "@/data-access/deliveries";
 import { MISSING_VALUE } from "@/lib/copy-utils";
 import { deliveryLoad } from "@/lib/delivery-wet-mass";
 import { ROW_DIVIDER } from "./delivery-line-row";
+import { MIN_ORDERS_FOR_TRIP_LOAD } from "./delivery-orders-section";
 
 const ROUTE_EMPTY =
   "No route to draw yet. Record the delivered wet mass and a distance to the destination.";
@@ -71,14 +72,15 @@ export function deliverySheetSections(
     {
       title: "Mass and moisture",
       fields: [
-        {
+        // With one order the Orders row already states the wet mass; from two on this is the trip load, as in the form.
+        ...(delivery.lines.length >= MIN_ORDERS_FOR_TRIP_LOAD ? [{
           label: qualifyMassLabel(
             WET_MASS_FIELD_LABEL,
             "Biochar product",
           ),
           ...certificationDetailField("delivery", "deliveredWetMassKg"),
           value: formatMassKg(load.wetKg),
-        },
+        }] : []),
         {
           label: qualifyMassLabel(
             MOISTURE_FIELD_LABEL,

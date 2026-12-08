@@ -51,7 +51,7 @@ describe("RecordCreditBatchLine", () => {
 
   it("names what decides the batch before a source is chosen, without asking the server", () => {
     render(<RecordCreditBatchLine kind="delivery" preview={null} />);
-    expect(screen.getByRole("status").textContent).toContain("Choose an actual source bin to see the credit batch.");
+    expect(screen.getByRole("status").textContent).toContain("Choose a source bin to see the credit batch.");
     expect(previewHook).toHaveBeenLastCalledWith(null);
     expect(hook).toHaveBeenLastCalledWith("delivery", undefined);
   });

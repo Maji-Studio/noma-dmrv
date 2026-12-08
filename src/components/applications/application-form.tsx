@@ -349,6 +349,10 @@ export function ApplicationForm({
   ]);
 
   const deliveryHasSeveralOrders = deliveries.filter((line) => line.deliveryId === deliveryId).length > 1;
+  // An edited application credits its own saved mass back to the order it was saved on.
+  const savedPick = isEditMode && application?.deliveryLineId
+    ? { lineId: application.deliveryLineId, appliedKg: applicationTonsToKg(application.biocharAppliedTons) ?? 0 }
+    : undefined;
   // Picking an order line fills in what is still left to apply on it, unless the operator typed an applied mass.
   const pickLine = (lineId: string) => {
     deliveryField.onChange(lineId);
@@ -466,9 +470,13 @@ export function ApplicationForm({
             options={deliveryOptions}
             deliveryId={deliveryId}
             lineId={selectedDeliveryLineId}
+            saved={savedPick}
             disabled={isSubmitting || locked("deliveryLineId")}
             deliveryError={errors.deliveryLineId?.message && !deliveryHasSeveralOrders ? errors.deliveryLineId.message : undefined}
-            lineError={deliveryHasSeveralOrders && errors.deliveryLineId ? "Select the order this field received." : undefined}
+            // An empty pick asks for the order; a refusal of a picked order keeps the server's reason.
+            lineError={deliveryHasSeveralOrders && errors.deliveryLineId
+              ? selectedDeliveryLineId ? errors.deliveryLineId.message : "Select the order this field received."
+              : undefined}
             deliveryCue={stockCues.deliveryCue}
             onDeliveryChange={(id) => {
               setPickedDeliveryId(id);

@@ -16,6 +16,8 @@ import {
 } from "./fixtures/page-helpers";
 
 const ORDER_KG = ["1000", "600"] as const;
+/** Each order's option names what it has open, which tells the two orders apart. */
+const OPEN_TEXT = ["1,000 kg wet mass open", "600 kg wet mass open"] as const;
 const MOISTURE_PERCENT = "10";
 const TRIP_LOAD_KG = "1,600 kg";
 
@@ -34,14 +36,17 @@ async function createOrder(page: Page, seededData: SeededChainData, quantityKg: 
   await waitForSideSheetClose(page);
 }
 
-/** Picks an order from the row's order select by its text; the order index is its position among the Order labels. */
-async function pickOrder(page: Page, rowIndex: number, optionIndex: number) {
+/** Picks the order with this open mass in a row's order select, and returns the code the row then shows. */
+async function pickOrder(page: Page, rowIndex: number, openText: string) {
   const row = page.getByTestId(`delivery-order-${rowIndex}`);
-  await row.locator('[data-testid="entity-select-trigger"]').first().click();
-  await page.locator('[role="option"][data-testid^="entity-option-"]').nth(optionIndex).click();
+  const trigger = row.locator('[data-testid="entity-select-trigger"]').first();
+  await trigger.click();
+  await page.locator('[role="option"][data-testid^="entity-option-"]').filter({ hasText: openText }).click();
+  await expect(trigger).toContainText(/OR-/);
+  return ((await trigger.textContent()) ?? "").match(/OR-[A-Z0-9-]+/)![0];
 }
 
-async function createApplication(page: Page, seededData: SeededChainData, orderIndex: number, field: string) {
+async function createApplication(page: Page, seededData: SeededChainData, orderCode: string, field: string) {
   await page.goto(`/applications?facility=${seededData.facility.id}`);
   await waitForFacilityHydration(page, seededData.facility.name);
   await page.click('button:has-text("New application")');
@@ -49,7 +54,10 @@ async function createApplication(page: Page, seededData: SeededChainData, orderI
   // The delivery carries two orders, so none is picked until the operator chooses.
   await page.getByTestId("entity-select-trigger").first().click();
   await page.locator('[role="option"][data-testid^="entity-option-"]').first().click();
-  await page.getByText(/left to apply/).nth(orderIndex).click();
+  // The radio is visually hidden under its card: press the card, as the operator does.
+  const radio = page.getByRole("radio", { name: new RegExp(orderCode) });
+  await page.locator("label").filter({ has: radio }).click();
+  await expect(radio).toBeChecked();
   await expect(page.locator('input[name="biocharAppliedKg"]')).not.toHaveValue("");
   await page.fill('input[name="fieldSizeHa"]', "2");
   await page.fill('input[name="fieldIdentifier"]', field);
@@ -78,14 +86,14 @@ test.describe("Delivery with several orders", () => {
     await selectEntity(page, "Customer location", seededData.customerLocation.id, seededData.customerLocation.name);
 
     // The location's first order row opens on its own; the only bin and the open mass are prefilled.
-    await pickOrder(page, 0, 0);
+    const largeOrder = await pickOrder(page, 0, OPEN_TEXT[0]);
     await expect(page.locator('[id="lines.0.storageLocationId"]')).toContainText(seededData.productStorageLocation.name);
     await expect(page.locator('[id="lines.0.deliveredWetMassKg"]')).not.toHaveValue("");
     await expect(page.getByTestId("delivery-order-0").getByText("Load from")).toBeVisible();
     await fillStockMoisture(page, "delivery", MOISTURE_PERCENT, 0);
 
     await page.getByRole("button", { name: "Add order" }).click();
-    await pickOrder(page, 1, 0);
+    const smallOrder = await pickOrder(page, 1, OPEN_TEXT[1]);
     await expect(page.locator('[id="lines.1.deliveredWetMassKg"]')).not.toHaveValue("");
     await expect(page.getByTestId("delivery-order-1").getByText("Load from")).toBeVisible();
     await fillStockMoisture(page, "delivery", MOISTURE_PERCENT, 1);
@@ -107,19 +115,24 @@ test.describe("Delivery with several orders", () => {
     await page.getByRole("menuitem", { name: "Edit" }).click();
     await waitForSideSheet(page);
     await expect(page.getByText(/Correction blocked/)).toHaveCount(0);
-    await page.getByRole("button", { name: /^Open OR-/ }).first().click();
-    await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("900");
+    // The 1,000 kg order is loaded with 900 kg instead.
+    const largeRow = page.locator('[data-testid^="delivery-order-"]').filter({ hasText: largeOrder });
+    await largeRow.getByRole("button", { name: `Open ${largeOrder}` }).click();
+    await largeRow.locator('input[name$=".deliveredWetMassKg"]').fill("900");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
     await page.getByRole("button", { name: "Save changes" }).click();
     await waitForSideSheetClose(page);
     await expect(page.locator("tbody tr").first()).toContainText("1,500 kg");
 
     // Each order gets its own application from the same delivery.
-    await createApplication(page, seededData, 0, "E2E-Field-A");
-    await createApplication(page, seededData, 1, "E2E-Field-B");
+    await createApplication(page, seededData, largeOrder, "E2E-Field-A");
+    await createApplication(page, seededData, smallOrder, "E2E-Field-B");
     await page.goto(`/applications?facility=${seededData.facility.id}`);
     await waitForFacilityHydration(page, seededData.facility.name);
     await expect(page.locator("tbody tr")).toHaveCount(2);
+    // Each application took what its order delivered: 900 kg on the large order, 600 kg on the small one.
+    await expect(page.locator("tbody tr").filter({ hasText: "900 kg" })).toHaveCount(1);
+    await expect(page.locator("tbody tr").filter({ hasText: "600 kg" })).toHaveCount(1);
   });
 
   test("the order rows work with the keyboard and name their order", async ({ adminPage: page, seededData, cleanupTestData }) => {
@@ -131,9 +144,9 @@ test.describe("Delivery with several orders", () => {
     await page.click('button:has-text("New delivery")');
     await waitForSideSheet(page);
     await selectEntity(page, "Customer location", seededData.customerLocation.id, seededData.customerLocation.name);
-    await pickOrder(page, 0, 0);
+    await pickOrder(page, 0, OPEN_TEXT[0]);
     await page.getByRole("button", { name: "Add order" }).click();
-    await pickOrder(page, 1, 0);
+    await pickOrder(page, 1, OPEN_TEXT[1]);
 
     // The second order is open, the first is a closed row whose controls name its order code.
     const open = page.getByRole("button", { name: /^Open OR-/ });

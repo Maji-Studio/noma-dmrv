@@ -3,60 +3,63 @@
 /**
  * One order on a delivery: its row in the Orders list and the fields behind it
  * (order, source bin, wet mass, moisture). The row owns that order's stock
- * hooks (sub-bin draw, preview, moisture estimate), so each order plans against
- * its own bin, and reports its save gate to the form through `report`.
+ * hooks (sub-bin draw, preview, moisture estimate) and reports its save gate
+ * and draw to the form through `report`. New orders that share a bin are
+ * planned in list order, as the save plans them: each row previews what the
+ * rows above it on that bin leave.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useWatch } from "react-hook-form";
-import { useQueryClient } from "@tanstack/react-query";
 import { EntitySelect } from "@/components/forms/entity-select/entity-select";
 import type { EntityOption } from "@/components/forms/entity-select/types";
-import { FieldErrorRow, FormField, MoistureField, WetMassField, resolveCertFieldStatus } from "@/components/forms";
+import { FieldErrorRow } from "@/components/forms/form-error";
+import { FormField } from "@/components/forms/form-field";
+import { MoistureField, WetMassField } from "@/components/forms/mass-moisture-fields";
+import { resolveCertFieldStatus } from "@/components/forms/cert-field-status";
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
 import { outputDrawCreditBatchPreview } from "@/components/credit-batches/record-credit-batch-preview-input";
+import { OutputStockPreview } from "@/components/storage-locations/output-stock-preview";
 import { SubBinDrawField } from "@/components/storage-locations/sub-bin-draw-field";
-import { ReestimateNotice, focusMoistureField, moistureFieldSelectors } from "@/components/storage-locations/reestimate-notice";
+import { focusMoistureField, moistureFieldSelectors } from "@/components/storage-locations/reestimate-notice";
 import { showsReestimate } from "@/components/storage-locations/reestimate-flow";
-import { Notice } from "@/components/ui/notice";
 import type { DeliveryLineWithNames } from "@/data-access/deliveries";
-import { searchEntitiesFn } from "@/fn/entities";
-import { unwrap } from "@/hooks/types";
-import { ENTITY_LIST_STALE_TIME_MS, entityKeys } from "@/hooks/entity-query-keys";
 import { useDeliveryStockEdit } from "@/hooks/use-delivery-stock-edit";
-import { useEntityOptions } from "@/hooks/use-entities";
 import type { useOrdersForSelect } from "@/hooks/use-orders";
+import { useMatchingOutputBins, useMatchingOutputBinsLoader } from "@/hooks/use-output-stock";
 import { useOutputDrawDraft } from "@/hooks/use-output-draw-draft";
 import { useSubBinDraw } from "@/hooks/use-sub-bin-draw";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
-import { binLeavesKg, lineOrderHint, prefillLine, type PrefillContext } from "@/lib/delivery-line-prefill";
+import { binLeavesKg, lineOrderHint, openKgOf, prefillLine, unpostedDrawsByBin } from "@/lib/delivery-line-prefill";
 import { formatMassKg } from "@/lib/format-utils";
 import { nullableNumericValue } from "@/lib/form-utils";
-import { formatStockLimitKg } from "@/lib/stock-overdraw";
+import { formatStockLimitKg, isStockOverdraw, pickerShowsRemainingStock } from "@/lib/stock-overdraw";
 import { STRICT_FORMULATION_MATCH } from "@/schemas/biochar-products";
 import { DeliveryLineRow } from "./delivery-line-row";
 import { DeliveryStockDetails } from "./delivery-stock-details";
-import type { DeliveryFormApi, DeliveryLineStatus, DeliveryLineSubmit } from "./delivery-form-types";
+import type { DeliveryFormApi, DeliveryLineRequest, DeliveryLineStatus, DeliveryLineSubmit } from "./delivery-form-types";
 
 export type DeliveryOrder = NonNullable<ReturnType<typeof useOrdersForSelect>["data"]>[number];
 
 const PRODUCT_BIN = "product_bin";
-const isDeliveryCertifyField = (field: string) => isCertifyFormField("delivery", field);
+export const isDeliveryCertifyField = (field: string) => isCertifyFormField("delivery", field);
 
-/** The wet mass still open on an order before this delivery. */
-const openKgOf = (order: DeliveryOrder) => Math.max(0, order.quantityKg - order.totalDeliveredKg);
+/** The bins a delivery order may draw from: product bins of exactly its formulation, at its facility. */
+const binFilter = (facilityId: string | null | undefined, formulationId: string | undefined): Record<string, string> =>
+  facilityId && formulationId
+    ? { facilityId, type: PRODUCT_BIN, formulationId, formulationMatch: STRICT_FORMULATION_MATCH }
+    // Strict matching without a formulation lists nothing, so the picker waits for the order.
+    : { formulationMatch: STRICT_FORMULATION_MATCH };
 
-const binFilter = (facilityId: string, formulationId: string) => ({
-  facilityId,
-  type: PRODUCT_BIN,
-  formulationId,
-  formulationMatch: STRICT_FORMULATION_MATCH,
-});
+/** Plain words for a confirmed shortage: how much the bin holds. Any other refusal keeps the planner's own reason. */
+const overStockMessage = (leftKg: number) =>
+  `This bin holds ${formatStockLimitKg(leftKg)} of biochar. Reduce the wet mass or choose another bin.`;
 
-/** Plain words for a refused draw: how much the bin holds, never the planner's own message. */
-const overStockMessage = (leftKg: number | null) =>
-  leftKg == null
-    ? "This bin does not hold enough biochar for this wet mass. Reduce the wet mass or choose another bin."
-    : `This bin holds ${formatStockLimitKg(leftKg)} of biochar. Reduce the wet mass or choose another bin.`;
+/** Adds up what each earlier order on the bin takes from its sub-bins. */
+function sumDrawnSolids(draws: readonly (Readonly<Record<string, number>> | null | undefined)[]) {
+  const total: Record<string, number> = {};
+  for (const draw of draws) for (const [layerId, kg] of Object.entries(draw ?? {})) total[layerId] = (total[layerId] ?? 0) + kg;
+  return total;
+}
 
 interface DeliveryLineItemProps {
   index: number;
@@ -64,6 +67,8 @@ interface DeliveryLineItemProps {
   fieldId: string;
   form: DeliveryFormApi;
   orders: readonly DeliveryOrder[];
+  ordersLoading: boolean;
+  ordersError: Error | null;
   facilityId: string | null | undefined;
   locationId: string;
   /** The delivery's date and time as the form holds it; the stock draws are as of it. */
@@ -71,9 +76,13 @@ interface DeliveryLineItemProps {
   timeZone: string;
   isEditMode: boolean;
   savedLine: DeliveryLineWithNames | undefined;
+  /** Every saved line of the delivery: their draws are already posted. */
+  savedLines: readonly DeliveryLineWithNames[];
   /** The date of a saved delivery was edited, which moves every saved line's stock entry. */
   dateChanged: boolean;
-  lines: readonly { orderId: string; storageLocationId: string; deliveredWetMassKg?: unknown }[];
+  lines: readonly { id?: string; orderId: string; storageLocationId: string; deliveredWetMassKg?: unknown }[];
+  /** What every row reported, by position: the draws of the orders above this one on its bin. */
+  lineStatuses: readonly (DeliveryLineStatus | undefined)[];
   open: boolean;
   hasError: boolean;
   panelId: string;
@@ -84,13 +93,14 @@ interface DeliveryLineItemProps {
   onToggle: () => void;
   onRemove: () => void;
   report: (key: string, status: DeliveryLineStatus, submit: DeliveryLineSubmit) => void;
+  /** Numbers this row's bin lookups, so only the latest one for a row still in the list writes. */
+  prefillGuard: { begin: (key: string) => number; isCurrent: (key: string, token: number) => boolean };
 }
 
 export function DeliveryLineItem({
-  index, fieldId, form, orders, facilityId, locationId, deliveryDate, timeZone, isEditMode, savedLine, dateChanged, lines,
-  open, hasError, panelId, isSubmitting, linesLocked, attempted, onToggle, onRemove, report,
+  index, fieldId, form, orders, ordersLoading, ordersError, facilityId, locationId, deliveryDate, timeZone, isEditMode, savedLine, savedLines,
+  dateChanged, lines, lineStatuses, open, hasError, panelId, isSubmitting, linesLocked, attempted, onToggle, onRemove, report, prefillGuard,
 }: DeliveryLineItemProps) {
-  const queryClient = useQueryClient();
   const { control, register, setValue, formState: { errors } } = form;
   const line = useWatch({ control, name: `lines.${index}` });
   const lineErrors = errors.lines?.[index];
@@ -101,8 +111,16 @@ export function DeliveryLineItem({
   const order = orders.find((candidate) => candidate.id === orderId);
   const orderRef = order ? { code: order.code, openKg: openKgOf(order) } : null;
   const wetMass = Number(line?.deliveredWetMassKg);
+  const wetMassValid = Number.isFinite(wetMass) && wetMass > 0;
   const moisture = line?.moisturePercent === "" || line?.moisturePercent == null ? NaN : Number(line.moisturePercent);
+  const moistureValid = Number.isFinite(moisture) && moisture >= 0 && moisture < 100;
   const isSaved = !!savedLine;
+
+  // ---- The other new orders on this bin: the save plans them in list order ----
+  // A bin that a saved order also draws from is planned as a correction, so its new orders preview alone.
+  const groupable = !isSaved && !!binId && !savedLines.some((saved) => saved.storageLocationId === binId);
+  const onThisBin = (i: number) => groupable && lines[i]?.storageLocationId === binId && !lines[i]?.id && lineStatuses[i]?.request?.storageLocationId === binId;
+  const drawnBefore = sumDrawnSolids(lineStatuses.filter((_, i) => i < index && onThisBin(i)).map((status) => status?.drawnSolids));
 
   // ---- Stock: this order's own bin, draw and preview ----
   const stockEdit = useDeliveryStockEdit(savedLine);
@@ -115,16 +133,28 @@ export function DeliveryLineItem({
     occurredAt: deliveryDate ? String(deliveryDate) : null,
     wetKg: wetMass,
     correction: openedMovement ? { movementId: openedMovement.id, kind: "delivery", sources: openedMovement.sources } : undefined,
+    drawnBefore: groupable ? drawnBefore : undefined,
   });
   const watchedSources = line?.sources;
   const massChanged = isSaved && (draw.changed || wetMass !== savedLine.deliveredWetMassKg || (!draw.active && moisture !== savedLine.moistureContentPercent) ||
     ((draw.sources ?? watchedSources) != null && JSON.stringify(draw.sources ?? watchedSources) !== JSON.stringify(openedMovement?.sources)));
   const stockChanged = !isSaved || (!stockLocked && (massChanged || dateChanged));
+
+  // This order's draw as the save takes it, once complete; the rows after it on the bin plan after it.
+  const ownRequest: DeliveryLineRequest | null = !isSaved && orderId && binId && wetMassValid
+    && (draw.active ? draw.sources !== null : draw.usesSingleMoisture && moistureValid)
+    ? { orderId, storageLocationId: binId, deliveredWetMassKg: wetMass, ...(draw.active ? { sources: draw.sources ?? undefined } : { moisturePercent: moisture }) }
+    : null;
+  const groupLines = ownRequest
+    ? lines.flatMap((_, i) => (i === index ? [ownRequest] : onThisBin(i) ? [lineStatuses[i]!.request!] : []))
+    : [];
+  const group = ownRequest && groupLines.length > 1 ? { lines: groupLines, position: groupLines.indexOf(ownRequest) } : null;
+
   const { preview: stockPreview, input: drawInput, estimate: moistureEstimate, gate, beginSubmit } = useOutputDrawDraft({
-    draw, bypass: !stockChanged,
-    singleMoistureReady: Number.isFinite(moisture) && moisture >= 0 && moisture < 100,
+    draw, bypass: !stockChanged, group,
+    singleMoistureReady: moistureValid,
     moisturePercent: moisture,
-    entry: binId && deliveryDate && wetMass > 0 && Number.isFinite(wetMass)
+    entry: binId && deliveryDate && wetMassValid
       ? { storageLocationId: binId, facilityId: facilityId ?? "", kind: "delivery", correctsMovementId: openedMovement?.id, occurredAt: String(deliveryDate), wetMassKg: wetMass }
       : null,
     estimateFor: { storageLocationId: binId, facilityId, occurredAt: deliveryDate ? String(deliveryDate) : null },
@@ -136,17 +166,23 @@ export function DeliveryLineItem({
     },
   });
   const { canSave, submitDisabled, basisFingerprint } = gate();
-  const blocked = stockPreview.data?.blockingMessage != null;
+  const blockingMessage = stockPreview.data?.blockingMessage ?? undefined;
+  const blockedByDate = dateChanged && !massChanged;
   const stockLockedAndChanged = stockLocked && (massChanged || dateChanged);
+  const creditBatchPreview = isSaved ? undefined
+    : outputDrawCreditBatchPreview("delivery", { storageLocationId: binId, facilityId, occurredAt: deliveryDate }, drawInput);
 
-  // Reported after every commit: the form reads the gate for its button and the payload at submit.
+  // Reported after every commit: the form reads the gate for its button, and the payload at submit.
   useEffect(() => {
     report(fieldId, {
       canSave: canSave && !stockLockedAndChanged,
       submitDisabled: submitDisabled || stockLockedAndChanged,
       lockedReason: stockLocked ? stockEdit.movement?.editLockedReason ?? (stockEdit.history.error ? "Stock edit availability could not be loaded. Reload this delivery." : stockEdit.movement ? "This delivery was corrected. Reload it before editing its date, mass or moisture." : "Loading stock edit availability...") : undefined,
       drawChanged: draw.changed,
-      dateBlockingMessage: dateChanged && !massChanged ? stockPreview.data?.blockingMessage ?? undefined : undefined,
+      dateBlockingMessage: blockedByDate ? blockingMessage : undefined,
+      request: ownRequest,
+      drawnSolids: draw.drawnSolids,
+      creditBatchPreview: creditBatchPreview ?? null,
     }, {
       beginSubmit,
       restoreDraw: draw.restoreSaved,
@@ -165,66 +201,71 @@ export function DeliveryLineItem({
 
   // ---- Bins of the order's product, and the prefill ----
   const formulationId = order?.formulationId;
-  const bins = useEntityOptions({
-    entityType: "storageLocation",
-    filterBy: facilityId && formulationId ? binFilter(facilityId, formulationId) : undefined,
-    enabled: !!facilityId && !!formulationId,
-  });
-  const binOptions: EntityOption[] = bins.data ?? [];
-  const bin = binOptions.find((option) => option.id === binId);
-  const drawnByOthers: Record<string, number> = {};
-  lines.forEach((other, i) => {
-    if (i !== index && other.storageLocationId) drawnByOthers[other.storageLocationId] = (drawnByOthers[other.storageLocationId] ?? 0) + (Number(other.deliveredWetMassKg) || 0);
-  });
-  const binLeftKg = bin?.remainingMass?.wetKg != null ? Math.max(0, bin.remainingMass.wetKg - (drawnByOthers[binId] ?? 0)) : null;
+  const matchingBins = useMatchingOutputBins(facilityId ?? "", formulationId ?? "");
+  const loadMatchingBins = useMatchingOutputBinsLoader();
+  const bin = matchingBins.data?.find((candidate) => candidate.id === binId);
+  const drawnByOthers = unpostedDrawsByBin(lines, index, savedLines);
+  const binLeftKg = bin?.estimatedWetMassKg != null ? Math.max(0, bin.estimatedWetMassKg - (drawnByOthers[binId] ?? 0)) : null;
 
-  // The wet mass the prefill last wrote: a value that differs from it was typed.
-  const [autoWetMassKg, setAutoWetMassKg] = useState<number | null>(null);
-  const applyPrefill = async (nextOrderId: string, nextBinId: string) => {
+  // The operator typed the wet mass: the prefill never writes over it, even with the value it last wrote.
+  const massTyped = useRef(isSaved);
+  const wetRegistration = register(`lines.${index}.deliveredWetMassKg`, { setValueAs: nullableNumericValue });
+  /** A typed wet mass is the operator's: a later prefill keeps it. */
+  const markMassTyped: typeof wetRegistration.onChange = (event) => {
+    massTyped.current = true;
+    return wetRegistration.onChange(event);
+  };
+  const applyPrefill = async (nextOrderId: string, requestBinId: string) => {
+    const token = prefillGuard.begin(fieldId);
     const nextOrder = orders.find((candidate) => candidate.id === nextOrderId);
+    // Every matching bin, not a search page, so "the only bin with stock" is true of the facility.
     const nextBins = nextOrder && facilityId
-      ? await queryClient.fetchQuery({
-          queryKey: entityKeys.list("storageLocation", undefined, binFilter(facilityId, nextOrder.formulationId)),
-          queryFn: async () => unwrap(await searchEntitiesFn({ entityType: "storageLocation", search: undefined, filterBy: binFilter(facilityId, nextOrder.formulationId) })),
-          staleTime: ENTITY_LIST_STALE_TIME_MS,
-        })
+      ? await loadMatchingBins(facilityId, nextOrder.formulationId).catch(() => null)
       : [];
-    // A bin of another product no longer fits the order, so that pick starts over.
-    const keptBinId = nextBins.some((option) => option.id === nextBinId) ? nextBinId : "";
-    const context: PrefillContext = {
-      order: nextOrder ? { code: nextOrder.code, openKg: openKgOf(nextOrder) } : null,
-      bins: nextBins.map((option) => ({ id: option.id, wetKg: option.remainingMass?.wetKg ?? 0 })),
-      drawnByOtherLinesKg: drawnByOthers,
-    };
-    const current = form.getValues(`lines.${index}`);
+    // A later pick on this row, or the row's removal, makes this answer stale.
+    if (!prefillGuard.isCurrent(fieldId, token) || nextBins === null) return;
+    const values = form.getValues("lines");
+    // Each order is on a delivery once, so the order finds the row even after rows above it were removed.
+    const at = nextOrder ? values.findIndex((candidate) => candidate.orderId === nextOrderId) : index;
+    const current = values[at];
+    if (!current) return;
+    // A bin the operator chose while the lookup ran stays; a bin of another product starts over.
+    const chosenMeanwhile = current.storageLocationId && current.storageLocationId !== requestBinId ? current.storageLocationId : "";
+    const keptBinId = chosenMeanwhile || (nextBins.some((option) => option.id === requestBinId) ? requestBinId : "");
     const typed = Number(current.deliveredWetMassKg);
     const next = prefillLine(
-      { binId: keptBinId, wetMassKg: current.deliveredWetMassKg == null || Number.isNaN(typed) ? null : typed, autoWetMassKg },
-      context,
+      { binId: keptBinId, wetMassKg: current.deliveredWetMassKg == null || Number.isNaN(typed) ? null : typed, massTyped: massTyped.current },
+      {
+        order: nextOrder ? { code: nextOrder.code, openKg: openKgOf(nextOrder) } : null,
+        bins: nextBins.map((option) => ({ id: option.id, wetKg: option.estimatedWetMassKg })),
+        drawnByOtherLinesKg: unpostedDrawsByBin(values, at, savedLines),
+      },
     );
     const options = { shouldDirty: true } as const;
-    setValue(`lines.${index}.storageLocationId`, next.binId, options);
-    setValue(`lines.${index}.deliveredWetMassKg`, next.wetMassKg, options);
-    setAutoWetMassKg(next.autoWetMassKg);
+    setValue(`lines.${at}.storageLocationId`, next.binId, options);
+    setValue(`lines.${at}.deliveredWetMassKg`, next.wetMassKg, options);
+    massTyped.current = next.massTyped;
     // Validating again (not clearing) also settles a check the order pick started: it may land after these values.
-    if (next.binId) void form.trigger(`lines.${index}.storageLocationId`);
-    if (next.wetMassKg != null) void form.trigger(`lines.${index}.deliveredWetMassKg`);
+    if (next.binId) void form.trigger(`lines.${at}.storageLocationId`);
+    if (next.wetMassKg != null) void form.trigger(`lines.${at}.deliveredWetMassKg`);
   };
 
   // ---- Errors ----
-  const overStock = blocked && !(dateChanged && !massChanged) ? overStockMessage(binLeftKg) : undefined;
-  const wetError = lineErrors?.deliveredWetMassKg?.message ?? lineErrors?.sources?.message ?? overStock;
+  // Shortage copy only for a confirmed overdraw of a new order; a lock or conflict keeps the planner's reason and links.
+  const shortage = !isSaved && binLeftKg != null && wetMassValid && isStockOverdraw(wetMass, binLeftKg);
+  const stockError = blockingMessage && !blockedByDate ? (shortage && binLeftKg != null ? overStockMessage(binLeftKg) : blockingMessage) : undefined;
+  const wetError = lineErrors?.deliveredWetMassKg?.message ?? lineErrors?.sources?.message ?? stockError;
   const orderError = lineErrors?.orderId?.message;
   const binError = lineErrors?.storageLocationId?.message;
   const wetId = `lines.${index}.deliveredWetMassKg`;
   const orderLocked = isSaved || linesLocked;
 
-  const cue = !bin || binLeftKg == null || blocked || isSaved ? undefined
-    : Number.isFinite(wetMass) && wetMass > 0
+  const cue = !bin || binLeftKg == null || blockingMessage || isSaved ? undefined
+    : wetMassValid
       ? `Leaves ${formatMassKg(binLeavesKg(binLeftKg, wetMass))} wet mass in this bin`
       : `${formatMassKg(binLeftKg)} wet mass in this bin`;
-  const binHint = bin?.remainingMass
-    ? `${bin.name} holds ${formatMassKg(bin.remainingMass.wetKg)} wet mass, an estimate from its last count${bin.remainingMass.dryKg != null ? `, and ${formatMassKg(bin.remainingMass.dryKg)} dry biochar` : ""}. Only bins holding the order's product are offered.`
+  const binHint = bin && bin.estimatedWetMassKg != null
+    ? `${bin.name} holds ${formatMassKg(bin.estimatedWetMassKg)} wet mass, an estimate from its last count${bin.dryMassKg != null ? `, and ${formatMassKg(bin.dryMassKg)} dry biochar` : ""}. Only bins holding the order's product are offered.`
     : "The product bin this order is loaded from. Only bins holding the order's product are offered.";
 
   // Each order is on a delivery once, so the picker leaves out the other rows' orders.
@@ -242,12 +283,11 @@ export function DeliveryLineItem({
     orderCode: order?.code ?? savedLine?.orderCode ?? null,
     productName: order?.formulationName ?? savedLine?.formulationName ?? null,
     binName: bin?.name ?? savedLine?.binName ?? null,
-    wetMassKg: Number.isFinite(wetMass) && wetMass > 0 ? wetMass : null,
+    wetMassKg: wetMassValid ? wetMass : null,
   };
-  const creditBatchPreview = isSaved ? undefined
-    : outputDrawCreditBatchPreview("delivery", { storageLocationId: binId, facilityId, occurredAt: deliveryDate }, drawInput);
   const disabled = isSubmitting || linesLocked;
   const massDisabled = disabled || stockLocked;
+  const moistureId = `lines.${index}.moisturePercent`;
 
   return (
     <DeliveryLineRow
@@ -274,6 +314,8 @@ export function DeliveryLineItem({
               disabled={disabled}
               selectionLocked={orderLocked}
               options={orderOptions}
+              isLoading={ordersLoading}
+              loadError={ordersError}
               selectedLabel={summary.orderCode ?? undefined}
               // The code alone, so the picked order never truncates on a phone; the list shows the product.
               formatSelectedLabel={(option) => option.code ?? option.name}
@@ -296,17 +338,19 @@ export function DeliveryLineItem({
           control={control}
           name={`lines.${index}.storageLocationId`}
           render={({ field }) => (
+            // Server search, so a facility with many bins still finds each one by name.
             <EntitySelect
               id={path("storageLocationId")}
               fieldName={field.name}
               optionLabel="bin"
+              entityType="storageLocation"
+              filterBy={binFilter(facilityId, formulationId)}
+              autoSelectSingle={false}
               placeholder="Select source bin..."
               disabled={disabled}
               selectionLocked={isSaved || linesLocked}
-              options={binOptions}
-              isLoading={bins.isLoading}
-              selectedLabel={savedLine?.binName ?? undefined}
-              showRemainingMass={false}
+              // The cue states what the bin leaves; without it the picker shows the bin's stock.
+              showRemainingMass={pickerShowsRemainingStock({ availableKg: cue ? binLeftKg : null, massError: wetError, overdrawError: shortage ? stockError : undefined })}
               emptyHint={{ message: order ? `No product bin holds ${order.formulationName ?? "this product"}.` : "Select an order to see its matching bins." }}
               value={field.value}
               error={!!binError}
@@ -335,14 +379,14 @@ export function DeliveryLineItem({
             placeholder="e.g. 1000"
             certifyRequired={isDeliveryCertifyField("deliveredWetMassKg")}
             certifyStatus={resolveCertFieldStatus(isEditMode, savedLine?.deliveredWetMassKg != null)}
-            registration={register(`lines.${index}.deliveredWetMassKg`, { setValueAs: nullableNumericValue })}
+            registration={{ ...wetRegistration, onChange: markMassTyped }}
           />
         </div>
         <FieldErrorRow id={`${wetId}-error`} message={wetError} className="sm:col-span-2 sm:row-start-2" />
         {(stockLocked || draw.usesSingleMoisture) && (
           <div className="sm:col-start-2 sm:row-start-1">
             <MoistureField
-              id={`lines.${index}.moisturePercent`}
+              id={moistureId}
               label="Moisture"
               unit="%"
               error={lineErrors?.moisturePercent?.message}
@@ -362,19 +406,20 @@ export function DeliveryLineItem({
         <SubBinDrawField draw={draw} timeZone={timeZone} idPrefix={`delivery-line-${index}`} disabled={massDisabled} showErrors={attempted} hideDeviationWarning={showsReestimate(stockPreview.data)} />
       )}
       {draw.query.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{draw.query.error.message}</p>}
-      {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
-      {stockPreview.data && showsReestimate(stockPreview.data) && (
-        <ReestimateNotice
-          preview={stockPreview.data}
-          kind="delivery"
-          onMeasureAgain={(layerId) => focusMoistureField(moistureFieldSelectors(`delivery-line-${index}`, `lines.${index}.moisturePercent`, layerId))}
-        />
-      )}
-      {stockPreview.data && stockPreview.data.discrepancySolidsKg > 0 && (
-        <Notice>Count exceeds tracked solids by {formatMassKg(stockPreview.data.discrepancySolidsKg)}. This discrepancy adds no stock.</Notice>
-      )}
       {savedLine && (
         <DeliveryStockDetails deliveryLineId={savedLine.id} storageLocationId={savedLine.storageLocationId} wetMassKg={savedLine.deliveredWetMassKg} dryMassKg={savedLine.massDryKg} />
+      )}
+      {stockPreview.isFetching && <p role="status" className="body-caption text-[var(--color-text-tertiary)]">Refreshing stock preview...</p>}
+      {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
+      {stockPreview.data && (
+        <OutputStockPreview
+          variant="movement"
+          // The refusal already reads at the wet mass or the date; its blocker links stay here.
+          hideBlockingMessage={blockingMessage != null}
+          preview={stockPreview.data}
+          entry={{ kind: "delivery", wetMassKg: wetMass }}
+          onMeasureAgain={(layerId) => focusMoistureField(moistureFieldSelectors(`delivery-line-${index}`, moistureId, layerId))}
+        />
       )}
       {!isSaved && creditBatchPreview !== undefined && (
         <RecordCreditBatchLine kind="delivery" preview={creditBatchPreview} facilityId={facilityId} />

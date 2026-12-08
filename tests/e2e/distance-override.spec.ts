@@ -19,12 +19,12 @@ import { test, expect, type SeededChainData } from "./fixtures";
 import { createDbConnection } from "./fixtures/db";
 import {
   selectEntity,
-  selectEntityByText,
   waitForFacilityHydration,
   waitForSideSheet,
   waitForSideSheetClose,
 } from "./fixtures/page-helpers";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 // Past, after the seeded product placement.
 const FEEDSTOCK_DATE = "2026-10-02";
@@ -210,7 +210,7 @@ test.describe("Distance override (#420)", () => {
       const sheet = page.locator('[role="dialog"]');
 
       await page.fill('input[name="deliveryDate"]', DELIVERY_TIME);
-      await selectEntityByText(page, "Order", seededData.customer.name);
+      await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
       await expect(distanceField(sheet)).toHaveValue(String(SEEDED_CUSTOMER_KM));
       await expect(distanceField(sheet)).toHaveAttribute("readonly", "");
       await expectFormProvenance(sheet, /^From .*\. Source: Manual entry\./);
@@ -220,8 +220,6 @@ test.describe("Distance override (#420)", () => {
       await sheet.getByRole("textbox", { name: "Distance note" }).fill(OVERRIDE_NOTE);
       await expect(sheet.getByRole("list", { name: "Biochar distribution route" }))
         .toContainText(new RegExp(`${DELIVERY_OVERRIDE_KM} km\\s*one way`));
-
-      await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
 
       await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
       await page.fill('input[name="lines.0.deliveredWetMassKg"]', "45");

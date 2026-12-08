@@ -57,14 +57,14 @@ const HELD_OUT_INFO = "This application's biochar was drawn from a mix bin, so i
 
 /** The field that decides the batch, as the form labels it. */
 const SOURCE: Record<PreviewedRecordKind, string> = {
-  delivery: "an actual source bin",
+  delivery: "a source bin",
   application: "a delivery",
   "biochar-product": "a biochar bin",
 };
 
 /** The chosen source, opening a sentence. */
 const THE_SOURCE: Record<PreviewedRecordKind, string> = {
-  delivery: "The actual source bin holds",
+  delivery: "The source bin holds",
   application: "This delivery has",
   "biochar-product": "The biochar bin holds",
 };
@@ -77,13 +77,13 @@ const RECORD: Record<PreviewedRecordKind, string> = {
 
 /** What the operator still enters before the draw is planned, in the form's own labels. */
 const STILL_TO_ENTER: Record<PreviewedRecordKind, string> = {
-  delivery: "Enter the biochar product wet mass and moisture",
+  delivery: "Enter the wet mass and moisture",
   application: "Enter the biochar product applied",
   "biochar-product": "Enter the biochar wet mass and moisture",
 };
 
 const EMPTY_SOURCE_INFO: Record<PreviewedRecordKind, string> = {
-  delivery: "The actual source bin holds no biochar at this time, so there is no credit batch to join.",
+  delivery: "The source bin holds no biochar at this time, so there is no credit batch to join.",
   application: "This delivery has no biochar left to apply, so there is no credit batch to join.",
   "biochar-product": "The biochar bin holds no biochar at this time, so there is no credit batch to join.",
 };

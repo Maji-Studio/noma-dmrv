@@ -7,23 +7,27 @@ const NOT_REPORTED: DeliveryLineStatus = { canSave: false, submitDisabled: true 
 
 /**
  * What the delivery form needs from each order row, which owns that order's
- * stock hooks: its save gate (state, so the button follows it) and what to call
- * at submit (a ref, read only in the submit handler). Rows report from an
- * effect after every commit; a status that did not change keeps the state as it
- * was, so reporting never loops. Rows that left the list are ignored by key.
+ * stock hooks: its save gate and draw (state, so the button and the rows after
+ * it on the same bin follow it) and what to call at submit (a ref, read only in
+ * the submit handler). Rows report from an effect after every commit: syncing a
+ * child's derived state up to its parent is the one deliberate `useEffect`
+ * here (docs/code-style.md, React), since each row owns hooks the form cannot
+ * call per row. A status that did not change keeps the state as it was, so
+ * reporting never loops. Rows that left the list are ignored by key.
+ *
+ * It also numbers each row's bin lookups, so a slow answer never lands on a
+ * row that was removed or has asked again since.
  */
 export function useDeliveryLineRegistry() {
   const submits = useRef(new Map<string, DeliveryLineSubmit>());
+  const prefills = useRef(new Map<string, number>());
   const [statuses, setStatuses] = useState<Record<string, DeliveryLineStatus>>({});
 
   const report = (key: string, status: DeliveryLineStatus, submit: DeliveryLineSubmit) => {
     submits.current.set(key, submit);
     setStatuses((current) => {
       const known = current[key];
-      return known && known.canSave === status.canSave && known.submitDisabled === status.submitDisabled
-        && known.drawChanged === status.drawChanged && known.lockedReason === status.lockedReason && known.dateBlockingMessage === status.dateBlockingMessage
-        ? current
-        : { ...current, [key]: status };
+      return known && JSON.stringify(known) === JSON.stringify(status) ? current : { ...current, [key]: status };
     });
   };
 
@@ -46,5 +50,17 @@ export function useDeliveryLineRegistry() {
 
   const statusOf = (key: string) => statuses[key];
 
-  return { report, gateFor, notesFor, submitFor, statusOf };
+  /** Starts a bin lookup for a row; only the row's latest lookup may write its answer. */
+  const beginPrefill = (key: string) => {
+    const token = (prefills.current.get(key) ?? 0) + 1;
+    prefills.current.set(key, token);
+    return token;
+  };
+  const isCurrentPrefill = (key: string, token: number) => prefills.current.get(key) === token;
+  /** Rows leaving the list: a lookup they started is dropped. */
+  const forget = (keys: readonly string[]) => {
+    for (const key of keys) prefills.current.delete(key);
+  };
+
+  return { report, gateFor, notesFor, submitFor, statusOf, beginPrefill, isCurrentPrefill, forget };
 }

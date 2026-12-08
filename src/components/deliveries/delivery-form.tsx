@@ -12,7 +12,7 @@ import { useLatchedSubmit } from "@/hooks/use-latched-submit";
 import { useSaveRefusal, type SaveRefusalHandler } from "@/components/forms/use-save-refusal";
 import { deliveryAfterDistanceFill } from "@/lib/delivery-distance-refresh";
 import { useDeliveryWithRelations } from "@/hooks/use-deliveries";
-import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
+import { openKgOf } from "@/lib/delivery-line-prefill";
 import { nullableNumericValue } from "@/lib/form-utils";
 import { useId, useState } from "react";
 
@@ -46,7 +46,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, MapPinIcon } from "@phosphor-icons/react/dist/ssr";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { DeliveryEvidenceSection } from "./delivery-trailing-sections";
-import { DeliveryLineItem, type DeliveryOrder } from "./delivery-line-item";
+import { DeliveryLineItem, isDeliveryCertifyField, type DeliveryOrder } from "./delivery-line-item";
 import { DeliveryOrdersSection } from "./delivery-orders-section";
 import type { DeliveryLineData } from "./delivery-form-types";
 import { useDeliveryLineRegistry } from "./use-delivery-line-registry";
@@ -63,9 +63,9 @@ const OVERRIDE_FIELDS = ["distanceKmOverride", "distanceSource", "distanceNote"]
 const LINE_FIELDS = ["orderId", "storageLocationId", "deliveredWetMassKg", "moisturePercent", "sources"] as const;
 const ROUTE_EMPTY = "Select a customer location and an order to see the route.";
 const FIRST_ORDER = 0;
+const UNNAMED_LOCATION = "Unnamed location";
 
-const isDeliveryCertifyField = (field: string) =>
-  isCertifyFormField("delivery", field);
+const NO_SAVED_LINES: readonly DeliveryLineWithNames[] = [];
 
 const BLANK_LINE = {
   orderId: "",
@@ -131,7 +131,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
 
   // The orders the picker offers, with what each has delivered on other deliveries. It also backs the
   // location picker and the stored-distance prefill below.
-  const { data: ordersData } = useOrdersForSelect(formFacilityId ?? undefined, {
+  const { data: ordersData, isLoading: ordersLoading, error: ordersError } = useOrdersForSelect(formFacilityId ?? undefined, {
     enabled: !!formFacilityId,
     excludeDeliveryId: delivery?.id,
   });
@@ -201,21 +201,22 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const draftDistanceSource = useWatch({ control, name: "distanceSource" });
 
   // ---- The picked location and what it offers ----
-  const openKgOf = (order: DeliveryOrder) => Math.max(0, order.quantityKg - order.totalDeliveredKg);
   const locationOrders = orders.filter((order) => order.customerLocationId === locationId);
   const firstLocationOrder = locationOrders[0];
-  const locationParts = new Map<string, { customer: string | null; location: string }>();
+  // Every location with an order at this facility, so one whose orders are all delivered can be picked and say so.
+  const locationParts = new Map<string, { customer: string | null; location: string; openOrders: number }>();
   for (const order of orders) {
-    if (openKgOf(order) <= 0 && order.customerLocationId !== delivery?.customerLocationId) continue;
-    if (!locationParts.has(order.customerLocationId)) {
-      locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? "Unnamed location" });
-    }
+    const known = locationParts.get(order.customerLocationId);
+    const open = openKgOf(order) > 0 ? 1 : 0;
+    if (known) known.openOrders += open;
+    else locationParts.set(order.customerLocationId, { customer: order.customerName, location: order.destinationName ?? UNNAMED_LOCATION, openOrders: open });
   }
   if (delivery && !locationParts.has(delivery.customerLocationId)) {
-    locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? "Unnamed location" });
+    locationParts.set(delivery.customerLocationId, { customer: delivery.customerName ?? null, location: delivery.destinationName ?? UNNAMED_LOCATION, openOrders: 0 });
   }
   const locationOptions: EntityOption[] = [...locationParts].map(([id, parts]) => ({
     id, code: "", name: [parts.customer, parts.location].filter(Boolean).join(" · "),
+    subtitle: parts.openOrders === 0 && !isEditMode ? "No open orders" : undefined,
   }));
   const locationName = locationParts.get(locationId)?.location;
   const onListIds = new Set(lines.map((line) => line.orderId));
@@ -261,7 +262,10 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const [openIndex, setOpenIndex] = useState<number | null>(() => (defaultValues.lines.length === 1 ? FIRST_ORDER : null));
   const [attempted, setAttempted] = useState(false);
 
+  // A Sent delivery that only takes its first vehicle keeps its orders as they are.
+  const canAddOrder = !vehicleOnly;
   const addOrder = () => {
+    if (!canAddOrder || isSubmitting) return;
     setOpenIndex(getValues("lines").length);
     append({ ...BLANK_LINE });
   };
@@ -271,6 +275,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     setOpenIndex((current) => remaining === 1 ? FIRST_ORDER
       : current == null || current === index ? null
         : current > index ? current - 1 : current);
+    registry.forget([keys[index]]);
     remove(index);
     // The deleted row took the focus with it: it goes to the row now at that place (or the one before), else to the location.
     const landing = Math.min(index, remaining - 1);
@@ -287,6 +292,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const changeLocation = (nextId: string) => {
     setValue("customerLocationId", nextId, SET_VALUE_OPTS);
     const hasOpenOrders = orders.some((order) => order.customerLocationId === nextId && openKgOf(order) > 0);
+    registry.forget(keys);
     replace(nextId && hasOpenOrders ? [{ ...BLANK_LINE }] : []);
     setOpenIndex(nextId && hasOpenOrders ? FIRST_ORDER : null);
     clearErrors("lines");
@@ -305,6 +311,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
 
   const dateChanged = isEditMode && !!watchDate && new Date(String(watchDate)).getTime() !== new Date(delivery.deliveryDate).getTime();
   const gate = registry.gateFor(keys);
+  const lineStatuses = keys.map((key) => registry.statusOf(key));
+  const prefillGuard = { begin: registry.beginPrefill, isCurrent: registry.isCurrentPrefill };
   const submitDisabled = !locationId || gate.submitDisabled;
   const tripLoadKg = totalDeliveryWetKg(lines.map((line) => {
     const kg = Number(line.deliveredWetMassKg);
@@ -316,6 +324,13 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const deliveryDateError = errors.deliveryDate?.message ?? notes.dateBlockingMessage;
 
   const defaultSubmitLabel = isEditMode ? "Update delivery" : "Create delivery";
+  // A saved delivery reads its saved batches. A new one with one order repeats that order's preview beside
+  // Save; with several, each order names its own batches, and the footer stays out of it.
+  const footerCreditBatch = isEditMode
+    ? <RecordCreditBatchLine kind="delivery" id={delivery?.id} facilityId={formFacilityId} />
+    : fields.length > 1
+      ? undefined
+      : <RecordCreditBatchLine kind="delivery" preview={fields.length === 1 ? registry.statusOf(keys[FIRST_ORDER])?.creditBatchPreview ?? null : null} facilityId={formFacilityId} />;
 
   // A refused override edit goes back to the saved override as a whole, and the panel follows it.
   const restoreSavedOverride = () => {
@@ -390,7 +405,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             disabled={isSubmitting || !formFacilityId}
             selectionLocked={isEditMode}
             options={locationOptions}
-            isLoading={ordersData === undefined}
+            isLoading={ordersLoading}
+            loadError={ordersError}
             formatSelectedLabel={(option) => <LocationLabel option={option} parts={locationParts} />}
             emptyHint={{
               message: "A delivery fulfils an order. Record the customer order first.",
@@ -415,6 +431,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         openOrderCount={openOrderCount}
         tripLoadKg={tripLoadKg}
         error={attempted ? errors.lines?.message ?? errors.lines?.root?.message : undefined}
+        canAdd={canAddOrder}
+        addDisabled={isSubmitting}
         onAdd={addOrder}
       >
         {fields.map((field, index) => (
@@ -424,14 +442,18 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             fieldId={field.id}
             form={form}
             orders={orders}
+            ordersLoading={ordersLoading}
+            ordersError={ordersError}
             facilityId={formFacilityId}
             locationId={locationId}
             deliveryDate={watchDate}
             timeZone={deliveryClock.timeZone}
             isEditMode={isEditMode}
             savedLine={delivery?.lines.find((saved) => saved.id === lines[index]?.id)}
+            savedLines={delivery?.lines ?? NO_SAVED_LINES}
             dateChanged={dateChanged}
             lines={lines}
+            lineStatuses={lineStatuses}
             open={openIndex === index}
             hasError={!!errors.lines?.[index]}
             panelId={`${formId}-order-${index}`}
@@ -441,6 +463,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             onToggle={() => setOpenIndex(openIndex === index ? null : index)}
             onRemove={() => removeOrder(index)}
             report={registry.report}
+            prefillGuard={prefillGuard}
           />
         ))}
       </DeliveryOrdersSection>
@@ -552,7 +575,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
         submitDisabled={submitDisabled}
         submitLabel={submitLabel}
         defaultSubmitLabel={defaultSubmitLabel}
-        preview={<RecordCreditBatchLine kind="delivery" id={delivery?.id} preview={isEditMode ? undefined : null} facilityId={formFacilityId} />}
+        preview={footerCreditBatch}
       />
 
       <VehicleQuickAddDialog

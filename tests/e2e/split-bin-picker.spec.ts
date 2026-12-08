@@ -3,6 +3,7 @@ import { db } from "../../src/db";
 import { outputStockAllocations } from "../../src/db/schema";
 import { test, expect, selectEntity, waitForFacilityHydration } from "./fixtures";
 import { FIFO_BROWSER_TIME, readOutputStockBrowserFixture, seedOutputStockBrowserFixture } from "./helpers/output-stock-browser-fixture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const FLOW_TIMEOUT_MS = 180_000;
 
@@ -16,10 +17,9 @@ test.describe("Split bin picker", () => {
     await waitForFacilityHydration(page, f.facility.name);
     await page.getByRole("button", { name: "New delivery", exact: true }).click();
     await page.locator("#deliveryDate").fill(FIFO_BROWSER_TIME);
-    await selectEntity(page, "Order", f.order.id, f.order.code);
-    await selectEntity(page, "Actual source bin", f.bin.id, f.bin.name);
+    await pickDeliveryOrder(page, { location: f.location, bin: f.bin, orderText: f.order.code });
     await selectEntity(page, "Vehicle", f.vehicle.id, f.vehicle.name);
-    await page.locator("#deliveredWetMassKg").fill("1200");
+    await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("1200");
     // Oldest first: 1,200 kg wet stays inside the older batch, so one row.
     const reading = (code: string) => page.getByRole("spinbutton", { name: `${code} moisture` });
     await expect(reading(older.code)).toBeVisible();

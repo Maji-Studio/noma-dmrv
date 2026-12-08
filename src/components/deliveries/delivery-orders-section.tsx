@@ -18,7 +18,7 @@ import { formatMassKg } from "@/lib/format-utils";
 import { ROW_COLUMNS } from "./delivery-line-row";
 
 /** Below this the trip load is the one order's own wet mass, so no footer row repeats it. */
-const MIN_ORDERS_FOR_TRIP_LOAD = 2;
+export const MIN_ORDERS_FOR_TRIP_LOAD = 2;
 
 interface DeliveryOrdersSectionProps {
   /** The picked customer location; the list stays empty until there is one. */
@@ -30,6 +30,10 @@ interface DeliveryOrdersSectionProps {
   tripLoadKg: number;
   /** Set when a save was tried without an order. */
   error?: string;
+  /** False on a Sent delivery that only takes its first vehicle: Add order is not offered. */
+  canAdd: boolean;
+  /** Add order waits while the delivery saves. */
+  addDisabled?: boolean;
   onAdd: () => void;
   children: ReactNode;
   __spine?: SpineMeta;
@@ -62,8 +66,9 @@ function TripLoadRow({ orderCount, tripLoadKg }: { orderCount: number; tripLoadK
   );
 }
 
-export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tripLoadKg, error, onAdd, children, __spine }: DeliveryOrdersSectionProps) {
+export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tripLoadKg, error, canAdd, addDisabled, onAdd, children, __spine }: DeliveryOrdersSectionProps) {
   const listEmpty = orderCount === 0;
+  const offerAdd = canAdd && openOrderCount > 0;
   const empty = !location ? (
     <EmptyState padding="sm" icon={<MapPinIcon size={32} />} title="Select a customer location first" description="The orders list then offers only that location's open orders." />
   ) : listEmpty ? (
@@ -74,7 +79,7 @@ export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tr
       description={openOrderCount > 0
         ? `${location.name} has ${openOrderCount} open ${openOrderCount === 1 ? "order" : "orders"} to choose from.`
         : `${location.name} has no open orders. Record the customer's order first.`}
-      action={openOrderCount > 0 ? <AddOrderButton onAdd={onAdd} /> : undefined}
+      action={offerAdd ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} /> : undefined}
     />
   ) : null;
   return (
@@ -84,7 +89,7 @@ export function DeliveryOrdersSection({ location, orderCount, openOrderCount, tr
       fields={["lines"]}
       __spine={__spine}
       // The empty list carries its own Add order, so the header holds it only beside a list.
-      actions={location && openOrderCount > 0 && !listEmpty ? <AddOrderButton onAdd={onAdd} /> : undefined}
+      actions={location && offerAdd && !listEmpty ? <AddOrderButton onAdd={onAdd} disabled={addDisabled} /> : undefined}
     >
       {empty ?? (
         <div className="[border:var(--hair-2)] bg-[var(--color-background-white)]">

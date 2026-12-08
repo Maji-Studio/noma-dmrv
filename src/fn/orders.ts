@@ -73,6 +73,7 @@ export async function getOrderStatsFn(
 }
 
 const facilityIdSchema = z.string().uuid("Invalid facility ID");
+const deliveryIdSchema = uuidSchema("Invalid delivery ID");
 
 /**
  * Get orders for dropdown selection
@@ -107,7 +108,7 @@ export async function getOrdersForSelectFn(
     if (validatedFacilityId) {
       await requireOrgFacility(ctx, validatedFacilityId);
     }
-    return getOrdersForSelectData(ctx, validatedFacilityId, { excludeDeliveryId: excludeDeliveryId ? z.string().uuid("Invalid delivery ID").parse(excludeDeliveryId) : undefined });
+    return getOrdersForSelectData(ctx, validatedFacilityId, { excludeDeliveryId: excludeDeliveryId ? deliveryIdSchema.parse(excludeDeliveryId) : undefined });
   }, { fallbackMessage: "Failed to load orders for select" });
 }
 
