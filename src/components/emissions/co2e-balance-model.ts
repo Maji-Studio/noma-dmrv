@@ -134,7 +134,7 @@ export interface Co2eBalance {
   netKg: number | null;
   /** Why the net can only be lower: components without figures, delivery trips the preview cannot place, or both. */
   netLowerCauses: { components: boolean; trips: boolean };
-  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a sent delivery trip is left out: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
+  /** True when a recorded line has an incomplete or missing preview, a required component is blank, or a delivery trip has no vehicle type or no component: the net can only be lower. Always `netLowerCauses.components || netLowerCauses.trips`. */
   netIsUpperBound: boolean;
 }
 
