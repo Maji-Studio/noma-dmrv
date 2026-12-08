@@ -1,5 +1,6 @@
 import { loadProductionSourceManifest } from "@/data-access/production-source-manifest";
 import { SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
+import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { getTransportFeedstockCountedRemovals } from "@/data-access/certification-lineage-guards";
 import { creditBatches, certificationSubmissions } from "@/db/schema";
@@ -94,6 +95,10 @@ it.each([null, 0])("preserves a failed electricity reading of %s", async electri
 it.each([
   { name: "superseded never sent", submission: { status: "superseded", supersededAt: new Date() }, counted: false },
   { name: "superseded after send", submission: { status: "superseded", supersededAt: new Date(), submittedAt: new Date() }, counted: true },
+  { name: "superseded with a retained lockedAt", submission: { status: "superseded", supersededAt: new Date(), lockedAt: new Date() }, counted: false },
+  { name: "draft lease expired", submission: { status: "draft", lockedAt: new Date(Date.now() - LOCK_TTL_MS) }, counted: true },
+  { name: "possible registry write", submission: { status: "draft", metadata: { externalMutation: "possible" } }, counted: true },
+  { name: "registry ID recorded", submission: { status: "draft", externalId: "registry-removal" }, counted: true },
   { name: "submitted", submission: { status: "submitted", submittedAt: new Date() }, counted: true },
   { name: "locked draft", submission: { status: "draft", lockedAt: new Date() }, counted: true },
   { name: "unlocked draft", submission: { status: "draft" }, counted: false },
