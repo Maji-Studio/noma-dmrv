@@ -117,29 +117,18 @@ export async function getTransportFeedstockCountedRemovals(
   reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
 ): Promise<Map<string, Set<string>>> {
   requireOrgScope(ctx);
-  const counts = await getTransportFeedstockSnapshotOwners(ctx, ids, reader);
-  return new Map([...counts].map(([id, owners]) => [id, new Set(owners.keys())]));
-}
-
-/** A Removal is pending only if none of its counting snapshots has evidence of a send. */
-export async function getTransportFeedstockSnapshotOwners(
-  ctx: OrgContext, ids: readonly string[],
-  reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
-) {
-  requireOrgScope(ctx);
-  const result = new Map<string, Map<string, { removalId: string; pending: boolean }>>();
+  const result = new Map<string, Set<string>>();
   if (!ids.length) return result;
   const listing = alias(certificationSubmissions, "counted_transport_submission");
-  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId,
-    sent: sql<boolean>`(${listing.submittedAt} is not null or ${listing.externalId} is not null)` })
+  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId })
     .from(feedstocks).innerJoin(listing, and(
       eq(listing.organizationId, ctx.organizationId),
       countedTransportCondition(ctx, sql`${feedstocks.id}::text`,
         eq(certificationSubmissions.id, listing.id), false),
     )).where(and(eq(feedstocks.organizationId, ctx.organizationId), inArray(feedstocks.id, [...ids])));
   for (const row of rows) {
-    const removals = result.get(row.id) ?? new Map<string, { removalId: string; pending: boolean }>();
-    if (!removals.has(row.removalId) || row.sent) removals.set(row.removalId, { removalId: row.removalId, pending: !row.sent });
+    const removals = result.get(row.id) ?? new Set<string>();
+    removals.add(row.removalId);
     result.set(row.id, removals);
   }
   return result;

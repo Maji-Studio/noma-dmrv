@@ -54,14 +54,11 @@ function feedstockRecord(fact: AllocationFeedstockFact, facts: EmissionAllocatio
     if (batch.creditBatchId !== owner) parts.push({ key: batch.creditBatchId, fraction: 0,
       basis: [{ kind: "run", label: batch.code, kg: batch.wetKg }] });
   }
-  const removalParts = fact.countedOwner === undefined
-    ? productionParts(facts, owner, fact.code)
-    : claimedPart(fact.countedOwner?.removalId, fact.code, fact.countedOwner?.pending);
   return {
     id: fact.id, code: fact.code, group: "feedstockTransport", date: fact.date,
     detail: { kind: "feedstockTransport", binId: fact.binId, binName: fact.binName, wetKg: usage.intakeWetKg, legs: fact.legs },
     quantities: [{ value: tonneKm, unit: "t·km", label: "Transport" }], parts,
-    removalParts,
+    removalParts: productionParts(facts, owner, fact.code),
     basisWord: "the earliest complete or failed run attached to a credit batch that drew from it",
     feedstock: {
       bin: fact.binName, binId: fact.binId, wetKg: usage.intakeWetKg, tonneKm,
