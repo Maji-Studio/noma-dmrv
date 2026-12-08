@@ -682,7 +682,7 @@ test("edits delivery mass, links its saved source and locks it after a dependent
   await waitForFacilityHydration(page, f.facility.name);
   await page.getByRole("button", { name: "Edit delivery", exact: true }).click();
   await expect(wet).toBeDisabled();
-  await expect(page.locator('input[name="moistureContentPercent"]')).toBeDisabled();
+  await expect(page.locator('input[name="lines.0.moisturePercent"]')).toBeDisabled();
   await expect(page.locator('input[name="deliveryDate"]')).toBeDisabled();
   await expect(page.getByRole("dialog")).toContainText("Correction blocked by a later lost mass:");
 });
