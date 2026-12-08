@@ -235,13 +235,9 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
   const movement = await findPostedOutputRequest(ctx, tx, { idempotencyKey, payload, storageLocationId: first.storageLocationId });
   if (movement) {
     const header = movement.inputSnapshot?.createdDelivery as Delivery | undefined;
-    // Postings from before delivery lines have neither snapshot field. Migration 0181 links their allocations.
-    const legacy = !header && !movement.inputSnapshot?.deliveryLineId && data.lines.length === 1;
-    if (!header && !legacy) throw deliveryReferenceNotFound(['lines'], 'Posted delivery');
-    const trip = header ? { ...header, deliveryDate: new Date(header.deliveryDate), createdAt: new Date(header.createdAt),
-      updatedAt: new Date(header.updatedAt) } : (await tx.select().from(deliveries).where(and(
-      eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, String(movement.inputSnapshot?.deliveryId)))))[0];
-    if (!trip) throw deliveryReferenceNotFound(['lines'], 'Posted delivery');
+    if (!header) throw deliveryReferenceNotFound(['lines'], 'Posted delivery');
+    const trip = { ...header, deliveryDate: new Date(header.deliveryDate), createdAt: new Date(header.createdAt),
+      updatedAt: new Date(header.updatedAt) };
     const allocations: PostedDelivery['allocations'] = [];
     const lines: DeliveryLine[] = [];
     const binBasisFingerprints: Record<string, string> = {};
@@ -253,7 +249,7 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
       const snapshot = posted.inputSnapshot;
       const preview = snapshot?.preview as { basisFingerprint?: string } | undefined;
       if (preview?.basisFingerprint) binBasisFingerprints[line.storageLocationId] ??= preview.basisFingerprint;
-      const id = legacy ? shares[0]?.deliveryLineId : snapshot?.deliveryLineId;
+      const id = snapshot?.deliveryLineId;
       if (typeof id !== 'string') throw deliveryReferenceNotFound(['lines', position], 'Posted delivery line');
       lines.push({ id, position, organizationId: ctx.organizationId, deliveryId: trip.id, customerLocationId: data.customerLocationId,
         orderId: line.orderId, storageLocationId: posted.storageLocationId, deliveredWetMassKg: Number(snapshot?.wetMassKg ?? line.deliveredWetMassKg),
@@ -498,12 +494,14 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         const application = `${names} ${codes.length === 1 ? 'uses' : 'use'} ${blocked.orderCode}`;
         const remove = `Delete ${codes.length === 1 ? 'it' : 'them'} first`;
         const binId = savedById.get(blocked.id)!.storageLocationId;
-        const changedSibling = !editedLineIds.has(blocked.id) && savedByBin.get(binId)?.find(line => editedLineIds.has(line.id));
+        const changedSiblings = savedByBin.get(binId)!.filter(line => editedLineIds.has(line.id));
         let message = `${application} on this delivery. ${remove}, or leave the order unchanged.`;
-        if (changedSibling) {
-          const [order] = await tx.select({ code: orders.code }).from(orders)
-            .where(and(eq(orders.organizationId, ctx.organizationId), eq(orders.id, changedSibling.orderId)));
-          message = `Changing ${order.code} re-draws bin ${blocked.binCode} in order. This bin also supplies ${blocked.orderCode}. ${application}. ${remove} or leave ${order.code} unchanged.`;
+        if (!editedLineIds.has(blocked.id) && changedSiblings.length) {
+          const editedOrders = await tx.select({ code: orders.code }).from(orders)
+            .where(and(eq(orders.organizationId, ctx.organizationId), inArray(orders.id, changedSiblings.map(line => line.orderId))))
+            .orderBy(orders.code);
+          const orderNames = deleteRefusalList(editedOrders.map(order => order.code));
+          message = `Changing ${orderNames} re-draws bin ${blocked.binCode} in order. This bin also supplies ${blocked.orderCode}. ${application}. ${remove} or leave ${orderNames} unchanged.`;
         }
         throw inUseDeleteRefusal(
           message,

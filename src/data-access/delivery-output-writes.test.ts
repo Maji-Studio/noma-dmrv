@@ -43,7 +43,7 @@ function transaction(rows: object[][]) {
   mocks.select.mockImplementation(() => {
     const result = rows.shift();
     const query = {
-      orderBy: () => query, from: () => query, where: () => query, for: async () => result,
+      innerJoin: () => query, orderBy: () => query, from: () => query, where: () => query, for: async () => result,
       then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),
     };
     return query;
@@ -95,6 +95,25 @@ it("refuses a held line's mass change with the same message as a date change", a
     code: "certification_locked", message, issues: [{ path: ["lines", 1, "deliveredWetMassKg"] }],
   });
   expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it("names both edited orders when their bin also supplies an applied order", async () => {
+  const lines = [ID, "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"]
+    .map((id, position) => ({ ...savedLine, id, orderId: id, position }));
+  mocks.projection.mockResolvedValue(lines.map(line => ({
+    allocation: { deliveryLineId: line.id, movementId: line.id },
+    movement: { id: line.id, outputKind: "delivery", postingSequence: 1 },
+  })));
+  const applied = { id: lines[1].id, orderCode: "OR-032", binCode: "B-04", applicationCode: "AP-001" };
+  const tx = transaction([[delivery], lines, [], [delivery], [], [applied], [{ code: "OR-031" }, { code: "OR-033" }]]);
+  await expect(updateDeliveryInTransaction(ctx, tx as unknown as DbTransaction, ID, {
+    expectedVersion: delivery.version,
+    lines: lines.map(line => ({ ...input.lines[0], id: line.id, orderId: line.orderId,
+      deliveredWetMassKg: line.id === applied.id ? line.deliveredWetMassKg : 90 })),
+  })).rejects.toMatchObject({
+    message: "Changing OR-031 and OR-033 re-draws bin B-04 in order. This bin also supplies OR-032. AP-001 uses OR-032. Delete it first or leave OR-031 and OR-033 unchanged.",
+    code: "certification_locked", issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }],
+  });
 });
 
 it.each([undefined, null, {}])("does not flag unchanged code when the movement snapshot is %j", async inputSnapshot => {
@@ -188,21 +207,12 @@ describe("delivery creation saved product rows", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
-  it("replays a pre-line posting from its migrated allocation and refuses an incomplete line snapshot", async () => {
-    const request = { vehicleId: ID, customerLocationId: ID, deliveredAt: input.deliveryDate,
-      idempotencyKey: input.idempotencyKey, lines: input.lines };
-    const posting = { id: "movement", storageLocationId: ID, createdAt: input.deliveryDate, basisFingerprint: "basis",
-      inputSnapshot: { deliveryId: delivery.id, wetMassKg: 100, moisturePercent: 10,
-        preview: { basisFingerprint: "basis", removedDryKg: 90, allocations: [{ layerId: "product" }] } } };
-    const allocation = { deliveryLineId: savedLine.id, biocharProductId: "product", wetMassKg: 100, dryMassKg: 90,
-      basisSnapshot: { code: "BP", policy: "fifo", solidsKg: { numerator: "90", denominator: "1" } } };
-    mocks.replay.mockResolvedValue(posting);
-    const tx = transaction([[delivery], [allocation]]) as unknown as DbTransaction;
-    const replay = await createDeliveryInTransaction(ctx, tx, request);
-    expect(replay.delivery.lines).toMatchObject([{ id: savedLine.id, massDryKg: 90 }]);
-    expect(replay.binBasisFingerprints).toEqual({ [ID]: "basis" });
-    mocks.replay.mockResolvedValue({ ...posting, inputSnapshot: { ...posting.inputSnapshot, deliveryLineId: savedLine.id } });
-    await expect(createDeliveryInTransaction(ctx, tx, request)).rejects.toMatchObject({ code: "not_found" });
+  it("refuses replay when the line snapshot lacks its delivery header", async () => {
+    mocks.replay.mockResolvedValue({ inputSnapshot: { deliveryId: delivery.id, deliveryLineId: savedLine.id } });
+    const tx = transaction([]) as unknown as DbTransaction;
+    await expect(createDeliveryInTransaction(ctx, tx, { vehicleId: ID, customerLocationId: ID, deliveredAt: input.deliveryDate,
+      idempotencyKey: input.idempotencyKey, lines: input.lines })).rejects.toMatchObject({ code: "not_found" });
+    expect(mocks.select).not.toHaveBeenCalled();
     expect(mocks.post).not.toHaveBeenCalled();
   });
 

@@ -32,9 +32,9 @@ export function deliveryLineChanges(before: DeliveryLineActivity[], after: Deliv
       continue;
     }
     for (const field of Object.keys(deliveryLineActivityLabels) as (keyof typeof deliveryLineActivityLabels)[]) {
-      if (field === "drawOrder" || (field === "moisturePercent" && (previousLine.sources.length || nextLine.sources.length))) continue;
-      const from = previousLine[field];
-      const to = nextLine[field];
+      if (field === "drawOrder") continue;
+      const from = field === "moisturePercent" && previousLine.sources.length ? null : previousLine[field];
+      const to = field === "moisturePercent" && nextLine.sources.length ? null : nextLine[field];
       if (from !== to) changes[`line.${order}.${field}`] = { from, to };
     }
     const beforeSources = previousLine.sources;
