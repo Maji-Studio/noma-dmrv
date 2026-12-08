@@ -1,4 +1,4 @@
-import { deliveryComponentFigures, deliveryFigureFor } from "./delivery-component-figures";
+import { deliveryComponentFigures, lookupDeliveryComponentFromFigures } from "./delivery-component-figures";
 import type { LineSources } from "@/lib/isometric/template-observations/line-sources";
 import type { ChainOfCustodyData } from "@/data-access/chain-of-custody";
 import {
@@ -129,14 +129,16 @@ export function buildRemovalLedgerPreview(args: {
         const sources = args.lineSources ?? {};
         const figures = deliveryComponentFigures(sources, legs.biochar);
         const components = args.removalTemplate?.groups.flatMap(group => group.components) ?? [];
-        for (const [id, contract] of Object.entries(sources)) {
-          const figure = deliveryFigureFor(figures, id, contract);
+        let hasVehicleMappingEntries = false;
+        for (const [id, stored] of Object.entries(sources)) {
+          const { contract, figure } = lookupDeliveryComponentFromFigures(id, stored, figures);
+          hasVehicleMappingEntries ||= !!contract?.vehicleMappingEntry;
           const magnitude = figure?.magnitude == null ? null : Number(figure.magnitude);
           if (figure) inputs.push(input(id, components.find(component => component.id === id)?.display_name ?? id,
             "Mass and distance", magnitude, "t·km", transportGap(magnitude, figure.count),
             figure.count === 0 && legs.biocharEarlierComponentIds?.includes(id)));
         }
-        if (!Object.keys(figures).length && !Object.values(sources).some(contract => contract.vehicleMappingEntry)) inputs.push(
+        if (!Object.keys(figures).length && !hasVehicleMappingEntries) inputs.push(
           input(
             "biochar-transport",
             "Biochar delivery",
