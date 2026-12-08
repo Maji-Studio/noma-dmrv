@@ -153,13 +153,21 @@ export async function refreshDetachableGhgDrafts(
     } catch (error) {
       if (!isMissingIsometricResource(error, null, mirror.externalId)) throw error;
       // The statement listing is account-wide, so absence is only meaningful for a visible project.
-      registryListings ??= Promise.all([
+      // Wait for both listings before the mapping locks can be released.
+      registryListings ??= Promise.allSettled([
         listProjects(client),
         listGhgStatementsForProject(client, externalProjectId),
-      ]).then(([projects, statements]) => ({
-        projectVisible: projects.some(({ id }) => id === externalProjectId),
-        statementIds: new Set(statements.map(({ id }) => id)),
-      }));
+      ]).then(([projects, statements]) => {
+        if (projects.status === "fulfilled" && statements.status === "fulfilled") {
+          return {
+            projectVisible: projects.value.some(({ id }) => id === externalProjectId),
+            statementIds: new Set(statements.value.map(({ id }) => id)),
+          };
+        }
+        const failedListings = [projects, statements].filter((listing) => listing.status === "rejected");
+        const failedListing = failedListings.find(({ reason }) => !isRetryableRegistryRefreshFailure(reason)) ?? failedListings[0];
+        throw failedListing.reason;
+      });
       const { projectVisible, statementIds } = await registryListings;
       if (!projectVisible || statementIds.has(mirror.externalId)) throw error;
       return [mirror, null] as const;
