@@ -23,7 +23,7 @@ import { redactReportUrlSecrets } from "@/lib/certification/report-url";
 
 export async function applyGhgRemoteState(
   ctx: OrgContext,
-  submission: Pick<CertificationSubmissionRow, "id" | "status">,
+  submission: CertificationSubmissionRow,
   remote: GhgStatement,
   extraMetadata: Record<string, unknown> = {},
   tx?: Tx,
@@ -111,7 +111,6 @@ function remoteMetadata(remote: GhgStatement): Record<string, unknown> {
   const period = getGhgStatementPeriod(remote);
   return {
     [SUBMISSION_METADATA_KEYS.remoteStatus]: remote.status,
-    ...(remote.status !== "DRAFT" ? { [SUBMISSION_METADATA_KEYS.seenByVerifier]: true } : {}),
     [SUBMISSION_METADATA_KEYS.pendingTotalCo2eRemovedKg]:
       remote.pending_total_co2e_removed_kg,
     reportUrl: redactReportUrlSecrets(remote.ghg_statement_report_url),
