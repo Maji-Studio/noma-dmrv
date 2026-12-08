@@ -95,7 +95,7 @@ function FieldChange({ line }: { line: ActivityFieldLine }) {
     >
       {/* The spaces keep the text readable as one phrase; the flex gap does the visual spacing. */}
       <span>{line.label}:</span>{" "}
-      {line.kind === "changed" ? (
+      {line.kind === "membership" ? line.action.text : line.kind === "changed" ? (
         <span>{ACTIVITY_CHANGED_WORD}</span>
       ) : (
         <>

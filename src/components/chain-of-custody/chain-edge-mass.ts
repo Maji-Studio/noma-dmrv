@@ -32,6 +32,8 @@ export type EdgeMassFooting = "dry" | "wet";
  * bin's draw order decides which intakes a run drew).
  */
 export interface ChainEdgeBuildData {
+  orderCode?: string;
+  withdrawalOffset?: number;
   variant: "flow" | "equipment";
   inferred: boolean;
   mass: number | null;

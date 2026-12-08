@@ -1,4 +1,3 @@
-import { deliveryValidationFailed } from "@/lib/delivery-domain-errors";
 import { createDeliveryInTransaction, updateDeliveryInTransaction, deleteDeliveryInTransaction, type UpdatedDelivery } from "@/data-access/delivery-output-writes";
 import { processPendingStorageObjectDeletions } from "@/data-access/storage-object-deletions";
 import type { OrgContext } from "@/lib/auth/server";
@@ -64,7 +63,6 @@ export const updateDeliveryOperation: Operation<typeof updateDeliveryInput, Deli
   id: "update_delivery", input: updateDeliveryInput, supportsDryRun: true,
   describe: describeUpdatedDelivery,
   execute: async ({ ctx, tx, afterCommit, activity }, { deliveryId, ...changes }) => {
-    if ("lines" in changes) throw deliveryValidationFailed(["lines"], "Edit delivery lines in the app.");
     const saved = await updateDeliveryInTransaction(ctx, tx, deliveryId, changes, activity.capture, activity.scope);
     activity.link({ facilityId: saved.facilityId });
     afterCommit(async () => { await processPendingStorageObjectDeletions(ctx); });

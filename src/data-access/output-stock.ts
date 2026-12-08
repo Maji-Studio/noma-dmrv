@@ -283,7 +283,7 @@ export function projectOutputBinLayers(bin: OutputBinRef, rows: OutputBinRows): 
   return projectBinLayers(bin, rows.layers);
 }
 
-/** The moisture bases of `layers` from the bin's rows; `ignoreMovementId` as in `getLayerMoistureBases`. */
-export function projectOutputBinMoistureBases(bin: OutputBinRef, layers: readonly OutputStockLayer[], rows: OutputBinRows, ignoreMovementId?: string): LayerMoistureBasis[] {
-  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementId ? [ignoreMovementId] : []));
+/** The moisture bases of `layers` from the bin's rows; `ignoreMovementIds` as in `getLayerMoistureBases`. */
+export function projectOutputBinMoistureBases(bin: OutputBinRef, layers: readonly OutputStockLayer[], rows: OutputBinRows, ignoreMovementIds?: readonly string[]): LayerMoistureBasis[] {
+  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementIds));
 }

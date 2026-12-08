@@ -780,6 +780,7 @@ function buildMergedChainGraph(
       if (trip.lines?.filter(sibling => sibling.binId === line.binId).length !== 1) {
         edgeById.delete(key);
         withdrawal.id = `${key}:${line.id}`;
+        withdrawal.data = { ...withdrawal.data, orderCode: line.order.code };
       }
       edgeById.set(withdrawal.id, withdrawal);
     }

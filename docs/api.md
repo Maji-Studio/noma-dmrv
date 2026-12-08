@@ -568,8 +568,6 @@ MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
 PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
-Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the delivery identifier and now returns balances for each line. Stock movement history includes both the line and parent delivery UUID. PATCH updates metadata. Edit delivery lines in the app. A delivery create dry run returns the combined `basisFingerprint` and a `binBasisFingerprints` map keyed by source bin UUID. Send the combined value at the top level or the matching bin value on each line. Application creates and updates now return `deliveryBalance` for the selected line. Use the delivery application-balance read for the whole delivery.
-
 Create records one finished-product delivery, distinct from feedstock intake.
 Send one destination `customerLocationId` and one line per distinct order. Each
 line supplies `orderId`, `storageLocationId`, `deliveredWetMassKg` and measured moisture
@@ -587,7 +585,7 @@ Driver and vehicle references check existence and organization; neither has an
 archive state.
 
 Create returns `data`, `allocations` and `warnings`. Dry runs also expose
-`basisFingerprint` and bin-level `stockEffects`. The internal operation retains
+`basisFingerprint`, a `binBasisFingerprints` map keyed by source bin UUID, and bin-level `stockEffects`. Send the combined fingerprint at the top level or the matching bin fingerprint as each line's `basisFingerprint`. The internal operation retains
 the fingerprint from the plan actually posted; committed API responses expose
 the allocations without the fingerprint or stock effects. A stale optional fingerprint
 returns 409 `stock_basis_changed` with a fresh dry-run `preview` containing
@@ -613,7 +611,7 @@ solids. The mode at the delivery instant governs source eligibility. Every
 output-stock command refuses `sources` on a bin that is mix at that instant
 with a validation error on the sources field. Never infer a new reading from historical bin estimates.
 
-PATCH accepts code, driver, vehicle and distance metadata. Edit delivery lines in the app. Metadata PATCH supports dry runs. Null clears a distance override and its source
+PATCH accepts code, driver, vehicle and distance metadata. The app can edit every delivery line. Metadata PATCH supports dry runs. Null clears a distance override and its source
 unless documentary provenance is explicitly supplied. Overrides are positive one-way km.
 
 Delivery representation revision 3 returns `customerLocationId` and its existing

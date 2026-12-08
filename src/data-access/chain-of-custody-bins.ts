@@ -574,7 +574,12 @@ export function applyBinFactsToRollForward(rollForward: ChainRunRollForward, fac
     ...entry,
     product: withProductBin(entry.product, facts),
     sourceBinId: facts.productSourceBinIds[sourceBinKey(entry.product.id, runId)] ?? null,
-    deliveries: entry.deliveries.map((shipped) => ({ ...shipped, delivery: withDeliveryBin(shipped.delivery, facts, line => line.binId === facts.productPlacements[entry.product.id]?.binId) })),
+    deliveries: entry.deliveries.map(shipped => ({
+      ...shipped,
+      delivery: withDeliveryBin(shipped.delivery, facts, line =>
+        shipped.lineShares?.some(share => share.lineId === line.id) ??
+        Boolean(facts.deliveryRunShipments[shipmentKey(line.id, entry.product.id, runId)])),
+    })),
   }));
   return {
     ...rollForward,

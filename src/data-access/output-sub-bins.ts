@@ -56,13 +56,13 @@ async function readOutputBinInventory(ctx: OrgContext, raw: OutputSubBinsInput, 
   const occurredAt = input.occurredAt ?? new Date().toISOString();
   const correction = input.correctsMovementId && input.kind ? { ...input, occurredAt, kind: input.kind, wetMassKg: 0 } : null;
   const { stock, unresolved } = await readOutputBinStockAt(ctx, { ...bin, type: bin.type }, occurredAt, tx, {
-    includeArchived: archiveVisibility === "facility-cascade" && bin.archivedAt !== null, ignoreMovementId: input.correctsMovementId,
+    includeArchived: archiveVisibility === "facility-cascade" && bin.archivedAt !== null,
     adjustLayers: correction ? async layers => {
       try {
-        return (await prepareOutputCorrection(ctx, correction, layers, tx)).layers;
+        return await prepareOutputCorrection(ctx, correction, layers, tx);
       } catch (error) {
         if (!(error instanceof SafeError)) throw error;
-        return layers;
+        return { layers };
       }
     } : undefined,
   });

@@ -1,3 +1,4 @@
+import { applicationKeys } from "./application-query-keys";
 import { useExactIdChunkedList } from "./exact-id-chunked-list";
 import { invalidateRecordedTransport } from "./transport-distance-query-keys";
 import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
@@ -254,6 +255,10 @@ export function useUpdateDelivery(
       return { previousDelivery, previousLists };
     },
     onSuccess: async ({ savedProducts, ...data }, variables) => {
+      if (variables.lines) {
+        await Promise.all([applicationKeys.deliveryOptions(data.facilityId), applicationKeys.deliveryOptions()]
+          .map(queryKey => queryClient.invalidateQueries({ queryKey })));
+      }
       // A mass or moisture edit re-posted stock: merge the products' new versions, then refresh what reads stock.
       for (const row of savedProducts) {
         patchListCachesWithSavedRow(queryClient, biocharProductKeys.lists(), row);

@@ -311,16 +311,18 @@ export function rollForwardBinRoutes(rollForward: ChainRunRollForward): BinRoute
     routes.push(...placementRoute(entry.product, hasBin));
     for (const shipped of entry.deliveries) {
       routes.push(...tripBinRoutes(shipped.delivery, hasBin));
-      const binId = shipped.delivery.sourceBinId;
-      if (!hasBin(binId)) continue;
       const to = deliveryNodeIdOf(shipped.delivery.id);
       const id = flowKey(product, to);
-      const through = throughBin(entry.product.storageBinId, binId, hasBin);
-      const key = through ? id : flowKey("", to);
-      if (through) routes.push(intoBinRoute(product, binId, key));
-      const shares = shipped.lineShares ?? [{ lineId: shipped.delivery.lines?.[0]?.id,
+      const binByLine = new Map(shipped.delivery.lines?.map(line => [line.id, line.binId]));
+      const soleLine = shipped.delivery.lines?.length === 1 ? shipped.delivery.lines[0] : undefined;
+      const shares = shipped.lineShares ?? [{ lineId: soleLine?.id,
         wetKg: shipped.wetMassKg, dryKg: shipped.dryMassKg }];
       for (const share of shares) {
+        const binId = share.lineId ? binByLine.get(share.lineId) : shipped.delivery.sourceBinId;
+        if (!hasBin(binId)) continue;
+        const through = throughBin(entry.product.storageBinId, binId, hasBin);
+        const key = through ? id : flowKey("", to);
+        if (through) routes.push(intoBinRoute(product, binId, key));
         routes.push({ lineId: share.lineId, from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
           mass: { wet: share.wetKg, dry: kgToTonnes(share.dryKg) },
           recordedDryKg: share.dryKg, dedupe: `${run}|${id}|${share.lineId ?? ""}` });

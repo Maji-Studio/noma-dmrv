@@ -102,9 +102,12 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const siblingReplacements = new Map<string, string[]>();
   const preceding: { request: OutputStockRequest; plan: ReturnType<typeof planOutputStock> }[] = [];
   try {
-    const ordered = requestedLines ?? correction?.siblings?.map(line => ({ id: line.id,
-      deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined, sources: undefined }));
-    if (!blockingMessage && ordered && (ordered.length > 1 || correction?.siblings?.length || (targetPosition !== undefined && correction))) {
+    const savedDraws = correction?.siblings?.map(line => ({ id: line.id,
+      deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined }));
+    // The standalone writer has the same single target as the position-aware preview.
+    const ordered: readonly CorrectionLine[] | undefined = requestedLines ?? (savedDraws?.length ? savedDraws :
+      correction?.deliveryLineId ? [{ id: correction.deliveryLineId, deliveredWetMassKg: input.wetMassKg }] : undefined);
+    if (!blockingMessage && input.kind === 'delivery' && ordered && (ordered.length > 1 || correction)) {
       const index = targetPosition ?? (correction ? ordered.findIndex(line => line.id === correction.deliveryLineId) : -1);
       if (!ordered[index]) throw new SafeError('Select the order to preview its draw.');
       const draws = ordered.map((line, position) => ({ line, position })).filter(({ line }) => correction || !line.id);
@@ -121,7 +124,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
         if (moisturePercent == null) throw new SafeError('Enter the measured moisture.');
         return { kind: 'wet', wetKg, moisturePercent } as const;
       });
-      if (requests.length > 1 || correction) basisFingerprint = requestFingerprint({ basisFingerprint, requests, target, lineIds: draws.map(({ line }) => line.id ?? null) });
+      if (requests.length > 1 || correction) basisFingerprint = requestFingerprint({ basisFingerprint: binFingerprint, requests, target, lineIds: draws.map(({ line }) => line.id ?? null) });
       if (!correction && target > 0 && correctionMode === 'group-preflight') {
         try {
           standaloneAllocationDigest = requestFingerprint(planOutputStock(planningLayers, input.occurredAt, request, policy).allocations);
@@ -164,8 +167,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const moisture = sources ? (plan ? (1 - rationalNumber(removedSolids) / input.wetMassKg) * PERCENT_SCALE : null) : input.moisturePercent ?? null;
   // A removal takes its wet mass from the wet stock and leaves the bin's
   // moisture as it was, unless wet would fall below solids and needs re-estimating.
-  const ignoreMovementIds = correction?.siblings?.length
-    ? [...correction.liveByLine.values()].map(movement => movement.id) : anchor ? [anchor] : [];
+  const ignoreMovementIds = correction?.restoredMovementIds;
   let bases = await getLayerMoistureBases(ctx, bin, correction?.layers ?? state.layers, reader, { ignoreMovementIds });
   let nextSequence = (events.at(-1)?.sequence ?? BigInt(0)) + BigInt(1);
   for (const prior of preceding) {

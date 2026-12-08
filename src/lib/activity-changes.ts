@@ -68,8 +68,9 @@ export function diffActivityChanges(entityType: string, before: ActivitySnapshot
   }
   if (entityType === "delivery" && Array.isArray(before?.lineFacts) && Array.isArray(after.lineFacts)) {
     const lines = deliveryLineChanges(before.lineFacts as DeliveryLineActivity[], after.lineFacts as DeliveryLineActivity[]);
-    changedFields.push(...Object.keys(lines));
-    Object.assign(changes, lines);
+    changedFields.push(...lines.changedFields);
+    Object.assign(changes, lines.changes);
+    changedFields.sort();
   }
   const pairs = Object.hasOwn(activityCoordinatePairs, entityType) ? activityCoordinatePairs[entityType] : [];
   for (const pair of pairs) {

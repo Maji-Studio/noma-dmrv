@@ -188,15 +188,34 @@ describe("delivery creation saved product rows", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
+  it("replays a pre-line posting from its migrated allocation and refuses an incomplete line snapshot", async () => {
+    const request = { vehicleId: ID, customerLocationId: ID, deliveredAt: input.deliveryDate,
+      idempotencyKey: input.idempotencyKey, lines: input.lines };
+    const posting = { id: "movement", storageLocationId: ID, createdAt: input.deliveryDate, basisFingerprint: "basis",
+      inputSnapshot: { deliveryId: delivery.id, wetMassKg: 100, moisturePercent: 10,
+        preview: { basisFingerprint: "basis", removedDryKg: 90, allocations: [{ layerId: "product" }] } } };
+    const allocation = { deliveryLineId: savedLine.id, biocharProductId: "product", wetMassKg: 100, dryMassKg: 90,
+      basisSnapshot: { code: "BP", policy: "fifo", solidsKg: { numerator: "90", denominator: "1" } } };
+    mocks.replay.mockResolvedValue(posting);
+    const tx = transaction([[delivery], [allocation]]) as unknown as DbTransaction;
+    const replay = await createDeliveryInTransaction(ctx, tx, request);
+    expect(replay.delivery.lines).toMatchObject([{ id: savedLine.id, massDryKg: 90 }]);
+    expect(replay.binBasisFingerprints).toEqual({ [ID]: "basis" });
+    mocks.replay.mockResolvedValue({ ...posting, inputSnapshot: { ...posting.inputSnapshot, deliveryLineId: savedLine.id } });
+    await expect(createDeliveryInTransaction(ctx, tx, request)).rejects.toMatchObject({ code: "not_found" });
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
   it("returns no saved product rows on replay and does not post stock again", async () => {
-    const tx = transaction([[delivery], []]);
+    const tx = transaction([[]]);
+    const header = { ...delivery, createdAt: input.deliveryDate, updatedAt: input.deliveryDate };
     const original = { ...savedLine, position: 0, version: 1, organizationId: ctx.organizationId, deliveryId: delivery.id,
       customerLocationId: ID, createdAt: input.deliveryDate, updatedAt: input.deliveryDate };
     mocks.replay.mockResolvedValue({ id: "movement", storageLocationId: ID, createdAt: input.deliveryDate,
-      inputSnapshot: { deliveryId: delivery.id, deliveryLineId: original.id, wetMassKg: 100, moisturePercent: 10,
+      inputSnapshot: { createdDelivery: header, deliveryId: delivery.id, deliveryLineId: original.id, wetMassKg: 100, moisturePercent: 10,
         preview: { allocations: [], removedDryKg: 90 } } });
-    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: input.lines[0].deliveredWetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...delivery, lines: [original], savedProducts: [] });
-    expect(mocks.select).toHaveBeenCalledTimes(2);
+    expect((await createDeliveryInTransaction(ctx, tx as unknown as DbTransaction, { vehicleId: ID, code: input.code, idempotencyKey: input.idempotencyKey, basisFingerprint: input.basisFingerprint, deliveredAt: input.deliveryDate, customerLocationId: ID, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: input.lines[0].deliveredWetMassKg, moisturePercent: input.lines[0].moisturePercent }] })).delivery).toEqual({ ...header, lines: [original], savedProducts: [] });
+    expect(mocks.select).toHaveBeenCalledTimes(1);
     expect(mocks.post).not.toHaveBeenCalled();
   });
 });

@@ -15,6 +15,7 @@ import type { ChainNodeData } from "./chain-node";
 import type { ChainEdgeBuildData } from "./chain-edge-mass";
 import { mergeEdgeMass } from "./chain-edge-mass";
 import { collapseStorageBins, mapGraphOf } from "./chain-graph-bins";
+import { recordLinks } from "./chain-record-links";
 import { flowLighting } from "./flow-layout";
 import { layoutFlowWithWaypoints } from "./flow-waypoint-layout";
 import { buildRollForwardGraph, reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
@@ -118,6 +119,22 @@ describe("storage bins on the Flow graph", () => {
     });
     expect(edgeData(graph.edges, `${route}:line-2`)).toMatchObject({ wetKg: 100, dryKg: 75, massBasis: "recorded" });
     expect(ids(graph.edges)).not.toContain(route);
+    const layout = layoutFlowWithWaypoints(graph.nodes, graph.edges, { expandedKinds: new Set() });
+    const draws = layout.edges.filter(edge => edge.id.startsWith(route));
+    expect(draws.map(edge => edge.id).sort()).toEqual([`${route}:line-1`, `${route}:line-2`]);
+    expect(new Set(draws.map(edge => edge.data?.withdrawalOffset)).size).toBe(2);
+    expect(recordLinks(BIN_NODE.product, graph.nodes, graph.edges).to.map(link => link.orderCode).sort()).toEqual(["OR-1", "OR-2"]);
+  });
+
+  it("keeps recorded shipment mass on the line bin without a product placement", () => {
+    const forward = binRollForward();
+    const product = forward.products[0];
+    product.product.storageBinId = null;
+    const shipped = product.deliveries[0];
+    shipped.delivery.sourceBinId = null;
+    shipped.lineShares = [{ lineId: "line-1", wetKg: 200, dryKg: 180 }];
+    const graph = useBatchChainGraph([], [forward], options);
+    expect(edgeData(graph.edges, `${BIN_NODE.product}->${DELIVERY_1}`)).toMatchObject({ wetKg: 200, dryKg: 180 });
   });
 
   it("lights everything that passed through a bin when the bin itself is focused", () => {

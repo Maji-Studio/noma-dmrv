@@ -18,6 +18,7 @@ import {
   FLOW_NODE_BOX_WIDTH,
   FLOW_NODE_SIZE,
   FLOW_ROW_PITCH,
+  FLOW_WAYPOINT_SIZE,
   LINEAGE_NODE_STYLES,
   type LineageNodeKind,
 } from "./chain-constants";
@@ -224,6 +225,10 @@ export function layoutFlow(nodes: Node[], edges: Edge[], options: FlowLayoutOpti
  * whenever grouping moved an endpoint, since a group's fan-out is not its
  * members'. Both layouts (with and without bin waypoints) use this one rule.
  */
+function displayEdgeId(edge: Edge, source: string, target: string) {
+  return edge.data?.orderCode && edge.source === source && edge.target === target ? edge.id : flowEdgeId(source, target);
+}
+
 export function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => string): Edge[] {
   const groups = new Map<string, Edge[]>();
   let regrouped = false;
@@ -232,7 +237,7 @@ export function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => s
     const target = displayIdOf(graphEdge.target);
     if (source === target) continue;
     if (source !== graphEdge.source || target !== graphEdge.target) regrouped = true;
-    const id = flowEdgeId(source, target);
+    const id = displayEdgeId(graphEdge, source, target);
     groups.set(id, [...(groups.get(id) ?? []), { ...graphEdge, source, target }]);
   }
   const displayEdges: Edge[] = Array.from(groups, ([id, group]) => {
@@ -242,6 +247,12 @@ export function mergeParallelEdges(edges: Edge[], displayIdOf: (id: string) => s
       : mergeEdgeMass(group.map((member) => member.data as ChainEdgeBuildData));
     return { ...first!, id, data };
   });
+  const withdrawals = displayEdges.filter(edge => edge.data?.orderCode);
+  for (const siblings of Map.groupBy(withdrawals, edge => flowEdgeId(edge.source, edge.target)).values()) {
+    siblings.forEach((edge, index) => {
+      edge.data = { ...edge.data, withdrawalOffset: FLOW_WAYPOINT_SIZE * ((index + 1) / (siblings.length + 1) - 0.5) };
+    });
+  }
   if (regrouped) computeEdgeShareLabels(displayEdges);
   return displayEdges;
 }
@@ -306,7 +317,7 @@ export function flowLighting(
     const source = layout.displayIdOf(graphEdge.source);
     const target = layout.displayIdOf(graphEdge.target);
     if (source === target) continue;
-    const id = flowEdgeId(source, target);
+    const id = displayEdgeId(graphEdge, source, target);
     const onLineage = recordIds.has(graphEdge.source) && recordIds.has(graphEdge.target);
     if (onLineage) edgeIds.add(id);
     if (!onLineage || !hopsOnLineage(graphEdge, recordIds)) offLineage.add(id);

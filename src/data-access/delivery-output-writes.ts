@@ -235,8 +235,9 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
   const movement = await findPostedOutputRequest(ctx, tx, { idempotencyKey, payload, storageLocationId: first.storageLocationId });
   if (movement) {
     const header = movement.inputSnapshot?.createdDelivery as Delivery | undefined;
-    // Older postings already contain the line ID, stock input and preview.
-    // Their header predates the immutable header snapshot.
+    // Postings from before delivery lines have neither snapshot field. Migration 0181 links their allocations.
+    const legacy = !header && !movement.inputSnapshot?.deliveryLineId && data.lines.length === 1;
+    if (!header && !legacy) throw deliveryReferenceNotFound(['lines'], 'Posted delivery');
     const trip = header ? { ...header, deliveryDate: new Date(header.deliveryDate), createdAt: new Date(header.createdAt),
       updatedAt: new Date(header.updatedAt) } : (await tx.select().from(deliveries).where(and(
       eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, String(movement.inputSnapshot?.deliveryId)))))[0];
@@ -252,7 +253,7 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
       const snapshot = posted.inputSnapshot;
       const preview = snapshot?.preview as { basisFingerprint?: string } | undefined;
       if (preview?.basisFingerprint) binBasisFingerprints[line.storageLocationId] ??= preview.basisFingerprint;
-      const id = snapshot?.deliveryLineId ?? shares[0]?.deliveryLineId;
+      const id = legacy ? shares[0]?.deliveryLineId : snapshot?.deliveryLineId;
       if (typeof id !== 'string') throw deliveryReferenceNotFound(['lines', position], 'Posted delivery line');
       lines.push({ id, position, organizationId: ctx.organizationId, deliveryId: trip.id, customerLocationId: data.customerLocationId,
         orderId: line.orderId, storageLocationId: posted.storageLocationId, deliveredWetMassKg: Number(snapshot?.wetMassKg ?? line.deliveredWetMassKg),
@@ -262,8 +263,9 @@ async function createPostedDelivery(ctx: OrgContext, tx: DbTransaction, raw: Cre
         createdAt: posted.createdAt, updatedAt: posted.createdAt, version: INITIAL_DELIVERY_VERSION });
       allocations.push(...shares);
     }
-    const groupedBases = Object.fromEntries([...drawsByBin].map(([binId, draws]) => [binId, deliveryBinBasis(binBasisFingerprints[binId], draws)]));
-    if (deliveryStockBasis(groupedBases) === movement.basisFingerprint) Object.assign(binBasisFingerprints, groupedBases);
+    for (const [binId, draws] of drawsByBin) {
+      if (draws.length > 1) binBasisFingerprints[binId] = deliveryBinBasis(binBasisFingerprints[binId], draws);
+    }
     options.onReplay?.();
     return { delivery: { ...trip, lines, savedProducts: [] }, allocations, binBasisFingerprints, basisFingerprint: movement.basisFingerprint! };
   }
@@ -372,12 +374,16 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const movements = new Map(lines.map(line => [line.id, currentDeliveryMovement(rows.filter(row => row.allocation.deliveryLineId === line.id))]));
     const savedByBin = Map.groupBy(lines, line => line.storageLocationId);
     const requestedByBin = Map.groupBy(requested, line => line.storageLocationId);
+    const editedLineIds = new Set(removedIds);
     const changedBins = new Set(removed.map(line => line.storageLocationId));
     for (const input of requested) {
       const saved = input.id ? savedById.get(input.id) : undefined;
       if (saved && (dateChanged || !recordFieldEqual('deliveredWetMassKg', saved.deliveredWetMassKg, input.deliveredWetMassKg) ||
           (input.sources ? !recordFieldEqual('sources', savedSources(movements.get(saved.id)?.inputSnapshot ?? null), input.sources)
-            : input.moisturePercent !== undefined && input.moisturePercent !== saved.moistureContentPercent))) changedBins.add(input.storageLocationId);
+            : input.moisturePercent !== undefined && input.moisturePercent !== saved.moistureContentPercent))) {
+        changedBins.add(input.storageLocationId);
+        editedLineIds.add(saved.id);
+      }
     }
     // An isolated retained draw keeps its original single-entry correction and history.
     const repostBins = new Set([...changedBins].filter(binId => {
@@ -477,8 +483,9 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
         [...affected].map(([entityId, mutation]) => ({ target: { entityType: 'biocharProduct', entityId }, mutation }))), 'certification_locked', ['lines']);
     }
     if (appliedCandidates.length) {
-      const applied = await tx.select({ id: deliveryLines.id, orderCode: orders.code, applicationCode: applications.code })
+      const applied = await tx.select({ id: deliveryLines.id, orderCode: orders.code, binCode: storageLocations.code, applicationCode: applications.code })
         .from(deliveryLines)
+        .innerJoin(storageLocations, and(eq(storageLocations.id, deliveryLines.storageLocationId), eq(storageLocations.organizationId, ctx.organizationId)))
         .innerJoin(applications, and(eq(applications.deliveryLineId, deliveryLines.id), eq(applications.organizationId, ctx.organizationId)))
         .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
         .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.id, appliedCandidates.map(line => line.id))))
@@ -488,8 +495,18 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
       if (blocked) {
         const codes = applied.filter(row => row.id === blocked.id).map(row => row.applicationCode);
         const names = deleteRefusalList(codes.slice(0, BLOCKER_LIMIT), codes.length);
+        const application = `${names} ${codes.length === 1 ? 'uses' : 'use'} ${blocked.orderCode}`;
+        const remove = `Delete ${codes.length === 1 ? 'it' : 'them'} first`;
+        const binId = savedById.get(blocked.id)!.storageLocationId;
+        const changedSibling = !editedLineIds.has(blocked.id) && savedByBin.get(binId)?.find(line => editedLineIds.has(line.id));
+        let message = `${application} on this delivery. ${remove}, or leave the order unchanged.`;
+        if (changedSibling) {
+          const [order] = await tx.select({ code: orders.code }).from(orders)
+            .where(and(eq(orders.organizationId, ctx.organizationId), eq(orders.id, changedSibling.orderId)));
+          message = `Changing ${order.code} re-draws bin ${blocked.binCode} in order. This bin also supplies ${blocked.orderCode}. ${application}. ${remove} or leave ${order.code} unchanged.`;
+        }
         throw inUseDeleteRefusal(
-          `${names} ${codes.length === 1 ? 'uses' : 'use'} ${blocked.orderCode} on this delivery. Delete ${codes.length === 1 ? 'it' : 'them'} first, or leave the order unchanged.`,
+          message,
           ['lines', blocked.position], { code: 'certification_locked' },
         );
       }
@@ -506,9 +523,14 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
     const trip = { ...existing, deliveryDate: data.deliveryDate ?? existing.deliveryDate };
     if (dateChanged) assertEventTimesNotFuture({ deliveryDate: trip.deliveryDate }, { deliveryDate: OUTPUT_STOCK_FUTURE_TIME_MESSAGE }, new Date());
     const savedProducts: BiocharProductRecord[] = [];
+    const distanceSnapshot = !refusal && existing.recordedDistanceKm == null
+      ? await deliveryDistanceSnapshot(ctx, tx, existing) : {};
+    const patch = refusal ? { vehicleId: data.vehicleId } : { ...distanceSnapshot, deliveryDate: data.deliveryDate, code: data.code, driverId: data.driverId, vehicleId: data.vehicleId, distanceKmOverride: data.distanceKmOverride,
+      distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? existing.distanceKmOverride : data.distanceKmOverride, data.distanceSource), distanceNote: changes.distanceNote };
+    const tripChanged = changedRecordFields(existing, patch).length > 0;
     const scopeDraws = scope && stockBinIds.length > 0;
     const previousScopes = scopeDraws ? await resolveWriteActivityScopes(ctx, tx, "delivery", deliveryId,
-      lines.filter(line => changedBins.has(line.storageLocationId)).map(line => line.id)) : [];
+      tripChanged ? undefined : lines.filter(line => changedBins.has(line.storageLocationId)).map(line => line.id)) : [];
     if (data.lines || dateChanged) {
       if (added.length) {
         await lockLineReferences(ctx, tx, trip.facilityId, trip.customerLocationId, [...requested.entries()].filter(([, line]) => !line.id));
@@ -590,15 +612,11 @@ export async function updateDeliveryInTransaction(ctx: OrgContext, tx: DbTransac
           .where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, line.id)));
       }
     }
-    const distanceSnapshot = !refusal && existing.recordedDistanceKm == null
-      ? await deliveryDistanceSnapshot(ctx, tx, existing) : {};
-    const patch = refusal ? { vehicleId: data.vehicleId } : { ...distanceSnapshot, deliveryDate: data.deliveryDate, code: data.code, driverId: data.driverId, vehicleId: data.vehicleId, distanceKmOverride: data.distanceKmOverride,
-      distanceSource: resolveDeliveryDistanceSource(data.distanceKmOverride === undefined && data.distanceSource !== undefined ? existing.distanceKmOverride : data.distanceKmOverride, data.distanceSource), distanceNote: changes.distanceNote };
     const [saved] = await tx.update(deliveries).set({ ...patch, version: nextVersion(deliveries.version), updatedAt: new Date() }).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, deliveryId))).returning();
     const savedLines = await readLines(ctx, tx, deliveryId);
     if (scopeDraws) {
       const changedIds = savedLines.filter(line => changedBins.has(line.storageLocationId) || !savedById.has(line.id)).map(line => line.id);
-      const nextScopes = await resolveWriteActivityScopes(ctx, tx, "delivery", deliveryId, changedIds);
+      const nextScopes = await resolveWriteActivityScopes(ctx, tx, "delivery", deliveryId, tripChanged ? undefined : changedIds);
       const byBatch = Map.groupBy([...previousScopes, ...nextScopes], entry => entry.creditBatchId);
       const scopes = Array.from(byBatch, ([creditBatchId, entries]) => ({
         creditBatchId, productionRunId: entries.every(entry => entry.productionRunId === entries[0].productionRunId)

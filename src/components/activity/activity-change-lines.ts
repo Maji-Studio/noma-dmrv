@@ -53,6 +53,7 @@ export interface ActivityValueText {
 export type ActivityFieldLine =
   | { kind: "value"; key: string; label: string; from: ActivityValueText; to: ActivityValueText }
   /** The field changed but its values are not shown: name-only fields and unnamed links. */
+  | { kind: "membership"; key: string; label: string; action: ActivityValueText }
   | { kind: "changed"; key: string; label: string }
   /** A status, drawn with the shared status badges like status events. */
   | { kind: "status"; key: string; label: string; from: string | null; to: string | null };
@@ -252,6 +253,7 @@ function fieldLine(
   const changed: ActivityFieldLine = { kind: "changed", key: field, label };
   const change = item.changes?.[field];
   if (!change) return changed;
+  if (lineField?.field === "included") return { kind: "membership", key: field, label, action: value(change.to ? "Added" : "Removed") };
   if (field === STATUS_FIELD) {
     const text = (stored: ActivityValue) => (stored === null ? null : String(stored));
     return { kind: "status", key: field, label, from: text(change.from), to: text(change.to) };

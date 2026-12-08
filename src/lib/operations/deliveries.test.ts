@@ -30,10 +30,11 @@ it("returns only delivery facts from registered PATCH, leaving native UI rows av
   });
 });
 
-it("refuses a PATCH dry run with line changes before the stock write", async () => {
+it("refuses lines in the strict PATCH schema before the stock write", () => {
   const changes = { ...input, lines: [{ orderId: ID, storageLocationId: ID, deliveredWetMassKg: 10, moisturePercent: 20 }] };
-  await expect(updateDeliveryOperation.execute({ ...scope, snapshotStock: vi.fn() }, changes))
-    .rejects.toMatchObject({ code: "validation_failed", issues: [{ path: ["lines"] }] });
+  expect(updateDeliveryOperation.input.safeParse(changes)).toMatchObject({
+    success: false, error: { issues: [{ code: "unrecognized_keys", keys: ["lines"] }] },
+  });
   expect(mocks.update).not.toHaveBeenCalled();
 });
 

@@ -12,7 +12,7 @@ import { deliveryProductAllocations } from "./delivery-allocation-provenance";
  * explicit geo contract the Carbon Viewer map consumes (plan decision 6).
  */
 import { db } from "@/db";
-import { deliveryLines,
+import { deliveryLines, orders,
   applications,
   customerLocations,
   deliveries,
@@ -204,10 +204,15 @@ export async function projectRunRollForwardGeoData(
   const deliveryIds = [...new Set(rollForwards.flatMap(({ products }) =>
     products.flatMap(({ deliveries: shipped }) => shipped.map(({ delivery }) => delivery.id)),
   ))];
-  const [facilityGps, feedstockLegs, deliveryGps] = await Promise.all([
+  const lineIds = [...new Set(rollForwards.flatMap(({ products }) => products.flatMap(product =>
+    product.deliveries.flatMap(shipped => shipped.lineShares?.map(share => share.lineId) ?? []))))];
+  const [facilityGps, feedstockLegs, deliveryGps, carriedOrders] = await Promise.all([
     getFacilityGps(ctx, facility.id),
     getFeedstockLegs(ctx, feedstockIds),
     getDeliveryGps(ctx, deliveryIds),
+    lineIds.length ? db.selectDistinct({ id: orders.id, code: orders.code }).from(deliveryLines)
+      .innerJoin(orders, and(eq(orders.organizationId, ctx.organizationId), eq(orders.id, deliveryLines.orderId)))
+      .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.id, lineIds))) : [],
   ]);
   const legs = feedstockLegs.map((leg) => enrichInboundLeg(leg, feedstocks));
   const resolve = geoNodeResolver(facilityGps);
@@ -216,6 +221,7 @@ export async function projectRunRollForwardGeoData(
   const add = (node: ChainGeoNode) => {
     if (!nodeById.has(node.id)) nodeById.set(node.id, node);
   };
+  for (const order of carriedOrders) add(resolve("order", order.id, order.code, null));
   for (const { source } of rollForwards) {
     if (source.reactor) {
       add(resolve("reactor", source.reactor.id, source.reactor.code, source.reactor.identifier));
@@ -241,7 +247,6 @@ export async function projectRunRollForwardGeoData(
     for (const { product, deliveries: shipped } of products) {
       add(resolve("biocharProduct", product.id, product.code, null));
       for (const { delivery } of shipped) {
-        for (const line of delivery.lines ?? []) add(resolve("order", line.order.id, line.order.code, null));
         add(resolve("delivery", delivery.id, delivery.code, null, deliveryGps.get(delivery.id)));
       }
     }

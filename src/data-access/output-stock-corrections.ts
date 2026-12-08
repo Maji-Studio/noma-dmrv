@@ -59,7 +59,8 @@ export async function prepareOutputCorrection(ctx: OrgContext, input: OutputStoc
   });
   const siblingMovementIds = !siblingDrawsBlock && deliveryId
     ? new Set(all.filter(row => row.allocation.deliveryId === deliveryId && row.movement.id !== original.id).map(row => row.movement.id)) : undefined;
-  return { original, allocations, rows, siblings, liveByLine, layers: restored, deliveryId, siblingMovementIds, deliveryLineId: allocations[0]?.deliveryLineId };
+  const restoredMovementIds = [...new Set([original.id, ...restoreRows.map(row => row.movement.id)])];
+  return { original, restoredMovementIds, allocations, rows, siblings, liveByLine, layers: restored, deliveryId, siblingMovementIds, deliveryLineId: allocations[0]?.deliveryLineId };
 }
 
 /** The browser advisory and locked writer resolve the same dependency facts. */

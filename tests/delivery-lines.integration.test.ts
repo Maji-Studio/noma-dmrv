@@ -1,10 +1,12 @@
 import { updateApplication } from "@/lib/operations/applications";
+import { listCreditBatchActivity } from "@/data-access/credit-batch-activity";
+import { getCreditBatchChainGeoData } from "@/data-access/chain-of-custody-batch";
 import { getChainOfCustodyGeoData } from "@/data-access/chain-of-custody-geo";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { db } from "@/db";
-import { activityEvents, applicationOutputAllocations, binMovements, creditBatchProductionRuns, customerLocations, deliveries, deliveryLines, documents, transportLegs, orders, outputStockAllocations, storageLocations } from "@/db/schema";
+import { activityEvents, applicationOutputAllocations, binMovements, creditBatches, creditBatchProductionRuns, feedstocks, productionProcesses, customerLocations, deliveries, deliveryLines, documents, transportLegs, orders, outputStockAllocations, storageLocations } from "@/db/schema";
 import { getStorageBinLockViews } from "@/data-access/record-lock-views";
 import { getDeliveryStats } from "@/data-access/delivery-stats";
 import { findApiDeliveryApplicationBalance } from "@/data-access/api-delivery-application-balance";
@@ -14,6 +16,7 @@ import { certifyOutputLineage, cleanupCertifiedOutputLineage } from "./helpers/c
 import { deleteDelivery } from "@/data-access/delivery-delete";
 import { deriveDeliveryOrderAvailableKg } from "@/data-access/delivery-order-balance";
 import { listApiOutputStockMovements } from "@/data-access/api-output-stock-movements";
+import { getOutputSubBins } from "@/data-access/output-sub-bins";
 import { getOutputStockHistory } from "@/data-access/output-stock-history";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { getOutputBinAllLayersDryKg } from "@/data-access/output-stock";
@@ -30,6 +33,18 @@ afterEach(async () => { await cleanupPostedStock(f); });
 async function anotherOrder(customerLocationId = f.location.id) {
   const [order] = await db.insert(orders).values({ ...f.order, id: randomUUID(), code: `E2E-OR-${randomUUID()}`, customerLocationId }).returning();
   return order;
+}
+
+async function batchForRun(runId: string) {
+  const organizationId = f.ctx.organizationId;
+  const [intake] = await db.select({ feedstockTypeId: feedstocks.feedstockTypeId }).from(feedstocks)
+    .where(eq(feedstocks.organizationId, organizationId));
+  const processFacts = { organizationId, facilityId: f.facility.id, feedstockTypeId: intake.feedstockTypeId };
+  const [process] = await db.insert(productionProcesses).values(processFacts).returning();
+  const [batch] = await db.insert(creditBatches).values({ ...processFacts, productionProcessId: process.id,
+    code: `E2E-CB-${randomUUID()}`, startDate: "2026-09-01", endDate: "2026-09-30", certifier: "isometric" }).returning();
+  await db.insert(creditBatchProductionRuns).values({ organizationId, creditBatchId: batch.id, productionRunId: runId });
+  return batch;
 }
 
 async function anotherBin(runId?: string) {
@@ -116,6 +131,21 @@ it("sums an order across active delivered trips and excludes archived deliveries
   expect(await remaining(f.order)).toBe(970);
 });
 
+it.each([false, true])("accepts an isolated correction preview with another bin present: %s", async otherBin => {
+  const draws = [line(f.order.id, f.bin.id, 20)];
+  if (otherBin) draws.push(line((await anotherOrder()).id, (await anotherBin()).id, 30));
+  const trip = await post(draws);
+  const saved = draws.map((draw, i) => ({ ...draw, id: trip.lines[i].id }));
+  const movement = (await getOutputStockHistory(f.ctx, f.bin.id)).find(row => row.deliveryLineId === saved[0].id)!;
+  const correction = { ...saved[0], deliveredWetMassKg: 25, correctsMovementId: movement.id };
+  const preview = await previewOutputStock(f.ctx, { ...correction, kind: "delivery", wetMassKg: 25,
+    facilityId: f.facility.id, occurredAt: STOCK_TIME }, [correction], 0);
+  expect(preview.blockingMessage).toBeNull();
+  const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version,
+    lines: [{ ...correction, basisFingerprint: preview.basisFingerprint }, ...saved.slice(1)] });
+  expect(edited.lines.map(row => row.deliveredWetMassKg)).toEqual(otherBin ? [25, 30] : [25]);
+});
+
 it("adds, reorders, corrects and removes lines without rewriting the other withdrawal", async () => {
   const second = await anotherOrder();
   const bin = await anotherBin();
@@ -176,6 +206,23 @@ it("releases stock before adding an earlier displayed line from the same bin", a
     { position: 1, id: trip.lines[0].id, deliveredWetMassKg: 50 },
   ]);
   expect(await stock(f.bin.id)).toBe(0);
+});
+
+it("restores both wet mass and solids from sibling draws in the sub-bin picker", async () => {
+  await db.update(storageLocations).set({ stockMode: "split" }).where(and(
+    eq(storageLocations.organizationId, f.ctx.organizationId), eq(storageLocations.id, f.bin.id)));
+  const picker = { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME };
+  const before = await getOutputSubBins(f.ctx, picker);
+  const trip = await post([line(f.order.id, f.bin.id, 20), line((await anotherOrder()).id, f.bin.id, 30)]);
+  const movement = (await getOutputStockHistory(f.ctx, f.bin.id)).find(row => row.deliveryLineId === trip.lines[0].id)!;
+  const restored = await getOutputSubBins(f.ctx, { ...picker, kind: "delivery", correctsMovementId: movement.id });
+  const amounts = (view: typeof before) => view.subBins.map(({ solidsKg, wetEstimateKg, moisturePercent }) =>
+    ({ solidsKg, wetEstimateKg, moisturePercent }));
+  expect(amounts(restored)).toEqual(amounts(before));
+  const preview = await previewOutputStock(f.ctx, { ...picker, kind: "delivery", correctsMovementId: movement.id,
+    wetMassKg: 25, moisturePercent: 0 });
+  expect(preview.blockingMessage).toBeNull();
+  expect(restored.subBins[0]).toMatchObject({ wetEstimateKg: preview.beforeEstimatedWetKg, solidsKg: preview.beforeSolidsKg });
 });
 
 it("opens a shared-bin delivery and reposts its two draws in list order with new FIFO shares", async () => {
@@ -244,7 +291,9 @@ it("protects a sibling's applied draw and leaves the trip's other bin editable",
   const before = await journal();
   await expect(updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
     { ...saved[0], deliveredWetMassKg: 25 }, saved[1], saved[2],
-  ] })).rejects.toMatchObject({ code: "certification_locked", issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }] });
+  ] })).rejects.toMatchObject({ code: "certification_locked",
+    message: `Changing ${f.order.code} re-draws bin ${f.bin.code} in order. This bin also supplies ${second.code}. E2E-AP-${f.tag} uses ${second.code}. Delete it first or leave ${f.order.code} unchanged.`,
+    issues: [{ path: ["lines", 1], meta: { reason: "in_use" } }] });
   expect(await journal()).toEqual(before);
   const edited = await updateDelivery(f.ctx, trip.id, { expectedVersion: trip.version, lines: [
     saved[0], saved[1], { ...saved[2], deliveredWetMassKg: 15 },
@@ -392,6 +441,41 @@ it("validates two appended draws against the initial stock basis of their shared
   expect(await stock(f.bin.id)).toBe(50);
 });
 
+it("maps both orders carrying a batch before either has an application", async () => {
+  const second = await anotherOrder();
+  await post([line(f.order.id, f.bin.id, 20), line(second.id, f.bin.id, 30)]);
+  try {
+    const batch = await batchForRun(f.runs[0].id);
+    const geo = await getCreditBatchChainGeoData(f.ctx, batch.id);
+    expect(geo.nodes.filter(node => node.kind === "order").map(node => node.entityId).sort()).toEqual([f.order.id, second.id].sort());
+  } finally {
+    await cleanupCertifiedOutputLineage(f.ctx.organizationId);
+  }
+});
+
+it("records a combined trip and line correction for both carried batches", async () => {
+  const second = await anotherOrder();
+  const bin = await anotherBin(f.runs[1].id);
+  const draws = [line(f.order.id, f.bin.id, 20), line(second.id, bin.id, 30)];
+  const trip = await post(draws);
+  try {
+    const batches = [await batchForRun(f.runs[0].id), await batchForRun(f.runs[1].id)];
+    const code = `E2E-EDIT-${f.tag}`;
+    await updateDelivery(f.ctx, trip.id, { code, expectedVersion: trip.version,
+      lines: [{ ...draws[0], id: trip.lines[0].id, deliveredWetMassKg: 25 }, { ...draws[1], id: trip.lines[1].id }] });
+    const events = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, f.ctx.organizationId),
+      eq(activityEvents.entityId, trip.id), eq(activityEvents.action, "updated")));
+    expect(events.map(e => e.creditBatchId).sort()).toEqual(batches.map(b => b.id).sort());
+    for (const batch of batches) {
+      const page = await listCreditBatchActivity(f.ctx, batch.id, {}, { action: "updated", entityType: "delivery" });
+      expect(page.items.filter(event => event.entityId === trip.id).map(event => event.changes?.code))
+        .toEqual([{ from: trip.code, to: code }]);
+    }
+  } finally {
+    await cleanupCertifiedOutputLineage(f.ctx.organizationId);
+  }
+});
+
 it("counts only the matching order's mass under a credit batch filter", async () => {
   const second = await anotherOrder();
   const bin = await anotherBin(f.runs[1].id);
@@ -408,7 +492,7 @@ it("counts only the matching order's mass under a credit batch filter", async ()
     const events = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, f.ctx.organizationId),
       eq(activityEvents.creditBatchId, membership.creditBatchId), eq(activityEvents.entityId, trip.id), eq(activityEvents.action, "updated")));
     expect(events).toHaveLength(1);
-    expect(events[0].changes).toHaveProperty([`line.${second.code}.deliveredWetMassKg`], { from: 30, to: null });
+    expect(events[0].changes).toHaveProperty([`line.${second.code}.included`], { from: true, to: false });
   } finally {
     await cleanupCertifiedOutputLineage(f.ctx.organizationId);
   }

@@ -207,6 +207,21 @@ it("plans the selected delivery order after every earlier requested sibling", as
     expect(result.preview.blockingMessage).toBeNull();
     return result.preview;
   };
+  const isolated = async (mode: "preview" | "standalone", wetMassKg: number) => {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    mocks.state.mockResolvedValue({ layers });
+    mocks.correction.mockResolvedValue({ original, layers, allocations: [], deliveryId: "delivery", deliveryLineId: first.id,
+      siblings: [], liveByLine: new Map([[first.id, original]]), restoredMovementIds: [original.id] });
+    const requested = mode === "preview" ? [{ ...first, deliveredWetMassKg: wetMassKg }] : undefined;
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id, correctsMovementId: id,
+      occurredAt: at, wetMassKg, moisturePercent: 0 }, undefined, mode, requested, requested ? 0 : undefined);
+    expect(result.preview.blockingMessage).toBeNull();
+    return result.preview.basisFingerprint;
+  };
+  const isolatedBasis = await isolated("preview", 25);
+  expect(await isolated("standalone", 25)).toBe(isolatedBasis);
+  expect(await isolated("standalone", 26)).not.toBe(isolatedBasis);
+
   const firstDraw = await preview([first, second]);
   const lastDraw = await preview([second, first]);
   expect(firstDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 80]]);

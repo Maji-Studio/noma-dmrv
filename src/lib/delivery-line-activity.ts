@@ -19,19 +19,26 @@ export const deliveryLineActivityLabels = {
   position: "Order position",
 } as const;
 
-export function deliveryLineChanges(before: DeliveryLineActivity[], after: DeliveryLineActivity[]): ActivityChanges {
+export function deliveryLineChanges(before: DeliveryLineActivity[], after: DeliveryLineActivity[]) {
+  const nameOnly: string[] = [];
   const changes: ActivityChanges = {};
   const oldLines = new Map(before.map(line => [line.orderCode, line]));
   const newLines = new Map(after.map(line => [line.orderCode, line]));
   for (const order of new Set([...oldLines.keys(), ...newLines.keys()])) {
+    const previousLine = oldLines.get(order);
+    const nextLine = newLines.get(order);
+    if (!previousLine || !nextLine) {
+      changes[`line.${order}.included`] = { from: Boolean(previousLine), to: Boolean(nextLine) };
+      continue;
+    }
     for (const field of Object.keys(deliveryLineActivityLabels) as (keyof typeof deliveryLineActivityLabels)[]) {
-      if (field === "drawOrder") continue;
-      const from = oldLines.get(order)?.[field] ?? null;
-      const to = newLines.get(order)?.[field] ?? null;
+      if (field === "drawOrder" || (field === "moisturePercent" && (previousLine.sources.length || nextLine.sources.length))) continue;
+      const from = previousLine[field];
+      const to = nextLine[field];
       if (from !== to) changes[`line.${order}.${field}`] = { from, to };
     }
-    const beforeSources = oldLines.get(order)?.sources ?? [];
-    const afterSources = newLines.get(order)?.sources ?? [];
+    const beforeSources = previousLine.sources;
+    const afterSources = nextLine.sources;
     const oldReadings = new Map(beforeSources.map(s => [s.layerId, s]));
     const newReadings = new Map(afterSources.map(s => [s.layerId, s]));
     for (const id of new Set([...oldReadings.keys(), ...newReadings.keys()])) {
@@ -44,17 +51,16 @@ export function deliveryLineChanges(before: DeliveryLineActivity[], after: Deliv
     const sharedBefore = beforeSources.filter(s => newReadings.has(s.layerId));
     const sharedAfter = afterSources.filter(s => oldReadings.has(s.layerId));
     if (sharedBefore.some((s, index) => s.layerId !== sharedAfter[index].layerId)) {
-      changes[`line.${order}.drawOrder`] = { from: beforeSources.map(s => s.code).join(", "), to: afterSources.map(s => s.code).join(", ") };
+      nameOnly.push(`line.${order}.drawOrder`);
     }
   }
-  return changes;
+  return { changes, changedFields: [...Object.keys(changes), ...nameOnly] };
 }
 
 export function deliveryLineActivityField(key: string) {
   if (!key.startsWith("line.")) return null;
   const separator = key.lastIndexOf(".");
-  // Earlier delivery edits stored a single Sources value.
-  if (key.slice(separator + 1) === "sources") return { field: "sources", label: `${key.slice("line.".length, separator)} · Sources` };
+  if (key.slice(separator + 1) === "included") return { field: "included", label: key.slice("line.".length, separator) };
   const field = key.slice(separator + 1) as keyof typeof deliveryLineActivityLabels;
   if (!Object.hasOwn(deliveryLineActivityLabels, field)) return null;
   return { field, label: `${key.slice("line.".length, separator)} · ${deliveryLineActivityLabels[field]}` };
