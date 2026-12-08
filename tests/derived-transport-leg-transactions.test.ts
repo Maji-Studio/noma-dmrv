@@ -601,7 +601,7 @@ describe("derived transport-leg transaction boundaries", () => {
       isDerived: false,
     });
 
-    await expect(updateDelivery(ctx, delivery.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), lines: [{ ...savedLineInput(delivery.lines[0]), orderId: secondOrder.id }] })).rejects.toThrow("The order and source bin of a posted line cannot be changed.");
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), lines: [{ ...savedLineInput(delivery.lines[0]), orderId: secondOrder.id }] })).rejects.toThrow("The order and source bin are fixed once saved. Remove the order and add it again.");
 
     const legsAfterReassignment = await db
       .select({

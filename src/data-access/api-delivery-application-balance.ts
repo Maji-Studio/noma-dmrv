@@ -4,7 +4,7 @@ import { deliveries, deliveryLines, facilities } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { ApiLookupIdentifier } from "./api-lookup-filters";
 import { findApiDelivery } from "./api-deliveries";
-import { roundKg } from "@/lib/calculations/mass-dry";
+import { deliveryLoad } from "@/lib/delivery-wet-mass";
 import { deliveryApplicationBalanceFields, deliveryLineApplicationBalanceFields } from "./delivery-application-balance";
 import { applicationSiteDefaultsQuery, resolveSiteSoilTemperatureDefault } from "./application-site-defaults";
 import { facilityTimestampDateExpr } from "./output-stock-dates";
@@ -27,9 +27,9 @@ export async function findApiDeliveryApplicationBalance(ctx: OrgContext, identif
     const [site] = await applicationSiteDefaultsQuery(ctx, tx)
       .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, delivery.id)));
     const temperature = resolveSiteSoilTemperatureDefault(site ?? null);
+    const load = deliveryLoad(lines.map(line => ({ deliveredWetMassKg: line.deliveredWetMassKg, massDryKg: line.dryBiocharKg })));
     return { deliveryId: delivery.id, lines,
-      deliveredWetMassKg: roundKg(lines.reduce((sum, line) => sum + line.deliveredWetMassKg, 0)),
-      dryBiocharKg: lines.some(line => line.dryBiocharKg === null) ? null : roundKg(lines.reduce((sum, line) => sum + (line.dryBiocharKg ?? 0), 0)),
+      deliveredWetMassKg: load.wetKg, dryBiocharKg: load.dryKg,
       ...balance, site: { customerLocationId: site?.customerLocationId ?? null, gpsLatitude: site?.gpsLatitude ?? null,
         gpsLongitude: site?.gpsLongitude ?? null, defaultSoilTemperatureC: temperature?.temperatureC ?? null,
         soilTemperatureDefault: temperature?.origin ?? null },

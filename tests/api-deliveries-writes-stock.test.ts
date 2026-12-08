@@ -91,7 +91,7 @@ describe("delivery stock and order guards", { timeout: DELIVERY_TEST_TIMEOUT_MS 
     const independent = await post(a, deliveryInput(a), randomUUID(), "?dryRun=true");
     expect(independent.status).toBe(200);
     const fresh = await independent.json();
-    expect(refusal.preview).toEqual({ stockEffects: fresh.stockEffects, basisFingerprint: fresh.basisFingerprint, allocations: fresh.allocations });
+    expect(refusal.preview).toEqual({ stockEffects: fresh.stockEffects, basisFingerprint: fresh.basisFingerprint, binBasisFingerprints: fresh.binBasisFingerprints, allocations: fresh.allocations });
     expect(await rows(a)).toHaveLength(1);
     expect(await records(a)).toHaveLength(1);
     expect(await audits(a)).toHaveLength(1);

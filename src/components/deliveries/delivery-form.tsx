@@ -5,6 +5,8 @@
  */
 "use client";
 
+import { GRAMS_PER_KG } from "@/lib/calculations/gram-allocation";
+import { totalDeliveryWetKg } from "@/lib/delivery-wet-mass";
 import { useLatchedSubmit } from "@/hooks/use-latched-submit";
 import { useSaveRefusal, type SaveRefusalHandler } from "@/components/forms/use-save-refusal";
 import { Notice } from "@/components/ui/notice";
@@ -228,7 +230,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   });
 
   const wetMass = Number(watchWetMass);
-  const otherWetMassKg = delivery?.lines.slice(1).reduce((total, line) => total + line.deliveredWetMassKg, 0) ?? 0;
+  const routeLoadKg = Number.isFinite(wetMass) && wetMass > 0 && wetMass <= Number.MAX_SAFE_INTEGER / GRAMS_PER_KG
+    ? totalDeliveryWetKg([{ deliveredWetMassKg: wetMass }, ...(delivery?.lines.slice(1) ?? [])]) : null;
   const moisture = watchMoisture === "" || watchMoisture == null ? NaN : Number(watchMoisture);
   // A split product bin takes one reading per sub-bin the load reaches.
   const draw = useSubBinDraw({
@@ -518,7 +521,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
           destinationPoint={{ lat: selectedOrder?.destinationGpsLatitude ?? null, lng: selectedOrder?.destinationGpsLongitude ?? null }}
           distanceKm={effectiveDistanceKm}
           distanceSource={effectiveDraftDistanceSource}
-          loadMassKg={Number.isFinite(wetMass) && wetMass > 0 ? wetMass + otherWetMassKg : null}
+          loadMassKg={routeLoadKg}
           emptyMessage={ROUTE_EMPTY}
         />
       </FormSection>

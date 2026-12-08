@@ -259,3 +259,10 @@ describe("entity-specific business dates", () => {
     },
   );
 });
+
+it("shows only changed order measurements with their stored precision", () => {
+  const key = "line.OR-031.deliveredWetMassKg";
+  const row = item({ entityType: "delivery", changedFields: [key], changes: { [key]: { from: 1000, to: 1000.001 } } });
+  expect(activityFieldLines(row, FACILITY_TIME_ZONE)).toMatchObject([{ key, label: "OR-031 · Wet mass",
+    from: { text: "1,000 kg" }, to: { text: "1,000.001 kg" } }]);
+});

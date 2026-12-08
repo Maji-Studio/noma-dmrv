@@ -32,7 +32,7 @@ import type { Application } from "@/db/schema";
 import { withLockedFieldIssues } from "@/lib/record-lock-fields";
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { applications, applicationOutputAllocations, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, deliveryLines, facilities, outputStockAllocations, outputStockRunAllocations, productionRuns } from "@/db/schema";
+import { applications, applicationOutputAllocations, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, deliveryLines, facilities, orders, outputStockAllocations, outputStockRunAllocations, productionRuns } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import { withFeedstockErrors } from "@/lib/feedstock-domain-errors";
@@ -50,10 +50,11 @@ export function applicationNotFound(entity: "application" | "delivery"): DomainE
 }
 function scopedDeliveryLines(ctx: OrgContext, tx: DbTransaction, ids: string[]) {
   requireOrgScope(ctx);
-  return tx.select({ id: deliveryLines.id, deliveryId: deliveries.id, code: deliveries.code,
+  return tx.select({ id: deliveryLines.id, deliveryId: deliveries.id, code: deliveries.code, orderCode: orders.code,
     archivedAt: deliveries.archivedAt, facilityId: deliveries.facilityId, status: deliveries.status,
     deliveryDate: deliveries.deliveryDate, deliveredWetMassKg: deliveryLines.deliveredWetMassKg, massDryKg: deliveryLines.massDryKg })
     .from(deliveryLines).innerJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
+    .innerJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
     .where(and(eq(deliveryLines.organizationId, ctx.organizationId), inArray(deliveryLines.id, ids))).orderBy(deliveries.id, deliveryLines.id);
 }
 async function discover(ctx: OrgContext, tx: DbTransaction, deliveryLineIds: string[], applicationId?: string) {

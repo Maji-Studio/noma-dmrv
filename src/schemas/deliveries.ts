@@ -214,7 +214,7 @@ export const DELIVERY_REFUSAL_ALIASES = {
 /** The one-order editor changes the first line and carries the rest through unchanged. */
 export function deliveryFormLines(
   draft: DeliveryFormData["lines"][number],
-  savedLines: readonly DeliveryLine[],
+  savedLines: readonly Pick<DeliveryLine, "id" | "orderId" | "storageLocationId" | "deliveredWetMassKg" | "moistureContentPercent">[],
   stock: { changed: boolean; basisFingerprint?: string; correctsMovementId?: string },
 ): DeliveryFormData["lines"] {
   const [first, ...otherLines] = savedLines;

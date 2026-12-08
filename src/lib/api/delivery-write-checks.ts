@@ -15,6 +15,7 @@ type RecordedDelivery = Awaited<ReturnType<typeof recordDelivery.execute>>;
 interface DeliveryWriteOutput { delivery: DeliveryRepresentation; warnings: string[] }
 export interface DeliveryCreateOutput extends DeliveryWriteOutput {
   basisFingerprint: string;
+  binBasisFingerprints: Record<string, string>;
   allocations: RecordedDelivery["allocations"];
 }
 
@@ -63,5 +64,5 @@ export function previewDeliveryAllocations(data: DeliveryCreateOutput) {
 
 export function recordedDeliveryBody(result: OperationResult<DeliveryCreateOutput>, dryRun: boolean) {
   return { ...deliveryBody(result.data), allocations: dryRun ? previewDeliveryAllocations(result.data) : result.data.allocations.map(allocation => deliveryAllocationSchema.parse(allocation)),
-    ...(dryRun ? { stockEffects: result.stockEffects, basisFingerprint: result.data.basisFingerprint } : {}) };
+    ...(dryRun ? { stockEffects: result.stockEffects, binBasisFingerprints: result.data.binBasisFingerprints, basisFingerprint: result.data.basisFingerprint } : {}) };
 }

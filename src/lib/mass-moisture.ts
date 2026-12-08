@@ -206,8 +206,8 @@ export function parseWatchedNumber(value: unknown): number | null {
 }
 
 /** Format a moisture percentage: one decimal, trailing ".0" trimmed, "Not recorded" for null. */
-export function formatMoisturePercent(value: number | null | undefined): string {
-  return formatPercent(value, { digits: MOISTURE_FRACTION_DIGITS });
+export function formatMoisturePercent(value: number | null | undefined, digits = MOISTURE_FRACTION_DIGITS): string {
+  return formatPercent(value, { digits });
 }
 
 /**

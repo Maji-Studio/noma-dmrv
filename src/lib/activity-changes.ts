@@ -1,3 +1,4 @@
+import { deliveryLineChanges, type DeliveryLineActivity } from "./delivery-line-activity";
 import { getTableColumns } from "drizzle-orm";
 import type { ActivityChanges, ActivityValue } from "@/db/schema/activity";
 import { activityCoordinatePairs, activityFieldPolicies } from "./activity-field-policy";
@@ -64,6 +65,11 @@ export function diffActivityChanges(entityType: string, before: ActivitySnapshot
     if (JSON.stringify(from) === JSON.stringify(to)) continue;
     changedFields.push(field);
     if (classification !== "name" && scalar(from) && scalar(to)) changes[field] = { from, to };
+  }
+  if (entityType === "delivery" && Array.isArray(before?.lineFacts) && Array.isArray(after.lineFacts)) {
+    const lines = deliveryLineChanges(before.lineFacts as DeliveryLineActivity[], after.lineFacts as DeliveryLineActivity[]);
+    changedFields.push(...Object.keys(lines));
+    Object.assign(changes, lines);
   }
   const pairs = Object.hasOwn(activityCoordinatePairs, entityType) ? activityCoordinatePairs[entityType] : [];
   for (const pair of pairs) {

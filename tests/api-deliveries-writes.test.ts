@@ -39,7 +39,7 @@ it("creates a delivery with allocations, an upload warning, Location and the GET
   expect(await audits(a)).toMatchObject([{ operationId: "record_delivery", action: "created", source: "rest" }]);
 }, DELIVERY_TEST_TIMEOUT_MS);
 
-it("creates and reads two orders on one trip, then removes the second using If-Match", async () => {
+it("creates and reads two orders on one trip and refuses line edits on PATCH", async () => {
   const second = await insertReadOrder(a, `OR-SECOND-${a.tag}`);
   const [first] = deliveryInput(a).lines;
   const trip = await saved(a, { lines: [first, { ...first, orderId: second.id, deliveredWetMassKg: 25 }] });
@@ -48,15 +48,10 @@ it("creates and reads two orders on one trip, then removes the second using If-M
     { orderId: second.id, position: 1, deliveredWetMassKg: 25, massDryKg: 18 },
   ]);
   expect(await read(a, trip.data.id)).toEqual(trip);
-  const changes = { lines: [{ ...first, id: trip.data.lines[0].id }] };
-  const response = await patch(a, trip.data.id, changes, trip.etag);
-  expect(response.status).toBe(200);
-  const updated = await read(a, trip.data.id);
-  expect(updated.data.lines).toEqual([trip.data.lines[0]]);
-  expect(updated.data).toEqual((await response.json()).data);
-  expect(updated.etag).toBe(response.headers.get("etag"));
-  expect(updated.etag).not.toBe(trip.etag);
-  await problem(await patch(a, trip.data.id, changes, trip.etag), 412, "stale_version");
+  // Line stock edits stay in the app; the public PATCH carries delivery metadata only.
+  const refused = await problem(await patch(a, trip.data.id, { lines: [{ ...first, id: trip.data.lines[0].id }] }, trip.etag), 422, "validation_failed");
+  expect(refused.errors).toMatchObject([{ pointer: "/lines", code: "unknown_field" }]);
+  expect(await read(a, trip.data.id)).toEqual(trip);
 }, DELIVERY_TEST_TIMEOUT_MS);
 
 describe("delivery create idempotency", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {

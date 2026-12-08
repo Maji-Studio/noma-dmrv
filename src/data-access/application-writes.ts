@@ -146,7 +146,14 @@ export async function updateApplicationInTransaction(ctx: OrgContext, tx: DbTran
   const output = await getApplicationOperationOutput(ctx, tx, application, remainingBefore);
   // A repoint records under the batches it leaves and the ones it joins.
   const allocations = await readApplicationAllocations(ctx, tx, application.id);
-  capture?.(application.id, { ...existing, allocations: previousAllocations }, { ...application, allocations });
+  if (capture) {
+    const source = (lineId: string) => {
+      const line = scope.deliveries.find(row => row.id === lineId)!;
+      return `${line.orderCode} · ${line.code}`;
+    };
+    capture(application.id, { ...existing, deliverySource: source(existing.deliveryLineId), allocations: previousAllocations },
+      { ...application, deliverySource: source(application.deliveryLineId), allocations });
+  }
   return { output, activityScopes: [...previousActivityScopes, ...await resolveWriteActivityScopes(ctx, tx, "application", application.id)] };
 }
 /** Returns the activity scopes resolved before the shares are deleted. */

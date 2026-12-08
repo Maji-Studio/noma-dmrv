@@ -259,7 +259,8 @@ export const MASS_KG_INPUT_STEP = MASS_KG_STORAGE_INCREMENT;
 /** HTML/Zod increment for values stored through the `numeric(14,6)` tonnes family. */
 export const MASS_TONNES_INPUT_STEP = 0.000001;
 /** HTML/Zod increment for values stored through the `numeric(9,6)` family. */
-export const STORED_PERCENT_INPUT_STEP = 0.000001;
+export const STORED_PERCENT_DECIMALS = 6;
+export const STORED_PERCENT_INPUT_STEP = 10 ** -STORED_PERCENT_DECIMALS;
 
 export const MASS_KG_PRECISION_MESSAGE = "Use at most 3 decimal places";
 export const STORED_PERCENT_PRECISION_MESSAGE =

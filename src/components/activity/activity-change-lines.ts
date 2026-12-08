@@ -8,6 +8,11 @@
  * names and record types in `changeLabels`). A field named in `changedFields` but absent from
  * `changes` is name-only and reads "changed". A raw id is never shown.
  */
+import { deliveryLineActivityField } from "@/lib/delivery-line-activity";
+import { formatMassKg } from "@/lib/format-utils";
+import { STORED_PERCENT_DECIMALS } from "@/schemas/helpers";
+import { formatMoisturePercent } from "@/lib/mass-moisture";
+import { MASS_KG_STORAGE_DECIMALS } from "@/config/numeric-storage";
 import { DOCUMENT_TYPE_LABELS } from "@/schemas/documents";
 import { DISTANCE_SOURCE_LABELS } from "@/schemas/distance-source";
 import { BIN_MOVEMENT_LANE_LABELS } from "@/schemas/bin-movements";
@@ -246,7 +251,8 @@ function fieldLine(
   field: string,
   viewTimeZone: string,
 ): ActivityFieldLine {
-  const label = activityFieldLabel(item.entityType, field);
+  const lineField = item.entityType === "delivery" ? deliveryLineActivityField(field) : null;
+  const label = lineField?.label ?? activityFieldLabel(item.entityType, field);
   const changed: ActivityFieldLine = { kind: "changed", key: field, label };
   const change = item.changes?.[field];
   if (!change) return changed;
@@ -262,6 +268,14 @@ function fieldLine(
   }
   if (isRawId(change.from) || isRawId(change.to)) return changed;
   const timeZone = item.record.facilityTimezone ?? viewTimeZone;
+  if (lineField) {
+    const format = (v: ActivityValue) => {
+      if (typeof v === "number" && lineField.field === "deliveredWetMassKg") return value(formatMassKg(v, { digits: MASS_KG_STORAGE_DECIMALS }));
+      if (typeof v === "number" && lineField.field === "moisturePercent") return value(formatMoisturePercent(v, STORED_PERCENT_DECIMALS));
+      return formatActivityValue(lineField.field, v, timeZone, item.entityType);
+    };
+    return { kind: "value", key: field, label, from: format(change.from), to: format(change.to) };
+  }
   return {
     kind: "value", key: field, label,
     from: formatActivityValue(field, change.from, timeZone, item.entityType),

@@ -443,7 +443,8 @@ it("publishes delivery write bodies, allocations, preconditions and complete pro
     delete expected.$schema;
     expect(body).toEqual(expected);
     expect(body.properties).not.toHaveProperty("expectedVersion");
-    expect(body.properties).toMatchObject({ lines: { items: { properties: {
+    if (method === "patch") expect(body.properties).not.toHaveProperty("lines");
+    else expect(body.properties).toMatchObject({ lines: { items: { properties: {
       deliveredWetMassKg: { type: "number" }, moisturePercent: { minimum: 0, exclusiveMaximum: 100, multipleOf: 0.000001 },
     } } } });
   }
@@ -458,7 +459,7 @@ it("publishes delivery write bodies, allocations, preconditions and complete pro
   expect(document.paths["/deliveries/{idOrCode}"].patch.responses["409"]).toEqual({ $ref: "#/components/responses/Problem409" });
   for (const status of ["200", "201"]) {
     expect(post.responses[status]).toMatchObject({ content: { "application/json": { schema: {
-      required: ["data", "warnings", "allocations"], properties: {
+      required: status === "200" ? ["data", "binBasisFingerprints", "warnings", "allocations"] : ["data", "warnings", "allocations"], properties: {
         allocations: { items: { required: status === "200" ? ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy", "position", "orderId"] : ["deliveryLineId", "layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"] } },
         stockEffects: expect.any(Object), basisFingerprint: expect.any(Object),
       },

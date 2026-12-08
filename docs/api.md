@@ -568,7 +568,7 @@ MCP writes require `requestKey` except on dry runs; update takes the UUID and
 `expectedVersion`. REST create requires `Idempotency-Key` even for dry runs;
 PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
-Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the delivery identifier and now returns balances for each line. Stock movement history includes both the line and parent delivery UUID. PATCH updates metadata. Edit delivery lines in the app. Application creates and updates now return `deliveryBalance` for the selected line. Use the delivery application-balance read for the whole delivery.
+Client impact for #1797 applies to REST and the corresponding MCP tools. Move the order, source bin, delivered wet mass and moisture or source readings into each delivery line and send the shared customer location on create. Read dry biochar and wet mass per line. Use the saved line UUID for application writes. The delivery application-balance endpoint still takes the delivery identifier and now returns balances for each line. Stock movement history includes both the line and parent delivery UUID. PATCH updates metadata. Edit delivery lines in the app. A delivery create dry run returns the combined `basisFingerprint` and a `binBasisFingerprints` map keyed by source bin UUID. Send the combined value at the top level or the matching bin value on each line. Application creates and updates now return `deliveryBalance` for the selected line. Use the delivery application-balance read for the whole delivery.
 
 Create records one finished-product delivery, distinct from feedstock intake.
 Send one destination `customerLocationId` and one line per distinct order. Each
@@ -648,7 +648,7 @@ without moving bin stock. Read scope `applications:read` is on by default;
 | POST `/applications` | `applications:write` | One application; required `Idempotency-Key`, including dry runs |
 | PATCH `/applications/{id}` | `applications:write` | UUID and strong `If-Match` required |
 | DELETE `/applications/{id}` | `applications:delete` | UUID and strong `If-Match` required; optional empty JSON body |
-| GET `/deliveries/{idOrCode}/application-balance` | `deliveries:read` | Trip totals, per-line wet and dry balances, earliest date and site defaults |
+| GET `/deliveries/{idOrCode}/application-balance` | `deliveries:read` | Delivery totals, per-line wet and dry balances, earliest date and site defaults |
 
 List filters include `facilityId`, `deliveryId`, `orderId`, `creditBatchId`,
 `evidenceMethod`, `q`, `code`, `appliedFrom` inclusive and `appliedBefore`

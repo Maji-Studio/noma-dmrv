@@ -3,6 +3,7 @@
 import { requireStockAdjustmentsEnabled } from "@/lib/feature-switches";
 import { getMatchingOutputBins, getOutputStockHistory, previewOutputStock } from '@/data-access/output-stock-operations';
 import { getLinkedOutputBinInventory, getOutputSubBins } from '@/data-access/output-sub-bins';
+import { deliveryLinesInput } from '@/schemas/delivery-input';
 import { matchingOutputBinsSchema, outputStockFormPostSchema, outputStockPreviewSchema, outputSubBinsSchema } from '@/schemas/output-stock';
 import type { LinkedOutputBinInventoryInput, OutputStockPostInput, OutputStockPreviewInput, OutputSubBinsInput } from '@/types/output-stock';
 import { recordOutputStockMovement } from '@/lib/operations/output-stock';
@@ -12,8 +13,9 @@ import { correctOutputStockEntry, deleteOutputStockLoss } from '@/lib/operations
 import { removeLossSchema, type RemoveLossData } from '@/schemas/bin-movements';
 import { withAction } from './with-action';
 
-export async function previewOutputStockFn(input: OutputStockPreviewInput) {
-  return withAction(ctx => previewOutputStock(ctx, outputStockPreviewSchema.parse(input)));
+export async function previewOutputStockFn(input: OutputStockPreviewInput, requestedLines?: z.input<typeof deliveryLinesInput>) {
+  return withAction(ctx => previewOutputStock(ctx, outputStockPreviewSchema.parse(input),
+    deliveryLinesInput.optional().parse(requestedLines)?.filter(line => line.storageLocationId === input.storageLocationId)));
 }
 export async function getOutputStockHistoryFn(storageLocationId: string) {
   return withAction(ctx => getOutputStockHistory(ctx, z.uuid().parse(storageLocationId)));

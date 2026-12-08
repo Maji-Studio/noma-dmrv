@@ -9,6 +9,7 @@ import { etagHeader, idempotencyParameter, ifMatchParameter, jsonResponse, locat
 
 const deliveryConflictSchema = problemSchema.extend({
   preview: stockPreviewSchema.extend({
+    binBasisFingerprints: deliveryCreateEnvelopeSchema.shape.binBasisFingerprints,
     allocations: z.array(previewDeliveryAllocationSchema).optional().describe("Delivery allocations from the fresh dry run, in draw order. Allocation sums can differ from the line's 3 decimal place massDryKg in trailing digits."),
   }).optional().describe(problemSchema.shape.preview.description!),
 });
@@ -19,8 +20,8 @@ const CREATE_ERRORS = "Missing, foreign or archived orders and archived order fa
 interface DeliveryWriteKit { publishOutput: (schema: z.ZodType) => JsonSchema; writeErrors: number[] }
 
 export function addDeliveryWritePaths(paths: Paths, { publishOutput, writeErrors }: DeliveryWriteKit) {
-  const createEnvelope = publishOutput(deliveryCreateEnvelopeSchema.extend({ allocations: z.array(deliveryAllocationSchema).describe("Posted allocations identified by delivery line UUID.") }));
-  const previewEnvelope = publishOutput(deliveryCreateEnvelopeSchema.extend({ allocations: z.array(previewDeliveryAllocationSchema).describe("Provisional allocations identified by line position and order.") }));
+  const createEnvelope = publishOutput(deliveryCreateEnvelopeSchema.omit({ binBasisFingerprints: true }).extend({ allocations: z.array(deliveryAllocationSchema).describe("Posted allocations identified by delivery line UUID.") }));
+  const previewEnvelope = publishOutput(deliveryCreateEnvelopeSchema.required({ binBasisFingerprints: true }).extend({ allocations: z.array(previewDeliveryAllocationSchema).describe("Provisional allocations identified by line position and order.") }));
   paths["/deliveries"].post = {
     ...privateOperation("record_delivery", "deliveries:write",
       `Record one delivery with a generated code. ${CREATE_GUIDANCE} ${CREATE_ERRORS} A non-blocking warning asks you to upload the bill of lading as a delivery document of type bill_of_lading. Idempotency-Key is required, including dry runs. Dry runs roll back and return stockEffects and basisFingerprint; committed creates return Location and ETag.`,

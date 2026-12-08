@@ -236,9 +236,9 @@ async function readMoistureRows(ctx: OrgContext, bins: readonly Pick<OutputBinRe
   return { modes, modeChanges, recordedWetKg: new Map([...runWet, ...productWet].map(row => [row.id, row.wet])), readings, removals, sourceDraws, corrections };
 }
 
-function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType<typeof readMoistureRows>>, ignoreMovementId?: string) {
+function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType<typeof readMoistureRows>>, ignoreMovementIds: readonly string[] = []) {
   const reversedMovementIds = new Set(rows.corrections.flatMap(row => row.binId === bin.id && row.correctsMovementId ? [row.correctsMovementId] : []));
-  if (ignoreMovementId) reversedMovementIds.add(ignoreMovementId);
+  for (const id of ignoreMovementIds) reversedMovementIds.add(id);
   const readings: MoistureReadingRow[] = rows.readings.flatMap(({ reading, sequence }) => {
     const layerId = reading.biocharProductId ?? reading.productionRunId;
     return reading.storageLocationId === bin.id && layerId ? [{ layerId, movementId: reading.movementId, moisturePercent: reading.moisturePercent, solidsBasisKg: reading.solidsBasisKg, occurredAt: reading.occurredAt, sequence }] : [];
@@ -261,13 +261,13 @@ function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType
 /**
  * What each layer's wet mass and moisture are known from: the wet mass and
  * solids it was recorded with when it entered the bin, every count reading on
- * it, and the wet mass every removal took, leaving out what a correction reversed. `ignoreMovementId` drops the readings of the entry a
+ * it, and the wet mass every removal took, leaving out what a correction reversed. `ignoreMovementIds` drops the readings of the entries a
  * correction is replacing, so its preview starts from the stock before it.
  */
-export async function getLayerMoistureBases(ctx: OrgContext, bin: { id: string; type: string }, layers: readonly OutputStockLayer[], reader: Reader = db, options: { ignoreMovementId?: string } = {}): Promise<LayerMoistureBasis[]> {
+export async function getLayerMoistureBases(ctx: OrgContext, bin: { id: string; type: string }, layers: readonly OutputStockLayer[], reader: Reader = db, options: { ignoreMovementIds?: readonly string[] } = {}): Promise<LayerMoistureBasis[]> {
   requireOrgScope(ctx);
   const rows = await readMoistureRows(ctx, [{ id: bin.id, type: bin.type === 'product_bin' ? 'product_bin' : 'biochar_bin' }], reader);
-  return projectMoistureBases(layers, moistureRowsFor(bin, rows, options.ignoreMovementId));
+  return projectMoistureBases(layers, moistureRowsFor(bin, rows, options.ignoreMovementIds));
 }
 
 /** Every row one bin's layers and moisture bases are projected from, read through `reader`. */
@@ -285,5 +285,5 @@ export function projectOutputBinLayers(bin: OutputBinRef, rows: OutputBinRows): 
 
 /** The moisture bases of `layers` from the bin's rows; `ignoreMovementId` as in `getLayerMoistureBases`. */
 export function projectOutputBinMoistureBases(bin: OutputBinRef, layers: readonly OutputStockLayer[], rows: OutputBinRows, ignoreMovementId?: string): LayerMoistureBasis[] {
-  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementId));
+  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementId ? [ignoreMovementId] : []));
 }

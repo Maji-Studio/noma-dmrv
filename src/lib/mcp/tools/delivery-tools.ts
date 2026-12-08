@@ -27,7 +27,7 @@ export const deliveryWriteTools: WriteTool[] = [
     async execute(context, raw) {
       const { input, dryRun, requestKey } = parseControls(raw, createContract);
       const result = await runWithStockBasisPreview(representationCheckedRecord, context.ctx, input,
-        stockWriteOptions(context, dryRun, requestKey), data => data.basisFingerprint, previewDeliveryAllocations);
+        stockWriteOptions(context, dryRun, requestKey), data => data.basisFingerprint, previewDeliveryAllocations, data => data.binBasisFingerprints);
       return { ...result, body: recordedDeliveryBody(result, dryRun) };
     },
     summarize(body, dryRun) {

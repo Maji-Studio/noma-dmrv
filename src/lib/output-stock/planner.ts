@@ -293,3 +293,18 @@ function apportionCapped(total: bigint, weights: readonly bigint[], caps: readon
   }
   return shares;
 }
+
+/** Round cumulative wet shares to ledger grams, assigning the residual to the last draw. */
+export function postedWetShares(allocations: readonly { wetShareKg: Rational | null }[], wetKg: number) {
+  let cumulative = rational(BigInt(0));
+  let allocated = BigInt(0);
+  return allocations.map(({ wetShareKg }, index) => {
+    if (!wetShareKg) return null;
+    cumulative = add(cumulative, wetShareKg);
+    const total = index === allocations.length - 1 ? decimal(wetKg) : cumulative;
+    const next = round(multiply(total, rational(GRAMS_PER_KG)));
+    const share = kilograms(next - allocated);
+    allocated = next;
+    return share;
+  });
+}

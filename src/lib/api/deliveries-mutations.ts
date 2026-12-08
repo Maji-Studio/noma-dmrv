@@ -26,7 +26,7 @@ export async function createDeliveryResponse(request: Request, { ctx, headers, d
     deadlineAt, dryRun,
     audit: apiAudit(ctx, requestId, "rest"),
     idempotency: key ? { credentialId: ctx.credentialId, key } : undefined,
-  }, data => data.basisFingerprint, previewDeliveryAllocations);
+  }, data => data.basisFingerprint, previewDeliveryAllocations, data => data.binBasisFingerprints);
   const responseBody = recordedDeliveryBody(result, dryRun);
   if (result.replayed) headers.set("Idempotent-Replayed", "true");
   if (dryRun) headers.set("Dry-Run", "true");

@@ -184,3 +184,32 @@ it('names only the affected sub-bin and reports its draw reading in the preview'
   expect(preview.reestimate).toEqual({ moisturePercent: 50, stayWetKg: 310, staySolidsKg: 135, stayDryKg: 135,
     layers: [{ layerId: ids.a, name: 'A', moisturePercent: 50, stayWetKg: 110, staySolidsKg: 55 }] });
 });
+
+it("plans the selected delivery order after every earlier requested sibling", async () => {
+  const at = "2026-09-14T12:00:00.000Z";
+  const id = "00000000-0000-4000-8000-000000000001";
+  const ctx = { userId: "operator", organizationId: "org", orgRole: "admin" as const, isPlatformAdmin: false };
+  const layers = [100, 50].map((kg, i) => ({
+    id: String(i), placedAt: at, postingSequence: BigInt(i + 1), establishedDryBiocharKg: String(kg), ingredientDrySolidsKg: "0",
+    remainingDryBiocharKg: String(kg), remainingSolidsKg: rational(BigInt(kg)),
+    runs: [{ productionRunId: String(i), establishedDryKg: String(kg), remainingDryKg: String(kg) }],
+  }));
+  const first = { id: "first", deliveredWetMassKg: 40, moisturePercent: 0 };
+  const second = { ...first, id: "second" };
+  const original = { id, inputSnapshot: {}, occurredAt: new Date(at) };
+  const preview = async (order: typeof first[]) => {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    mocks.state.mockResolvedValue({ layers });
+    mocks.correction.mockResolvedValue({ original, layers, allocations: [], deliveryId: "delivery", deliveryLineId: first.id,
+      siblings: [first, second], liveByLine: new Map([[first.id, original], [second.id, { ...original, id: "sibling" }]]) });
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id, correctsMovementId: id,
+      occurredAt: at, wetMassKg: 80, moisturePercent: 0 }, undefined, "preview", order);
+    expect(result.preview.blockingMessage).toBeNull();
+    return result.preview;
+  };
+  const firstDraw = await preview([first, second]);
+  const lastDraw = await preview([second, first]);
+  expect(firstDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 80]]);
+  expect(lastDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 60], ["1", 20]]);
+  expect(lastDraw.basisFingerprint).not.toBe(firstDraw.basisFingerprint);
+});

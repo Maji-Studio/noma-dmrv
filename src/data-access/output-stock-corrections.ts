@@ -1,6 +1,6 @@
 import { liveOutputMovementPredicate } from './output-stock-active-movements';
 import type { DbTransaction } from '@/db';
-import { applications, binMovements, storageLocations } from '@/db/schema';
+import { applications, binMovements, deliveryLines, storageLocations } from '@/db/schema';
 import type { OrgContext } from '@/lib/auth/server';
 import { outputStockEventLabel } from '@/lib/output-stock/labels';
 import { conflictCode } from '@/lib/conflict-ref';
@@ -18,7 +18,7 @@ import { getOutputStockFacilityTimezone } from './output-stock-dates';
 import { requireOrgScope } from './utils';
 
 /** Simulate restoring only the original immutable effects; never reconstruct FIFO. */
-export async function prepareOutputCorrection(ctx: OrgContext, input: OutputStockPreviewInput, layers: OutputStockLayer[], reader: Pick<DbTransaction, 'select'>, replacementLayerIds: string[] = [], siblingDrawsBlock = false) {
+export async function prepareOutputCorrection(ctx: OrgContext, input: OutputStockPreviewInput, layers: OutputStockLayer[], reader: Pick<DbTransaction, 'select'>, replacementLayerIds: string[] = [], siblingDrawsBlock = false, siblingReplacements?: ReadonlyMap<string, string[]>) {
   requireOrgScope(ctx);
   const [original] = await reader.select().from(binMovements).where(and(eq(binMovements.organizationId, ctx.organizationId), eq(binMovements.id, input.correctsMovementId!), eq(binMovements.storageLocationId, input.storageLocationId)));
   if (!original?.outputKind || ['reversal', 'production_draw', 'product_draw'].includes(original.outputKind)) throw new SafeError('Choose a posted delivery, loss, or count to correct.');
@@ -31,22 +31,35 @@ export async function prepareOutputCorrection(ctx: OrgContext, input: OutputStoc
   const allocations = [...new Map(rows.map(r => [r.allocation.id, r.allocation])).values()];
   const deliveryId = allocations.find(a => a.deliveryId)?.deliveryId ?? null;
   await assertOutputCorrectionDependencies(ctx, input, original, allocations, all, layers, reader, replacementLayerIds, siblingDrawsBlock);
+  const live = liveOutputMovementPredicate(all.map(row => row.movement));
+  const restoreRows = !siblingDrawsBlock && deliveryId && originalKind === 'delivery'
+    ? all.filter(row => live(row.movement) && row.allocation.deliveryId === deliveryId) : rows;
+  const restoreAllocations = [...new Map(restoreRows.map(row => [row.allocation.id, row.allocation])).values()];
+  const liveByLine = new Map(restoreRows.map(row => [row.allocation.deliveryLineId, row.movement]));
+  for (const [lineId, movement] of liveByLine) {
+    if (movement.id === original.id || !lineId) continue;
+    await assertOutputCorrectionDependencies(ctx, input, movement, restoreAllocations.filter(a => a.movementId === movement.id),
+      all, layers, reader, siblingReplacements?.get(lineId));
+  }
+  const siblings = liveByLine.size > 1 && deliveryId ? await reader.select().from(deliveryLines).where(and(
+    eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.deliveryId, deliveryId),
+    eq(deliveryLines.storageLocationId, input.storageLocationId))).orderBy(deliveryLines.position) : [];
   const restored = layers.map(layer => {
-    const effects = allocations.filter(a => (a.biocharProductId ?? a.productionRunId) === layer.id);
+    const effects = restoreAllocations.filter(a => (a.biocharProductId ?? a.productionRunId) === layer.id);
     if (!effects.length) return layer;
     const dry = grams(layer.remainingDryBiocharKg) + effects.reduce((sum, a) => sum + grams(a.dryMassKg), BigInt(0));
     if (dry > grams(layer.establishedDryBiocharKg)) throw new SafeError('Correction would exceed original stock.');
     return { ...layer, remainingDryBiocharKg: kilograms(dry),
       remainingSolidsKg: effects.reduce((sum, a) => add(sum, readRational(a.basisSnapshot.solidsKg)), layer.remainingSolidsKg!),
       runs: layer.runs.map(run => {
-        const restoredDry = grams(run.remainingDryKg) + rows.filter(r => effects.some(a => a.id === r.allocation.id) && r.run?.productionRunId === run.productionRunId).reduce((sum, r) => sum + grams(r.run!.dryMassKg), BigInt(0));
+        const restoredDry = grams(run.remainingDryKg) + restoreRows.filter(r => effects.some(a => a.id === r.allocation.id) && r.run?.productionRunId === run.productionRunId).reduce((sum, r) => sum + grams(r.run!.dryMassKg), BigInt(0));
         if (restoredDry > grams(run.establishedDryKg)) throw new SafeError('Correction would exceed original run provenance.');
         return { ...run, remainingDryKg: kilograms(restoredDry) };
       }) };
   });
   const siblingMovementIds = !siblingDrawsBlock && deliveryId
     ? new Set(all.filter(row => row.allocation.deliveryId === deliveryId && row.movement.id !== original.id).map(row => row.movement.id)) : undefined;
-  return { original, allocations, rows, layers: restored, deliveryId, siblingMovementIds, deliveryLineId: allocations[0]?.deliveryLineId };
+  return { original, allocations, rows, siblings, liveByLine, layers: restored, deliveryId, siblingMovementIds, deliveryLineId: allocations[0]?.deliveryLineId };
 }
 
 /** The browser advisory and locked writer resolve the same dependency facts. */

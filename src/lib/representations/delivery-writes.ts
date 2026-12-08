@@ -21,6 +21,7 @@ export type DeliveryAllocation = z.infer<typeof deliveryAllocationSchema>;
 
 /** Allocations ship on both committed creates and dry runs, in draw order. */
 export const deliveryCreateEnvelopeSchema = stockBasisWriteEnvelopeSchema(deliveryRepresentationSchema).extend({
+  binBasisFingerprints: z.record(z.string(), z.string()).optional().describe("Initial stock basis for each source bin UUID on a dry run. Send the matching value on a line."),
   warnings: z.array(z.string()).describe("Non-blocking guidance to upload the bill of lading as a delivery document of type bill_of_lading."),
   allocations: z.array(z.union([deliveryAllocationSchema, previewDeliveryAllocationSchema])).describe("Products drawn, in draw order, on committed creates and dry runs. Allocation sums can differ from the line's 3 decimal place massDryKg in trailing digits."),
 });

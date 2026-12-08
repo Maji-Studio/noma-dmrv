@@ -9,7 +9,7 @@ import type { OrgContext } from '@/lib/auth/server';
 import { DomainError } from '@/lib/domain-errors';
 import { SafeError } from '@/lib/errors';
 import { withFeedstockErrors } from '@/lib/feedstock-domain-errors';
-import { add, decimal, grams, GRAMS_PER_KG, kilograms, multiply, rational, round, storeRational } from '@/lib/output-stock';
+import { grams, kilograms, postedWetShares, storeRational } from '@/lib/output-stock';
 import { outputStockCommandSchema, outputStockPostSchema } from '@/schemas/output-stock';
 import type { OutputStockPostInput, OutputStockPreview } from '@/types/output-stock';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -197,15 +197,9 @@ async function persistOutputStock(ctx: OrgContext, tx: DbTransaction, input: Sto
   // Every allocation records how it was drawn, so provenance never needs the planner again.
   const policy = prepared.sources ? OPERATOR_ORDER_POLICY : prepared.policy;
   const order = prepared.sources?.map(source => source.layerId) ?? null;
-  let cumulativeWet = rational(BigInt(0));
-  let allocatedWetGrams = BigInt(0);
+  const wetShares = postedWetShares(plan.allocations, input.wetMassKg);
   for (const [index, a] of plan.allocations.entries()) {
-    let wetMassKg: string | null = null;
-    if (a.wetShareKg) {
-      cumulativeWet = add(cumulativeWet, a.wetShareKg);
-      const next = index === plan.allocations.length - 1 ? round(multiply(decimal(input.wetMassKg), rational(GRAMS_PER_KG))) : round(multiply(cumulativeWet, rational(GRAMS_PER_KG)));
-      wetMassKg = kilograms(next - allocatedWetGrams); allocatedWetGrams = next;
-    }
+    const wetMassKg = wetShares[index];
     const layer = prepared.layers.find(l => l.id === a.layerId)!;
     const [allocation] = await tx.insert(outputStockAllocations).values({ organizationId: ctx.organizationId, movementId: movement.id, sourceStorageLocationId: input.storageLocationId,
       biocharProductId: prepared.lane === 'product' ? a.layerId : null, productionRunId: prepared.lane === 'biochar' ? a.layerId : null,
