@@ -26,7 +26,7 @@ MCP, stock adjustments (lost mass and stock counts) and multi-bin runs are not r
 Accepted in the 2026-12-08 audit: none has an operator scenario ([code-style.md](./code-style.md#guard-what-an-operator-can-reach)), so none gets a guard. Revisit only with one.
 
 - **Entry saved during a Send** (#1757): an emission entry saved on a member batch while another operator's Send runs. Worst case: it goes with the next Removal. `src/data-access/production-claim-reservations.ts:reserveProductionEmissionsClaims`
-- **Correction retries once** (#1804): after another Removal's send fails for good, a correction's review and its post-claim check read delivery ownership differently, and the first correction draft is retired. The resend works. Belongs to the reservation lifecycle pass (architecture review card 4, decision D). `src/fn/certification/removal-submission-freshness.ts:assertClaimedRemovalPayloadFresh`
+- **Correction retries once** (#1804): after another Removal's send fails for good, a correction's review and its post-claim check read delivery ownership differently, and the first correction draft is retired. The resend works. `src/fn/certification/removal-submission-freshness.ts:assertClaimedRemovalPayloadFresh`
 - **Project switch after a verifier submission made in Isometric** (#1791): a switch drops the local copy of a draft statement that holds no noma Removals. Worst case: a sync of the old project rebuilds it; Isometric is untouched. `src/data-access/detach-synced-ghg-drafts.ts:detachSyncedGhgDrafts`
 
 ## Counted transport IDs when an ownership write precedes a claim (#1490)
