@@ -15,6 +15,7 @@ import {
   SUBMISSION_EXTERNAL_MUTATIONS,
   SUBMISSION_METADATA_KEYS,
 } from "@/lib/certification/submission-metadata";
+import { readGhgDraftsSettled } from "@/lib/certification/read-ghg-drafts-settled";
 import { REGISTRY_DISCOVERY_SOURCE } from "@/lib/certification/submission-source";
 import { DomainError } from "@/lib/domain-errors";
 import { IsometricApiError, isRetryableIsometricReadError } from "@/lib/isometric/client";
@@ -74,6 +75,7 @@ async function findDetachableGhgDrafts(
       sql`${ledger.payloadSnapshot} #>> '{semantic,externalId}' = ${ledger.externalId}`,
       sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.remoteStatus} = ${GHG_STATEMENT_DRAFT_STATUS}`,
       sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.submittedToVerifierAt} is null`,
+      sql`${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.seenByVerifier} is null`,
       sql`(${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} is null
         or ${ledger.metadata}->>${SUBMISSION_METADATA_KEYS.externalMutation} = ${SUBMISSION_EXTERNAL_MUTATIONS.none})`,
       notExists(executor.select({ id: history.id }).from(history).where(and(
@@ -141,7 +143,7 @@ export async function refreshDetachableGhgDrafts(
     throw registryRefreshFailure(ctx, facilityId, error);
   });
   let registryListings: Promise<{ projectVisible: boolean; statementIds: Set<string> }> | undefined;
-  const reads = await Promise.allSettled(mirrors.map(async (mirror) => {
+  const reads = await readGhgDraftsSettled(mirrors, async (mirror) => {
     try {
       const remote = await getGhgStatement(client, mirror.externalId);
       if (remote.id !== mirror.externalId || remote.project_id !== externalProjectId) {
@@ -162,7 +164,7 @@ export async function refreshDetachableGhgDrafts(
       if (!projectVisible || statementIds.has(mirror.externalId)) throw error;
       return [mirror, null] as const;
     }
-  }));
+  });
   for (const read of reads) {
     if (read.status !== "fulfilled") continue;
     const [mirror, remote] = read.value;
