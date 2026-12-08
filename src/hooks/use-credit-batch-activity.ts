@@ -4,7 +4,6 @@ import { unwrap } from "./types";
 import { activityKeys } from "./activity-query-keys";
 import type { ActivityFilters } from "@/lib/activity-filters";
 
-export { activityKeys } from "./activity-query-keys";
 export function useCreditBatchActivity(creditBatchId: string, options: { limit?: number; filters?: ActivityFilters } = {}) {
   const { action, entityType } = options.filters ?? {};
   return useInfiniteQuery({

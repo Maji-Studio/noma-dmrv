@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { useCreateApplication, useUpdateApplication } from "./use-applications";
-import { invalidateAfterFailedStockSave, outputStockKeys, usePostOutputStock } from "./use-output-stock";
+import { invalidateAfterFailedStockSave, usePostOutputStock } from "./use-output-stock";
+import { outputStockKeys } from "./output-stock-query-keys";
 
 const { post, createApplication, updateApplication } = vi.hoisted(() => ({ post: vi.fn(), createApplication: vi.fn(), updateApplication: vi.fn() }));
 vi.mock("@/fn/output-stock", () => ({ postOutputStockFn: post }));

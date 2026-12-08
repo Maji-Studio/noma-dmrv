@@ -22,7 +22,6 @@ vi.mock("@/hooks/use-record-certification-lock", () => ({
   },
 }));
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: () => ["documents"] },
   useDeleteDocument: () => ({ isPending: false }),
   useDocumentsForEntity: () => ({
     data: [

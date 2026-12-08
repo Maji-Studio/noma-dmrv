@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { productionRunKeys, useUpdateProductionRun } from "./use-production-runs";
-import { onboardingKeys } from "./use-onboarding";
+import { productionRunKeys } from "./production-run-query-keys";
+import { useUpdateProductionRun } from "./use-production-runs";
+import { onboardingKeys } from "./onboarding-query-keys";
 
 const mocks = vi.hoisted(() => ({ update: vi.fn() }));
 vi.mock("@/fn/production-runs", () => ({ updateProductionRunFn: mocks.update }));

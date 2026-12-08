@@ -1,4 +1,4 @@
-import { outputStockKeys } from "./use-output-stock";
+import { outputStockKeys } from "./output-stock-query-keys";
 /**
  * Bin Movements React Query Hooks (issue #194)
  *
@@ -17,8 +17,8 @@ import {
   removeLossFn,
   recordStockTakeFn,
 } from "@/fn/bin-movements";
-import { stockAvailabilityKeys } from "@/hooks/use-stock-availability";
-import { storageLocationKeys } from "@/hooks/use-storage-locations";
+import { stockAvailabilityKeys } from "@/hooks/stock-availability-query-keys";
+import { storageLocationKeys } from "@/hooks/storage-location-query-keys";
 import type {
   RecordLossData,
   RemoveLossData,

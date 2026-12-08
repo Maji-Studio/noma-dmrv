@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { formatFileSize } from "@/lib/format-utils";
+import { documentKeys } from "@/hooks/document-query-keys";
 import {
-  documentKeys,
   useCanChangeDocumentVisibility,
   useDeleteDocument,
   useDocumentsForEntity,

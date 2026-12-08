@@ -1,9 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import {
-  invalidateOnboardingProgress,
-  onboardingKeys,
-} from "./use-onboarding";
+import { invalidateOnboardingProgress } from "./use-onboarding";
+import { onboardingKeys } from "./onboarding-query-keys";
 
 function createQueryClient() {
   return new QueryClient({
