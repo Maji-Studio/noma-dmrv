@@ -5,6 +5,7 @@ import type { TransportLeg } from "@/db/schema";
 import {
   aggregateProductionRuns,
   aggregateTransportMassDistance,
+  productionRunsAggregatable,
   transportVehicleAdvisories,
   type ProductionRunForCertification,
 } from "./aggregation";
@@ -314,4 +315,25 @@ it("keeps failed output and dates out of material aggregation while front-loadin
   const followup = aggregateProductionRuns([material], undefined, { productionRunIds: new Set(), failedContributors: [] });
   expect(followup.totalFeedstockDryMassKg).toBe(0);
   expect(followup.totalBiocharDryMassKg).toBe(100);
+});
+
+describe("productionRunsAggregatable", () => {
+  const closed = (id: string, status: ProductionRunForCertification["status"]) => ({
+    id, code: id, status, startTime: new Date("2026-01-01"), endTime: new Date("2026-01-02"), samples: [],
+  }) as unknown as ProductionRunForCertification;
+  const open = (id: string) => ({ ...closed(id, "running"), endTime: null }) as ProductionRunForCertification;
+
+  it.each([
+    ["no runs", []],
+    ["an open run", [open("open")]],
+    ["only a failed run", [closed("failed", "failed")]],
+    ["a complete run beside an open one", [closed("done", "complete"), open("open")]],
+    ["a complete run beside a failed one", [closed("done", "complete"), closed("failed", "failed")]],
+    ["a complete run", [closed("done", "complete")]],
+  ] as const)("agrees with aggregateProductionRuns for %s", (_label, runs) => {
+    const aggregates = (() => {
+      try { aggregateProductionRuns([...runs]); return true; } catch { return false; }
+    })();
+    expect(productionRunsAggregatable(runs)).toBe(aggregates);
+  });
 });
