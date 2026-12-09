@@ -492,7 +492,8 @@ export function ApplicationForm({
               ? selectedDeliveryLineId ? errors.deliveryLineId.message : "Select the order this field received."
               : undefined}
             deliveryCue={stockCues.deliveryCue}
-            massCueHidden={!!biocharAppliedError}
+            // The overdraw message states what is left itself; any other mass error hides the cue without saying it.
+            massCueHidden={!!errors.biocharAppliedKg?.message}
             onDeliveryChange={(id) => {
               setPickedDeliveryId(id);
               setValue("deliveryPick", id, { shouldDirty: true });

@@ -127,7 +127,7 @@ describe("ApplicationDeliveryPick", () => {
     expect((screen.getByRole("radio", { name: /OR-26-001/ }) as HTMLInputElement).disabled).toBe(false);
   });
 
-  it("keeps the picked order's balance on its radio while a mass error hides the cue", async () => {
+  it("keeps the picked order's balance on its radio while a required-mass error hides the cue", async () => {
     renderForm([LINE, SECOND_LINE]);
     await pickDelivery();
     fireEvent.click(await screen.findByRole("radio", { name: /OR-26-002/ }));
@@ -135,8 +135,13 @@ describe("ApplicationDeliveryPick", () => {
     await screen.findByDisplayValue("400");
     const picked = () => screen.getByRole("radio", { name: /OR-26-002/ }).closest("label")?.textContent ?? "";
     expect(picked()).not.toContain("left to apply");
-    // More than the 400 kg left on OR-26-002: the stock error replaces the cue under the mass.
+    // The overdraw message names what is left itself, so the radio does not repeat it.
     fireEvent.change(mass, { target: { value: "900" } });
+    await screen.findByText(/Only 400 kg remains/);
+    expect(picked()).not.toContain("left to apply");
+    // An emptied mass shows the required error instead of the cue: the radio keeps the balance.
+    fireEvent.change(mass, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create application/ }));
     await waitFor(() => expect(picked()).toContain("400 kg left to apply"));
   });
 });

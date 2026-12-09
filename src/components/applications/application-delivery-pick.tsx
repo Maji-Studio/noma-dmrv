@@ -80,7 +80,7 @@ interface ApplicationDeliveryPickProps {
   lineError?: string;
   /** The picked line's remaining stock, shown under the delivery only when it carries one order. */
   deliveryCue?: string;
-  /** The applied mass shows an error, which hides its cue: the picked order then keeps its balance. */
+  /** The applied mass shows an error that hides its cue and does not state the balance: the picked order then keeps it. */
   massCueHidden?: boolean;
   onDeliveryChange: (deliveryId: string) => void;
   onLineChange: (lineId: string) => void;
