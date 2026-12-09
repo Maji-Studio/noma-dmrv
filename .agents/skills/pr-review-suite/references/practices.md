@@ -70,10 +70,16 @@ payloads. Prioritize concrete failures involving:
 For every finding, `basis` must name the violated rule or invariant, `evidence`
 must name the execution path, and `problem` must state the observable
 consequence as an **operator scenario** (`docs/code-style.md`, "Guard what
-an operator can reach", which also lists the always-guarded rules). A window
-whose worst outcome is a refusal the user retries or a late entry that goes
-with the next Removal, and a defect the target did not introduce, go in
-`residual_risks`. Do not report speculative preferences.
+an operator can reach", which owns the rule). A window whose worst outcome is
+a refusal the user retries or a late entry that goes with the next Removal,
+and a defect the target did not introduce, go in `residual_risks`. Always
+guarded: organization isolation, sent records staying locked, blockers that
+stop a wrong figure reaching the registry, secrets and PII, and migrations on
+existing rows. A finding that breaks one of these counts on its evidence, even
+when it takes two requests in the same second or a window between two
+statements. A test finding (a test that bypasses or does not prove the path it
+claims to cover) needs no operator scenario. Do not report speculative
+preferences.
 
 ## Design
 
