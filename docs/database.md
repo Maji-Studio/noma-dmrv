@@ -409,10 +409,11 @@ keys under the environment's storage prefix.
 
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
-`DO_BACKUP_SPACE_REGION`). It points at the dedicated `maji-backups-noma-dmrv`
-Space (fra1) with the key `noma-dmrv-backups`, limited to that Space
-(read/write/delete). No app key and no key of another MAJI project reaches it,
-so one bad bulk delete elsewhere cannot touch the backups. Revoking that key
+`DO_BACKUP_SPACE_REGION`). It points at the dedicated backup Space with a key
+limited to that Space (names in the
+[Space table](./storage.md#bucket-and-prefix-convention)). No app key and no key
+of another MAJI project reaches it, so one bad bulk delete elsewhere cannot
+touch the backups. Revoking that key
 breaks the nightly run and blocks resets, so replace it in this item first.
 Moving backups to another Space is an edit of this item after copying
 `noma-dmrv/` across, since `latest:` and retention only see the current Space.
