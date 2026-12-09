@@ -76,10 +76,11 @@ and a defect the target did not introduce, go in `residual_risks`. Always
 guarded: organization isolation, sent records staying locked, blockers that
 stop a wrong figure reaching the registry, secrets and PII, and migrations on
 existing rows. A finding that breaks one of these counts on its evidence, even
-when it takes two requests in the same second or a window between two
-statements. A test finding (a test that bypasses or does not prove the path it
-claims to cover) needs no operator scenario. Do not report speculative
-preferences.
+when it takes two requests in the same second, for example a sent-record lock
+or registry blocker that only fails under statement-level timing. Standards
+findings and test findings (a test that does not prove what it claims, for
+example one that bypasses the path it claims to cover) need no operator
+scenario. Do not report speculative preferences.
 
 ## Design
 
