@@ -89,7 +89,7 @@ export async function getFeedstockTransportOwnerBatches(
   ctx: OrgContext,
   feedstockIds: string[],
   executor: Pick<DbTransaction, "select" | "selectDistinct"> = db,
-  options: { includeArchived?: boolean } = {},
+  options: OwnershipOptions = {},
 ): Promise<Map<string, CountedOnBatch[]>> {
   requireOrgScope(ctx);
   const ids = [...new Set(feedstockIds)];

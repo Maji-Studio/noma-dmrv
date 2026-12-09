@@ -14,7 +14,9 @@ import { ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-o
 
 const DISTANCE_KM = 10;
 const DRAW_KG = 600;
-const EXPECTED_TONNE_KM = 6;
+const DRAW_DRY_KG = 540;
+const LATER_DRAW_KG = 400;
+const LATER_DRAW_DRY_KG = 360;
 const SHARED_DRAW_WET_KG = 500;
 const SHARED_DRAW_DRY_KG = 450;
 const SHARED_TRIP_TONNE_KM = 10;
@@ -32,27 +34,57 @@ function feedstockTonneKm(allocation: EmissionAllocation, creditBatchId: string)
 }
 
 describe("archived facility keeps its batch's feedstock transport (real database)", () => {
-  it("shows the same t·km on the batch's Allocation and Emissions lines before and after the facility archive", async () => {
+  it("preserves the owning batch's t·km and the later batch's counted-on link after the facility archive", async () => {
     await withLineageFixture(async fixture => {
       await expect(db.transaction(async tx => {
         const org = { organizationId: TEST_ORG_ID };
-        const end = new Date("2026-06-13T12:00:00Z");
-        await tx.update(productionRuns).set({ status: "complete", outputPostedAt: end, endTime: end })
-          .where(and(eq(productionRuns.organizationId, TEST_ORG_ID), eq(productionRuns.id, fixture.productionRunId)));
+        const earlierDate = "2026-06-13";
+        const laterDate = "2026-06-14";
+        const earlierEnd = new Date(`${earlierDate}T12:00:00Z`);
+        const laterEnd = new Date(`${laterDate}T12:00:00Z`);
+        await tx.update(creditBatches).set({ endDate: earlierDate })
+          .where(and(eq(creditBatches.organizationId, TEST_ORG_ID), eq(creditBatches.id, fixture.batchId)));
+        const [laterBatch] = await tx.insert(creditBatches).values({ ...org, facilityId: fixture.facilityId,
+          code: `CB-LATER-${fixture.batchId}`, feedstockTypeId: fixture.feedstockTypeId, productionProcessId: fixture.productionProcessId,
+          certifier: "isometric", startDate: laterDate, endDate: laterDate,
+        }).returning({ id: creditBatches.id });
+        const [earlierRun] = await tx.update(productionRuns).set({ status: "complete", outputPostedAt: earlierEnd, endTime: earlierEnd,
+          feedstockWetMassKg: DRAW_KG, feedstockMassDryKg: DRAW_DRY_KG })
+          .where(and(eq(productionRuns.organizationId, TEST_ORG_ID), eq(productionRuns.id, fixture.productionRunId))).returning();
+        const [laterRun] = await tx.insert(productionRuns).values({ ...earlierRun, id: undefined, stockPostingSequence: undefined,
+          code: `PR-LATER-${fixture.productionRunId}`, startTime: new Date(`${laterDate}T08:00:00Z`), endTime: laterEnd, outputPostedAt: laterEnd,
+          feedstockWetMassKg: LATER_DRAW_KG, feedstockMassDryKg: LATER_DRAW_DRY_KG,
+        }).returning({ id: productionRuns.id });
+        await tx.insert(creditBatchProductionRuns).values({ ...org, creditBatchId: laterBatch.id, productionRunId: laterRun.id });
         await tx.update(productionRunFeedstocks).set({ wetMassUsedKg: DRAW_KG })
           .where(and(eq(productionRunFeedstocks.organizationId, TEST_ORG_ID), eq(productionRunFeedstocks.productionRunId, fixture.productionRunId)));
         await tx.update(productionRunFeedstockDraws).set({ wetMassKg: DRAW_KG })
           .where(and(eq(productionRunFeedstockDraws.organizationId, TEST_ORG_ID), eq(productionRunFeedstockDraws.productionRunId, fixture.productionRunId)));
+        await tx.insert(productionRunFeedstocks).values({ ...org, productionRunId: laterRun.id,
+          feedstockId: fixture.feedstockId, wetMassUsedKg: LATER_DRAW_KG });
+        await tx.insert(productionRunFeedstockDraws).values({ ...org, productionRunId: laterRun.id,
+          storageLocationId: fixture.feedstockBinId, wetMassKg: LATER_DRAW_KG });
         await tx.insert(transportLegs).values({ ...org, entityType: "feedstock", entityId: fixture.feedstockId,
-          distanceKm: DISTANCE_KM, loadMassKg: DRAW_KG, transportMethodType: "road" });
+          distanceKm: DISTANCE_KM, loadMassKg: DRAW_KG + LATER_DRAW_KG, transportMethodType: "road" });
 
-        const read = async () => ({
-          allocation: feedstockTonneKm(await getEmissionAllocation(ctx, { creditBatchId: fixture.batchId }, tx), fixture.batchId),
-          lines: Number((await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId], { useArchivedSubmission: true }, tx))[fixture.batchId]
-            .automaticFigures["feedstock-transport"]?.magnitude ?? 0),
-        });
+        const read = async () => {
+          const allocation = await getEmissionAllocation(ctx, { creditBatchId: fixture.batchId }, tx);
+          const facts = await loadBatchesEmissionAutomaticFacts(ctx, [fixture.batchId, laterBatch.id], { useArchivedSubmission: true }, tx);
+          const laterFacts = facts[laterBatch.id];
+          return {
+            allocation: feedstockTonneKm(allocation, fixture.batchId),
+            lines: facts[fixture.batchId].automaticFigures["feedstock-transport"],
+            laterLines: laterFacts.automaticFigures["feedstock-transport"],
+            countedOn: laterFacts.feedstockTripsCountedOn?.map(({ feedstockId, creditBatchId }) => ({ feedstockId, creditBatchId })),
+          };
+        };
         const before = await read();
-        expect(before).toEqual({ allocation: EXPECTED_TONNE_KM, lines: EXPECTED_TONNE_KM });
+        expect(before).toEqual({
+          allocation: SHARED_TRIP_TONNE_KM,
+          lines: { magnitude: String(SHARED_TRIP_TONNE_KM), unit: "km * tonne" },
+          laterLines: { magnitude: "0", unit: "km * tonne" },
+          countedOn: [{ feedstockId: fixture.feedstockId, creditBatchId: fixture.batchId }],
+        });
 
         // The same archived_at stamp archiveFacility cascades to every facility-scoped row.
         const archivedAt = new Date();
