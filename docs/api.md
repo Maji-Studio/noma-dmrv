@@ -451,6 +451,8 @@ Stock-lane refusals return `insufficient_stock` with the bin and blockers plus
 `unit: "kg"`. For post-write integrity, available mass is the proposed intake
 supply plus positive net movements; requested mass is existing consumption plus
 negative net movements. The operator message remains unchanged. The short issue message names the bin and shortfall; its path is `massWetKg` for an intake edit in the same bin, otherwise `storageLocationId` (including deletes and loss corrections).
+An intake PATCH that races a new production run drawing on the same intake can
+instead receive a retryable 409 `conflict`, with a retry returning `insufficient_stock`.
 
 ### Intake lookup REST adapters
 
