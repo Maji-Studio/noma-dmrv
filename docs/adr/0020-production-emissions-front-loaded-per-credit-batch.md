@@ -83,8 +83,9 @@ Status: accepted (2026-07-03) · Issue #349 · Partially supersedes
 > archived feedstock record keep its earliest complete run as owner, including
 > archived runs and batches. This lets an archived facility's batches show the
 > transport they had before the archive. A sent archived batch still follows
-> its Removal's snapshot (#1787). Archived failed runs still count on neither
-> side.
+> its Removal's snapshot (#1787), including the failed runs that snapshot
+> recorded. Otherwise archived failed runs still count on neither side, and a
+> "counted on" link never names a batch whose sent snapshot left the trip out.
 
 > **Amended 2026-10-19** (proposed 2026-10-15): [ADR 0032](./0032-per-batch-emissions-entries-bound-to-template-lines.md)
 > keeps the production claim and the follow-up omission, and adds a claim per

@@ -1,4 +1,4 @@
-import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
+import { pruneArchivedFeedstockTransportOwners, replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
 import { countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { deliveryComponentFigures as buildDeliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
@@ -77,6 +77,9 @@ export async function loadBatchesEmissionAutomaticFacts(
   for (const id of linkedFeedstockIds) {
     const owner = replay.ownerBatches.get(id);
     if (owner) ownerBatches.set(id, [owner]);
+  }
+  if (options.useArchivedSubmission) {
+    await pruneArchivedFeedstockTransportOwners(ctx, ownerBatches, replay.ownerBatches, executor);
   }
   const linkedLegs = ownerBatches.size ? await listLinkedFeedstockTrips(ctx, [...ownerBatches.keys()], executor) : [];
   const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
