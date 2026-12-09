@@ -63,11 +63,12 @@ cannot read or change it:
 | `noma` | `STORAGE_PREFIX=production` | production evidence | `noma-production` (read/write/delete) |
 | `noma-staging` | `STORAGE_PREFIX=staging` | staging evidence | `noma-staging-app` (read/write/delete) |
 | `noma-fonts` | `FONTS_S3_PREFIX=assets/fonts` | licensed fonts ([design-system.md](./design-system.md#fonts)) | `noma-fonts-build` (read) |
+| `maji-backups-noma-dmrv` | `DO_BACKUP_SPACE_NAME` (backups item) | database dumps and upload copies under `noma-dmrv/` | `noma-dmrv-backups` (read/write/delete) |
 
 `storage-health.yml` checks each environment's bucket and prefix against this
 table. File listing on every Space must stay restricted. Database and
-upload backups stay in the separate `maji` Space (`noma-dmrv/`) with credentials
-from the backups item, so losing one Space never takes both copies.
+upload backups sit in their own Space with credentials from the backups item,
+so losing one Space never takes both copies.
 [Backups and restore](./database.md#backups-and-restore) describes the backup setup.
 
 The prefix is a **provider concern**: `physicalKey()` prepends it to every
