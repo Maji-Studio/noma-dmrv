@@ -106,15 +106,15 @@ function RowHeader({ index, summary, open, hasError, onToggle }: {
       className={cn("flex w-full min-h-56 items-start px-16 py-16 text-left transition-colors focus:outline-none", !open && "hover:bg-[var(--row-hover-bg)]")}
     >
       <span className="sr-only">Order {index + 1}: </span>
-      <span className={ROW_COLUMNS}>
+      {/* On a phone the second line starts below the trash's 44px hit area, so a tap on it never removes the order (#1832). */}
+      <span className={cn(ROW_COLUMNS, "max-sm:gap-y-10")}>
         {/* Open, the title takes the bin and mass tracks too, so a long product name stays on one line. */}
         <span className={cn("flex min-w-0 flex-wrap items-baseline gap-x-8", open && "col-span-2 sm:col-span-3")}>
           <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>
           {orderCode && productName && <span className="hidden body-small text-[var(--color-text-secondary)] sm:inline">{productName}</span>}
         </span>
-        {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass.
-            It starts below the trash's 44px hit area, so a tap on it never removes the order (#1832). */}
-        <span className={cn("col-span-full row-start-2 max-sm:mt-8 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
+        {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass. */}
+        <span className={cn("col-span-full row-start-2 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
           {orderCode && productName && <span className="sm:hidden">{productName}{binName ? ", " : ""}</span>}
           {binName ?? (orderCode && !open ? "No bin yet" : null)}
         </span>
