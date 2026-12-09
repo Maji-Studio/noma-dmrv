@@ -1,20 +1,35 @@
 import { COMPLETED_PRODUCTION_RUN_STATUS, EMISSION_SOURCE_RUN_STATUSES, FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { db, type DbTransaction } from "@/db";
-import { creditBatchProductionRuns, creditBatches, productionRunFeedstocks, productionRuns } from "@/db/schema";
+import { creditBatchProductionRuns, creditBatches, feedstocks, productionRunFeedstocks, productionRuns } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { CountedOnBatch } from "@/lib/certification/emission-lines";
 import { feedstockTransportOwners } from "@/lib/certification/feedstock-transport-ownership";
 import { loadRunEmissionContributors } from "./credit-batch-emission-contributors";
-import { and, eq, inArray, isNull, isNotNull, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, isNotNull, or } from "drizzle-orm";
 import { requireOrgScope } from "./utils";
+
+type OwnershipOptions = {
+  includeArchived?: boolean;
+  /** Archived views also consider archived completed draws on archived feedstock records. */
+  keepArchivedFeedstockOwners?: boolean;
+};
 
 async function loadEligibleDraws(
   ctx: OrgContext,
   ids: string[],
   executor: Pick<DbTransaction, "select" | "selectDistinct">,
-  options: { includeArchived?: boolean } = {},
+  { includeArchived, keepArchivedFeedstockOwners }: OwnershipOptions,
 ) {
   requireOrgScope(ctx);
+  const archivedFeedstockDraw = !includeArchived && keepArchivedFeedstockOwners
+    ? and(eq(productionRuns.status, COMPLETED_PRODUCTION_RUN_STATUS), exists(
+        executor.select({ id: feedstocks.id }).from(feedstocks).where(and(
+          eq(feedstocks.id, productionRunFeedstocks.feedstockId),
+          eq(feedstocks.organizationId, ctx.organizationId),
+          isNotNull(feedstocks.archivedAt),
+        )),
+      ))
+    : undefined;
   const draws = await executor.select({
     feedstockId: productionRunFeedstocks.feedstockId,
     runId: productionRuns.id,
@@ -27,7 +42,7 @@ async function loadEligibleDraws(
       eq(productionRuns.id, productionRunFeedstocks.productionRunId),
       eq(productionRuns.organizationId, ctx.organizationId),
       inArray(productionRuns.status, [...EMISSION_SOURCE_RUN_STATUSES]),
-      options.includeArchived ? undefined : isNull(productionRuns.archivedAt),
+      includeArchived ? undefined : or(isNull(productionRuns.archivedAt), archivedFeedstockDraw),
     ))
     .leftJoin(creditBatchProductionRuns, and(
       eq(creditBatchProductionRuns.productionRunId, productionRuns.id),
@@ -36,14 +51,14 @@ async function loadEligibleDraws(
     .leftJoin(creditBatches, and(
       eq(creditBatches.id, creditBatchProductionRuns.creditBatchId),
       eq(creditBatches.organizationId, ctx.organizationId),
-      options.includeArchived ? undefined : isNull(creditBatches.archivedAt),
+      includeArchived ? undefined : or(isNull(creditBatches.archivedAt), archivedFeedstockDraw),
     ))
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId),
       or(eq(productionRuns.status, FAILED_PRODUCTION_RUN_STATUS), isNotNull(creditBatches.id)),
       inArray(productionRunFeedstocks.feedstockId, ids)));
   const failedIds = [...new Set(draws.filter(draw => draw.status === FAILED_PRODUCTION_RUN_STATUS).map(draw => draw.runId))];
   const contributors = failedIds.length
-    ? await loadRunEmissionContributors(ctx, failedIds, executor, options) : [];
+    ? await loadRunEmissionContributors(ctx, failedIds, executor, { includeArchived }) : [];
   const byRun = new Map(contributors.map(run => [run.runId, run]));
   return draws.flatMap(draw => {
     if (draw.status === COMPLETED_PRODUCTION_RUN_STATUS && draw.creditBatchId && draw.creditBatchCode)
@@ -61,7 +76,7 @@ export async function getFeedstockTransportOwners(
   ctx: OrgContext,
   feedstockIds: string[],
   executor: Pick<DbTransaction, "select" | "selectDistinct"> = db,
-  options: { includeArchived?: boolean } = {},
+  options: OwnershipOptions = {},
 ): Promise<Map<string, string>> {
   requireOrgScope(ctx);
   const ids = [...new Set(feedstockIds)];
@@ -74,7 +89,7 @@ export async function getFeedstockTransportOwnerBatches(
   ctx: OrgContext,
   feedstockIds: string[],
   executor: Pick<DbTransaction, "select" | "selectDistinct"> = db,
-  options: { includeArchived?: boolean } = {},
+  options: OwnershipOptions = {},
 ): Promise<Map<string, CountedOnBatch[]>> {
   requireOrgScope(ctx);
   const ids = [...new Set(feedstockIds)];

@@ -17,7 +17,7 @@ type Reader = Pick<typeof db, "select" | "selectDistinct">;
  * not yet allocated, plus any delivery a run links even if since archived.
  */
 export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: string, runIds: string[], timezone: string, reader: Reader,
-  batchByRun: ReadonlyMap<string, string>, transportOwner: (feedstockId: string, liveOwner?: string) => string | undefined) {
+  batchByRun: ReadonlyMap<string, string>, transportOwner: (feedstockId: string, liveOwner?: string, batchId?: string) => string | undefined) {
   requireOrgScope(ctx);
   const links = runIds.length ? await reader.select({ feedstockId: productionRunFeedstocks.feedstockId }).from(productionRunFeedstocks)
     .where(and(eq(productionRunFeedstocks.organizationId, ctx.organizationId), inArray(productionRunFeedstocks.productionRunId, runIds))) : [];
@@ -30,7 +30,7 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
   if (!ids.length) return [];
   const [usage, owners, legs, uses] = await Promise.all([
     getFeedstockDeliveryUsage(ctx, { feedstockIds: ids }, batchByRun, reader),
-    getFeedstockTransportOwners(ctx, ids, reader),
+    getFeedstockTransportOwners(ctx, ids, reader, { keepArchivedFeedstockOwners: true }),
     getTransportLegsForEntities(ctx, "feedstock", ids, reader),
     reader.select({ feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id, runCode: productionRuns.code,
       startTime: productionRuns.startTime, creditBatchId: creditBatches.id }).from(productionRunFeedstocks)
@@ -44,7 +44,10 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
   const usageById = new Map(usage.map(row => [row.id, row]));
   return rows.map(({ stock, binName }): AllocationFeedstockFact => {
     const draws = uses.filter(row => row.feedstockId === stock.id);
-    const owner = transportOwner(stock.id, owners.get(stock.id));
+    const liveOwner = owners.get(stock.id);
+    // A sent archived batch counts its trips as its Removal sent them, as on its Emissions lines.
+    // If its snapshot omitted this trip, check whether another Removal sent it.
+    const owner = transportOwner(stock.id, liveOwner, liveOwner && batchByRun.get(liveOwner)) ?? transportOwner(stock.id);
     const first = draws.find(row => row.runId === owner);
     const runsByBatch: Record<string, string[]> = {};
     for (const draw of draws) {

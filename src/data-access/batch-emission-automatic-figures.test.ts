@@ -76,7 +76,7 @@ it("counts unique records and assigns the whole trip to its carrying batch", asy
   expect(facts.b.automaticFigures["run-electricity"]).toBeNull();
   expect(facts.a.automaticFigures["delivery-transport"]).toEqual({ magnitude: "9.99", unit: "km * tonne" });
   expect(facts.b.automaticFigures["delivery-transport"]).toEqual({ magnitude: "0", unit: "km * tonne" });
-  expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], { includeRunForwards: true }, expect.anything());
+  expect(loadCreditBatchRollups).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], { includeRunForwards: true, keepArchivedFeedstockOwners: false }, expect.anything());
   expect(getProductionRunsForCertification).toHaveBeenCalledExactlyOnceWith(ctx, ["a", "b"], expect.anything());
   expect(getTransportLegsForEntities).toHaveBeenCalledExactlyOnceWith(ctx, "feedstock", ["feedstock"], expect.anything());
   expect(getSamplesByCreditBatchIds).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ it("names the other batches that count an owned-elsewhere batch's transport", as
     ["f2", [{ creditBatchId: "y", code: "CB-26-001" }]],
   ]));
   const facts = await loadBatchesEmissionAutomaticFacts(ctx, ["b"]);
-  expect(getFeedstockTransportOwnerBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["f1", "f2"], expect.anything());
+  expect(getFeedstockTransportOwnerBatches).toHaveBeenCalledExactlyOnceWith(ctx, ["f1", "f2"], expect.anything(), { keepArchivedFeedstockOwners: false });
   expect(facts.b.feedstockTripsCountedOn).toEqual([{
     key: "f1:x", feedstockId: "f1", recordKind: "feedstock", recordId: "f1", label: "FS-1", date: "2026-06-15", creditBatchId: "x", code: "CB-26-002", figure: { magnitude: "0", unit: "km * tonne" },
   }]);
