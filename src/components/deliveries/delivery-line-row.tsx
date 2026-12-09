@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * One order on a delivery, as a row of the Orders list. Closed, it is one line:
- * code, product, bin and wet mass. Open, a tinted well holds its fields. Both
- * are Base UI Collapsible panels, so opening one order and closing another
- * animates the height instead of jumping. Trash and chevron form a fixed action
- * column, pinned to the top right of every row, open or closed.
+ * One order on a delivery, as a row of the Orders list. Every order starts with
+ * the same header line: code and product, then (closed) bin and wet mass. Open,
+ * the whole order is tinted and its fields follow the header, so each order has
+ * exactly one header and one trash. The fields are a Base UI Collapsible panel,
+ * so opening one order and closing another animates the height instead of
+ * jumping. Trash and chevron form a fixed action column on the header line.
  */
 import type { ReactNode } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -83,36 +84,45 @@ function RowActions({ name, open, panelId, disabled, disabledReason, onToggle, o
   );
 }
 
-/** A closed order's summary. The whole row opens it. */
-function RowSummary({ index, summary, hasError, onOpen }: {
+/**
+ * The order's header line; the whole line opens or closes it. Open, the fields
+ * below show the bin and wet mass, so the header keeps only the code and product.
+ */
+function RowHeader({ index, summary, open, hasError, onToggle }: {
   index: number;
   summary: DeliveryLineSummary;
+  open: boolean;
   hasError: boolean;
-  onOpen: () => void;
+  onToggle: () => void;
 }) {
-  const { orderCode, productName, binName, wetMassKg } = summary;
+  const { orderCode, productName } = summary;
+  const binName = open ? null : summary.binName;
+  const { wetMassKg } = summary;
   return (
     <button
       type="button"
       tabIndex={-1}
-      onClick={onOpen}
-      className="flex w-full min-h-56 items-start px-16 py-16 text-left transition-colors hover:bg-[var(--row-hover-bg)] focus:outline-none"
+      onClick={onToggle}
+      className={cn("flex w-full min-h-56 items-start px-16 py-16 text-left transition-colors focus:outline-none", !open && "hover:bg-[var(--row-hover-bg)]")}
     >
       <span className="sr-only">Order {index + 1}: </span>
       <span className={ROW_COLUMNS}>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-8">
+        {/* Open, the title takes the bin and mass tracks too, so a long product name stays on one line. */}
+        <span className={cn("flex min-w-0 flex-wrap items-baseline gap-x-8", open && "col-span-2 sm:col-span-3")}>
           <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>
           {orderCode && productName && <span className="hidden body-small text-[var(--color-text-secondary)] sm:inline">{productName}</span>}
         </span>
         {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass. */}
-        <span className="col-span-full row-start-2 body-small text-[var(--color-text-secondary)] sm:col-span-1 sm:col-start-2 sm:row-start-1">
+        <span className={cn("col-span-full row-start-2 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
           {orderCode && productName && <span className="sm:hidden">{productName}{binName ? ", " : ""}</span>}
-          {binName ?? (orderCode ? "No bin yet" : null)}
+          {binName ?? (orderCode && !open ? "No bin yet" : null)}
         </span>
-        <span className="col-start-2 row-start-1 whitespace-nowrap text-right body-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
-          {wetMassKg != null ? formatMassKg(wetMassKg) : null}
-        </span>
-        {hasError && (
+        {!open && (
+          <span className="col-start-2 row-start-1 whitespace-nowrap text-right body-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
+            {wetMassKg != null ? formatMassKg(wetMassKg) : null}
+          </span>
+        )}
+        {hasError && !open && (
           <span className="col-span-full body-caption text-[var(--color-signal-red)]">Open this order to fix it.</span>
         )}
       </span>
@@ -139,16 +149,11 @@ export function DeliveryLineRow({ index, summary, open, hasError, panelId, remov
 }) {
   const name = summary.orderCode ?? `order ${index + 1}`;
   return (
-    <li className={cn("relative", ROW_DIVIDER)} data-testid={`delivery-order-${index}`}>
+    <li className={cn("relative transition-colors duration-200 motion-reduce:transition-none", ROW_DIVIDER, open && "bg-[var(--color-surface-light)]")} data-testid={`delivery-order-${index}`}>
       <RowActions name={name} open={open} panelId={panelId} disabled={removeDisabled || !!removeLockedReason} disabledReason={removeLockedReason} onToggle={onToggle} onRemove={onRemove} />
-      <Collapsible.Root open={!open}>
-        <Collapsible.Panel className={PANEL_MOTION}>
-          <RowSummary index={index} summary={summary} hasError={hasError} onOpen={onToggle} />
-        </Collapsible.Panel>
-      </Collapsible.Root>
+      <RowHeader index={index} summary={summary} open={open} hasError={hasError} onToggle={onToggle} />
       <Collapsible.Root open={open}>
         <Collapsible.Panel id={panelId} keepMounted className={PANEL_MOTION}>
-          {/* The well's first label row centres on the same line as a closed row and the action column. */}
           {/* An error summary link to a field in a closed order opens it (form-error-summary-dom). */}
           <div
             data-reveal=""
@@ -158,7 +163,7 @@ export function DeliveryLineRow({ index, summary, open, hasError, panelId, remov
               node.addEventListener(REVEAL_EVENT, reveal);
               return () => node.removeEventListener(REVEAL_EVENT, reveal);
             }}
-            className="flex flex-col gap-20 bg-[var(--color-surface-light)] px-16 pt-16 pb-20"
+            className="flex flex-col gap-20 px-16 pt-4 pb-20"
           >
             {children}
           </div>

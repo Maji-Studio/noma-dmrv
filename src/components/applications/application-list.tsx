@@ -74,7 +74,6 @@ import { applicationTonsToKg, formatApplicationKgFromTons, formatFieldSizeHa, ty
 
 /** Record details an operator can add from the Columns menu. */
 const APPLICATION_COLUMNS_HIDDEN_BY_DEFAULT = {
-  deliveryCode: false,
   cropType: false,
   fieldIdentifier: false,
 };
