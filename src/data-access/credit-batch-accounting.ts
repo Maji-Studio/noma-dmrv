@@ -122,6 +122,7 @@ async function loadLineageWithExecutor(
   executor: Executor,
   removalId?: string,
   unassignedOnly = false,
+  keepArchivedFeedstockOwners = false,
 ): Promise<Record<string, CreditBatchLineageFacts>> {
   requireOrgScope(ctx);
   const ids = uniqueSorted(batchIds);
@@ -319,7 +320,9 @@ async function loadLineageWithExecutor(
         .where(and(inArray(productionRunFeedstocks.productionRunId, runIds), eq(productionRunFeedstocks.organizationId, ctx.organizationId)))
     : [];
 
-  const transportOwners = await getFeedstockTransportOwners(ctx, feedstockRows.map((row) => row.id), executor);
+  const transportOwners = await getFeedstockTransportOwners(ctx, feedstockRows.map((row) => row.id), executor, {
+    keepArchivedFeedstockOwners,
+  });
 
   const feedstocksByRun = new Map<string, BatchLineageFeedstockFact[]>();
   for (const row of feedstockRows) {
@@ -669,6 +672,7 @@ async function loadCreditBatchRollupsWithExecutor(
   unassignedOnly = false,
   includeRunForwards = false,
   includeStorageBins = false,
+  keepArchivedFeedstockOwners = false,
 ): Promise<CreditBatchRollupsByBatch> {
   requireOrgScope(ctx);
   const ids = uniqueSorted(batchIds);
@@ -718,6 +722,7 @@ async function loadCreditBatchRollupsWithExecutor(
     executor,
     removalId,
     unassignedOnly,
+    keepArchivedFeedstockOwners,
   );
   const runForwards = includeRunForwards
     ? await loadRunForwardFactsWithExecutor(
@@ -777,6 +782,8 @@ export async function loadCreditBatchRollups(
     includeRunForwards?: boolean;
     /** Also load the storage bins the lineage passed through (traceability). */
     includeStorageBins?: boolean;
+    /** Keep completed transport owners for archived feedstock records in archived views. */
+    keepArchivedFeedstockOwners?: boolean;
   },
   executor: Executor = db,
 ): Promise<CreditBatchRollupsByBatch> {
@@ -786,7 +793,7 @@ export async function loadCreditBatchRollups(
   if (executor !== db) {
     return loadCreditBatchRollupsWithExecutor(
       ctx, ids, executor, options?.removalId, options?.unassignedOnly, options?.includeRunForwards,
-      options?.includeStorageBins,
+      options?.includeStorageBins, options?.keepArchivedFeedstockOwners,
     );
   }
   return db.transaction((tx) =>
@@ -798,6 +805,7 @@ export async function loadCreditBatchRollups(
       options?.unassignedOnly,
       options?.includeRunForwards,
       options?.includeStorageBins,
+      options?.keepArchivedFeedstockOwners,
     ),
     {
       isolationLevel: "repeatable read",

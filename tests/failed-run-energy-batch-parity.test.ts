@@ -296,8 +296,7 @@ it.each([
       expect(trip?.feedstock?.firstRun?.id).toBe(expectedRun);
       expect(trip?.feedstock?.tonneKm).toBe(sent.quantity.magnitude);
       const live = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
-      // Without the snapshot replay, the archived intake keeps its first run as owner (#1813).
-      expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(earlierBatch === "none" ? legs.length : 0);
+      expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(0);
       throw ROLLBACK;
     })).rejects.toBe(ROLLBACK);
   }, "none");

@@ -294,8 +294,7 @@ it.each(MODES)("single-facility archive and restore retain transport ownership: 
     const expectedOwner = mode === "sent-stays" ? b.productionRunId : a.productionRunId;
     expect(await owner(a)).toBe(expectedOwner);
     await archiveFacility(ctx, a.facilityId, await facilityVersion(a));
-    // The archived feedstock keeps its owner, so the archived batch still shows its transport (#1813).
-    expect(await owner(a)).toBe(expectedOwner);
+    expect(await owner(a)).toBeUndefined();
     expect((await getFeedstockTransportOwners(ctx, [a.feedstockId], db, { includeArchived: true })).get(a.feedstockId)).toBe(expectedOwner);
     await restoreFacility(ctx, a.facilityId, await facilityVersion(a));
     expect(await owner(a)).toBe(expectedOwner);

@@ -37,7 +37,10 @@ export async function loadBatchesEmissionAutomaticFacts(
   requireOrgScope(ctx);
   const ids = unique(creditBatchIds);
   if (!ids.length) return {};
-  const rollups = await loadCreditBatchRollups(ctx, ids, { includeRunForwards: true }, executor);
+  const rollups = await loadCreditBatchRollups(ctx, ids, {
+    includeRunForwards: true,
+    ...(options.useArchivedSubmission ? { keepArchivedFeedstockOwners: true } : {}),
+  }, executor);
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true });
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
   const live = Object.values(contributors).flatMap(batch => batch.failedContributors);

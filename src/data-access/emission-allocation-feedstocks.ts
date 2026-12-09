@@ -30,7 +30,7 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
   if (!ids.length) return [];
   const [usage, owners, legs, uses] = await Promise.all([
     getFeedstockDeliveryUsage(ctx, { feedstockIds: ids }, batchByRun, reader),
-    getFeedstockTransportOwners(ctx, ids, reader),
+    getFeedstockTransportOwners(ctx, ids, reader, { keepArchivedFeedstockOwners: true }),
     getTransportLegsForEntities(ctx, "feedstock", ids, reader),
     reader.select({ feedstockId: productionRunFeedstocks.feedstockId, runId: productionRuns.id, runCode: productionRuns.code,
       startTime: productionRuns.startTime, creditBatchId: creditBatches.id }).from(productionRunFeedstocks)
@@ -46,7 +46,8 @@ export async function loadAllocationFeedstocks(ctx: OrgContext, facilityId: stri
     const draws = uses.filter(row => row.feedstockId === stock.id);
     const liveOwner = owners.get(stock.id);
     // A sent archived batch counts its trips as its Removal sent them, as on its Emissions lines.
-    const owner = transportOwner(stock.id, liveOwner, liveOwner && batchByRun.get(liveOwner));
+    // If its snapshot omitted this trip, check whether another Removal sent it.
+    const owner = transportOwner(stock.id, liveOwner, liveOwner && batchByRun.get(liveOwner)) ?? transportOwner(stock.id);
     const first = draws.find(row => row.runId === owner);
     const runsByBatch: Record<string, string[]> = {};
     for (const draw of draws) {
