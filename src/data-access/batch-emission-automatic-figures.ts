@@ -1,4 +1,4 @@
-import { replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
+import { pruneArchivedFeedstockTransportOwners, replayArchivedBatchContributors } from "./archived-batch-failed-contributors";
 import { formatUtcDate } from "@/lib/date-utils";
 import { countUnownedDeliveryTrips } from "@/lib/certification/delivery-vehicle-types";
 import { deliveryComponentFigures as buildDeliveryComponentFigures, deliveryComponentTrips } from "@/lib/certification/delivery-component-figures";
@@ -37,7 +37,9 @@ export async function loadBatchesEmissionAutomaticFacts(
   requireOrgScope(ctx);
   const ids = unique(creditBatchIds);
   if (!ids.length) return {};
-  const rollups = await loadCreditBatchRollups(ctx, ids, { includeRunForwards: true }, executor);
+  // Archived views keep an archived intake's owner among archived runs (#1813).
+  const keepArchivedFeedstockOwners = options.useArchivedSubmission === true;
+  const rollups = await loadCreditBatchRollups(ctx, ids, { includeRunForwards: true, keepArchivedFeedstockOwners }, executor);
   const contributors = await loadBatchEmissionContributors(ctx, ids, executor, { failedOnly: true });
   const batchRows = Object.values(rollups).map(({ batch }) => batch);
   const live = Object.values(contributors).flatMap(batch => batch.failedContributors);
@@ -71,10 +73,13 @@ export async function loadBatchesEmissionAutomaticFacts(
   ]);
   const { carriers, awaiting, notHeld, noEligibleRemoval, unallocated, excluded, heldElsewhere, legs: biochar } = deliveryFacts;
   const linkedFeedstockIds = unique(batches.flatMap(({ emissionRuns }) => linkedFeedstockIdsOwnedElsewhere(emissionRuns)));
-  const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor);
+  const ownerBatches = await getFeedstockTransportOwnerBatches(ctx, linkedFeedstockIds, executor, { keepArchivedFeedstockOwners });
   for (const id of linkedFeedstockIds) {
     const owner = replay.ownerBatches.get(id);
     if (owner) ownerBatches.set(id, [owner]);
+  }
+  if (options.useArchivedSubmission) {
+    await pruneArchivedFeedstockTransportOwners(ctx, ownerBatches, replay.ownerBatches, executor);
   }
   const linkedLegs = ownerBatches.size ? await listLinkedFeedstockTrips(ctx, [...ownerBatches.keys()], executor) : [];
   const tripByFeedstock = new Map(linkedLegs.map(trip => [trip.feedstockId, trip]));
