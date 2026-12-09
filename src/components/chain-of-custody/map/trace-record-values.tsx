@@ -16,7 +16,8 @@ import { isMissingValueCopy, MISSING_VALUE, missingValueSituation } from "@/lib/
 import { formatDistanceKm } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
 import { ChainStatusBadge } from "../chain-status-badge";
-import { placeWithoutPosition, recordLegs, splitWetDry, type TraceModel, type TraceRecord } from "./trace-model";
+import { detailPair, detailText } from "../lineage-detail";
+import { placeWithoutPosition, recordLegs, type TraceModel, type TraceRecord } from "./trace-model";
 
 const STAT_LIMIT = 3;
 /** Kinds whose mass is a quantity with no dry mass to record (an order). */
@@ -38,12 +39,12 @@ function valueClass(value: string, present: string): string {
 export function figures(model: TraceModel, record: TraceRecord) {
   const stats: Stat[] = [];
   let statsTitle: string | null = null;
-  const rows = [...record.details];
   const missing: string[] = [];
-  const pairIndex = rows.findIndex((row) => splitWetDry(row.value) !== null);
+  const pairIndex = record.details.findIndex((row) => detailPair(row) !== null);
+  const rows = record.details.filter((_, index) => index !== pairIndex).map((row) => ({ label: row.label, value: detailText(row) }));
   if (pairIndex >= 0) {
-    const row = rows.splice(pairIndex, 1)[0]!;
-    const pair = splitWetDry(row.value)!;
+    const row = record.details[pairIndex]!;
+    const pair = detailPair(row)!;
     statsTitle = row.label;
     stats.push({ label: "Wet", value: pair.wet });
     // Judged by kind, not by value: a record that carries a dry mass shows it as
@@ -86,7 +87,7 @@ export function positionLine(model: TraceModel, record: TraceRecord): string {
 export function recordSummary(model: TraceModel, record: TraceRecord): string {
   if (record.position) return positionLine(model, record);
   for (const row of record.details) {
-    const pair = splitWetDry(row.value);
+    const pair = detailPair(row);
     if (pair) {
       return isMissingValueCopy(pair.dry)
         ? `${row.label}: ${pair.wet} wet`

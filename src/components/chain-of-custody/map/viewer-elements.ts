@@ -10,7 +10,7 @@ import "./carbon-viewer.css";
 import { STATUS_STATE_BADGE_CLASSES, getStatusState } from "@/lib/status-state";
 import { statusLabels } from "@/components/ui/status-badge";
 import { toBadgeProps } from "../chain-status-badge";
-import type { LineageDetailRow } from "../use-chain-graph";
+import { detailText, type LineageDetail } from "../lineage-detail";
 import type { ViewerMarkerKind } from "./viewer-constants";
 
 export interface SiteMarkerInput {
@@ -69,7 +69,7 @@ export interface PopupCardInput {
   code: string;
   status: string | null;
   /** Label/value rows: same grammar as the Flow record sheet. */
-  details: LineageDetailRow[];
+  details: LineageDetail[];
 }
 
 export function createPopupCardElement(input: PopupCardInput): HTMLDivElement {
@@ -113,7 +113,7 @@ export function createPopupCardElement(input: PopupCardInput): HTMLDivElement {
       row.appendChild(label);
       const value = document.createElement("span");
       value.className = "cvm-card-dv";
-      value.textContent = entry.value;
+      value.textContent = detailText(entry);
       row.appendChild(value);
       details.appendChild(row);
     }

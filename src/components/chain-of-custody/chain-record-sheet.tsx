@@ -19,6 +19,7 @@ import { SlideOverPanel } from "@/components/ui/slide-over-panel";
 import { UncarbonizedBadge } from "@/components/ui/uncarbonized-badge";
 import { ChainStatusBadge } from "./chain-status-badge";
 import type { ChainNodeData } from "./chain-node";
+import { detailText } from "./lineage-detail";
 import { binFlowRows, detailRows, keyFigure, recordLinks, recordSheetHref, restatedLinkIds } from "./chain-record-links";
 import { KeyFigureBlock, LinkRows, StockNowBlock } from "./chain-record-sheet-parts";
 
@@ -141,7 +142,7 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, facilityId, on
             <DetailSection title="In this lineage" divider={false}>
               {flowRows.map((row) => (
                 <DetailRow key={row.label}>
-                  <DetailField label={row.label} value={row.value} />
+                  <DetailField label={row.label} value={detailText(row)} />
                 </DetailRow>
               ))}
             </DetailSection>
@@ -151,8 +152,8 @@ export function ChainRecordSheet({ nodeId, nodes, edges, onClose, facilityId, on
           {rest.length > 0 ? (
             <DetailSection title="Details" divider={false}>
               {rest.map((row) => (
-                <DetailRow key={`${row.label}:${row.value}`}>
-                  <DetailField label={row.label} value={row.value} />
+                <DetailRow key={`${row.label}:${detailText(row)}`}>
+                  <DetailField label={row.label} value={detailText(row)} />
                 </DetailRow>
               ))}
             </DetailSection>

@@ -37,11 +37,8 @@ import type { Edge, Node } from "@xyflow/react";
 import { CODE_ROW_LABEL, INTAKE_DRAWN_LABEL, LINEAGE_NODE_STYLES, type LineageNodeKind } from "./chain-constants";
 import {
   computeEdgeShareLabels,
-  dryLabel,
   formatKg,
   formatMovedMass,
-  laneKg,
-  wetLabel,
   massLabel,
   type ChainEdgeBuildData,
   type EdgeMass,
@@ -51,26 +48,9 @@ import {
 import { binEdgeOf, buildBinEdges, buildBinNodes, flowKeysOf, mergeFlowKeys, withBinFlowDetails } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
 import { expandProductLineages } from "./expand-product-lineages";
+import { figuresDetail, type LineageDetail, type LineageDetailRole, type LineageFigures } from "./lineage-detail";
 
 export type { ChainEdgeBuildData, EdgeMassBasis } from "./chain-edge-mass";
-
-/** One label/value row in a record's detail sheet and map popup. */
-export interface LineageDetailRow {
-  label: string;
-  value: string;
-}
-
-/**
- * The figures behind a mass row, by its label, so the record sheet compares
- * numbers and their basis (never formatted text) when it says a fact once.
- */
-export interface RowMass {
-  wetKg: number | null;
-  dryKg: number | null;
-  basis: EdgeMassBasis;
-  /** A bin's flow row: which of its links it totals (came in, went out). */
-  side?: "from" | "to";
-}
 
 /**
  * The node's lineage: every node upstream of it (walking edges backwards to
@@ -140,11 +120,9 @@ export interface LineageGraphNode {
   /** Formatted event date, shown in the detail sheet. */
   date: string | null;
   /** Label/value rows below the primary line (masses, parties, identifiers). */
-  details: LineageDetailRow[];
+  details: LineageDetail[];
   /** A storage bin's record, for the flow rows added once edges are merged. */
   bin?: ChainStorageBinLineage;
-  /** The figures behind the mass rows, by row label (`RowMass`). */
-  masses?: Record<string, RowMass>;
 }
 
 // Stroke and the mass label chip live in ChainEdge (chain-edge.tsx).
@@ -171,40 +149,45 @@ function formatDateOrNull(value: Date | string | null | undefined, calendarDay =
   return isMissingValueCopy(formatted) ? null : formatted;
 }
 
-/** A wet and dry row whose figures the record sheet can compare (`RowMass`). */
+/** A wet and dry row whose figures the record sheet can compare (`LineageComparison`). */
 function addMassRow(
-  rows: LineageDetailRow[],
-  masses: Record<string, RowMass>,
+  rows: LineageDetail[],
   label: string,
   mass: { wetKg: number | null; dryKg: number | null },
   basis: EdgeMassBasis,
-  value: string = formatMovedMass(mass),
 ) {
-  if (!value) return;
-  rows.push({ label, value });
-  masses[label] = { wetKg: mass.wetKg, dryKg: mass.dryKg, basis };
+  addFigures(rows, label, { wetKg: mass.wetKg, dryKg: mass.dryKg, form: "moved" }, { comparison: { basis } });
+}
+
+/** A row of figures the sheet only shows; one with nothing to show is left out. */
+function addFigures(
+  rows: LineageDetail[],
+  label: string,
+  figures: LineageFigures,
+  extra?: Parameters<typeof figuresDetail>[2],
+) {
+  const row = figuresDetail(label, figures, extra);
+  if (row) rows.push(row);
 }
 
 function addRow(
-  rows: LineageDetailRow[],
+  rows: LineageDetail[],
   label: string,
-  value: string | null | undefined
+  text: string | null | undefined,
+  role?: LineageDetailRole,
 ) {
-  if (value) {
-    rows.push({ label, value });
+  if (text) {
+    rows.push({ label, text, ...(role ? { role } : {}) });
   }
 }
 
-/**
- * A run's "Feedstock in": wet drawn and dry, both worked out from its draws
- * and intakes. A side that cannot be worked out is left out and the known
- * side stands alone, named; with neither the row is left out. Never "Not
- * recorded": nobody records these sums.
- */
-function feedstockInValue(wetKg: number | null, dryKg: number | null): string | null {
-  if (wetKg == null) return dryLabel(dryKg);
-  if (dryKg == null) return wetLabel(wetKg);
-  return formatMovedMass({ wetKg, dryKg });
+/** An intake's lead row: the wet kg every run on the graph drew from it, at the precision that keeps a small draw visible. */
+function intakeDrawnRow(drawnKg: number | null): LineageDetail | null {
+  return figuresDetail(
+    INTAKE_DRAWN_LABEL,
+    { wetKg: drawnKg, dryKg: null, form: "kg" },
+    { role: "intakeDrawn", comparison: { basis: "recorded" } },
+  );
 }
 
 const INTAKE_DRY_LABEL = "Intake dry mass";
@@ -220,8 +203,8 @@ function buildSourceNodes(
   for (const source of sources) {
     const reactor = source.reactor;
     if (!reactor || seenNodeIds.has(`reactor:${reactor.id}`)) continue;
-    const details: LineageDetailRow[] = [];
-    addRow(details, CODE_ROW_LABEL, reactor.code);
+    const details: LineageDetail[] = [];
+    addRow(details, CODE_ROW_LABEL, reactor.code, "code");
     addRow(details, "Type", reactor.reactorType ?? MISSING_VALUE.notSet);
 
     nodes.push({
@@ -245,15 +228,12 @@ function buildSourceNodes(
   );
   for (const feedstock of sortedFeedstocks) {
     if (seenNodeIds.has(`feedstock:${feedstock.id}`)) continue;
-    const details: LineageDetailRow[] = [];
-    const masses: Record<string, RowMass> = {};
+    const details: LineageDetail[] = [];
     addRow(details, "Type", feedstock.feedstockTypeName);
     addRow(details, "Supplier", feedstock.supplierName);
-    const drawn = drawnByIntake.get(feedstock.id) ?? null;
-    // The precision that keeps a small draw visible, as the intake's link rows show it.
-    const drawnText = laneKg(drawn);
-    if (drawnText) addMassRow(details, masses, INTAKE_DRAWN_LABEL, { wetKg: drawn, dryKg: null }, "recorded", drawnText);
-    addRow(details, INTAKE_DRY_LABEL, formatKg(feedstock.massDryKg));
+    const drawnRow = intakeDrawnRow(drawnByIntake.get(feedstock.id) ?? null);
+    if (drawnRow) details.push(drawnRow);
+    addRow(details, INTAKE_DRY_LABEL, formatKg(feedstock.massDryKg), "intakeDry");
 
     nodes.push({
       id: `feedstock:${feedstock.id}`,
@@ -264,7 +244,6 @@ function buildSourceNodes(
       status: feedstock.status,
       date: formatDateOrNull(feedstock.deliveryDate, true),
       details,
-      masses,
     });
     seenNodeIds.add(`feedstock:${feedstock.id}`);
   }
@@ -275,20 +254,23 @@ function buildSourceNodes(
       wetKg: source.allocatedWetMassKg,
       dryKg: source.allocatedDryMassKg,
     };
-    const details: LineageDetailRow[] = [];
-    const masses: Record<string, RowMass> = {};
+    const details: LineageDetail[] = [];
     // Biochar out leads (the run's key figure); the feedstock row states its
     // basis, wet drawn first, so it never reads as a second, smaller figure.
-    addMassRow(details, masses, "Biochar out", {
+    addMassRow(details, "Biochar out", {
       wetKg: productionRun.biocharOutputKg ?? null,
       dryKg: productionRun.biocharDryMassKg,
     }, "recorded");
-    addRow(details, "Feedstock in", feedstockInValue(runFeedstockWetKg(source), productionRun.feedstockMassDryKg));
+    // Wet drawn and dry, both worked out from its draws and intakes. A side
+    // that cannot be worked out is left out and the known side stands alone,
+    // named; with neither the row is left out. Never "Not recorded": nobody
+    // records these sums.
+    addFigures(details, "Feedstock in", { wetKg: runFeedstockWetKg(source), dryKg: productionRun.feedstockMassDryKg, form: "known" });
     if (
       allocated.wetKg != null ||
       allocated.dryKg != null
     ) {
-      addMassRow(details, masses, APPLIED_FROM_RUN_LABEL, allocated, "applied");
+      addMassRow(details, APPLIED_FROM_RUN_LABEL, allocated, "applied");
     }
 
     nodes.push({
@@ -300,7 +282,6 @@ function buildSourceNodes(
       status: productionRun.status,
       date: formatDateOrNull(productionRun.date),
       details,
-      masses,
     });
   }
 
@@ -312,9 +293,8 @@ function productCardCode(product: ChainBiocharProductLineage): string {
 }
 
 function buildDeliveryNode(delivery: Omit<ChainDeliveryLineage, "proofOfDeliveryCount">, timeZone: string): LineageGraphNode {
-  const details: LineageDetailRow[] = [];
-  const masses: Record<string, RowMass> = {};
-  addMassRow(details, masses, "Biochar delivered", {
+  const details: LineageDetail[] = [];
+  addMassRow(details, "Biochar delivered", {
     wetKg: delivery.deliveredWetMassKg ?? null,
     dryKg: delivery.massDryKg ?? null,
   }, "recorded");
@@ -327,13 +307,12 @@ function buildDeliveryNode(delivery: Omit<ChainDeliveryLineage, "proofOfDelivery
     status: delivery.status,
     date: formatFacilityDay(delivery.deliveryDate, timeZone),
     details,
-    masses,
   };
 }
 
 function buildOrderNode(order: ChainOrderLineage): LineageGraphNode {
-  const details: LineageDetailRow[] = [];
-  addRow(details, "Quantity", formatMovedMass({ wetKg: order.quantityKg, dryKg: null }));
+  const details: LineageDetail[] = [];
+  addFigures(details, "Quantity", { wetKg: order.quantityKg, dryKg: null, form: "moved" });
   return { id: `order:${order.id}`, kind: "order", code: "Order", shortCode: order.code,
     href: order.href, date: formatDateOrNull(order.orderDate, true), details };
 }
@@ -354,9 +333,8 @@ export function buildLineageNodes(
 
   if (data.biocharProduct) {
     const productId = productNodeId(data.biocharProduct.id);
-    const details: LineageDetailRow[] = [];
-    const masses: Record<string, RowMass> = {};
-    addMassRow(details, masses, APPLIED_FROM_PRODUCT_LABEL,
+    const details: LineageDetail[] = [];
+    addMassRow(details, APPLIED_FROM_PRODUCT_LABEL,
       productMassBasis === "applied" ? nodeMass(totals, productId) : sourceAllocationMass(totals, productId), "applied");
 
     nodes.push({
@@ -368,7 +346,6 @@ export function buildLineageNodes(
       status: data.biocharProduct.status,
       date: formatDateOrNull(data.biocharProduct.productionDate),
       details,
-      masses,
     });
   }
 
@@ -379,10 +356,9 @@ export function buildLineageNodes(
   nodes.push(buildDeliveryNode(data.delivery, timeZone));
 
   {
-    const details: LineageDetailRow[] = [];
-    const masses: Record<string, RowMass> = {};
+    const details: LineageDetail[] = [];
     addRow(details, "Field", data.application.fieldIdentifier);
-    addMassRow(details, masses, "Biochar applied", nodeMass(totals, applicationNodeId(data.application.id)), "applied");
+    addMassRow(details, "Biochar applied", nodeMass(totals, applicationNodeId(data.application.id)), "applied");
 
     nodes.push({
       id: applicationNodeId(data.application.id),
@@ -394,7 +370,6 @@ export function buildLineageNodes(
       status: data.application.status,
       date: formatDateOrNull(data.application.applicationDate, true),
       details,
-      masses,
     });
   }
 
@@ -602,7 +577,7 @@ export function buildRollForwardNodes(
     for (const node of buildRollForwardGraph(rollForward, timeZone, totals).nodes) {
       if (nodeById.has(node.id)) continue;
       const drawn = totals.nodes.get(node.id);
-      if (drawn) node.details = [{ label: "Drawn from runs", value: formatMovedMass(drawn) }];
+      if (drawn) node.details = [{ label: "Drawn from runs", figures: { wetKg: drawn.wetKg, dryKg: drawn.dryKg, form: "moved" } }];
       nodeById.set(node.id, node);
     }
   }
@@ -654,7 +629,6 @@ function toGraph(
         drillable:
           options.drillApplications === true && node.kind === "application",
         bin: node.bin,
-        masses: node.masses,
       } satisfies ChainNodeData,
     };
   });
@@ -685,15 +659,11 @@ function withIntakeDrawTotals(nodes: LineageGraphNode[], sources: ChainSourceLin
     const total = drawn.get(node.id.slice("feedstock:".length));
     if (total === undefined) return node;
     // The row sits before "Intake dry mass", as `buildSourceNodes` adds it.
-    const rest = node.details.filter((row) => row.label !== INTAKE_DRAWN_LABEL);
-    const at = rest.findIndex((row) => row.label === INTAKE_DRY_LABEL);
-    const value = laneKg(total);
-    const masses = { ...node.masses };
-    delete masses[INTAKE_DRAWN_LABEL];
-    if (!value) return { ...node, details: rest, masses };
-    const row = { label: INTAKE_DRAWN_LABEL, value };
-    masses[INTAKE_DRAWN_LABEL] = { wetKg: total, dryKg: null, basis: "recorded" };
-    return { ...node, details: at < 0 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)], masses };
+    const rest = node.details.filter((row) => row.role !== "intakeDrawn");
+    const at = rest.findIndex((row) => row.role === "intakeDry");
+    const row = intakeDrawnRow(total);
+    if (!row) return { ...node, details: rest };
+    return { ...node, details: at < 0 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)] };
   });
 }
 

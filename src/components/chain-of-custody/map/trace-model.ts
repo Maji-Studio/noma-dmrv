@@ -15,7 +15,8 @@ import type { GeoPoint } from "@/lib/geo/types";
 import { recordHref } from "@/lib/record-links";
 import { LINEAGE_NODE_STYLES, recordKindOf, type LineageNodeKind } from "../chain-constants";
 import type { ChainNodeData } from "../chain-node";
-import { reachableNodeIds, type LineageDetailRow } from "../use-chain-graph";
+import type { LineageDetail } from "../lineage-detail";
+import { reachableNodeIds } from "../use-chain-graph";
 import { legAnchorNodeId, resolveLegEndpoints, type PlottableLeg } from "./viewer-utils";
 
 /** Stage order on the map: the reactor is equipment, so it has no stage. */
@@ -57,7 +58,7 @@ export interface TraceRecord {
   code: string;
   date: string | null;
   status: string | null;
-  details: LineageDetailRow[];
+  details: LineageDetail[];
   /** The record on its list, on the batch's facility (`recordHref`). */
   href: string | null;
   drillable: boolean;
@@ -326,12 +327,6 @@ export function stageLighting(model: TraceModel, stage: TraceStage): MapLighting
 // ---------------------------------------------------------------------------
 // Helpers for the panels
 // ---------------------------------------------------------------------------
-
-/** "Wet: 350 kg · Dry: 315 kg" → the two figures, wet first. Null when the row is not a pair. */
-export function splitWetDry(value: string): { wet: string; dry: string } | null {
-  const match = /^Wet: (.+) · Dry: (.+)$/.exec(value);
-  return match ? { wet: match[1]!, dry: match[2]! } : null;
-}
 
 /** The legs a record owns directly (inbound for a feedstock, outbound for a field), each road once. */
 export function recordLegs(model: TraceModel, recordId: string): ChainGeoLeg[] {

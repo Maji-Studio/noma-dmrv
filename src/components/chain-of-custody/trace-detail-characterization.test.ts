@@ -13,22 +13,24 @@ import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { BIN_NODE, binLineage, binRollForward } from "@/lib/chain-of-custody/bin-test-fixtures";
 import { massTotalsLineage } from "@/lib/chain-of-custody/lineage-mass-totals-test-fixtures";
 import type { ChainNodeData } from "./chain-node";
+import { detailText, type LineageDetail } from "./lineage-detail";
 import { binFlowRows, detailRows, keyFigure, recordLinks, restatedLinkIds } from "./chain-record-links";
 import { mapGraphOf } from "./chain-graph-bins";
 import { buildTraceModel } from "./map/trace-model";
 import { batchGeo } from "./map/trace-fixtures";
 import { figures, recordSummary } from "./map/trace-record-values";
 import { createPopupCardElement } from "./map/viewer-elements";
-import { buildLineageNodes, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
+// Aliased: they are plain builders, not hooks.
+import { buildLineageNodes, useBatchChainGraph as batchGraph, useChainGraph as lineageGraph } from "./use-chain-graph";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
 
 /** The display text of a detail row: the only line that knows how a row is stored. */
-const shown = (row: { label: string; value: string }) => ({ label: row.label, value: row.value });
+const shown = (row: LineageDetail) => ({ label: row.label, value: detailText(row) });
 
-type Graph = ReturnType<typeof useChainGraph>;
+type Graph = ReturnType<typeof lineageGraph>;
 
 function flowSheet(graph: Graph) {
   return Object.fromEntries(graph.nodes.map((node) => {
@@ -51,7 +53,7 @@ function mapSide(graph: Graph) {
   const geo = batchGeo({ nodes: [], legs: [] });
   const model = buildTraceModel(collapsed.nodes as Node[], collapsed.edges, geo);
   return Object.fromEntries([...model.records.values()].map((record) => {
-    const card = createPopupCardElement({ kind: "feedstock", typeLabel: record.label, code: record.code, status: null, details: record.details });
+    const card = createPopupCardElement({ kind: "supplier", typeLabel: record.label, code: record.code, status: null, details: record.details });
     return [record.id, {
       rows: record.details.map(shown),
       panel: figures(model, record),
@@ -72,13 +74,13 @@ const withReactor = () => {
 };
 
 const scenarios: Record<string, () => Graph> = {
-  "two lineages and a roll-forward through bins": () => useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], [binRollForward()], options),
-  "recorded lineage with a roll-forward": () => useBatchChainGraph([binLineage(1, undefined, { recorded: true })], [binRollForward()], options),
-  "roll-forward only": () => useBatchChainGraph([], [binRollForward()], options),
-  "lineage without bins, with a reactor": () => useChainGraph(withReactor(), options),
-  "one wet side missing": () => useBatchChainGraph([massTotalsLineage(120, null)], undefined, options),
-  "one dry side missing": () => useChainGraph(massTotalsLineage(null, 90), options),
-  "merged wet and dry from two lineages": () => useBatchChainGraph([massTotalsLineage(120, null), massTotalsLineage(null, 90)], undefined, options),
+  "two lineages and a roll-forward through bins": () => batchGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], [binRollForward()], options),
+  "recorded lineage with a roll-forward": () => batchGraph([binLineage(1, undefined, { recorded: true })], [binRollForward()], options),
+  "roll-forward only": () => batchGraph([], [binRollForward()], options),
+  "lineage without bins, with a reactor": () => lineageGraph(withReactor(), options),
+  "one wet side missing": () => batchGraph([massTotalsLineage(120, null)], undefined, options),
+  "one dry side missing": () => lineageGraph(massTotalsLineage(null, 90), options),
+  "merged wet and dry from two lineages": () => batchGraph([massTotalsLineage(120, null), massTotalsLineage(null, 90)], undefined, options),
 };
 
 describe("traceability detail output", () => {

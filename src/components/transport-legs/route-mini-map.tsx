@@ -43,6 +43,7 @@ import {
   POPUP_OFFSET_PX,
   type PopupCardInput,
 } from "@/components/chain-of-custody/map";
+import { detailText } from "@/components/chain-of-custody/lineage-detail";
 import {
   resolveRouteLine,
   type RoutePoint,
@@ -153,7 +154,7 @@ interface EndpointRefs {
 
 /** The card's content as one sentence, for the marker's accessible description. */
 function describeCard(card: EndpointCard): string {
-  return [card.typeLabel, ...card.details.map((row) => `${row.label} ${row.value}`)].join(". ");
+  return [card.typeLabel, ...card.details.map((row) => `${row.label} ${detailText(row)}`)].join(". ");
 }
 
 // Markers are built imperatively in a client-only map, so a module counter is

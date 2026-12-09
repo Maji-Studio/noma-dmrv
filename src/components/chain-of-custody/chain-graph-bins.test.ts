@@ -19,6 +19,7 @@ import { recordLinks } from "./chain-record-links";
 import { flowLighting } from "./flow-layout";
 import { layoutFlowWithWaypoints } from "./flow-waypoint-layout";
 import { buildRollForwardGraph, reachableNodeIds, useBatchChainGraph, useChainGraph } from "./use-chain-graph";
+import { shownDetails } from "./lineage-detail-test-fixtures";
 
 const options = { timeZone: UNKNOWN_FACILITY_TIMEZONE };
 const ids = (edges: Edge[]) => edges.map((edge) => edge.id).sort();
@@ -69,14 +70,14 @@ describe("storage bins on the Flow graph", () => {
   it("shows the bin's name, its record link and what this trace moved through it", () => {
     const biochar = nodeData(batch.nodes, BIN_NODE.biochar);
     expect(biochar).toMatchObject({ label: "Biochar bin", code: "Curing pad", shortCode: "Curing pad", href: "/storage-bins?bin=bb-1" });
-    expect(biochar.details).toEqual([
+    expect(shownDetails(biochar.details)).toEqual([
       { label: "Code", value: "BB-1" },
       { label: "Stock mode", value: "Mix: one blended pile" },
       { label: "Stock now", value: "Wet: 1,234 kg · Dry: 1,000 kg" },
       { label: "Run output put in", value: "Wet: 1,800 kg · Dry: 1,600 kg" },
       { label: "Applied from this bin", value: "Dry: 150 kg" },
     ]);
-    expect(nodeData(batch.nodes, BIN_NODE.feedstock).details).toEqual([
+    expect(shownDetails(nodeData(batch.nodes, BIN_NODE.feedstock).details)).toEqual([
       { label: "Code", value: "FB-1" },
       { label: "Holds", value: "Maize cobs" },
       { label: "Draw method", value: "Mass weighted" },
@@ -104,7 +105,7 @@ describe("storage bins on the Flow graph", () => {
     expect(edgeData(onlyFirst.edges, `${BIN_NODE.product}->${DELIVERY_1}:line-1`).pctLabel).toBe("100%");
     expect(ids(onlyFirst.edges)).not.toContain(`${BIN_NODE.product}->${DELIVERY_1}:line-2`);
     expect(edgeData(onlyFirst.edges, `order:order-2->${DELIVERY_1}`)).toMatchObject({ wetKg: null, dryKg: null, mass: null });
-    expect(nodeData(onlyFirst.nodes, BIN_NODE.product).details).toContainEqual(
+    expect(shownDetails(nodeData(onlyFirst.nodes, BIN_NODE.product).details)).toContainEqual(
       { label: "Shipped from this bin", value: "Wet: 200 kg · Dry: 180 kg" });
     const forward = binRollForward();
     const shipment = forward.products[0].deliveries[0];
@@ -160,13 +161,13 @@ describe("storage bins on the Flow graph", () => {
       // The chip reads the applied share, dry biochar only.
       dryOnly: true, kgLabel: "Dry: 90 kg",
     });
-    expect(nodeData(merged.nodes, BIN_NODE.biochar).details.slice(-3)).toEqual([
+    expect(shownDetails(nodeData(merged.nodes, BIN_NODE.biochar).details).slice(-3)).toEqual([
       { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
       { label: "Applied from this bin", value: "Dry: 90 kg" },
       { label: "Drawn into products", value: "Wet: 400 kg · Dry: 360 kg" },
     ]);
     const forwardOnly = useBatchChainGraph([], [binRollForward()], options);
-    expect(nodeData(forwardOnly.nodes, BIN_NODE.product).details.slice(-2)).toEqual([
+    expect(shownDetails(nodeData(forwardOnly.nodes, BIN_NODE.product).details).slice(-2)).toEqual([
       { label: "Products put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
       { label: "Shipped from this bin", value: "Wet: 200 kg · Dry: 180 kg" },
     ]);
@@ -198,7 +199,7 @@ describe("mapGraphOf", () => {
     const batch = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], undefined, options);
     const { nodes } = mapGraphOf(batch.nodes, batch.edges);
     expect(nodes.some((node) => node.id.startsWith("storage-bin:"))).toBe(false);
-    const rows = (id: string) => nodeData(nodes, id).details.filter((row) => row.label.endsWith(" bin"));
+    const rows = (id: string) => shownDetails(nodeData(nodes, id).details)!.filter((row) => row.label.endsWith(" bin"));
     expect(rows(RUN_1)).toEqual([
       { label: "Feedstock bin", value: "Cob pile" },
       { label: "Biochar bin", value: "Curing pad" },
@@ -289,7 +290,7 @@ describe("bin links carry only what the records show", () => {
         wetKg: 120, dryKg: 90, massBasis: "applied", recordedWetKg: 200, recordedDryKg: 180,
       });
     }
-    expect(nodeData(application.nodes, BIN_NODE.biochar).details.slice(-3)).toEqual([
+    expect(shownDetails(nodeData(application.nodes, BIN_NODE.biochar).details).slice(-3)).toEqual([
       { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
       { label: "Applied from this bin", value: "Dry: 90 kg" },
       { label: "Drawn into products", value: "Wet: 300 kg · Dry: 270 kg" },
@@ -310,7 +311,7 @@ describe("bin links carry only what the records show", () => {
     expect(intoBin.wetKg).toBe(toRuns.reduce((sum, kg) => sum + kg, 0));
     expect(intoBin.wetKg).toBe(5_000);
     // The intake's own figure is every run's draw, not the first run's share.
-    expect(nodeData(merged.nodes, "feedstock:feedstock-1").details).toContainEqual({ label: "Wet drawn into runs", value: "5,000 kg" });
+    expect(shownDetails(nodeData(merged.nodes, "feedstock:feedstock-1").details)).toContainEqual({ label: "Wet drawn into runs", value: "5,000 kg" });
   });
 
   it("lights a shared bin link for a focused run but gives it no chip", () => {
@@ -335,7 +336,7 @@ describe("small movements", () => {
     };
     const intake = buildRollForwardGraph({ ...forward, source }, UNKNOWN_FACILITY_TIMEZONE).nodes
       .find((node) => node.id === "feedstock:feedstock-1")!;
-    expect(intake.details).toContainEqual({ label: "Wet drawn into runs", value: "0.4 kg" });
+    expect(shownDetails(intake.details)).toContainEqual({ label: "Wet drawn into runs", value: "0.4 kg" });
   });
 });
 

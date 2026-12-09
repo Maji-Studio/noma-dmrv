@@ -7,12 +7,10 @@
 import type { Edge, Node } from "@xyflow/react";
 import { recordHref } from "@/lib/record-links";
 import { formatVisibleMassKg } from "@/lib/format-utils";
-import { CODE_ROW_LABEL, INTAKE_DRAWN_LABEL, recordKindOf, STORAGE_BIN_KINDS, type LineageNodeKind } from "./chain-constants";
+import { recordKindOf, STORAGE_BIN_KINDS, type LineageNodeKind } from "./chain-constants";
 import type { ChainEdgeBuildData, EdgeMassBasis } from "./chain-edge-mass";
-import { BIN_FLOW_ROW_LABELS, BIN_STOCK_ROW_LABEL } from "./chain-graph-bins";
 import type { ChainNodeData } from "./chain-node";
-import { splitWetDry } from "./map/trace-model";
-import type { LineageDetailRow, RowMass } from "./use-chain-graph";
+import { detailPair, detailText, rowMass, type LineageDetail, type RowMass } from "./lineage-detail";
 
 /** Kinds whose quantity has no dry mass to record (an order asks for wet kg). */
 const WET_ONLY_FIGURE_KINDS: ReadonlySet<LineageNodeKind> = new Set(["order"]);
@@ -138,31 +136,30 @@ export interface KeyFigure {
   dry: string | null;
   /** The detail row it came from, left out of Details. */
   rowIndex: number;
-  /** The figures behind it, when the row carries them (`RowMass`). */
+  /** The figures behind it, when the row is comparable (`RowMass`). */
   mass: RowMass | null;
 }
 
 /** The record's lead figure: its first wet and dry pair (a feedstock intake: its wet allocation). */
-export function keyFigure(data: Pick<ChainNodeData, "kind" | "details" | "masses">): KeyFigure | null {
+export function keyFigure(data: Pick<ChainNodeData, "kind" | "details">): KeyFigure | null {
   const rows = data.details;
-  const massOf = (label: string) => data.masses?.[label] ?? null;
-  const pairIndex = rows.findIndex((row) => splitWetDry(row.value) !== null);
+  const pairIndex = rows.findIndex((row) => detailPair(row) !== null);
   if (pairIndex >= 0) {
     const row = rows[pairIndex]!;
-    const pair = splitWetDry(row.value)!;
+    const pair = detailPair(row)!;
     const dry = WET_ONLY_FIGURE_KINDS.has(data.kind) ? null : pair.dry;
-    return { label: row.label, wet: pair.wet, dry, rowIndex: pairIndex, mass: massOf(row.label) };
+    return { label: row.label, wet: pair.wet, dry, rowIndex: pairIndex, mass: rowMass(row) };
   }
   if (data.kind === "feedstock") {
-    const index = rows.findIndex((row) => row.label === INTAKE_DRAWN_LABEL);
-    if (index >= 0) return { label: rows[index]!.label, wet: rows[index]!.value, dry: null, rowIndex: index, mass: massOf(rows[index]!.label) };
+    const index = rows.findIndex((row) => row.role === "intakeDrawn");
+    if (index >= 0) return { label: rows[index]!.label, wet: detailText(rows[index]!), dry: null, rowIndex: index, mass: rowMass(rows[index]!) };
   }
   return null;
 }
 
 /** What a bin moved for this lineage: put in, applied, drawn, shipped, one row each. */
-export function binFlowRows(data: Pick<ChainNodeData, "details">): LineageDetailRow[] {
-  return data.details.filter((row) => BIN_FLOW_ROW_LABELS.has(row.label));
+export function binFlowRows(data: Pick<ChainNodeData, "details">): LineageDetail[] {
+  return data.details.filter((row) => row.role === "binFlow");
 }
 
 const sameKg = (left: number | null, right: number | null) =>
@@ -195,19 +192,18 @@ function linksMoved(links: RecordLink[], mass: RowMass): boolean {
  * out. A bin named after what it holds says it once, in its title.
  */
 export function detailRows(
-  data: Pick<ChainNodeData, "kind" | "details" | "bin" | "shortCode" | "masses">,
+  data: Pick<ChainNodeData, "kind" | "details" | "bin" | "shortCode">,
   figure: KeyFigure | null,
   links?: RecordLinks,
-): LineageDetailRow[] {
+): LineageDetail[] {
   const title = data.bin ? data.bin.name : data.shortCode;
   return data.details.filter((row, index) => {
     if (figure && index === figure.rowIndex) return false;
-    const mass = data.masses?.[row.label];
+    const mass = rowMass(row);
     if (mass && links && (linksMoved(links.from, mass) || linksMoved(links.to, mass))) return false;
-    if (!mass && row.value === title) return false;
+    if (!mass && detailText(row) === title) return false;
     if (!data.bin) return true;
-    if (row.label === BIN_STOCK_ROW_LABEL || BIN_FLOW_ROW_LABELS.has(row.label)) return false;
-    return row.label !== CODE_ROW_LABEL;
+    return row.role !== "binStock" && row.role !== "binFlow" && row.role !== "code";
   });
 }
 
@@ -220,7 +216,7 @@ export function detailRows(
  * in one summary and the recorded draw or shipment in another.
  */
 export function restatedLinkIds(
-  data: Pick<ChainNodeData, "masses">,
+  data: Pick<ChainNodeData, "details">,
   figure: KeyFigure | null,
   links: RecordLinks,
 ): Set<string> {
@@ -232,7 +228,7 @@ export function restatedLinkIds(
     if (link.equipment) continue;
     const summaries = [
       ...(figure?.mass ? [figure.mass] : []),
-      ...Object.values(data.masses ?? {}).filter((mass) => mass.side === side),
+      ...data.details.map(rowMass).filter((mass): mass is RowMass => mass?.side === side),
     ];
     const stated = (candidate: RecordLink) => summaries.some((mass) => linksMoved([candidate], mass));
     const recorded = link.recorded
