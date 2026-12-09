@@ -337,6 +337,8 @@ it("moves the saved order below to the next sub-bin once the order above empties
   expect(within(row(1)).queryByRole("spinbutton", { name: /^P1 moisture/ })).toBeNull();
   expect(await within(row(1)).findByText("P1 is empty.")).toBeTruthy();
   expect(within(row(0)).queryByText(/P1 is empty/)).toBeNull();
+  // The edited order names the order its draw pushed out, so the operator knows why Save is disabled.
+  expect(within(row(0)).getByText(/^With this wet mass, .+ no longer fits in the bin\.$/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Update delivery" }).hasAttribute("disabled")).toBe(true);
   expect(state.preview).not.toHaveBeenCalledWith(expect.objectContaining({ correctsMovementId: ids.movementTwo }), expect.anything(), expect.anything(), expect.anything());
 });

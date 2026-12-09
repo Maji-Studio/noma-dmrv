@@ -199,6 +199,11 @@ export function DeliveryLineItem({
   const refusedElsewhere = refusedPosition !== undefined && refusedPosition !== group?.position;
   const reason = stockPreview.data?.blockingMessage;
   const blockingMessage = refusedElsewhere ? undefined : reason ?? undefined;
+  // This draw fits, but leaves too little for a later order on the bin: that order states the refusal, this one names it.
+  const refusedOrderId = refusedElsewhere ? group?.lines[refusedPosition]?.orderId : undefined;
+  const refusedOrderCode = refusedOrderId
+    ? orders.find((candidate) => candidate.id === refusedOrderId)?.code ?? savedLines.find((saved) => saved.orderId === refusedOrderId)?.orderCode
+    : undefined;
   const blockedByDate = dateChanged && !massChanged;
   const orderCode = order?.code ?? savedLine?.orderCode;
   const dateReason = blockingMessage && lines.length > 1 && orderCode ? `${orderCode}: ${blockingMessage}` : blockingMessage;
@@ -333,6 +338,8 @@ export function DeliveryLineItem({
 
   // What the bin holds, until a wet mass is in: then the stock preview states before and after.
   const cue = !bin || availableKg == null || blockingMessage || isSaved || wetMassValid ? undefined
+    // Other orders on the bin reserve part of it: the figure is what is left for this one.
+    : availableKg !== bin.estimatedWetMassKg ? `${formatMassKg(availableKg)} wet mass available to this order`
     : `${formatMassKg(availableKg)} wet mass in this bin`;
   const binHint = bin && bin.estimatedWetMassKg != null
     ? `${bin.name} holds ${formatMassKg(bin.estimatedWetMassKg)} wet mass, an estimate from its last count${bin.dryMassKg != null ? `, and ${formatMassKg(bin.dryMassKg)} dry biochar` : ""}. Only bins holding the order's product are offered.`
@@ -500,6 +507,11 @@ export function DeliveryLineItem({
       )}
       {stockPreview.isFetching && <p role="status" className="body-caption text-[var(--color-text-tertiary)]">Refreshing stock preview...</p>}
       {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
+      {refusedElsewhere && (
+        <p role="status" className="body-caption text-[var(--color-text-secondary)]">
+          {refusedOrderCode ? `With this wet mass, ${refusedOrderCode} no longer fits in the bin.` : "With this wet mass, a later order no longer fits in the bin."}
+        </p>
+      )}
       {stockPreview.data && !refusedElsewhere && (
         <OutputStockPreview
           variant="movement"

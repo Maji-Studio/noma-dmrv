@@ -147,7 +147,7 @@ it("prefills the next order from the wet balance the save re-estimates after the
   await pickOrder(1, ids.orderTwo);
   await waitFor(() => expect(wetMass(1).value).toBe(String(left)));
   fireEvent.change(wetMass(1), { target: { value: "" } });
-  expect(await within(screen.getByTestId("delivery-order-1")).findByText("2,750 kg wet mass in this bin")).toBeTruthy();
+  expect(await within(screen.getByTestId("delivery-order-1")).findByText("2,750 kg wet mass available to this order")).toBeTruthy();
 });
 
 it("reserves the second order's mass when replacing the first order", async () => {
