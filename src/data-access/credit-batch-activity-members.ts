@@ -1,10 +1,11 @@
 import { and, eq, or, sql, type SQL, type AnyColumn } from "drizzle-orm";
 import { db } from "@/db";
-import { certifierRemovals, creditBatchApplications, deliveries, documents, samples, transportLegs, outputStockAllocations, outputStockRunAllocations, productionSamples, incidentReports, certifierGhgStatementReports } from "@/db/schema";
+import { certifierRemovals, creditBatchApplications, deliveryLines, binMovements, documents, samples, transportLegs, outputStockAllocations, outputStockRunAllocations, productionSamples, incidentReports, certifierGhgStatementReports } from "@/db/schema";
 import { toActivityDocumentOwnerType } from "@/lib/activity-entity-type";
 import type { OrgContext } from "@/lib/auth/server";
 import { SafeError } from "@/lib/errors";
 import { loadCreditBatchRollups, type CreditBatchRollup } from "./credit-batch-accounting";
+import { liveOutputDraw } from "./output-stock-active-movements";
 import { requireOrgScope } from "./utils";
 
 /** One bound array, including when a batch has thousands of members. */
@@ -40,11 +41,15 @@ export async function loadActivityMembers(ctx: OrgContext, batchId: string) {
     db.selectDistinct({ id: certifierRemovals.id, ghgStatementId: certifierRemovals.ghgStatementId }).from(creditBatchApplications)
       .innerJoin(certifierRemovals, and(eq(certifierRemovals.id, creditBatchApplications.removalId), eq(certifierRemovals.organizationId, ctx.organizationId)))
       .where(and(eq(creditBatchApplications.organizationId, ctx.organizationId), eq(creditBatchApplications.creditBatchId, batchId))),
-    db.select({ orderId: deliveries.orderId }).from(deliveries)
-      .where(and(eq(deliveries.organizationId, ctx.organizationId), activityIds(deliveries.id, ids.delivery))),
+    db.selectDistinct({ orderId: deliveryLines.orderId }).from(deliveryLines)
+      .innerJoin(outputStockAllocations, and(eq(outputStockAllocations.deliveryLineId, deliveryLines.id), eq(outputStockAllocations.organizationId, ctx.organizationId)))
+      .innerJoin(binMovements, and(eq(binMovements.id, outputStockAllocations.movementId), eq(binMovements.organizationId, ctx.organizationId)))
+      .innerJoin(outputStockRunAllocations, and(eq(outputStockRunAllocations.allocationId, outputStockAllocations.id), eq(outputStockRunAllocations.organizationId, ctx.organizationId)))
+      .where(and(eq(deliveryLines.organizationId, ctx.organizationId), activityIds(deliveryLines.deliveryId, ids.delivery),
+        activityIds(outputStockRunAllocations.productionRunId, facts.productionRunIds), liveOutputDraw(ctx, db))),
   ]);
   ids.lab_sample = sampleRows.map(row => row.id);
-  ids.order = deliveryRows.flatMap(row => row.orderId ? [row.orderId] : []);
+  ids.order = [...new Set([...deliveryRows.map(row => row.orderId), ...facts.applications.flatMap(row => row.order ? [row.order.id] : [])])];
   ids.removal = removalRows.map(row => row.id);
   ids.ghg_statement = removalRows.flatMap(row => row.ghgStatementId ? [row.ghgStatementId] : []);
   // Multi-run stock movements deliberately have no single production-run link.

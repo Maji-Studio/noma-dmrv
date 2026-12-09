@@ -85,7 +85,8 @@
           "code": {"description": "Exact human-readable code, unique within the organization.", "type": "string"},
           "createdAt": {"description": "Creation event instant in UTC (RFC 3339).", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
           "cropType": {"description": "Crop type, or null when unspecified.", "type": ["string", "null"]},
-          "deliveryId": {"description": "Source delivery identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+          "deliveryId": {"description": "Read-only source delivery identifier derived from the delivery line, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+          "deliveryLineId": {"description": "Source delivery line identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "dryBiocharKg": {"description": "Server-derived dry biochar kilograms allocated from the delivery, to 3 decimal places.", "type": "number"},
           "evidenceMethod": {"description": "Stored spreading evidence method. Legacy visual records remain readable.", "enum": ["location", "boundary", "visual"], "type": "string"},
           "fieldIdentifier": {"description": "Field or parcel identifier, or null when unspecified.", "type": ["string", "null"]},
@@ -105,7 +106,7 @@
           "updatedAt": {"description": "Last update event instant in UTC (RFC 3339).", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
           "version": {"description": "Positive integer row version for concurrency checks.", "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer"}
         },
-        "required": ["id", "code", "version", "deliveryId", "applicationDate", "appliedWetMassKg", "dryBiocharKg", "fieldSizeHa", "fieldIdentifier", "cropType", "applicationMethod", "evidenceMethod", "gpsLatitude", "gpsLongitude", "gisBoundary", "soilTemperatureSource", "soilTemperatureC", "allocations", "createdAt", "updatedAt"],
+        "required": ["id", "code", "version", "deliveryLineId", "deliveryId", "applicationDate", "appliedWetMassKg", "dryBiocharKg", "fieldSizeHa", "fieldIdentifier", "cropType", "applicationMethod", "evidenceMethod", "gpsLatitude", "gpsLongitude", "gisBoundary", "soilTemperatureSource", "soilTemperatureC", "allocations", "createdAt", "updatedAt"],
         "type": "object"
       },
       "application_boundary": {
@@ -250,24 +251,38 @@
           "archivedAt": {"anyOf": [{"format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"}, {"type": "null"}], "description": "Archive event instant in UTC (RFC 3339), or null when active or archiving is unsupported."},
           "code": {"description": "Exact human-readable code, unique within the organization.", "type": "string"},
           "createdAt": {"description": "Creation event instant in UTC (RFC 3339).", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
+          "customerLocationId": {"description": "Destination customer location identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "deliveredAt": {"description": "Delivery event instant in UTC, RFC 3339.", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
-          "deliveredWetMassKg": {"description": "Delivered wet product kilograms, stored to 3 decimal places.", "type": "number"},
-          "destinationCustomerLocationId": {"description": "Order destination customer location identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+          "destinationCustomerLocationId": {"description": "Destination customer location identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "distanceKmOverride": {"description": "One-way distance override in kilometres. Null uses the destination distance. Stored as 32-bit floating-point real, about 6 significant decimal digits.", "type": ["number", "null"]},
           "distanceNote": {"description": "Distance evidence note, or null when unspecified.", "type": ["string", "null"]},
           "distanceSource": {"description": "Distance provenance, or null when unspecified. Documentary evidence may be stored without an override.", "enum": ["map_estimate", "manual", "document", null]},
           "driverId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Driver identifier, UUID, or null when unspecified."},
-          "dryBiocharKg": {"description": "Server-derived dry biochar kilograms from the stored dry mass, to 3 decimal places; null when not recorded.", "type": ["number", "null"]},
           "facilityId": {"description": "Owning facility identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "id": {"description": "Resource identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
-          "moisturePercent": {"description": "Water as percent of wet mass, stored to 6 decimal places; null when not recorded. The recorded reading, except a split-bin delivery sent with sources, where the server stores the overall (1 minus total solids divided by wet mass) times 100, including ingredient solids.", "type": ["number", "null"]},
-          "orderId": {"description": "Delivered order identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
-          "storageLocationId": {"description": "Source product bin identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+          "lines": {
+            "description": "Orders carried on the delivery, sorted by position.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "deliveredWetMassKg": {"description": "Wet product kilograms delivered on this line.", "type": "number"},
+                "id": {"description": "Delivery line identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                "massDryKg": {"description": "Derived dry biochar kilograms on this line, to 3 decimal places, or null when unavailable.", "type": ["number", "null"]},
+                "moisturePercent": {"description": "Water as percent of the line's wet mass, up to 6 decimal places, or null when unavailable.", "type": ["number", "null"]},
+                "orderId": {"description": "Delivered order identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                "position": {"description": "Zero-based position on the delivery.", "maximum": 9007199254740991, "minimum": 0, "type": "integer"},
+                "storageLocationId": {"description": "Source product bin identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}
+              },
+              "required": ["id", "position", "orderId", "storageLocationId", "deliveredWetMassKg", "moisturePercent", "massDryKg"],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "updatedAt": {"description": "Last update event instant in UTC (RFC 3339).", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
           "vehicleId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Vehicle identifier, UUID, or null when unspecified."},
           "version": {"description": "Positive integer row version for concurrency checks.", "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer"}
         },
-        "required": ["id", "code", "archivedAt", "createdAt", "updatedAt", "version", "facilityId", "orderId", "storageLocationId", "deliveredAt", "deliveredWetMassKg", "moisturePercent", "dryBiocharKg", "driverId", "vehicleId", "distanceKmOverride", "distanceSource", "distanceNote", "destinationCustomerLocationId"],
+        "required": ["id", "code", "archivedAt", "createdAt", "updatedAt", "version", "facilityId", "customerLocationId", "deliveredAt", "lines", "driverId", "vehicleId", "distanceKmOverride", "distanceSource", "distanceNote", "destinationCustomerLocationId"],
         "type": "object"
       },
       "delivery_application_balance": {
@@ -279,16 +294,36 @@
           "deliveryId": {"description": "Delivery identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "dryBiocharKg": {"description": "Server-derived delivered dry biochar kilograms, to 3 decimal places, or null when not recorded.", "type": ["number", "null"]},
           "earliestApplicationDate": {"description": "Delivery calendar date, YYYY-MM-DD, on the delivery facility's clock. Earliest allowed application date.", "format": "date", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$", "type": "string"},
+          "lines": {
+            "description": "Delivered, applied and remaining quantities per order line, in delivery order.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "appliedDryBiocharKg": {"description": "Sum of server-derived applied dry biochar kilograms, to 3 decimal places.", "type": "number"},
+                "appliedWetMassKg": {"description": "Sum of applied wet product kilograms, to 3 decimal places.", "type": "number"},
+                "deliveredWetMassKg": {"description": "Delivered wet product kilograms, to 3 decimal places.", "type": "number"},
+                "deliveryLineId": {"description": "Source line UUID for recording an application.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                "dryBiocharKg": {"description": "Server-derived delivered dry biochar kilograms, to 3 decimal places, or null when not recorded.", "type": ["number", "null"]},
+                "orderId": {"description": "Delivered order identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                "remainingDryMassKg": {"description": "Remaining dry biochar kilograms, or null when the delivered dry mass is unknown.", "type": ["number", "null"]},
+                "remainingWetMassKg": {"description": "Delivered less applied wet product kilograms, clamped at zero and rounded down to the gram. This is not a reservation.", "type": "number"}
+              },
+              "required": ["deliveryLineId", "orderId", "deliveredWetMassKg", "dryBiocharKg", "appliedWetMassKg", "appliedDryBiocharKg", "remainingWetMassKg", "remainingDryMassKg"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "remainingDryMassKg": {"description": "Remaining dry biochar kilograms, or null when the delivered dry mass is unknown.", "type": ["number", "null"]},
           "remainingWetMassKg": {"description": "Delivered less applied wet product kilograms, clamped at zero and rounded down to the gram. This is not a reservation.", "type": "number"},
           "site": {
             "additionalProperties": false,
-            "description": "Current application defaults from the order destination and facility.",
-            "properties": {"customerLocationId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Order destination customer location identifier, or null when unavailable."}, "defaultSoilTemperatureC": {"description": "Site or facility default soil temperature in degrees Celsius. Null at a 1000-year facility or without a default.", "type": ["number", "null"]}, "gpsLatitude": {"description": "Site latitude in decimal degrees, or null when unavailable.", "type": ["number", "null"]}, "gpsLongitude": {"description": "Site longitude in decimal degrees, or null when unavailable.", "type": ["number", "null"]}, "soilTemperatureDefault": {"description": "Origin of the temperature default. Null at a 1000-year facility or without a default.", "enum": ["customer_location", "facility", null]}},
+            "description": "Current application defaults from the delivery destination and facility.",
+            "properties": {"customerLocationId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Delivery destination customer location identifier, or null when unavailable."}, "defaultSoilTemperatureC": {"description": "Site or facility default soil temperature in degrees Celsius. Null at a 1000-year facility or without a default.", "type": ["number", "null"]}, "gpsLatitude": {"description": "Site latitude in decimal degrees, or null when unavailable.", "type": ["number", "null"]}, "gpsLongitude": {"description": "Site longitude in decimal degrees, or null when unavailable.", "type": ["number", "null"]}, "soilTemperatureDefault": {"description": "Origin of the temperature default. Null at a 1000-year facility or without a default.", "enum": ["customer_location", "facility", null]}},
             "required": ["customerLocationId", "gpsLatitude", "gpsLongitude", "defaultSoilTemperatureC", "soilTemperatureDefault"],
             "type": "object"
           }
         },
-        "required": ["deliveryId", "deliveredWetMassKg", "dryBiocharKg", "appliedWetMassKg", "appliedDryBiocharKg", "remainingWetMassKg", "earliestApplicationDate", "site"],
+        "required": ["deliveryId", "deliveredWetMassKg", "dryBiocharKg", "appliedWetMassKg", "appliedDryBiocharKg", "remainingWetMassKg", "remainingDryMassKg", "lines", "earliestApplicationDate", "site"],
         "type": "object"
       },
       "document": {
@@ -583,6 +618,7 @@
           "correctsMovementId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Movement this reversal or replacement corrects, UUID, or null."},
           "createdAt": {"description": "Posting instant in UTC, RFC 3339.", "format": "date-time", "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$", "type": "string"},
           "deliveryId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Delivery this movement shipped or corrected, UUID, or null."},
+          "deliveryLineId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Delivery line that drew the stock, UUID, or null."},
           "dryDeltaKg": {"description": "Change in dry biochar in kilograms: negative when stock left, positive for a reversal.", "type": "number"},
           "id": {"description": "Movement identifier, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
           "kind": {"description": "What happened: production_draw and product_draw feed a new product, delivery ships stock, loss and count are manual, reversal and replacement are corrections, merge and split change the bin layout.", "enum": ["production_draw", "product_draw", "delivery", "loss", "count", "reversal", "replacement", "merge", "split"], "type": "string"},
@@ -594,7 +630,7 @@
           "targetBiocharProductId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Product this draw created, UUID, or null."},
           "wetMassKg": {"description": "Wet kilograms posted, or the whole counted bin for a count; null for a reversal or when none was recorded.", "type": ["number", "null"]}
         },
-        "required": ["id", "storageLocationId", "kind", "occurredAt", "wetMassKg", "moisturePercent", "dryDeltaKg", "balanceBeforeDryKg", "balanceAfterDryKg", "reason", "correctsMovementId", "correctedByMovementId", "productionRunIds", "biocharProductIds", "targetBiocharProductId", "deliveryId", "createdAt"],
+        "required": ["id", "storageLocationId", "kind", "occurredAt", "wetMassKg", "moisturePercent", "dryDeltaKg", "balanceBeforeDryKg", "balanceAfterDryKg", "reason", "correctsMovementId", "correctedByMovementId", "productionRunIds", "biocharProductIds", "targetBiocharProductId", "deliveryLineId", "deliveryId", "createdAt"],
         "type": "object"
       },
       "production_run": {
@@ -813,13 +849,13 @@
         "x-required-scope": "applications:read"
       },
       "post": {
-        "description": "Record one field application with a generated code. Mass is applied wet kg of delivered product, in steps of 0.001 kg. Dry biochar is derived and cannot be supplied. Field size is hectares. applicationDate is a YYYY-MM-DD calendar date on the delivery facility's clock, not before delivery or in the future. Never invent field size or GPS. Raw GeoJSON must be WGS 84. Boundary evidence requires a boundary on create and after merging a PATCH. Capacity is checked under the delivery lock; committed allocations are authoritative. Unknown fields answer 422 validation_failed. Missing, foreign or archived deliveries or facilities answer 404 not_found at /deliveryId. A delivery that is not delivered answers 422 at /deliveryId. Invalid dates answer 422 at /applicationDate, geometry at /gisBoundary, GPS at /gpsLatitude and field size at /fieldSizeHa. Capacity answers 409 conflict at /appliedWetMassKg with issue meta { measure: delivery_remaining_wet, availableWetKg, requestedWetKg, unit: kg }. Missing provenance and duplicate codes answer 409 conflict. Sent lineage and Removal-owned slices refuse protected changes with 409 certification_locked. The visual evidence method is not available yet. First find a delivery with hasRemainingMass=true and read its application-balance. Omitted location GPS and soil temperature copy site defaults with warnings; explicit null on soil temperature or its source means no site default is copied. Idempotency-Key is required, including dry runs. A replay returns the stored outcome. Dry runs return 200 with Dry-Run: true and save no application, activity or audit event. Committed creates return 201, Location and ETag. Required scope: applications:write.",
+        "description": "Record one field application with a generated code. Mass is applied wet kg of delivered product, in steps of 0.001 kg. Dry biochar is derived and cannot be supplied. Field size is hectares. applicationDate is a YYYY-MM-DD calendar date on the delivery facility's clock, not before delivery or in the future. Never invent field size or GPS. Raw GeoJSON must be WGS 84. Boundary evidence requires a boundary on create and after merging a PATCH. Capacity is checked for the selected delivery line under lock; committed allocations are authoritative. Unknown fields answer 422 validation_failed. Missing, foreign or archived deliveries or facilities answer 404 not_found at /deliveryLineId. A delivery that is not delivered answers 422 at /deliveryLineId. Invalid dates answer 422 at /applicationDate, geometry at /gisBoundary, GPS at /gpsLatitude and field size at /fieldSizeHa. Capacity answers 409 conflict at /appliedWetMassKg with issue meta { measure: delivery_remaining_wet, availableWetKg, requestedWetKg, unit: kg }. Missing provenance and duplicate codes answer 409 conflict. Sent lineage and Removal-owned slices refuse protected changes with 409 certification_locked. The visual evidence method is not available yet. First find a delivery with hasRemainingMass=true and select a deliveryLineId from its application-balance. Omitted location GPS and soil temperature copy site defaults with warnings; explicit null on soil temperature or its source means no site default is copied. Idempotency-Key is required, including dry runs. A replay returns the stored outcome. Dry runs return 200 with Dry-Run: true and save no application, activity or audit event. Committed creates return 201, Location and ETag. Required scope: applications:write.",
         "operationId": "record_application",
         "parameters": [{"description": "true validates and previews the write then rolls back; false commits the write (default).", "in": "query", "name": "dryRun", "required": false, "schema": {"description": "true validates and previews the write then rolls back; false commits the write (default).", "enum": ["true", "false"], "type": "string"}}, {"description": "Unique key per intended write, 1 to 255 visible ASCII characters. Reuse on retry; credential-scoped, retained for 7 days. Required on every create, including dry runs; a dry run never consumes it. Dry runs never consume or replay keys.", "in": "header", "name": "Idempotency-Key", "required": true, "schema": {"maxLength": 255, "minLength": 1, "pattern": "^[\\x21-\\x7e]+$", "type": "string"}}],
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {"applicationDate": "2026-10-08", "appliedWetMassKg": 1200, "deliveryId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "fieldSizeHa": 3},
+              "example": {"applicationDate": "2026-10-08", "appliedWetMassKg": 1200, "deliveryLineId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "fieldSizeHa": 3},
               "schema": {
                 "additionalProperties": false,
                 "properties": {
@@ -827,7 +863,7 @@
                   "applicationMethod": {"anyOf": [{"description": "Spreading method: manual or mechanical.", "enum": ["manual", "mechanical"], "type": "string"}, {"type": "null"}], "description": "Spreading method; null for none."},
                   "appliedWetMassKg": {"description": "Applied wet kilograms of delivered product in 0.001 kg steps. Dry biochar is derived, never supplied.", "maximum": 100000000, "minimum": 0.001, "multipleOf": 0.001, "type": "number"},
                   "cropType": {"anyOf": [{"maxLength": 100, "type": "string"}, {"type": "null"}], "description": "Crop type; null for none."},
-                  "deliveryId": {"description": "Delivered source delivery UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                  "deliveryLineId": {"description": "Source delivery line UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                   "evidenceMethod": {"default": "location", "description": "Evidence method: location requires GPS; boundary requires GeoJSON. Visual is not available yet.", "enum": ["location", "boundary", "visual"], "type": "string"},
                   "fieldIdentifier": {"anyOf": [{"maxLength": 255, "type": "string"}, {"type": "null"}], "description": "Field or parcel identifier; null for none."},
                   "fieldSizeHa": {"description": "Measured field area in hectares. Never invent field size.", "maximum": 1000000, "minimum": 0.0001, "type": "number"},
@@ -837,7 +873,7 @@
                   "soilTemperatureC": {"anyOf": [{"maximum": 60, "minimum": -50, "type": "number"}, {"type": "null"}], "description": "Annual average soil temperature in degrees Celsius; null for none."},
                   "soilTemperatureSource": {"anyOf": [{"description": "Temperature provenance: baseline or global_database.", "enum": ["baseline", "global_database"], "type": "string"}, {"type": "null"}], "description": "Soil temperature provenance; null for none."}
                 },
-                "required": ["deliveryId", "applicationDate", "appliedWetMassKg", "fieldSizeHa"],
+                "required": ["deliveryLineId", "applicationDate", "appliedWetMassKg", "fieldSizeHa"],
                 "type": "object"
               }
             }
@@ -863,7 +899,7 @@
                       "type": "array"
                     },
                     "data": {"$ref": "#/components/schemas/application", "description": "Application representation, provisional on a dry run."},
-                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
+                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery line remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
                     "warnings": {"description": "Unchanged operation guidance about copied site defaults, mix-bin credit holds and facility reference temperature.", "items": {"type": "string"}, "type": "array"}
                   },
                   "required": ["data", "allocations", "deliveryBalance"],
@@ -891,7 +927,7 @@
                       "type": "array"
                     },
                     "data": {"$ref": "#/components/schemas/application", "description": "Application representation, provisional on a dry run."},
-                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
+                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery line remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
                     "warnings": {"description": "Unchanged operation guidance about copied site defaults, mix-bin credit holds and facility reference temperature.", "items": {"type": "string"}, "type": "array"}
                   },
                   "required": ["data", "allocations", "deliveryBalance"],
@@ -981,7 +1017,7 @@
         "x-required-scope": "applications:read"
       },
       "patch": {
-        "description": "Update by UUID with a strong If-Match; code paths answer 404. Missing If-Match answers 428; stale tags answer 412 with the current representation. Omitted fields stay unchanged; null clears optional fields. PATCH never copies site defaults. Repointing to another delivery is allowed. Mass is applied wet kg of delivered product, in steps of 0.001 kg. Dry biochar is derived and cannot be supplied. Field size is hectares. applicationDate is a YYYY-MM-DD calendar date on the delivery facility's clock, not before delivery or in the future. Never invent field size or GPS. Raw GeoJSON must be WGS 84. Boundary evidence requires a boundary on create and after merging a PATCH. Capacity is checked under the delivery lock; committed allocations are authoritative. Unknown fields answer 422 validation_failed. Missing, foreign or archived deliveries or facilities answer 404 not_found at /deliveryId. A delivery that is not delivered answers 422 at /deliveryId. Invalid dates answer 422 at /applicationDate, geometry at /gisBoundary, GPS at /gpsLatitude and field size at /fieldSizeHa. Capacity answers 409 conflict at /appliedWetMassKg with issue meta { measure: delivery_remaining_wet, availableWetKg, requestedWetKg, unit: kg }. Missing provenance and duplicate codes answer 409 conflict. Sent lineage and Removal-owned slices refuse protected changes with 409 certification_locked. The visual evidence method is not available yet. Dry runs roll back and return 200 without ETag. Optional idempotency keys bind to the target and If-Match and replay before precondition checks. Required scope: applications:write.",
+        "description": "Update by UUID with a strong If-Match; code paths answer 404. Missing If-Match answers 428; stale tags answer 412 with the current representation. Omitted fields stay unchanged; null clears optional fields. PATCH never copies site defaults. Repointing to another delivery line is allowed. Mass is applied wet kg of delivered product, in steps of 0.001 kg. Dry biochar is derived and cannot be supplied. Field size is hectares. applicationDate is a YYYY-MM-DD calendar date on the delivery facility's clock, not before delivery or in the future. Never invent field size or GPS. Raw GeoJSON must be WGS 84. Boundary evidence requires a boundary on create and after merging a PATCH. Capacity is checked for the selected delivery line under lock; committed allocations are authoritative. Unknown fields answer 422 validation_failed. Missing, foreign or archived deliveries or facilities answer 404 not_found at /deliveryLineId. A delivery that is not delivered answers 422 at /deliveryLineId. Invalid dates answer 422 at /applicationDate, geometry at /gisBoundary, GPS at /gpsLatitude and field size at /fieldSizeHa. Capacity answers 409 conflict at /appliedWetMassKg with issue meta { measure: delivery_remaining_wet, availableWetKg, requestedWetKg, unit: kg }. Missing provenance and duplicate codes answer 409 conflict. Sent lineage and Removal-owned slices refuse protected changes with 409 certification_locked. The visual evidence method is not available yet. Dry runs roll back and return 200 without ETag. Optional idempotency keys bind to the target and If-Match and replay before precondition checks. Required scope: applications:write.",
         "operationId": "update_application",
         "parameters": [
           {"description": "Target identifier, UUID; codes are not accepted on this method.", "in": "path", "name": "idOrCode", "required": true, "schema": {"format": "uuid", "type": "string"}},
@@ -1001,7 +1037,7 @@
                   "appliedWetMassKg": {"description": "Applied wet kilograms of delivered product in 0.001 kg steps. Dry biochar is derived, never supplied.", "maximum": 100000000, "minimum": 0.001, "multipleOf": 0.001, "type": "number"},
                   "code": {"description": "Human-readable application code: capital letters, digits and hyphens.", "maxLength": 50, "minLength": 1, "pattern": "^[A-Z0-9-]+$", "type": "string"},
                   "cropType": {"anyOf": [{"maxLength": 100, "type": "string"}, {"type": "null"}], "description": "Crop type; null for none."},
-                  "deliveryId": {"description": "Delivered source delivery UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                  "deliveryLineId": {"description": "Source delivery line UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                   "evidenceMethod": {"description": "Evidence method: location requires GPS; boundary requires GeoJSON. Visual is not available yet.", "enum": ["location", "boundary", "visual"], "type": "string"},
                   "fieldIdentifier": {"anyOf": [{"maxLength": 255, "type": "string"}, {"type": "null"}], "description": "Field or parcel identifier; null for none."},
                   "fieldSizeHa": {"description": "Measured field area in hectares. Never invent field size.", "maximum": 1000000, "minimum": 0.0001, "type": "number"},
@@ -1036,7 +1072,7 @@
                       "type": "array"
                     },
                     "data": {"$ref": "#/components/schemas/application", "description": "Application representation, provisional on a dry run."},
-                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
+                    "deliveryBalance": {"additionalProperties": false, "description": "Target delivery line remaining wet kilograms before and after the write.", "properties": {"remainingWetMassKgAfter": {"description": "Remaining wet kg after the write.", "type": "number"}, "remainingWetMassKgBefore": {"description": "Remaining wet kg before the write.", "type": "number"}}, "required": ["remainingWetMassKgBefore", "remainingWetMassKgAfter"], "type": "object"},
                     "warnings": {"description": "Unchanged operation guidance about copied site defaults, mix-bin credit holds and facility reference temperature.", "items": {"type": "string"}, "type": "array"}
                   },
                   "required": ["data", "allocations", "deliveryBalance"],
@@ -1926,14 +1962,15 @@
     },
     "/deliveries": {
       "get": {
-        "description": "List a page ordered newest first by (createdAt, id). Cursors bind organization and filters; no totals or include. Lookup lists exclude archived rows where supported. Read stored outbound product delivery fields by UUID or exact code. This is delivery against a customer order, not feedstock intake. Lists hide archived deliveries; direct reads retain them. Drawn products are available through output stock movements. Delivered times are UTC instants. Required scope: deliveries:read.",
+        "description": "List a page ordered newest first by (createdAt, id). Cursors bind organization and filters; no totals or include. Lookup lists exclude archived rows where supported. Read stored outbound product delivery fields by UUID or exact code. Each delivery lists its destination and ordered lines with the shipped order, bin and mass. Lists hide archived deliveries; direct reads retain them. Drawn products are available through output stock movements. Delivered times are UTC instants. Required scope: deliveries:read.",
         "operationId": "find_deliveries",
         "parameters": [
           {"description": "Page size as a decimal integer string; defaults to 50, maximum 200.", "in": "query", "name": "limit", "required": false, "schema": {"default": 50, "description": "Page size as a decimal integer string; defaults to 50, maximum 200.", "maximum": 200, "minimum": 1, "type": "integer"}},
           {"description": "Opaque base64url continuation cursor bound to organization, resource and filters. Use only nextCursor from the same list and filters.", "in": "query", "name": "cursor", "required": false, "schema": {"description": "Opaque base64url continuation cursor bound to organization, resource and filters. Use only nextCursor from the same list and filters.", "maxLength": 4096, "minLength": 1, "pattern": "^[A-Za-z0-9_-]+$", "type": "string"}},
           {"description": "Shipping facility filter, UUID.", "in": "query", "name": "facilityId", "required": false, "schema": {"description": "Shipping facility filter, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}},
           {"description": "Exact human-readable resource code.", "in": "query", "name": "code", "required": false, "schema": {"description": "Exact human-readable resource code.", "maxLength": 255, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$(?![\\s\\S])", "type": "string"}},
-          {"description": "Order filter, UUID.", "in": "query", "name": "orderId", "required": false, "schema": {"description": "Order filter, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}},
+          {"description": "Destination customer location filter, UUID.", "in": "query", "name": "customerLocationId", "required": false, "schema": {"description": "Destination customer location filter, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}},
+          {"description": "Order carried on the delivery, UUID.", "in": "query", "name": "orderId", "required": false, "schema": {"description": "Order carried on the delivery, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}},
           {"description": "Source product bin filter, UUID.", "in": "query", "name": "storageLocationId", "required": false, "schema": {"description": "Source product bin filter, UUID.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}},
           {"description": "true selects deliveries with at least 0.001 kg of remaining wet product mass. false selects exhausted deliveries. Uses the application balance arithmetic.", "in": "query", "name": "hasRemainingMass", "required": false, "schema": {"description": "true selects deliveries with at least 0.001 kg of remaining wet product mass. false selects exhausted deliveries. Uses the application balance arithmetic.", "enum": ["true", "false"], "type": "string"}},
           {"description": "Case-insensitive literal prefix search on delivery code.", "in": "query", "name": "q", "required": false, "schema": {"description": "Case-insensitive literal prefix search on delivery code.", "maxLength": 255, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$(?![\\s\\S])", "type": "string"}},
@@ -1952,17 +1989,18 @@
         "x-required-scope": "deliveries:read"
       },
       "post": {
-        "description": "Record one delivery with a generated code. A delivery sends finished product from a product bin to a customer against an order and deducts from the bin. Feedstock intake uses POST /feedstocks. Masses are wet kg; moisture is percent of wet mass. On create, moisturePercent is the measured reading. moisturePercent is ignored when sources are sent; each source carries its own reading and the stored value is the server-derived overall (1 minus total solids divided by wet mass) times 100, including ingredient solids. Distances are one-way km. distanceKmOverride must be above 0; omit it to use the customer location's distance. deliveredAt is resolved in the order facility's time zone and cannot be in the future; DST gaps and folds are refused. Without sources, a split bin draws in its drawOrder, shown in the bin stock read. The dry run shows which products would be drawn in allocations, also returned on committed creates. Pass the dry run's basisFingerprint on the real write; a stale fingerprint answers 409 stock_basis_changed with a fresh stock preview including allocations when available. Without it the write acts on current stock. Missing, foreign or archived orders and archived order facilities answer 404 not_found at /orderId. Missing, foreign or archived bins answer 404 not_found at /storageLocationId. Missing or foreign drivers and vehicles answer 404 not_found at /driverId and /vehicleId; missing or foreign source products at /sources/i/layerId. Invalid bin type, facility or formulation answers 422 validation_failed at /storageLocationId. Own-org source products in another bin or placed after the delivery answer 422 validation_failed at /sources/i/layerId. Sources on a mix bin answer 422 validation_failed at /sources; missing moisture at /moisturePercent. Future deliveredAt and local DST gaps or folds answer 422 validation_failed at /deliveredAt. Unknown fields answer 422 validation_failed at their field pointer with issue code unknown_field. An order balance overage answers 409 conflict at /deliveredWetMassKg with measure order_remaining_wet, availableWetKg, requestedWetKg and unit kg in issue metadata. Stock overdraw answers 409 insufficient_stock at /deliveredWetMassKg with the bin, measure, availableSolidsKg, requestedSolidsKg and unit kg. Certified order lineage answers 409 certification_locked at /orderId. A stale basisFingerprint answers 409 stock_basis_changed with a fresh preview when available. A non-blocking warning asks you to upload the bill of lading as a delivery document of type bill_of_lading. Idempotency-Key is required, including dry runs. Dry runs roll back and return stockEffects and basisFingerprint; committed creates return Location and ETag. Required scope: deliveries:write.",
+        "description": "Record one delivery with a generated code. Record one delivery to customerLocationId with one or more ordered lines. Each line ships one order from its product bin. Omit line ids on create. Feedstock intake uses POST /feedstocks. Masses are wet kg; moisture is percent of wet mass. On each line, moisturePercent is the measured reading. moisturePercent is ignored when sources are sent; each source carries its own reading and the stored value is the server-derived overall (1 minus total solids divided by wet mass) times 100, including ingredient solids. Distances are one-way km. distanceKmOverride must be above 0; omit it to use the customer location's distance. deliveredAt is resolved in the order facility's time zone and cannot be in the future; DST gaps and folds are refused. Without sources, a split bin draws in its drawOrder, shown in the bin stock read. The dry run shows which products would be drawn in allocations, also returned on committed creates. Pass the dry run's basisFingerprint on the real write; a stale fingerprint answers 409 stock_basis_changed with a fresh stock preview including allocations when available. Without it the write acts on current stock. Missing, foreign or archived orders and archived order facilities answer 404 not_found at /lines/i/orderId. Missing, foreign or archived bins answer 404 not_found at /lines/i/storageLocationId. Missing or foreign drivers and vehicles answer 404 not_found at /driverId and /vehicleId; missing or foreign source products at /lines/i/sources/i/layerId. Invalid bin type, facility or formulation answers 422 validation_failed at /lines/i/storageLocationId. Own-org source products in another bin or placed after the delivery answer 422 validation_failed at /lines/i/sources/i/layerId. Sources on a mix bin answer 422 validation_failed at /lines/i/sources; missing moisture at /lines/i/moisturePercent. Future deliveredAt and local DST gaps or folds answer 422 validation_failed at /deliveredAt. Unknown fields answer 422 validation_failed at their field pointer with issue code unknown_field. An order balance overage answers 409 conflict at /lines/i/deliveredWetMassKg with measure order_remaining_wet, availableWetKg, requestedWetKg and unit kg in issue metadata. Stock overdraw answers 409 insufficient_stock at /lines/i/deliveredWetMassKg with the bin, measure, availableSolidsKg, requestedSolidsKg and unit kg. Certified order lineage answers 409 certification_locked at /lines/i/orderId. A stale basisFingerprint answers 409 stock_basis_changed with a fresh preview when available. A non-blocking warning asks you to upload the bill of lading as a delivery document of type bill_of_lading. Idempotency-Key is required, including dry runs. Dry runs roll back and return stockEffects and basisFingerprint; committed creates return Location and ETag. Required scope: deliveries:write.",
         "operationId": "record_delivery",
         "parameters": [{"description": "true validates and previews the write then rolls back; false commits the write (default).", "in": "query", "name": "dryRun", "required": false, "schema": {"description": "true validates and previews the write then rolls back; false commits the write (default).", "enum": ["true", "false"], "type": "string"}}, {"description": "Unique key per intended write, 1 to 255 visible ASCII characters. Reuse on retry; credential-scoped, retained for 7 days. Required on every create, including dry runs; a dry run never consumes it. Dry runs never consume or replay keys.", "in": "header", "name": "Idempotency-Key", "required": true, "schema": {"maxLength": 255, "minLength": 1, "pattern": "^[\\x21-\\x7e]+$", "type": "string"}}],
         "requestBody": {
           "content": {
             "application/json": {
-              "example": {"deliveredAt": "2026-10-08T09:30:00Z", "deliveredWetMassKg": 2400, "moisturePercent": 31, "orderId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "storageLocationId": "df0f2a35-884c-4293-8783-31aa9fc5e315", "vehicleId": "81502ede-2f1a-432a-acd5-88268f865266"},
+              "example": {"customerLocationId": "3fcd548e-b73d-4517-830f-98c94e4ef8ad", "deliveredAt": "2026-10-08T09:30:00Z", "lines": [{"deliveredWetMassKg": 2400, "moisturePercent": 31, "orderId": "ea31ace1-5b30-4443-adb4-26b43bfa5599", "storageLocationId": "df0f2a35-884c-4293-8783-31aa9fc5e315"}], "vehicleId": "81502ede-2f1a-432a-acd5-88268f865266"},
               "schema": {
                 "additionalProperties": false,
                 "properties": {
-                  "basisFingerprint": {"description": "Stock basis from the dry run. Send on the real write to refuse it if stock changed.", "minLength": 1, "type": "string"},
+                  "basisFingerprint": {"description": "Combined basisFingerprint from the delivery dry run, covering every source bin.", "minLength": 1, "type": "string"},
+                  "customerLocationId": {"description": "Customer location UUID shared by every order on this delivery.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                   "deliveredAt": {
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
                     "anyOf": [
@@ -1971,18 +2009,31 @@
                     ],
                     "description": "An RFC 3339 instant with explicit offset, or a date/time in the effective facility zone."
                   },
-                  "deliveredWetMassKg": {"description": "Delivered wet product mass in kilograms.", "maximum": 100000000, "minimum": 0.001, "multipleOf": 0.001, "type": "number"},
                   "distanceKmOverride": {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "description": "One-way km. Omit to use the location distance."},
                   "distanceNote": {"anyOf": [{"maxLength": 500, "type": "string"}, {"type": "null"}], "description": "Distance evidence note. Omission preserves it on update; null clears it."},
                   "distanceSource": {"anyOf": [{"description": "Distance evidence: map_estimate is a mapped route, manual is operator-entered, document is documented evidence.", "enum": ["map_estimate", "manual", "document"], "type": "string"}, {"type": "null"}], "description": "Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."},
                   "driverId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Driver UUID; null clears the driver on update."},
-                  "moisturePercent": {"description": "Measured water as percent of wet mass. Required without sources. Ignored when sources are sent; each source carries its own reading and the server stores the overall moisture.", "exclusiveMaximum": 100, "minimum": 0, "multipleOf": 0.000001, "type": "number"},
-                  "orderId": {"description": "Order UUID. The order determines the shipping facility and formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
-                  "sources": {"description": "Split-bin products in operator draw order. Get each product layerId from get_bin_stock and supply its measured moisturePercent.", "items": {"additionalProperties": false, "properties": {"layerId": {"description": "Product layerId from get_bin_stock.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, "moisturePercent": {"description": "Measured moisture of this sub-bin as percent of wet mass, below 100.", "type": "number"}}, "required": ["layerId", "moisturePercent"], "type": "object"}, "maxItems": 200, "minItems": 1, "type": "array"},
-                  "storageLocationId": {"description": "Source product bin UUID, in the order facility and holding its formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                  "lines": {
+                    "description": "One line per shipped order in display order.",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basisFingerprint": {"description": "Fingerprint for this source bin. Use binBasisFingerprints[storageLocationId] from the delivery dry run.", "minLength": 1, "type": "string"},
+                        "deliveredWetMassKg": {"description": "Delivered wet product mass in kilograms.", "maximum": 100000000, "minimum": 0.001, "multipleOf": 0.001, "type": "number"},
+                        "moisturePercent": {"description": "Measured water as percent of wet mass. Required without sources. Ignored when sources are sent; each source carries its own reading and the server stores the overall moisture.", "exclusiveMaximum": 100, "minimum": 0, "multipleOf": 0.000001, "type": "number"},
+                        "orderId": {"description": "Order UUID. The order determines the shipping facility and formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
+                        "sources": {"description": "Split-bin products in operator draw order. Get each product layerId from get_bin_stock and supply its measured moisturePercent.", "items": {"additionalProperties": false, "properties": {"layerId": {"description": "Product layerId from get_bin_stock.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, "moisturePercent": {"description": "Measured moisture of this sub-bin as percent of wet mass, below 100.", "type": "number"}}, "required": ["layerId", "moisturePercent"], "type": "object"}, "maxItems": 200, "minItems": 1, "type": "array"},
+                        "storageLocationId": {"description": "Source product bin UUID, in the order facility and holding its formulation.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}
+                      },
+                      "required": ["orderId", "storageLocationId", "deliveredWetMassKg"],
+                      "type": "object"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "vehicleId": {"description": "Vehicle UUID. Required on create.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}
                 },
-                "required": ["orderId", "storageLocationId", "deliveredAt", "deliveredWetMassKg", "vehicleId"],
+                "required": ["customerLocationId", "lines", "deliveredAt", "vehicleId"],
                 "type": "object"
               }
             }
@@ -1998,7 +2049,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "allocations": {
-                      "description": "Products drawn, in draw order, on committed creates and dry runs. Allocation sums can differ from the delivery's 3 decimal place dryBiocharKg in trailing digits.",
+                      "description": "Provisional allocations identified by line position and order.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
@@ -2006,21 +2057,24 @@
                           "dryBiocharKg": {"description": "Dry biochar kilograms drawn from this product, at 3 decimal places from the stored allocation.", "type": "number"},
                           "layerId": {"description": "Drawn product layer identifier, from the bin stock read.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                           "moisturePercent": {"description": "Measured water as percent of wet mass for this draw, at up to 6 decimal places from the supplied reading.", "type": ["number", "null"]},
+                          "orderId": {"description": "Order on the requested line.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                           "policy": {"description": "Draw policy: oldest first, newest first, mixed proportions, or the supplied source order.", "enum": ["fifo", "lifo", "pro_rata", "operator_order"], "type": "string"},
+                          "position": {"description": "Zero-based position of the requested line.", "maximum": 9007199254740991, "minimum": 0, "type": "integer"},
                           "solidsKg": {"description": "Total solids kilograms drawn, including ingredient solids, from the exact rational truncated to 12 decimal places.", "type": "number"},
                           "wetKg": {"description": "Wet kilograms drawn at the supplied moisture reading, at 3 decimal places from the stored allocation.", "type": ["number", "null"]}
                         },
-                        "required": ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"],
+                        "required": ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy", "position", "orderId"],
                         "type": "object"
                       },
                       "type": "array"
                     },
                     "basisFingerprint": {"description": "Dry runs only: the stock basis these effects were computed on, opaque string. Send it as basisFingerprint on the real write to refuse it if stock moved.", "type": "string"},
+                    "binBasisFingerprints": {"additionalProperties": {"type": "string"}, "description": "Initial stock basis for each source bin UUID on a dry run. Send the matching value on a line.", "propertyNames": {"type": "string"}, "type": "object"},
                     "data": {"$ref": "#/components/schemas/delivery", "description": "Resource representation."},
                     "stockEffects": {"$ref": "#/components/schemas/stockEffects", "description": "Changed bin balances inside the dry-run transaction, before rollback. All masses are kilograms."},
                     "warnings": {"description": "Non-blocking guidance to upload the bill of lading as a delivery document of type bill_of_lading.", "items": {"type": "string"}, "type": "array"}
                   },
-                  "required": ["data", "warnings", "allocations"],
+                  "required": ["data", "binBasisFingerprints", "warnings", "allocations"],
                   "type": "object"
                 }
               }
@@ -2035,11 +2089,12 @@
                   "additionalProperties": false,
                   "properties": {
                     "allocations": {
-                      "description": "Products drawn, in draw order, on committed creates and dry runs. Allocation sums can differ from the delivery's 3 decimal place dryBiocharKg in trailing digits.",
+                      "description": "Posted allocations identified by delivery line UUID.",
                       "items": {
                         "additionalProperties": false,
                         "properties": {
                           "code": {"description": "Drawn product code.", "type": "string"},
+                          "deliveryLineId": {"anyOf": [{"format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"}, {"type": "null"}], "description": "Delivery line served by this allocation, UUID."},
                           "dryBiocharKg": {"description": "Dry biochar kilograms drawn from this product, at 3 decimal places from the stored allocation.", "type": "number"},
                           "layerId": {"description": "Drawn product layer identifier, from the bin stock read.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                           "moisturePercent": {"description": "Measured water as percent of wet mass for this draw, at up to 6 decimal places from the supplied reading.", "type": ["number", "null"]},
@@ -2047,7 +2102,7 @@
                           "solidsKg": {"description": "Total solids kilograms drawn, including ingredient solids, from the exact rational truncated to 12 decimal places.", "type": "number"},
                           "wetKg": {"description": "Wet kilograms drawn at the supplied moisture reading, at 3 decimal places from the stored allocation.", "type": ["number", "null"]}
                         },
-                        "required": ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"],
+                        "required": ["deliveryLineId", "layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"],
                         "type": "object"
                       },
                       "type": "array"
@@ -2087,7 +2142,7 @@
                       "description": "Fresh dry run after stock_basis_changed: the current basis fingerprint and stock effects. Absent when no preview could be computed.",
                       "properties": {
                         "allocations": {
-                          "description": "Delivery allocations from the fresh dry run, in draw order. Allocation sums can differ from the delivery's 3 decimal place dryBiocharKg in trailing digits.",
+                          "description": "Delivery allocations from the fresh dry run, in draw order. Allocation sums can differ from the line's 3 decimal place massDryKg in trailing digits.",
                           "items": {
                             "additionalProperties": false,
                             "properties": {
@@ -2095,16 +2150,19 @@
                               "dryBiocharKg": {"description": "Dry biochar kilograms drawn from this product, at 3 decimal places from the stored allocation.", "type": "number"},
                               "layerId": {"description": "Drawn product layer identifier, from the bin stock read.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                               "moisturePercent": {"description": "Measured water as percent of wet mass for this draw, at up to 6 decimal places from the supplied reading.", "type": ["number", "null"]},
+                              "orderId": {"description": "Order on the requested line.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                               "policy": {"description": "Draw policy: oldest first, newest first, mixed proportions, or the supplied source order.", "enum": ["fifo", "lifo", "pro_rata", "operator_order"], "type": "string"},
+                              "position": {"description": "Zero-based position of the requested line.", "maximum": 9007199254740991, "minimum": 0, "type": "integer"},
                               "solidsKg": {"description": "Total solids kilograms drawn, including ingredient solids, from the exact rational truncated to 12 decimal places.", "type": "number"},
                               "wetKg": {"description": "Wet kilograms drawn at the supplied moisture reading, at 3 decimal places from the stored allocation.", "type": ["number", "null"]}
                             },
-                            "required": ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy"],
+                            "required": ["layerId", "code", "dryBiocharKg", "solidsKg", "wetKg", "moisturePercent", "policy", "position", "orderId"],
                             "type": "object"
                           },
                           "type": "array"
                         },
                         "basisFingerprint": {"description": "Stock basis of the fresh dry run, opaque string; send it back to write against that stock.", "type": "string"},
+                        "binBasisFingerprints": {"additionalProperties": {"type": "string"}, "description": "Initial stock basis for each source bin UUID on a dry run. Send the matching value on a line.", "propertyNames": {"type": "string"}, "type": "object"},
                         "stockEffects": {"$ref": "#/components/schemas/stockEffects", "description": "Changed bin balances inside the dry-run transaction, before rollback. All masses are kilograms."}
                       },
                       "required": ["basisFingerprint", "stockEffects"],
@@ -2135,14 +2193,14 @@
     },
     "/deliveries/{idOrCode}": {
       "get": {
-        "description": "Read stored outbound product delivery fields by UUID or exact code. This is delivery against a customer order, not feedstock intake. Lists hide archived deliveries; direct reads retain them. Drawn products are available through output stock movements. Delivered times are UTC instants. Required scope: deliveries:read.",
+        "description": "Read stored outbound product delivery fields by UUID or exact code. Each delivery lists its destination and ordered lines with the shipped order, bin and mass. Lists hide archived deliveries; direct reads retain them. Drawn products are available through output stock movements. Delivered times are UTC instants. Required scope: deliveries:read.",
         "operationId": "get_delivery",
         "parameters": [{"description": "Resource UUID or exact human-readable code.", "in": "path", "name": "idOrCode", "required": true, "schema": {"type": "string"}}],
         "responses": {"200": {"content": {"application/json": {"schema": {"additionalProperties": false, "properties": {"data": {"$ref": "#/components/schemas/delivery", "description": "Resource representation."}}, "required": ["data"], "type": "object"}}}, "description": "Resource representation.", "headers": {"ETag": {"$ref": "#/components/headers/ETag"}, "RateLimit-Limit": {"$ref": "#/components/headers/RateLimit-Limit"}, "RateLimit-Remaining": {"$ref": "#/components/headers/RateLimit-Remaining"}, "RateLimit-Reset": {"$ref": "#/components/headers/RateLimit-Reset"}, "X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}}}, "400": {"$ref": "#/components/responses/Problem400"}, "401": {"$ref": "#/components/responses/Problem401"}, "403": {"$ref": "#/components/responses/Problem403"}, "404": {"$ref": "#/components/responses/Problem404"}, "429": {"$ref": "#/components/responses/Problem429"}, "500": {"$ref": "#/components/responses/Problem500"}},
         "x-required-scope": "deliveries:read"
       },
       "patch": {
-        "description": "Update delivery metadata by UUID with a strong If-Match; codes are refused in the path. Only code, driverId, vehicleId, distanceKmOverride, distanceSource and distanceNote can change. Mass, moisture, sources, time, order and bin are unknown keys and answer 422. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Other omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning. Required scope: deliveries:write.",
+        "description": "Update a delivery by UUID with a strong If-Match; codes are refused in the path. Update delivery metadata. Edit line stock in the app. The customer location is immutable. Omit vehicleId to keep the saved vehicle. Null is refused for vehicleId. Other omitted fields stay unchanged. Null clears clearable fields; distanceKmOverride null clears its source unless documentary provenance is explicitly supplied. Distances are one-way km. distanceKmOverride must be above 0. Archived deliveries or facilities cannot be updated. Missing or foreign driver and vehicle UUIDs answer 404 with a pointer. Certified lineage and duplicate codes answer 409. Missing If-Match answers 428; stale tags answer 412 with the current representation. Metadata-only dry runs roll back and return 200 without ETag. An optional Idempotency-Key replays before precondition checks. PATCH does not add the create's bill-of-lading warning. Required scope: deliveries:write.",
         "operationId": "update_delivery",
         "parameters": [
           {"description": "Target identifier, UUID; codes are not accepted on this method.", "in": "path", "name": "idOrCode", "required": true, "schema": {"format": "uuid", "type": "string"}},
@@ -2158,6 +2216,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "code": {"description": "Unique delivery code within the organization.", "maxLength": 50, "minLength": 1, "pattern": "^[A-Z0-9-]+$", "type": "string"},
+                  "customerLocationId": {"description": "Immutable destination. If supplied, it must match the saved customer location.", "format": "uuid", "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$", "type": "string"},
                   "distanceKmOverride": {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "description": "One-way km. Omit to use the location distance."},
                   "distanceNote": {"anyOf": [{"maxLength": 500, "type": "string"}, {"type": "null"}], "description": "Distance evidence note. Omission preserves it on update; null clears it."},
                   "distanceSource": {"anyOf": [{"description": "Distance evidence: map_estimate is a mapped route, manual is operator-entered, document is documented evidence.", "enum": ["map_estimate", "manual", "document"], "type": "string"}, {"type": "null"}], "description": "Distance provenance: map estimate, manual entry or documentary evidence. Documentary provenance may be supplied without an override."},
@@ -2192,7 +2251,7 @@
     },
     "/deliveries/{idOrCode}/application-balance": {
       "get": {
-        "description": "Read delivered, applied and remaining wet product kilograms and server derived dry biochar kilograms in one repeatable read snapshot. Remaining wet mass is clamped at zero and rounded down to the gram. The earliest application date is the delivery's calendar day on its facility clock. Site defaults come from the order's customer location, with facility soil temperature fallback. A 1000-year facility has no soil temperature default. Archived deliveries remain readable. The ETag hashes every published field including defaults and the representation revision. Application writes change the balance without changing the delivery version. This is not a reservation or a write precondition. Required scope: deliveries:read.",
+        "description": "Read delivered, applied and remaining wet product kilograms and server derived dry biochar kilograms in one repeatable read snapshot. Remaining wet mass is clamped at zero and rounded down to the gram. The earliest application date is the delivery's calendar day on its facility clock. Line balances identify the order and deliveryLineId for each application. Site defaults come from the delivery's customer location, with facility soil temperature fallback. A 1000-year facility has no soil temperature default. Archived deliveries remain readable. The ETag hashes every published field including defaults and the representation revision. Application writes change the balance without changing the delivery version. This is not a reservation or a write precondition. Required scope: deliveries:read.",
         "operationId": "get_delivery_application_balance",
         "parameters": [{"description": "Resource UUID or exact human-readable code.", "in": "path", "name": "idOrCode", "required": true, "schema": {"type": "string"}}],
         "responses": {

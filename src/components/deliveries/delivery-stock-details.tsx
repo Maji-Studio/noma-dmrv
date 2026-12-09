@@ -23,9 +23,9 @@ const DELIVERY_STOCK_HINT =
 /** Names the whole in the bar's accessible name and in the ledger's total row. */
 const TOTAL_LABEL = "Dry biochar";
 
-export function DeliveryStockDetails({ deliveryId, storageLocationId, wetMassKg, dryMassKg }: { deliveryId: string; storageLocationId: string | null; wetMassKg: number | null; dryMassKg: number | null }) {
+export function DeliveryStockDetails({ deliveryLineId, storageLocationId, wetMassKg, dryMassKg }: { deliveryLineId: string; storageLocationId: string | null; wetMassKg: number | null; dryMassKg: number | null }) {
   const history = useOutputStockHistory(storageLocationId ?? "", !!storageLocationId);
-  const entries = history.data?.filter(entry => entry.deliveryId === deliveryId && entry.kind !== "reversal");
+  const entries = history.data?.filter(entry => entry.deliveryLineId === deliveryLineId && entry.kind !== "reversal");
   const reversedIds = new Set(history.data?.filter(entry => entry.kind === "reversal").map(entry => entry.correctsMovementId));
   const current = entries?.filter(entry => !reversedIds.has(entry.id)).at(-1);
   const allocations = current?.allocations ?? [];

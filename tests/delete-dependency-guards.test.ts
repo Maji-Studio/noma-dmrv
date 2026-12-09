@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { runOperationInProcess } from "@/lib/operations/runner";
 import type { OrgContext } from "@/lib/auth/server";
 import { deleteCustomer as deleteCustomerOperation } from "@/lib/operations/customers";
@@ -10,7 +11,7 @@ import { deleteOutputApplicationFixtures } from "./helpers/output-contract-fixtu
 import { deleteOutputFacilityFixtures, outputProductFixtureValues, outputOrderFixtureValues, deleteOutputOrderFixtures, deleteOutputProductFixtures, insertOutputDeliveryFixture, deleteOutputDeliveryFixtures } from "./helpers/output-contract-fixtures";
 import { TEST_SITE_POSITION, ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 import { beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { inArray, eq } from "drizzle-orm";
 
 import { deleteDelivery } from "@/data-access/deliveries";
 import { deleteStorageLocation } from "@/data-access/storage-locations";
@@ -149,7 +150,7 @@ describe("delete dependency guards", () => {
       );
     } finally {
       await db.transaction(async (tx) => {
-        await deleteOutputDeliveryFixtures(tx, eq(deliveries.orderId, fixture.orderId));
+        await deleteOutputDeliveryFixtures(tx, inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines).where(eq(deliveryLines.orderId, fixture.orderId))));
         await deleteOutputOrderFixtures(tx, eq(orders.id, fixture.orderId));
         await deleteOutputProductFixtures(tx, eq(biocharProducts.id, fixture.productId));
         await tx.delete(customers).where(eq(customers.id, fixture.customerId));

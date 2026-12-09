@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Delivery } from "@/db/schema";
+import type { Delivery as Trip, DeliveryLine } from "@/db/schema";
+type Delivery = Trip & { lines: DeliveryLine[] };
 import type { RecordLockView } from "@/lib/record-lock-view";
 import { ActionError } from "@/lib/action-error";
 import { DeliveryForm } from "./delivery-form";
@@ -17,7 +18,7 @@ vi.mock("@/fn/deliveries", () => ({ getDeliveryWithRelationsFn: async () => ({ s
 vi.mock("@/fn/orders", () => ({
   getOrdersForSelectFn: () => {
     state.read();
-    return Promise.resolve({ success: true, data: [{ id: "order-one", name: "Order one", formulationId: "mix", destinationDistanceKm: state.distance, destinationDistanceSource: "manual" }] });
+    return Promise.resolve({ success: true, data: [{ id: "order-one", name: "Order one", formulationId: "mix", customerLocationId: "00000000-0000-4000-8000-000000000007", destinationDistanceKm: state.distance, destinationDistanceSource: "manual" }] });
   },
 }));
 vi.mock("@/fn/customers", () => ({
@@ -34,7 +35,7 @@ vi.mock("@/hooks/use-facilities", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/use-output-stock", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/hooks/use-output-stock")>(),
-  useOutputStockHistory: () => ({ data: [{ id: "movement-one", kind: "delivery", deliveryId: "delivery-one", editLockedReason: state.locked ? "Locked because newer stock entries were recorded on this bin after it." : null }] }),
+  useOutputStockHistory: () => ({ data: [{ id: "movement-one", kind: "delivery", deliveryLineId: "00000000-0000-4000-8000-000000000008", deliveryId: "delivery-one", editLockedReason: state.locked ? "Locked because newer stock entries were recorded on this bin after it." : null }] }),
   useMatchingOutputBins: () => ({ data: [] }),
 }));
 vi.mock("@/hooks/use-sub-bin-draw", () => ({ useSubBinDraw: () => ({ active: false, usesSingleMoisture: true, query: {} }) }));
@@ -53,9 +54,9 @@ vi.mock("@/hooks/use-entities", () => ({
 
 const delivery = {
   vehicleId: "00000000-0000-4000-8000-000000000003",
-  id: "delivery-one", facilityId: "facility-one", orderId: "order-one", storageLocationId: "bin-one",
-  deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100,
-  moistureContentPercent: 20, recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,
+  id: "delivery-one", facilityId: "facility-one",
+  deliveryDate: new Date("2026-10-01T12:00:00Z"), customerLocationId: "00000000-0000-4000-8000-000000000007",
+  lines: [{ id: "00000000-0000-4000-8000-000000000008", orderId: "order-one", storageLocationId: "bin-one", deliveredWetMassKg: 100, moistureContentPercent: 20 }] as DeliveryLine[], recordedDistanceKm: 12, recordedDistanceSource: "manual", distanceKmOverride: null, distanceSource: null,
 } as Delivery;
 let client: QueryClient;
 function wrapper({ children }: { children: ReactNode }) {
@@ -158,11 +159,11 @@ it.each([
   ["sources", "Refresh the source stock."],
   // Stock posting names on a delivery edit: a future posting date and a cleared load mass.
   ["occurredAt", "Date and time cannot be in the future. Enter a time at or before now."],
-  ["wetMassKg", "Enter the wet mass."],
+  ["deliveredWetMassKg", "Enter the wet mass."],
 ])("shows the operation's %s refusal beside the delivery field", async (path, message) => {
-  const validDelivery = { ...delivery, orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" };
+  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
   const onSubmit = vi.fn((_data, onRefusal) => {
-    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: [path], code: path === "wetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
+    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["deliveredWetMassKg", "sources", "moisturePercent"].includes(path) ? ["lines", 0, path] : [path], code: path === "deliveredWetMassKg" ? "invalid_type" : "validation_failed", message }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
@@ -170,7 +171,7 @@ it.each([
 });
 
 it("splits a partly shown refusal: the date at its field, the driver in the footer text", async () => {
-  const validDelivery = { ...delivery, orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" };
+  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
   let footer: string | null | undefined;
   const onSubmit = vi.fn((_data, onRefusal) => {
     footer = onRefusal(new ActionError({ error: "Refused", issues: [
@@ -194,9 +195,9 @@ it("refuses a typed zero override with the server's message", async () => {
 });
 
 it("reports a handled mass refusal and focuses its field", async () => {
-  const validDelivery = { ...delivery, orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" };
+  const validDelivery = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }] };
   const onSubmit = vi.fn((_data, onRefusal) => {
-    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["deliveredWetMassKg"], code: "conflict", message: "Only 100 kg remains on this order." }] }), "Delivery was not saved. Try again.")).toBeNull();
+    expect(onRefusal(new ActionError({ error: "Refused", issues: [{ path: ["lines", 0, "deliveredWetMassKg"], code: "conflict", message: "Only 100 kg remains on this order." }] }), "Delivery was not saved. Try again.")).toBeNull();
   });
   const { container } = render(<DeliveryForm delivery={validDelivery} onSubmit={onSubmit} />, { wrapper });
   fireEvent.submit(container.querySelector("form")!);
@@ -205,7 +206,7 @@ it("reports a handled mass refusal and focuses its field", async () => {
 });
 
 it("refreshes a missing snapshot after a nested repair without discarding the delivery draft", async () => {
-  const opened = { ...delivery, orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002", version: 3, recordedDistanceKm: null, recordedDistanceSource: null };
+  const opened = { ...delivery, lines: [{ ...delivery.lines[0], orderId: "00000000-0000-4000-8000-000000000001", storageLocationId: "00000000-0000-4000-8000-000000000002" }], version: 3, recordedDistanceKm: null, recordedDistanceSource: null };
   state.refreshed = opened;
   const parentSave = vi.fn();
   const { container } = render(<DeliveryForm delivery={opened} onSubmit={parentSave} />, { wrapper });
@@ -224,7 +225,7 @@ it("refreshes a missing snapshot after a nested repair without discarding the de
   expect(parentSave).not.toHaveBeenCalled();
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(parentSave).toHaveBeenCalledWith(
-    expect.objectContaining({ deliveredWetMassKg: 125 }), expect.any(Function), 4,
+    expect.objectContaining({ lines: [expect.objectContaining({ deliveredWetMassKg: 125 })] }), expect.any(Function), 4,
   ));
 });
 
@@ -247,6 +248,8 @@ it("turns dirty once the operator picks an order", async () => {
 it("asks for the vehicle on a new delivery, with the required marker and the CERT chip, and refuses a save without one", async () => {
   const onSubmit = vi.fn();
   render(<DeliveryForm onSubmit={onSubmit} />, { wrapper });
+  fireEvent.click(screen.getByRole("combobox", { name: /^Order/ }));
+  fireEvent.click(await screen.findByTestId("entity-option-order-one"));
   const label = screen.getByText("Vehicle", { selector: "label" });
   expect(within(label).getByText("Required")).toBeTruthy();
   expect(screen.getAllByText(/Required for certification/).length).toBeGreaterThan(0);

@@ -33,7 +33,7 @@ const id = "00000000-0000-4000-8000-000000000001";
 const ctx: OrgContext = { userId: "user", organizationId: "org", orgRole: "admin", isPlatformAdmin: false };
 const common = { facilityId: id, storageLocationId: id, idempotencyKey: "stable-key", basisFingerprint: "stale-basis", moistureContentPercent: 20 };
 const product = { ...common, formulationId: id, placedAt: "2026-09-15T12:00:00.000Z", sourceBiocharStorageLocationId: id, status: "testing" as const, massKg: 100, waterAddedKg: 0, densityKgM3: null };
-const delivery = { ...common, code: "DL-001", vehicleId: id, orderId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, deliveredWetMassKg: 100 };
+const delivery = { ...common, code: "DL-001", vehicleId: id, customerLocationId: id, deliveryDate: new Date("2026-09-15T00:00:00Z"), status: "delivered" as const, lines: [{ orderId: id, storageLocationId: id, deliveredWetMassKg: 100, moisturePercent: 20 }] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 for (const action of [
-  { name: "delivery", call: () => createDeliveryFn(delivery), invalid: () => createDeliveryFn({ ...delivery, storageLocationId: "invalid" }), prefix: "DL", code: "DL-001", fallback: "Delivery was not created. Try again.", log: "delivery action failed", op: "delivery:create" },
+  { name: "delivery", call: () => createDeliveryFn(delivery), invalid: () => createDeliveryFn({ ...delivery, lines: [{ ...delivery.lines[0], storageLocationId: "invalid" }] }), prefix: "DL", code: "DL-001", fallback: "Delivery was not created. Try again.", log: "delivery action failed", op: "delivery:create" },
 ]) describe(`${action.name} posting boundary`, () => {
   it("preserves typed stale-bin conflicts", async () => {
     const conflict = { entity: "storageLocation", id, code: conflictCode("BIN-001") };
@@ -55,7 +55,7 @@ for (const action of [
     const saved = { id, code: "SAVED", savedProducts: [{ id, stockPostingSequence: BigInt(1) }] };
     mocks.run.mockResolvedValue({ delivery: saved });
     expect(await action.call()).toEqual({ success: true, data: saved });
-    expect(mocks.run).toHaveBeenCalledWith({ id: "record_posted_delivery" }, ctx, expect.objectContaining({ idempotencyKey: common.idempotencyKey, basisFingerprint: common.basisFingerprint, moisturePercent: 20, code: delivery.code, deliveredAt: delivery.deliveryDate }));
+    expect(mocks.run).toHaveBeenCalledWith({ id: "record_posted_delivery" }, ctx, expect.objectContaining({ idempotencyKey: common.idempotencyKey, basisFingerprint: common.basisFingerprint, lines: delivery.lines, code: delivery.code, deliveredAt: delivery.deliveryDate }));
     expect(mocks.run.mock.calls[0][2]).not.toHaveProperty("facilityId");
     expect(mocks.autoCode).not.toHaveBeenCalled();
   });
@@ -80,17 +80,17 @@ describe("delivery split-bin sources", () => {
   const p1 = "00000000-0000-4000-8000-000000000002";
   const p2 = "00000000-0000-4000-8000-000000000003";
   // A split load carries a reading per sub-bin instead of one moisture.
-  const splitDelivery = { ...delivery, moistureContentPercent: undefined };
+  const splitDelivery = { ...delivery.lines[0], moisturePercent: undefined };
 
   it("hands the ordered sub-bin readings to the writer in place of one moisture", async () => {
     const sources = [{ layerId: p2, moisturePercent: 20 }, { layerId: p1, moisturePercent: 25 }];
     mocks.run.mockResolvedValue({ delivery: { id, code: "DL-001" } });
-    expect(await createDeliveryFn({ ...splitDelivery, sources })).toMatchObject({ success: true });
-    expect(mocks.run).toHaveBeenCalledWith({ id: "record_posted_delivery" }, ctx, expect.objectContaining({ sources, moisturePercent: undefined }));
+    expect(await createDeliveryFn({ ...delivery, lines: [{ ...splitDelivery, sources }] })).toMatchObject({ success: true });
+    expect(mocks.run).toHaveBeenCalledWith({ id: "record_posted_delivery" }, ctx, expect.objectContaining({ lines: [{ ...splitDelivery, sources }] }));
   });
   it("refuses a sub-bin listed twice before posting", async () => {
     const sources = [{ layerId: p1, moisturePercent: 20 }, { layerId: p1, moisturePercent: 25 }];
-    expect(await createDeliveryFn({ ...splitDelivery, sources })).toMatchObject({ success: false });
+    expect(await createDeliveryFn({ ...delivery, lines: [{ ...splitDelivery, sources }] })).toMatchObject({ success: false });
     expect(mocks.run).not.toHaveBeenCalled();
   });
 });
@@ -194,7 +194,7 @@ describe("delivery action field mapping and partial notes", () => {
   };
   it.each([
     ["occurredAt", "deliveryDate", () => new DomainError("validation_failed", "Date and time cannot be in the future. Enter a time at or before now.", { issues: [{ path: ["occurredAt"], code: "validation_failed", message: "Date and time cannot be in the future. Enter a time at or before now." }] }), "Date and time cannot be in the future. Enter a time at or before now."],
-    ["wetMassKg", "deliveredWetMassKg", clearedMassError, "Enter the wet mass."],
+    ["wetMassKg", "lines.0.deliveredWetMassKg", clearedMassError, "Enter the wet mass."],
   ])("sends the posting path %s on an edit and the form maps it to %s", async (path, field, makeError, message) => {
     // Stock posting names these two paths; the update action does not rename them.
     mocks.update.mockRejectedValueOnce(makeError());
@@ -230,7 +230,7 @@ it("preserves update field refusals for the delivery form without a fallback ban
   mocks.update.mockRejectedValueOnce(new DomainError("validation_failed", "Enter a valid mass.", {
     issues: [{ path: ["deliveredWetMassKg"], code: "validation_failed", message: "Enter a valid mass." }],
   }));
-  expect(await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1, deliveredWetMassKg: 100 })).toMatchObject({
+  expect(await updateDeliveryFn({ vehicleId: id, deliveryId: id, expectedVersion: 1, lines: [{ ...delivery.lines[0], id }] })).toMatchObject({
     success: false, code: "validation_failed", issues: [{ path: ["deliveredWetMassKg"], message: "Enter a valid mass." }],
   });
   expect(mocks.log).not.toHaveBeenCalled();

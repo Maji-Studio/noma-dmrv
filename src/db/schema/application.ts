@@ -9,7 +9,7 @@ import {
   applicationMethod,
   soilTemperatureSource,
 } from "./common";
-import { deliveries } from "./logistics";
+import { deliveryLines } from "./logistics";
 import { tonnes } from "./numeric-families";
 import { organizations } from "./auth";
 
@@ -32,7 +32,7 @@ export const applications = pgTable(
 
     // --- Linked Records ---
     // Facility is derivable via delivery.facility_id (chain of custody)
-    deliveryId: uuid("delivery_id")
+    deliveryLineId: uuid("delivery_line_id")
       .notNull(),
 
     // --- Application Details (Isometric: Soil Storage Module) ---
@@ -76,14 +76,14 @@ export const applications = pgTable(
   (table) => [
     unique("applications_organization_id_code_unique").on(table.organizationId, table.code),
     unique("applications_id_organization_id_unique").on(table.id, table.organizationId),
-    index("applications_organization_id_delivery_id_application_date_idx").on(
+    index("applications_org_delivery_line_date_idx").on(
       table.organizationId,
-      table.deliveryId,
+      table.deliveryLineId,
       table.applicationDate,
     ),
     foreignKey({
-      columns: [table.deliveryId, table.organizationId],
-      foreignColumns: [deliveries.id, deliveries.organizationId],
+      columns: [table.deliveryLineId, table.organizationId],
+      foreignColumns: [deliveryLines.id, deliveryLines.organizationId],
     }),
     check(
       "applications_gps_latitude_range",
@@ -157,9 +157,9 @@ export const soilTemperatureMeasurements = pgTable(
 // ============================================
 
 export const applicationsRelations = relations(applications, ({ one, many }) => ({
-  delivery: one(deliveries, {
-    fields: [applications.deliveryId],
-    references: [deliveries.id],
+  deliveryLine: one(deliveryLines, {
+    fields: [applications.deliveryLineId],
+    references: [deliveryLines.id],
   }),
   soilTemperatureMeasurements: many(soilTemperatureMeasurements),
 }));

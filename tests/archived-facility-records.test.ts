@@ -1,3 +1,4 @@
+import { insertOutputDeliveryFixture } from "./helpers/output-contract-fixtures";
 import { getLinkedOutputBinInventory, getOutputSubBins } from "@/data-access/output-sub-bins";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
 import { getFeedstockBinStock } from "@/data-access/feedstock-bin-ledger";
@@ -156,10 +157,10 @@ async function linkedFixture() {
     startDate: "2026-09-01", endDate: "2026-09-30" }).returning();
   await db.insert(creditBatchProductionRuns).values({ organizationId, creditBatchId: batch.id, productionRunId: f.runs[0].id });
   const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
-  const [delivery] = await db.insert(deliveries).values({ organizationId, facilityId: f.facility.id,
+  const [delivery] = await insertOutputDeliveryFixture(db, { organizationId, facilityId: f.facility.id,
     code: `E2E-DL-${f.tag}`, orderId: order.id, storageLocationId: f.bin.id,
-    deliveryDate: new Date("2026-09-12T12:00:00Z"), deliveredWetMassKg: 100, massDryKg: 80 }).returning();
-  const [application] = await db.insert(applications).values({ organizationId, deliveryId: delivery.id,
+    deliveryDate: new Date("2026-09-12T12:00:00Z"), deliveredWetMassKg: 100, massDryKg: 80 }, row => row);
+  const [application] = await db.insert(applications).values({ organizationId, deliveryLineId: delivery.lines[0].id,
     code: `E2E-AP-${f.tag}`, applicationDate: new Date("2026-09-13T00:00:00Z"),
     biocharAppliedTons: 0.05, biocharAppliedDryTons: 0.04, fieldSizeHa: 1 }).returning();
   return { ...f, batch, delivery, application };
@@ -174,7 +175,7 @@ describe("archived facility linked members and application source", () => {
       feedstockMassDryKg: f.runs[0].feedstockMassDryKg, assignedCreditBatchId: f.batch.id });
     expect(members[0].feedstockTypeIds).toHaveLength(1);
     const source = await getLinkedApplicationDelivery(f.ctx, f.application.id);
-    expect(source).toMatchObject({ id: f.delivery.id, productBinName: f.bin.name,
+    expect(source).toMatchObject({ id: f.delivery.lines[0].id, deliveryId: f.delivery.id, productBinName: f.bin.name,
       alreadyAppliedWetKg: 50, alreadyAppliedDryKg: 40 });
     await archiveFacility(f.ctx, f.facility.id, f.facility.version);
     expect(await getLinkedCreditBatchMembers(f.ctx, f.batch.id)).toEqual(members);

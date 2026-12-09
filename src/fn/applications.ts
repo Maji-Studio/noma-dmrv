@@ -7,7 +7,7 @@ import { SafeError } from "@/lib/errors";
 import { z } from "zod";
 import { EXACT_ID_FILTER_MAX } from "@/lib/exact-id-filter";
 import type { ActionResult } from "@/types/actions";
-import { type Application } from "@/db/schema/application";
+import type { ApplicationOperationOutput } from "@/data-access/application-operation-output";
 import { runOperationInProcess } from "@/lib/operations/runner";
 import { recordApplication, updateApplication, deleteApplication } from "@/lib/operations/applications";
 import { recordApplicationInput, updateApplicationInput, deleteApplicationInput } from "@/schemas/application-input";
@@ -103,12 +103,12 @@ export async function getApplicationDeliveryOptionsFn(
 export async function createApplicationFn(
   data: z.input<typeof recordApplicationInput>,
   options?: CreateIntentOptions
-): Promise<ActionResult<Application>> {
+): Promise<ActionResult<ApplicationOperationOutput["application"]>> {
   return withCreate(async (_ctx, create) => (await create(recordApplication, recordApplicationInput.parse(data))).application, options, {
     fallbackMessage: "Failed to create application", log: { message: "application action failed", context: { op: "application:create" } },
   });
 }
-export async function updateApplicationFn(data: z.input<typeof updateApplicationInput>): Promise<ActionResult<Application>> {
+export async function updateApplicationFn(data: z.input<typeof updateApplicationInput>): Promise<ActionResult<ApplicationOperationOutput["application"]>> {
   return withAction(async ctx => (await runOperationInProcess(updateApplication, ctx, updateApplicationInput.parse(data))).application, {
     fallbackMessage: "Failed to update application", log: { message: "application action failed", context: { op: "application:update" } },
   });

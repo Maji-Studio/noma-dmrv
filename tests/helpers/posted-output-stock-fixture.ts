@@ -36,13 +36,22 @@ export async function productInput(f: PostedStockParents, changes: Partial<Creat
 export async function postProduct(f: PostedStockParents, changes: Partial<CreateBiocharProductInput> = {}) {
   return createBiocharProduct(f.ctx, await productInput(f, changes));
 }
-export async function deliveryInput(f: Awaited<ReturnType<typeof postedStockFixture>>, wetMassKg: number, moisturePercent = 0) {
-  const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg, moisturePercent });
-  return { vehicleId: f.vehicle.id, code: `E2E-STOCK-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
-    deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: wetMassKg, moistureContentPercent: moisturePercent, idempotencyKey: randomUUID(), expectedProductVersions: preview.expectedProductVersions, basisFingerprint: preview.basisFingerprint };
+type StockLine = { orderId: string; storageLocationId: string; deliveredWetMassKg: number; moisturePercent: number };
+export async function deliveryInput(f: Awaited<ReturnType<typeof postedStockFixture>>, wetMassKg: number, moisturePercent = 0, additionalLines: StockLine[] = []) {
+  const inputs = [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: wetMassKg, moisturePercent }, ...additionalLines];
+  const previews = await Promise.all(inputs.map(line => previewOutputStock(f.ctx, {
+    facilityId: f.facility.id, storageLocationId: line.storageLocationId, occurredAt: STOCK_TIME,
+    kind: "delivery", wetMassKg: line.deliveredWetMassKg, moisturePercent: line.moisturePercent,
+  })));
+  const lines = inputs.map((line, position) => additionalLines.length
+    ? { ...line, basisFingerprint: previews[position].basisFingerprint } : line);
+  return { vehicleId: f.vehicle.id, code: `E2E-STOCK-D-${randomUUID().toUpperCase()}`, facilityId: f.facility.id,
+    customerLocationId: f.location.id, lines, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(),
+    expectedProductVersions: Object.fromEntries(previews.flatMap(preview => Object.entries(preview.expectedProductVersions))),
+    basisFingerprint: additionalLines.length ? undefined : previews[0].basisFingerprint };
 }
-export async function postDelivery(f: Awaited<ReturnType<typeof postedStockFixture>>, wetMassKg: number, moisturePercent = 0) {
-  return createDelivery(f.ctx, await deliveryInput(f, wetMassKg, moisturePercent));
+export async function postDelivery(f: Awaited<ReturnType<typeof postedStockFixture>>, wetMassKg: number, moisturePercent = 0, additionalLines: StockLine[] = []) {
+  return createDelivery(f.ctx, await deliveryInput(f, wetMassKg, moisturePercent, additionalLines));
 }
 export async function postMeasurement(f: PostedStockParents, changes: Partial<OutputStockPreviewInput> & Pick<OutputStockPreviewInput, "kind" | "wetMassKg">) {
   const input = { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, moisturePercent: 0, ...changes };

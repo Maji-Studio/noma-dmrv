@@ -39,6 +39,7 @@ const EDITED_BOUNDARY = {
     } as const;
 
 const DELIVERY: ApplicationDeliveryOption = {
+  deliveryId: "00000000-0000-4000-8000-000000000015",
   id: "11111111-1111-4111-8111-111111111111",
   code: "DL-26-001",
   status: "delivered",
@@ -60,7 +61,7 @@ const DELIVERY: ApplicationDeliveryOption = {
 
 const APPLICATION = {
   id: "application-1",
-  deliveryId: DELIVERY.id,
+  deliveryLineId: DELIVERY.id,
   applicationDate: new Date("2026-10-02T00:00:00Z"),
   biocharAppliedTons: 0.4,
   biocharAppliedDryTons: 0.18,
@@ -104,7 +105,7 @@ afterEach(cleanup);
 describe("ApplicationForm server refusals", () => {
   it("shows a delivery that is not delivered at the delivery field", async () => {
     const message = "Delivery DL-26-001 is not marked as delivered. Mark it as delivered before recording an application.";
-    const onSubmit = renderRefused(refusal("deliveryId", message));
+    const onSubmit = renderRefused(refusal("deliveryLineId", message));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     // The reason shows once, at the field; the summary link names the field only.
     expect(await screen.findAllByText(message)).toHaveLength(1);
@@ -141,7 +142,7 @@ describe("ApplicationForm server refusals", () => {
   });
 
   it("leaves a whole-record lock on the unchanged delivery to the footer", async () => {
-    const onSubmit = renderRefused(lockRefusal("deliveryId"), { footer: LOCK_REASON });
+    const onSubmit = renderRefused(lockRefusal("deliveryLineId"), { footer: LOCK_REASON });
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(screen.queryByText("Locked. Your change was not saved.")).toBeNull();
     expect(screen.queryByText(/Not saved\./)).toBeNull();

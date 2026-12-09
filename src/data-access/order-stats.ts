@@ -1,8 +1,8 @@
 import { db } from "@/db";
 import { sumNumeric } from "@/db/aggregate";
-import { deliveries, orders } from "@/db/schema";
+import { deliveryLines, deliveries, orders } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, isNull, sql } from "drizzle-orm";
 import { requireOrgScope } from "./utils";
 
 export interface OrderStats {
@@ -32,10 +32,11 @@ export async function getOrderStats(
     })
       .from(orders)
       .where(and(eq(orders.organizationId, ctx.organizationId), ...conditions)),
-    db.select({ totalDeliveries: count() })
+    db.select({ totalDeliveries: countDistinct(deliveries.id) })
       .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
       .innerJoin(orders, and(
-        eq(deliveries.orderId, orders.id),
+        eq(deliveryLines.orderId, orders.id),
         eq(orders.organizationId, ctx.organizationId),
       ))
       .where(and(

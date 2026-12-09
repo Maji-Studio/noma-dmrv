@@ -30,6 +30,7 @@ vi.mock("./field-position-field", async (importOriginal) => ({
 import { ApplicationForm } from "./application-form";
 
 const DELIVERY: ApplicationDeliveryOption = {
+  deliveryId: "00000000-0000-4000-8000-000000000015",
   id: "delivery-1",
   code: "DL-26-001",
   status: "delivered",
@@ -51,7 +52,7 @@ const DELIVERY: ApplicationDeliveryOption = {
 
 const EDITED_APPLICATION = {
   id: "application-1",
-  deliveryId: DELIVERY.id,
+  deliveryLineId: DELIVERY.id,
   applicationDate: new Date("2026-10-02T00:00:00Z"),
   biocharAppliedTons: 0.4,
   biocharAppliedDryTons: 0.18,

@@ -24,6 +24,7 @@ import { applyBinFactsToRollForward } from "./chain-of-custody-bins";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
 
 export interface ChainRollForwardDelivery {
+  lineShares?: { lineId: string; wetKg: number; dryKg: number }[];
   delivery: Omit<ChainDeliveryLineage, "proofOfDeliveryCount">;
   /** This run's share of the shipped product layer (reversals netted). */
   wetMassKg: number | null;
@@ -62,7 +63,8 @@ export function projectRunRollForwards(
         },
         drawnWetMassKg,
         drawnDryMassKg,
-        deliveries: deliveries.map(({ wetMassKg, dryMassKg, ...delivery }) => ({
+        deliveries: deliveries.map(({ wetMassKg, dryMassKg, lineShares, ...delivery }) => ({
+          lineShares,
           delivery: { ...delivery, href: CHAIN_HREFS.delivery },
           wetMassKg,
           dryMassKg,

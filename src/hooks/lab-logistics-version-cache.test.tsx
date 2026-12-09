@@ -54,9 +54,9 @@ describe.each(cases)("$entity version caches", testCase => {
     const client = new QueryClient();
     const keys = listKeys(testCase.entity);
     const detailKey = [testCase.entity, "detail", ID];
-    if (testCase.entity !== "transportLegs") client.setQueryData(detailKey, { id: ID, version: INITIAL_VERSION });
+    if (testCase.entity !== "transportLegs") client.setQueryData(detailKey, { lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION });
     for (const key of keys) {
-      const rows = [{ id: ID, version: INITIAL_VERSION, relation: "preserved" }];
+      const rows = [{ lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION, relation: "preserved" }];
       client.setQueryData(key, testCase.array ? rows : { items: rows, total: 1 });
     }
     await harness(testCase.useUpdate, client, { [testCase.idKey]: ID, expectedVersion: INITIAL_VERSION, productionRunId: ID }, async invoke => {
@@ -72,7 +72,7 @@ describe.each(cases)("$entity version caches", testCase => {
     mocks.update.mockResolvedValueOnce({ success: false, error: STALE_VERSION_MESSAGE, code: "stale_version", conflict: { entity: testCase.entity, id: ID, code: STALE_VERSION_CONFLICT_CODE } });
     const client = new QueryClient();
     const key = listKeys(testCase.entity)[0];
-    const rows = [{ id: ID, version: INITIAL_VERSION }];
+    const rows = [{ lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION }];
     client.setQueryData(key, testCase.array ? rows : { items: rows });
     await harness(testCase.useUpdate, client, { [testCase.idKey]: ID, expectedVersion: INITIAL_VERSION }, async invoke => {
       await act(async () => { await expect(invoke()).rejects.toBeInstanceOf(StaleVersionError); });
@@ -92,13 +92,14 @@ describe.each(cases)("$entity version caches", testCase => {
 });
 
 it("merges corrected delivery versions into cached edit rows", async () => {
-  mocks.post.mockResolvedValueOnce({ success: true, data: { savedProducts: [], savedDeliveries: [saved] } });
+  const lines = [{ id: "line", deliveredWetMassKg: 80, version: SAVED_VERSION }];
+  mocks.post.mockResolvedValueOnce({ success: true, data: { savedProducts: [], savedDeliveries: [{ ...saved, lines }] } });
   const client = new QueryClient();
   const key = ["deliveries", "list", "one"];
-  client.setQueryData(key, { items: [{ id: ID, version: INITIAL_VERSION }] });
+  client.setQueryData(key, { items: [{ lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION }] });
   await harness(usePostOutputStock, client, {}, async invoke => {
     await act(async () => { await invoke(); });
-    expect(client.getQueryData(key)).toMatchObject({ items: [{ version: SAVED_VERSION }] });
+    expect(client.getQueryData(key)).toMatchObject({ items: [{ version: SAVED_VERSION, lines }] });
   });
 });
 
@@ -108,7 +109,7 @@ it("merges the product versions a delivery mass edit returns and keeps them off 
   const client = new QueryClient();
   const productKey = ["biocharProducts", "list", "one"];
   client.setQueryData(productKey, { items: [{ id: product.id, version: INITIAL_VERSION }] });
-  client.setQueryData(["deliveries", "detail", ID], { id: ID, version: INITIAL_VERSION });
+  client.setQueryData(["deliveries", "detail", ID], { lines: [{ id: "line", deliveredWetMassKg: 50 }], id: ID, version: INITIAL_VERSION });
   await harness(useUpdateDelivery, client, { deliveryId: ID, expectedVersion: INITIAL_VERSION }, async invoke => {
     await act(async () => { await invoke(); });
     expect(client.getQueryData(productKey)).toMatchObject({ items: [{ version: SAVED_VERSION }] });
@@ -118,7 +119,7 @@ it("merges the product versions a delivery mass edit returns and keeps them off 
 
 it("sends cleared application defaults explicitly on create so the operation cannot refill them", async () => {
   mocks.create.mockResolvedValueOnce({ success: true, data: saved });
-  await harness(useCreateApplication, new QueryClient(), { deliveryId: ID, biocharAppliedKg: 1000 }, async invoke => {
+  await harness(useCreateApplication, new QueryClient(), { deliveryLineId: ID, biocharAppliedKg: 1000 }, async invoke => {
     await act(async () => { await invoke(); });
     expect(mocks.create).toHaveBeenLastCalledWith(expect.objectContaining({ appliedWetMassKg: 1000, gpsLatitude: null, gpsLongitude: null, soilTemperatureC: null, soilTemperatureSource: null }), { intentKey: expect.any(String) });
   });

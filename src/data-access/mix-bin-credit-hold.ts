@@ -18,12 +18,12 @@ type Reader = Pick<DbTransaction, 'select'>;
 export async function getMixBinHeldApplicationIds(ctx: OrgContext, reader: Reader, applicationIds: readonly string[]): Promise<Set<string>> {
   requireOrgScope(ctx);
   if (MIX_BIN_REMOVALS_CREDITABLE || !applicationIds.length) return new Set();
-  const shares = await reader.select({ applicationId: applicationOutputAllocations.applicationId, deliveryId: applicationOutputAllocations.deliveryId, productId: applicationOutputAllocations.biocharProductId })
+  const shares = await reader.select({ applicationId: applicationOutputAllocations.applicationId, deliveryLineId: applicationOutputAllocations.deliveryLineId, productId: applicationOutputAllocations.biocharProductId })
     .from(applicationOutputAllocations)
     .where(and(eq(applicationOutputAllocations.organizationId, ctx.organizationId), inArray(applicationOutputAllocations.applicationId, [...applicationIds])));
   if (!shares.length) return new Set();
   const mix = await getMixDrawnSources(ctx, reader, shares);
-  return new Set(shares.filter(s => mix.deliveryIds.has(s.deliveryId) || mix.productIds.has(s.productId)).map(s => s.applicationId));
+  return new Set(shares.filter(s => mix.deliveryLineIds.has(s.deliveryLineId) || mix.productIds.has(s.productId)).map(s => s.applicationId));
 }
 
 /**
@@ -32,21 +32,21 @@ export async function getMixBinHeldApplicationIds(ctx: OrgContext, reader: Reade
  * credit batches. The saved hold above and the form's credit batch preview
  * both decide with this, so they cannot disagree.
  */
-export async function getMixDrawnSources(ctx: OrgContext, reader: Reader, shares: readonly { deliveryId: string; productId: string }[]): Promise<{ deliveryIds: Set<string>; productIds: Set<string> }> {
+export async function getMixDrawnSources(ctx: OrgContext, reader: Reader, shares: readonly { deliveryLineId: string; productId: string }[]): Promise<{ deliveryLineIds: Set<string>; productIds: Set<string> }> {
   requireOrgScope(ctx);
-  if (MIX_BIN_REMOVALS_CREDITABLE || !shares.length) return { deliveryIds: new Set(), productIds: new Set() };
-  const deliveryIds = [...new Set(shares.map(s => s.deliveryId))];
+  if (MIX_BIN_REMOVALS_CREDITABLE || !shares.length) return { deliveryLineIds: new Set(), productIds: new Set() };
+  const deliveryLineIds = [...new Set(shares.map(s => s.deliveryLineId))];
   const productIds = [...new Set(shares.map(s => s.productId))];
-  const draws = await reader.select({ id: outputStockAllocations.id, deliveryId: outputStockAllocations.deliveryId, productId: outputStockAllocations.targetBiocharProductId, reverses: outputStockAllocations.reversesAllocationId })
+  const draws = await reader.select({ id: outputStockAllocations.id, deliveryLineId: outputStockAllocations.deliveryLineId, productId: outputStockAllocations.targetBiocharProductId, reverses: outputStockAllocations.reversesAllocationId })
     .from(outputStockAllocations)
     .where(and(eq(outputStockAllocations.organizationId, ctx.organizationId),
       sql`${outputStockAllocations.basisSnapshot}->>'policy' = ${PRO_RATA_POLICY}`,
-      or(inArray(outputStockAllocations.deliveryId, deliveryIds), inArray(outputStockAllocations.targetBiocharProductId, productIds))));
+      or(inArray(outputStockAllocations.deliveryLineId, deliveryLineIds), inArray(outputStockAllocations.targetBiocharProductId, productIds))));
   // Reversal rows copy the original's snapshot, so they arrive in the same read.
   const reversed = new Set(draws.flatMap(d => d.reverses ? [d.reverses] : []));
   const live = draws.filter(d => !d.reverses && !reversed.has(d.id));
   return {
-    deliveryIds: new Set(live.flatMap(d => d.deliveryId ? [d.deliveryId] : [])),
+    deliveryLineIds: new Set(live.flatMap(d => d.deliveryLineId ? [d.deliveryLineId] : [])),
     productIds: new Set(live.flatMap(d => d.productId ? [d.productId] : [])),
   };
 }

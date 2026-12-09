@@ -225,12 +225,12 @@ def after_load_schema(ctx, schema):
     SEEDED_PATCH_BODIES["PATCH /orders/{idOrCode}"] = deepcopy(SEEDED_ORDER_PATCH)
     order_id = SEEDED_TARGETS.get("GET /orders/{idOrCode}")
     vehicle_id = os.environ.get("API_FUZZ_VEHICLE_ID")
-    if order_id is not None and product_bin and vehicle_id:
+    if order_id is not None and product_bin and vehicle_id and customer_location:
         SEEDED_CREATE_BODIES["POST /deliveries"] = {
-            "orderId": order_id, "storageLocationId": product_bin, "vehicleId": vehicle_id,
+            "customerLocationId": customer_location, "vehicleId": vehicle_id,
             "deliveredAt": (datetime.now(timezone.utc) - SEEDED_DELIVERY_AGE).isoformat(timespec="seconds"),
-            "deliveredWetMassKg": SEEDED_DELIVERY_WET_MASS_KG,
-            "moisturePercent": SEEDED_BIOCHAR_MOISTURE_PERCENT,
+            "lines": [{"orderId": order_id, "storageLocationId": product_bin, "deliveredWetMassKg": SEEDED_DELIVERY_WET_MASS_KG,
+                       "moisturePercent": SEEDED_BIOCHAR_MOISTURE_PERCENT}],
         }
     if vehicle_id:
         SEEDED_PATCH_BODIES["PATCH /deliveries/{idOrCode}"] = {**SEEDED_DELIVERY_PATCH, "vehicleId": vehicle_id}
@@ -529,7 +529,7 @@ def add_application_examples(operation, examples):
     if create:
         kwargs.update(query={"dryRun": "true"}, headers={IDEMPOTENCY_HEADER: str(uuid4())},
                       media_type="application/json", body={
-                          "deliveryId": fixture["applicationDeliveryId"],
+                          "deliveryLineId": fixture["applicationDeliveryLineId"],
                           "applicationDate": fixture["applicationDate"],
                           "appliedWetMassKg": SEEDED_APPLICATION_WET_MASS_KG,
                           "fieldSizeHa": SEEDED_APPLICATION_FIELD_SIZE_HA, "evidenceMethod": "location",

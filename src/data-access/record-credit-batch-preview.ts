@@ -11,7 +11,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
-import { deliveries } from "@/db/schema";
+import { deliveryLines } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { resolveApplicationDryMassTons } from "@/lib/application-write-rules";
 import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
@@ -21,7 +21,7 @@ import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batc
 import type { OutputStockPreviewInput } from "@/types/output-stock";
 import type { RecordCreditBatchPreview } from "@/types/record-credit-batches";
 import { getCreditBatchesForSourceRuns } from "./credit-batch-source-runs";
-import { appliedOnDelivery, planApplicationShares } from "./delivery-allocation-provenance";
+import { appliedOnDeliveryLine, planApplicationShares } from "./delivery-allocation-provenance";
 import { getMixDrawnSources } from "./mix-bin-credit-hold";
 import { prepareOutputStock } from "./output-stock-operations";
 import { requireOrgScope } from "./utils";
@@ -83,16 +83,16 @@ async function previewOutputDraw(ctx: OrgContext, tx: DbTransaction, input: Outp
  * allocation is missing or does not balance plans nothing.
  */
 async function previewApplication(ctx: OrgContext, tx: DbTransaction, input: ApplicationPreviewInput): Promise<RecordCreditBatchPreview> {
-  const [delivery] = await tx.select({ id: deliveries.id, wetKg: deliveries.deliveredWetMassKg, dryKg: deliveries.massDryKg })
-    .from(deliveries).where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.id, input.deliveryId)));
+  const [delivery] = await tx.select({ id: deliveryLines.id, wetKg: deliveryLines.deliveredWetMassKg, dryKg: deliveryLines.massDryKg })
+    .from(deliveryLines).where(and(eq(deliveryLines.organizationId, ctx.organizationId), eq(deliveryLines.id, input.deliveryLineId)));
   if (!delivery) throw new SafeError("Delivery not found in this organization.");
-  const applied = await appliedOnDelivery(ctx, tx, delivery.id, input.applicationId);
+  const applied = await appliedOnDeliveryLine(ctx, tx, delivery.id, input.applicationId);
   const plan = async (wetKg: number) => {
     const dryTons = resolveApplicationDryMassTons({
       requestedWetKg: wetKg, deliveryWetKg: delivery.wetKg, deliveryDryBiocharKg: delivery.dryKg,
       alreadyAppliedWetKg: applied.wetKg, alreadyAppliedDryKg: applied.dryKg,
     });
-    return planApplicationShares(ctx, tx, { deliveryId: delivery.id, applicationId: input.applicationId, wetKg, dryKg: dryTons * KG_PER_TONNE });
+    return planApplicationShares(ctx, tx, { deliveryLineId: delivery.id, applicationId: input.applicationId, wetKg, dryKg: dryTons * KG_PER_TONNE });
   };
   // Everything left is always a valid amount, so a refusal here is the delivery's own records.
   const remainingKg = Math.max(0, (delivery.wetKg ?? 0) - applied.wetKg);
@@ -107,8 +107,8 @@ async function previewApplication(ctx: OrgContext, tx: DbTransaction, input: App
     basis = "planned";
   }
   const runIds = sharedSourceRunIds(shares);
-  const mix = await getMixDrawnSources(ctx, tx, shares.map(share => ({ deliveryId: share.deliveryId, productId: share.biocharProductId })));
-  if (shares.some(share => mix.deliveryIds.has(share.deliveryId) || mix.productIds.has(share.biocharProductId))) {
+  const mix = await getMixDrawnSources(ctx, tx, shares.map(share => ({ deliveryLineId: share.deliveryLineId, productId: share.biocharProductId })));
+  if (shares.some(share => mix.deliveryLineIds.has(share.deliveryLineId) || mix.productIds.has(share.biocharProductId))) {
     // A held-out application keeps only Removal-owned slices, and a new one has none.
     return { batches: [], heldOut: true, basis, sourceRunCount: runIds.length, unbatchedRunCount: runIds.length };
   }

@@ -1,6 +1,6 @@
 import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, deliveries, facilities } from "@/db/schema";
+import { applications, deliveryLines, deliveries, facilities } from "@/db/schema";
 import { updateFacilityFn } from "@/fn/facilities";
 import { updateFacilitySchema } from "@/schemas/facilities";
 import { CliBootstrapError, resolveCliAdminIdentity, runWithCliOrgContext } from "@/lib/cli/org-context";
@@ -34,7 +34,8 @@ async function findSeededFacility() {
  */
 async function hasFacilityApplication(facilityId: string): Promise<boolean> {
   const [application] = await db.select({ id: applications.id }).from(applications)
-    .innerJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, DEC_ORG_ID)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, DEC_ORG_ID)))
+    .innerJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, DEC_ORG_ID)))
     .where(and(
       eq(applications.organizationId, DEC_ORG_ID),
       eq(deliveries.facilityId, facilityId),

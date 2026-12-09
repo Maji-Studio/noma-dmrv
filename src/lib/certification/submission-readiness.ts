@@ -52,7 +52,7 @@ export const feedstockTransportMessage = (label: string) => blockerMessage(
 );
 export const applicationDestinationMessage = (code: string) => blockerMessage(
   `Application ${code} has no customer location.`,
-  "Select a customer location on the order before submitting.",
+  "Restore the customer location linked to the delivery before submitting.",
 );
 export const deliveryProofMessage = (code: string) => blockerMessage(
   `Delivery ${code} has no proof of delivery.`,

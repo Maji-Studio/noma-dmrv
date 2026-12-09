@@ -30,7 +30,7 @@ export const recordCreditBatchPreviewSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("biochar-product"), bin: previewBinSchema, draw: previewDrawSchema }),
   z.object({
     kind: z.literal("application"),
-    deliveryId: uuidSchema(),
+    deliveryLineId: uuidSchema(),
     /** Null until an amount is entered. */
     appliedWetMassKg: massKgSchema().positive().nullable(),
     /** The application being edited, left out of the delivery's other applications. */

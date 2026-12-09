@@ -85,3 +85,13 @@ it("refreshes batch emissions and Removal review after changing only the vehicle
   expect(invalidate).toHaveBeenCalledWith({ queryKey: creditBatchKeys.all });
   expect(invalidate).toHaveBeenCalledWith({ queryKey: certificationKeys.all });
 });
+
+it("refreshes application balances and line choices after replacing lines", async () => {
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  mocks.update.mockResolvedValue({ success: true, data: { id: ids[0], facilityId: ids[1], savedProducts: [] } });
+  const { result } = renderHook(() => useUpdateDelivery(), { wrapper: Wrapper });
+  await result.current.mutateAsync({ deliveryId: ids[0], expectedVersion: 1,
+    lines: [{ orderId: ids[2], storageLocationId: ids[3], deliveredWetMassKg: 20, moisturePercent: 0 }] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["applications", "deliveryOptions", ids[1]] });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["applications", "deliveryOptions", undefined] });
+});

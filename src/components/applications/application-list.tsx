@@ -360,7 +360,7 @@ export function ApplicationList({ deliveries = [] }: ApplicationListProps) {
       const createdApplication: ApplicationListItem = {
         ...result.data,
         facilityId: contextFacilityId ?? "",
-        deliveryCode: "",
+        deliveryCode: deliveryOptions.find(option => option.id === data.deliveryLineId)?.code ?? "",
         allocationShares: [],
         heldOutOfCredits: false,
         customerName: null,
@@ -575,7 +575,7 @@ export function ApplicationList({ deliveries = [] }: ApplicationListProps) {
   const sideSheetDelivery = sideSheetEntity
     ? archivedLink
       ? archivedDelivery ?? undefined
-      : deliveryOptions.find((delivery) => delivery.id === sideSheetEntity.deliveryId)
+      : deliveryOptions.find((delivery) => delivery.id === sideSheetEntity.deliveryLineId)
     : undefined;
 
   // A link into an archived facility opens its record read only, over the

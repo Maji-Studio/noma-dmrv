@@ -8,6 +8,7 @@
  * names and record types in `changeLabels`). A field named in `changedFields` but absent from
  * `changes` is name-only and reads "changed". A raw id is never shown.
  */
+import { deliveryLineActivityField } from "@/lib/delivery-line-activity";
 import { DOCUMENT_TYPE_LABELS } from "@/schemas/documents";
 import { DISTANCE_SOURCE_LABELS } from "@/schemas/distance-source";
 import { BIN_MOVEMENT_LANE_LABELS } from "@/schemas/bin-movements";
@@ -52,6 +53,7 @@ export interface ActivityValueText {
 export type ActivityFieldLine =
   | { kind: "value"; key: string; label: string; from: ActivityValueText; to: ActivityValueText }
   /** The field changed but its values are not shown: name-only fields and unnamed links. */
+  | { kind: "membership"; key: string; label: string; action: ActivityValueText }
   | { kind: "changed"; key: string; label: string }
   /** A status, drawn with the shared status badges like status events. */
   | { kind: "status"; key: string; label: string; from: string | null; to: string | null };
@@ -246,10 +248,12 @@ function fieldLine(
   field: string,
   viewTimeZone: string,
 ): ActivityFieldLine {
-  const label = activityFieldLabel(item.entityType, field);
+  const lineField = item.entityType === "delivery" ? deliveryLineActivityField(field) : null;
+  const label = lineField?.label ?? activityFieldLabel(item.entityType, field);
   const changed: ActivityFieldLine = { kind: "changed", key: field, label };
   const change = item.changes?.[field];
   if (!change) return changed;
+  if (lineField?.field === "included") return { kind: "membership", key: field, label, action: value(change.to ? "Added" : "Removed") };
   if (field === STATUS_FIELD) {
     const text = (stored: ActivityValue) => (stored === null ? null : String(stored));
     return { kind: "status", key: field, label, from: text(change.from), to: text(change.to) };
@@ -264,8 +268,8 @@ function fieldLine(
   const timeZone = item.record.facilityTimezone ?? viewTimeZone;
   return {
     kind: "value", key: field, label,
-    from: formatActivityValue(field, change.from, timeZone, item.entityType),
-    to: formatActivityValue(field, change.to, timeZone, item.entityType),
+    from: formatActivityValue(lineField?.field ?? field, change.from, timeZone, item.entityType),
+    to: formatActivityValue(lineField?.field ?? field, change.to, timeZone, item.entityType),
   };
 }
 

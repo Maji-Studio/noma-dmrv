@@ -8,7 +8,7 @@ const AT = (hour: number) => `2026-10-14T${String(hour).padStart(2, "0")}:00:00.
 
 function entry(values: Partial<OutputStockHistoryEntry> & Pick<OutputStockHistoryEntry, "id" | "kind">): OutputStockHistoryEntry {
   return { occurredAt: AT(9), recordedAt: AT(9), actorName: null, reason: "", wetMassKg: null, moisturePercent: 20, dryMassKg: 0,
-    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, allocations: [], ...values };
+    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], ...values };
 }
 
 /** 100 kg wet at 20 % moisture: 80 kg dry biochar. */

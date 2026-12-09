@@ -61,7 +61,7 @@ beforeAll(async () => {
     deliveryId: fixture.delivery.id,
     applicationDate: APPLICATION_DATE,
     biocharAppliedTons: APPLICATION_TONNES,
-    biocharAppliedDryTons: APPLICATION_TONNES * fixture.delivery.massDryKg! / fixture.delivery.deliveredWetMassKg!,
+    biocharAppliedDryTons: APPLICATION_TONNES * fixture.delivery.lines[0].massDryKg! / fixture.delivery.lines[0].deliveredWetMassKg!,
     fieldSizeHa: 1,
   }, row => row);
 });
@@ -108,7 +108,7 @@ describe("calendar-day read regressions", () => {
   });
 
   it("decodes the last application day before formatting it on a non-UTC server", async () => {
-    const bin = await getStorageLocationWithFacility(ctx, fixture.delivery.storageLocationId);
+    const bin = await getStorageLocationWithFacility(ctx, fixture.delivery.lines[0].storageLocationId);
     expect(formatCalendarDate(bin.productInventory.lastAppliedAt)).toBe("Jan 12, 2026");
     expect(bin.productInventory.lastAppliedAt).toEqual(APPLICATION_DATE);
     const sourceBin = await getStorageLocationWithFacility(ctx, fixture.run.biocharStorageLocationId!);

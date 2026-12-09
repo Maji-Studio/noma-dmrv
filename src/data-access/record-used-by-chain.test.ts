@@ -49,7 +49,7 @@ describe("getRecordUsedByChain (real database)", () => {
       }, row => row);
       try {
         const [allocation] = await db.select().from(outputStockAllocations)
-          .where(and(eq(outputStockAllocations.organizationId, TEST_ORG_ID), eq(outputStockAllocations.deliveryId, delivery.id)));
+          .where(and(eq(outputStockAllocations.organizationId, TEST_ORG_ID), eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id)));
         expect(Number(allocation.dryMassKg)).toBe(0);
         expect(Number(allocation.wetMassKg)).toBe(RESIDUAL_WET_KG);
         const product = await getRecordUsedByChain(ctx, "biocharProduct", f.productId);
@@ -222,7 +222,7 @@ describe("getRecordUsedByChain (real database)", () => {
   it("excludes reversed delivery draws", async () => {
     await withChainFixture(async f => {
       const [draw] = await db.select().from(outputStockAllocations)
-        .where(and(eq(outputStockAllocations.organizationId, TEST_ORG_ID), eq(outputStockAllocations.deliveryId, f.deliveryId)));
+        .where(and(eq(outputStockAllocations.organizationId, TEST_ORG_ID), eq(outputStockAllocations.deliveryLineId, f.deliveryLineId)));
       const [original] = await db.select().from(binMovements)
         .where(and(eq(binMovements.organizationId, TEST_ORG_ID), eq(binMovements.id, draw.movementId)));
       const [reversal] = await db.insert(binMovements).values({ ...original, organizationId: TEST_ORG_ID, id: randomUUID(), postingSequence: undefined,

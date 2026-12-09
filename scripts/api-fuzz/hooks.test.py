@@ -86,7 +86,7 @@ document_fixtures = [
 ]
 document_fixture_path = Path(document_fixture_directory.name) / "fixture.json"
 document_fixture_path.write_text(json.dumps({**FORMULATION_FIXTURE, **PARTY_FIXTURE, "documents": document_fixtures, "applicationId": FIXTURE_ID, "applicationCode": "AP-FUZZ",
-    "applicationEtag": '"1.1"', "applicationDeliveryId": RUN_BIN_ID, "applicationDeliveryCode": "DL-FUZZ-APP",
+    "applicationEtag": '"1.1"', "applicationDeliveryId": RUN_BIN_ID, "applicationDeliveryLineId": PRODUCT_BIN_ID, "applicationDeliveryCode": "DL-FUZZ-APP",
     "applicationDate": "2026-10-09", "applicationGpsLatitude": -8.3, "applicationGpsLongitude": 35.3}))
 os.environ["API_FUZZ_FIXTURE"] = str(document_fixture_path)
 config = SchemathesisConfig.from_path("schemathesis.toml")
@@ -152,7 +152,7 @@ class HarnessTests(unittest.TestCase):
                 hook("before_add_examples")(HookContext(operation=operation), again)
                 self.assertNotEqual(case.headers["Idempotency-Key"], again[0].headers["Idempotency-Key"])
                 self.assertEqual(case.query, {"dryRun": "true"})
-                self.assertEqual(case.body, {"deliveryId": RUN_BIN_ID, "appliedWetMassKg": 0.001,
+                self.assertEqual(case.body, {"deliveryLineId": PRODUCT_BIN_ID, "appliedWetMassKg": 0.001,
                     "applicationDate": "2026-10-09", "fieldSizeHa": 1, "evidenceMethod": "location",
                     "gpsLatitude": -8.3, "gpsLongitude": 35.3})
             check = hook("after_load_schema").__globals__["seeded_example_success"]
@@ -478,11 +478,12 @@ class HarnessTests(unittest.TestCase):
         self.assertTrue(case.meta.generation.mode.is_positive)
         self.assertEqual(case.query, {"dryRun": "true"})
         self.assertTrue(case.headers["Idempotency-Key"])
-        self.assertEqual(case.body["orderId"], FIXTURE_ID)
-        self.assertEqual(case.body["storageLocationId"], PRODUCT_BIN_ID)
+        self.assertEqual(case.body["customerLocationId"], CUSTOMER_LOCATION_ID)
+        self.assertEqual(case.body["lines"][0]["orderId"], FIXTURE_ID)
+        self.assertEqual(case.body["lines"][0]["storageLocationId"], PRODUCT_BIN_ID)
         self.assertEqual(case.body["vehicleId"], FIXTURE_ID)
-        self.assertEqual(case.body["deliveredWetMassKg"], 0.1)
-        self.assertEqual(case.body["moisturePercent"], 10)
+        self.assertEqual(case.body["lines"][0]["deliveredWetMassKg"], 0.1)
+        self.assertEqual(case.body["lines"][0]["moisturePercent"], 10)
         delivered = datetime.fromisoformat(case.body["deliveredAt"])
         self.assertIsNotNone(delivered.utcoffset())
         self.assertLess(abs(datetime.now(timezone.utc) - delivered - timedelta(minutes=30)), timedelta(minutes=5))

@@ -15,6 +15,7 @@ type RecordedDelivery = Awaited<ReturnType<typeof recordDelivery.execute>>;
 interface DeliveryWriteOutput { delivery: DeliveryRepresentation; warnings: string[] }
 export interface DeliveryCreateOutput extends DeliveryWriteOutput {
   basisFingerprint: string;
+  binBasisFingerprints: Record<string, string>;
   allocations: RecordedDelivery["allocations"];
 }
 
@@ -52,7 +53,16 @@ export async function withCurrentOnStale<T>(ctx: ApiContext, id: string, fn: () 
 export function deliveryBody(output: DeliveryWriteOutput) {
   return { data: deliveryRepresentationSchema.parse(output.delivery), ...(output.warnings.length ? { warnings: output.warnings } : {}) };
 }
+export function previewDeliveryAllocations(data: DeliveryCreateOutput) {
+  const lines = new Map(data.delivery.lines.map(line => [line.id, line]));
+  return data.allocations.map(({ deliveryLineId, ...allocation }) => {
+    const line = deliveryLineId && lines.get(deliveryLineId);
+    if (!line) throw new Error("Delivery preview allocation has no matching line.");
+    return { ...allocation, position: line.position, orderId: line.orderId };
+  });
+}
+
 export function recordedDeliveryBody(result: OperationResult<DeliveryCreateOutput>, dryRun: boolean) {
-  return { ...deliveryBody(result.data), allocations: result.data.allocations.map(allocation => deliveryAllocationSchema.parse(allocation)),
-    ...(dryRun ? { stockEffects: result.stockEffects, basisFingerprint: result.data.basisFingerprint } : {}) };
+  return { ...deliveryBody(result.data), allocations: dryRun ? previewDeliveryAllocations(result.data) : result.data.allocations.map(allocation => deliveryAllocationSchema.parse(allocation)),
+    ...(dryRun ? { stockEffects: result.stockEffects, binBasisFingerprints: result.data.binBasisFingerprints, basisFingerprint: result.data.basisFingerprint } : {}) };
 }

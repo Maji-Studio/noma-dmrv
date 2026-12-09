@@ -4,7 +4,7 @@ import { massGrams, splitGrams, GRAMS_PER_KG } from "@/lib/calculations/gram-all
 export { massGrams, splitGrams, GRAMS_PER_KG } from "@/lib/calculations/gram-allocation";
 
 export interface DeliveryRunShare {
-  deliveryId: string;
+  deliveryLineId: string;
   biocharProductId: string;
   productionRunId: string;
   dryMassKg: number;
@@ -18,7 +18,7 @@ export function allocateApplicationShares(
   requestedWetKg: number,
   requestedDryKg: number,
 ): DeliveryRunShare[] {
-  const key = (s: DeliveryRunShare) => `${s.biocharProductId}:${s.productionRunId}`;
+  const key = (s: DeliveryRunShare) => `${s.deliveryLineId}:${s.biocharProductId}:${s.productionRunId}`;
   const remaining = saved.map(share => {
     const prior = used.filter(s => key(s) === key(share));
     return {
@@ -55,6 +55,6 @@ export function allocateApplicationShares(
   };
   const wetParts = apportion(wet, "wet");
   const dryParts = apportion(dry, "dry");
-  return remaining.map((s, i) => ({ deliveryId: s.deliveryId, biocharProductId: s.biocharProductId,
+  return remaining.map((s, i) => ({ deliveryLineId: s.deliveryLineId, biocharProductId: s.biocharProductId,
     productionRunId: s.productionRunId, wetMassKg: wetParts[i] / GRAMS_PER_KG, dryMassKg: dryParts[i] / GRAMS_PER_KG }));
 }

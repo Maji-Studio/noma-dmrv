@@ -36,7 +36,7 @@ export async function createApiDocumentWriteFixture() {
   const order = await insertReadOrder(f, `OR-DOC-${f.tag}`);
   const delivery = await insertReadDelivery(f, order.id, DELIVERY_KG);
   const [application] = await db.insert(applications).values({ organizationId: f.ctx.organizationId, code: `AP-DOC-BASE-${f.tag}`,
-    deliveryId: delivery.id, applicationDate: new Date("2026-09-16T00:00:00Z"), biocharAppliedTons: 0.001,
+    deliveryLineId: delivery.lines[0].id, applicationDate: new Date("2026-09-16T00:00:00Z"), biocharAppliedTons: 0.001,
     biocharAppliedDryTons: 0.001, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }).returning();
   const [process] = await db.insert(productionProcesses).values({ organizationId: f.ctx.organizationId,
     facilityId: f.facility.id, feedstockTypeId: feedstock.feedstockTypeId }).returning();
@@ -64,7 +64,7 @@ export async function removeApiDocumentWriteFixture(f: ApiDocumentWriteFixture) 
 export async function submitDocumentDelivery(f: ApiDocumentWriteFixture, applicationId?: string) {
   const organizationId = f.ctx.organizationId;
   await db.insert(creditBatchProductionRuns).values({ organizationId, creditBatchId: f.batch.id, productionRunId: f.runs[0].id });
-  const application = applicationId ? { id: applicationId } : (await db.insert(applications).values({ organizationId, code: `AP-DOC-${f.tag}`, deliveryId: f.owners.delivery.id,
+  const application = applicationId ? { id: applicationId } : (await db.insert(applications).values({ organizationId, code: `AP-DOC-${f.tag}`, deliveryLineId: f.owners.delivery.lines[0].id,
     applicationDate: new Date("2026-09-16T00:00:00Z"), biocharAppliedTons: 0.01, biocharAppliedDryTons: 0.01,
     fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }).returning())[0];
   const [removal] = await insertRemovalFixture(db, { organizationId, facilityId: f.facility.id });

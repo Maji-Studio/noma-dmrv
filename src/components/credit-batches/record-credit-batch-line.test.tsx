@@ -71,7 +71,7 @@ describe("RecordCreditBatchLine", () => {
 
   it("never shows an earlier answer while a check runs", () => {
     previewHook.mockReturnValue(result({ isFetching: true, data: { batches: [BATCH], heldOut: false, basis: "planned", sourceRunCount: 1, unbatchedRunCount: 0 } }));
-    render(<RecordCreditBatchLine kind="application" preview={{ kind: "application", deliveryId: "d1", appliedWetMassKg: 5, applicationId: null }} />);
+    render(<RecordCreditBatchLine kind="application" preview={{ kind: "application", deliveryLineId: "d1", appliedWetMassKg: 5, applicationId: null }} />);
     expect(screen.getByRole("status").textContent).toContain("Checking credit batch...");
     expect(screen.queryByRole("link")).toBeNull();
   });

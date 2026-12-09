@@ -199,7 +199,7 @@ it.each(["archive", "restore"] as const)("delivery correction precedes facility 
     const delivery = await postDelivery(f, LOSS_KG);
     const [allocation] = await db.select().from(outputStockAllocations).where(and(
       eq(outputStockAllocations.organizationId, f.ctx.organizationId),
-      eq(outputStockAllocations.deliveryId, delivery.id),
+      eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id),
     ));
     const correction = { facilityId: f.facility.id, storageLocationId: f.bin.id,
       occurredAt: STOCK_TIME, kind: "delivery" as const, wetMassKg: LOSS_KG,
@@ -271,7 +271,7 @@ it("application creation holds artifacts before product edits can lock the produ
         return callback(tx);
       }, config));
     creating = outcome(createTestApplication(f.ctx, {
-      code: `E2E-LOCK-SECOND-AP-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_TIME),
+      code: `E2E-LOCK-SECOND-AP-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_TIME),
       appliedWetMassKg: (LOSS_KG / KG_PER_TON) * 1000, fieldSizeHa: 1, evidenceMethod: "location",
     }));
     await expect.poll(() => pid, { timeout: BARRIER_TIMEOUT_MS }).not.toBe(0);
@@ -369,7 +369,7 @@ it.each(["update", "delete"] as const)("delivery %s waits for application creati
         return callback(tx);
       }, config));
     creating = outcome(createTestApplication(f.ctx, {
-      code: `E2E-LOCK-SECOND-AP-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_TIME),
+      code: `E2E-LOCK-SECOND-AP-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_TIME),
       appliedWetMassKg: (LOSS_KG / KG_PER_TON) * 1000, fieldSizeHa: 1, evidenceMethod: "location",
     }));
     await expect.poll(() => pid, { timeout: BARRIER_TIMEOUT_MS }).not.toBe(0);

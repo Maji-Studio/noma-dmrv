@@ -1,5 +1,5 @@
 import { massGrams } from './calculations/gram-allocation';
-import { DomainError } from './domain-errors';
+import { DomainError, type DomainIssue } from './domain-errors';
 import { withRecordLockGuidance, type RecordLock } from './record-lock';
 
 const RECORD_LOCK_CONTROL_FIELDS = new Set(['expectedVersion', 'idempotencyKey', 'correctsMovementId', 'basisFingerprint', 'sources']);
@@ -33,12 +33,17 @@ export async function withLockedFieldIssues<T>(work: () => Promise<T>, previous:
 }
 
 /** Compare only changed input fields; form resubmissions may include unchanged protected facts. */
-export function assertRecordLockFields(lock: RecordLock, previous: object, changes: object, refusal = 'This record cannot be changed.'): void {
+export function assertRecordLockFields(lock: RecordLock, previous: object, changes: object, refusal?: string): void {
   if (lock.level === 'open') return;
   const blocked = changedRecordFields(previous, changes, lock.freeFields);
-  if (lock.level !== 'sent' && !blocked.length) return;
+  assertRecordLockPaths(lock, blocked.map(([field]) => [field]), refusal);
+}
+
+/** Apply the same refusal to protected fields nested inside a record. */
+export function assertRecordLockPaths(lock: RecordLock, paths: DomainIssue['path'][], refusal = 'This record cannot be changed.'): void {
+  if (lock.level === 'open' || (lock.level !== 'sent' && !paths.length)) return;
   const message = withRecordLockGuidance(refusal, lock);
   throw new DomainError('certification_locked', message, {
-    issues: blocked.map(([field]) => ({ path: [field], code: 'certification_locked', message })),
+    issues: paths.map(path => ({ path, code: 'certification_locked', message })),
   });
 }

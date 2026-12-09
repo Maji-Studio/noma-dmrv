@@ -18,7 +18,7 @@ import { removalResubmitHref } from "@/lib/removal-correction-copy";
 import { CHANGED_SINCE_REVIEW_LABEL } from "@/lib/certification/interrupted-removal-copy";
 import { RECORD_LINKS, recordHref, type RecordKind } from "@/lib/record-links";
 import { db } from "@/db";
-import {
+import { deliveryLines,
   applications,
   biocharProducts,
   creditBatches,
@@ -323,10 +323,11 @@ export async function getDashboardOverview(
             biocharAppliedDryTons: applications.biocharAppliedDryTons,
           })
           .from(applications)
+          .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
           .innerJoin(
             deliveries,
             and(
-              eq(applications.deliveryId, deliveries.id),
+              eq(deliveryLines.deliveryId, deliveries.id),
               eq(deliveries.organizationId, ctx.organizationId),
             ),
           )
@@ -763,10 +764,11 @@ export async function getDashboardAttentionItems(
         allIds: branchIds(applications.id),
       })
       .from(applications)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
       .innerJoin(
         deliveries,
         and(
-          eq(applications.deliveryId, deliveries.id),
+          eq(deliveryLines.deliveryId, deliveries.id),
           eq(deliveries.organizationId, orgId),
         ),
       )

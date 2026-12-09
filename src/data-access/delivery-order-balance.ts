@@ -1,7 +1,7 @@
 import { orderFulfillmentExpression } from "./order-fulfillment-sql";
 import { db, type DbTransaction } from "@/db";
 import { sumNumeric } from "@/db/aggregate";
-import { deliveries, orders } from "@/db/schema";
+import { deliveryLines, deliveries, orders } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { deliveryBalanceExceeded, deliveryReferenceNotFound } from "@/lib/delivery-domain-errors";
 import { publishOrderBalanceKg } from "@/lib/delivery-order-balance";
@@ -22,7 +22,8 @@ export async function readDeliveryOrderAllocation(
   requireOrgScope(ctx);
   const { excludeDeliveryId, orderQuantityKg, includeArchived = false } = options;
   const conditions = [
-    eq(deliveries.orderId, orderId),
+    eq(deliveryLines.orderId, orderId),
+    eq(deliveries.status, "delivered"),
     eq(deliveries.organizationId, ctx.organizationId),
   ];
   if (!includeArchived) conditions.push(isNull(deliveries.archivedAt));
@@ -31,11 +32,12 @@ export async function readDeliveryOrderAllocation(
   }
 
   const [row] = await dbOrTx
-    .select({ allocatedWetKg: sumNumeric(deliveries.deliveredWetMassKg), deliveryCount: count(),
+    .select({ allocatedWetKg: sumNumeric(deliveryLines.deliveredWetMassKg), deliveryCount: count(),
       // Cast back through real, exactly as the app's stored order column is
       // cast to numeric. Never compute the fulfillment boundary in JS floats.
-      fulfillmentStatus: orderQuantityKg === undefined ? sql<null>`null` : orderFulfillmentExpression(sql`${orderQuantityKg}::real`, count(), sumNumeric(deliveries.deliveredWetMassKg)), })
+      fulfillmentStatus: orderQuantityKg === undefined ? sql<null>`null` : orderFulfillmentExpression(sql`${orderQuantityKg}::real`, count(), sumNumeric(deliveryLines.deliveredWetMassKg)), })
     .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
     .where(and(...conditions));
 
   return { allocatedWetKg: Number(row?.allocatedWetKg ?? 0), deliveryCount: row?.deliveryCount ?? 0, fulfillmentStatus: row?.fulfillmentStatus ?? null };
@@ -87,6 +89,7 @@ export async function assertDeliveryWithinOrderBalance(
     orderId: string;
     orderQuantityKg: number;
     requestedWetKg: number | null | undefined;
+    linePosition?: number;
     excludeDeliveryId?: string;
   },
 ): Promise<void> {
@@ -104,7 +107,8 @@ export async function assertDeliveryWithinOrderBalance(
     Number(params.orderQuantityKg) - allocatedWetKg,
   );
   if (isStockOverdraw(params.requestedWetKg, availableKg)) {
-    throw deliveryBalanceExceeded(publishOrderBalanceKg(subtract(decimal(params.orderQuantityKg), decimal(allocatedWetKg))), params.requestedWetKg);
+    throw deliveryBalanceExceeded(publishOrderBalanceKg(subtract(decimal(params.orderQuantityKg), decimal(allocatedWetKg))), params.requestedWetKg,
+      params.linePosition === undefined ? undefined : ["lines", params.linePosition, "deliveredWetMassKg"]);
   }
 }
 
@@ -115,6 +119,7 @@ export async function lockDeliveryOrderAndAssertBalance(
   params: {
     orderId: string;
     requestedWetKg: number | null | undefined;
+    linePosition?: number;
     excludeDeliveryId?: string;
   },
 ): Promise<void> {

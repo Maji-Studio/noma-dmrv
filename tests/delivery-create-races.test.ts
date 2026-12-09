@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { apiActivityWhere } from "./helpers/api-activity";
 import { getOutputBinStocks } from "@/data-access/output-stock";
 import { withOutputStockErrors } from "@/lib/output-stock-domain-errors";
@@ -79,7 +80,7 @@ describe("delivery create races on separate connections", { timeout: 15000 }, ()
   it("two creates cannot overdraw one bin", async () => {
     const f = await fixture();
     await db.update(orders).set({ quantityKg: 3000 }).where(eq(orders.id, f.order.id));
-    const write = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, deliveredWetMassKg: 700, idempotencyKey: randomUUID() }));
+    const write = () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, idempotencyKey: randomUUID(), lines: [{ ...f.input.lines[0], deliveredWetMassKg: 700 }] }));
     const [a, b] = await race(write, write);
     expect(a).toHaveProperty("value"); expect(b).toMatchObject({ error: { code: "insufficient_stock" } });
   });
@@ -115,7 +116,7 @@ describe("delivery create races on separate connections", { timeout: 15000 }, ()
     const [a, b] = deliveryFirst ? await race(delivery, archive) : await race(archive, delivery);
     expect(a).toHaveProperty("value");
     if (deliveryFirst) expect(b).toHaveProperty("value");
-    else expect(b).toMatchObject({ error: { code: "not_found", issues: [{ path: ["orderId"] }] } });
+    else expect(b).toMatchObject({ error: { code: "not_found", issues: [{ path: ["lines", 0, "orderId"] }] } });
   });
   it("returns 404 at the source bin when archive commits while create waits", async () => {
     const f = await createApiDeliveryWriteFixture();
@@ -131,7 +132,7 @@ describe("delivery create races on separate connections", { timeout: 15000 }, ()
       );
       expect(archive).toHaveProperty("value");
       expect(create).toHaveProperty("value");
-      if ("value" in create) await deliveryProblem(create.value, 404, "not_found", "/storageLocationId");
+      if ("value" in create) await deliveryProblem(create.value, 404, "not_found", "/lines/0/storageLocationId");
       expect(await db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId))).toHaveLength(0);
     } finally { await removeApiDeliveryWriteFixture(f); }
   });
@@ -170,7 +171,7 @@ describe("delivery placement and lineage races", { timeout: 15000 }, () => {
   it("refuses an artifact assigned while waiting for the order row", async () => {
     const f = await fixture();
     await certifyOutputLineage(f, { runId: f.runs[0].id, productId: f.product.id, submitted: false });
-    const [existing] = await db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
+    const [existing] = await db.select().from(deliveryLines).where(eq(deliveryLines.organizationId, f.ctx.organizationId));
     await db.update(orders).set({ formulationId: f.recipe.id, quantityKg: 2000 }).where(eq(orders.id, existing.orderId));
     const [slice] = await db.select().from(creditBatchApplications).where(eq(creditBatchApplications.organizationId, f.ctx.organizationId));
     await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.id, slice.id));
@@ -179,10 +180,10 @@ describe("delivery placement and lineage races", { timeout: 15000 }, () => {
         await tx.select().from(orders).where(eq(orders.id, existing.orderId)).for("update");
         await tx.update(creditBatchApplications).set({ removalId: slice.removalId }).where(eq(creditBatchApplications.id, slice.id));
       }),
-      () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, orderId: existing.orderId })),
+      () => db.transaction(tx => createDeliveryInTransaction(f.ctx, tx, { ...f.input, lines: [{ ...f.input.lines[0], orderId: existing.orderId }] })),
     );
     expect(a).toHaveProperty("value");
-    expect(b).toMatchObject({ error: { code: "certification_locked", issues: [{ path: ["orderId"] }] } });
+    expect(b).toMatchObject({ error: { code: "certification_locked", issues: [{ path: ["lines", 0, "orderId"] }] } });
     expect(await db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId))).toHaveLength(1);
   });
 });

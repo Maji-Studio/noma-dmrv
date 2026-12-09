@@ -6,9 +6,11 @@ import {
 
 const UUID_A = "00000000-0000-4000-8000-000000000001";
 const UUID_B = "00000000-0000-4000-8000-000000000002";
+const line = { orderId: UUID_A, storageLocationId: UUID_B, deliveredWetMassKg: 1, moisturePercent: 20 };
 const POSTING_FIELDS = {
   vehicleId: UUID_A,
-  storageLocationId: UUID_B,
+  customerLocationId: UUID_A,
+  lines: [line],
   idempotencyKey: "delivery-request",
   basisFingerprint: "delivery-preview",
 };
@@ -20,18 +22,16 @@ describe("delivery moisture precision", () => {
       const result = createDeliverySchema.safeParse({
         ...POSTING_FIELDS,
         code: "DEL-001",
-        deliveredWetMassKg: 1,
-        orderId: UUID_A,
         facilityId: UUID_B,
         deliveryDate: new Date("2026-07-26T00:00:00Z"),
-        moistureContentPercent,
+        lines: [{ ...line, moisturePercent: moistureContentPercent }],
       });
 
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.error.issues).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ path: ["moistureContentPercent"] }),
+            expect.objectContaining({ path: ["lines", 0, "moisturePercent"] }),
           ]),
         );
       }
@@ -43,14 +43,14 @@ describe("delivery moisture precision", () => {
     (moistureContentPercent) => {
       const result = updateDeliverySchema.safeParse({ expectedVersion: 1,
         vehicleId: UUID_A, deliveryId: UUID_A,
-        moistureContentPercent,
+        lines: [{ ...line, moisturePercent: moistureContentPercent }],
       });
 
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.error.issues).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ path: ["moistureContentPercent"] }),
+            expect.objectContaining({ path: ["lines", 0, "moisturePercent"] }),
           ]),
         );
       }
@@ -62,29 +62,27 @@ describe("delivery wet mass", () => {
   const createBase = {
     ...POSTING_FIELDS,
     code: "DEL-001",
-    orderId: UUID_A,
     facilityId: UUID_B,
     deliveryDate: new Date("2026-07-26T00:00:00Z"),
-    moistureContentPercent: 20,
   };
 
   it("rejects zero at the create and update server boundaries", () => {
     expect(
       createDeliverySchema.safeParse({
         ...createBase,
-        deliveredWetMassKg: 0,
+        lines: [{ ...line, deliveredWetMassKg: 0 }],
       }).success,
     ).toBe(false);
     expect(
       updateDeliverySchema.safeParse({ expectedVersion: 1,
         vehicleId: UUID_A, deliveryId: UUID_A,
-        deliveredWetMassKg: 0,
+        lines: [{ ...line, deliveredWetMassKg: 0 }],
       }).success,
     ).toBe(false);
   });
 
   it("rejects an upcoming delivery even when its observations are complete", () => {
-    const result = createDeliverySchema.safeParse({ ...createBase, status: "upcoming", deliveredWetMassKg: 1 });
+    const result = createDeliverySchema.safeParse({ ...createBase, status: "upcoming" });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
@@ -96,24 +94,24 @@ describe("delivery wet mass", () => {
   });
 
   it("requires the measured wet mass even when status is omitted", () => {
-    const result = createDeliverySchema.safeParse(createBase);
+    const result = createDeliverySchema.safeParse({ ...createBase, lines: [{ ...line, deliveredWetMassKg: undefined }] });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ path: ["deliveredWetMassKg"] }),
+          expect.objectContaining({ path: ["lines", 0, "deliveredWetMassKg"] }),
         ]),
       );
     }
   });
 
   it.each(["vehicleId", "storageLocationId", "idempotencyKey", "basisFingerprint"] as const)("requires %s at the posting boundary", (field) => {
-    const result = createDeliverySchema.safeParse({ ...createBase, deliveredWetMassKg: 1, [field]: undefined });
+    const result = createDeliverySchema.safeParse({ ...createBase, ...(field === "storageLocationId" ? { lines: [{ ...line, storageLocationId: undefined }] } : { [field]: undefined }) });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ path: [field] }),
+          expect.objectContaining({ path: field === "storageLocationId" || field === "basisFingerprint" ? ["lines", 0, field] : [field] }),
         ]),
       );
     }
@@ -137,7 +135,7 @@ describe("delivery wet mass", () => {
         createDeliverySchema.safeParse({
           ...createBase,
           status: "delivered",
-          deliveredWetMassKg,
+          lines: [{ ...line, deliveredWetMassKg: deliveredWetMassKg }],
         }).success,
       ).toBe(false);
     }
@@ -146,12 +144,12 @@ describe("delivery wet mass", () => {
       createDeliverySchema.safeParse({
         ...createBase,
         status: "delivered",
-        deliveredWetMassKg: 1,
+        lines: [line],
       }).success,
     ).toBe(true);
   });
 
-  it("defers delivered status/mass validation until a partial update is merged", () => {
+  it("allows a metadata-only update and refuses a null wet mass on a supplied line", () => {
     expect(
       updateDeliverySchema.safeParse({ expectedVersion: 1,
         vehicleId: UUID_A, deliveryId: UUID_A,
@@ -162,9 +160,9 @@ describe("delivery wet mass", () => {
       updateDeliverySchema.safeParse({ expectedVersion: 1,
         vehicleId: UUID_A, deliveryId: UUID_A,
         status: "delivered",
-        deliveredWetMassKg: null,
+        lines: [{ ...line, deliveredWetMassKg: null }],
       }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -177,13 +175,13 @@ describe("delivery action instant and distance contract", () => {
   });
   it("refuses zero distance and sub-gram mass on partial updates", () => {
     expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, distanceKmOverride: 0 }).success).toBe(false);
-    expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, deliveredWetMassKg: 5e-324 }).success).toBe(false);
+    expect(updateDeliverySchema.safeParse({ vehicleId: UUID_A, deliveryId: UUID_A, expectedVersion: 1, lines: [{ ...line, deliveredWetMassKg: 5e-324 }] }).success).toBe(false);
   });
 });
 
 it("shows required delivery date copy when the date is cleared", () => {
-  const result = createDeliverySchema.safeParse({ ...POSTING_FIELDS, orderId: UUID_A, facilityId: UUID_B,
-    deliveryDate: "", deliveredWetMassKg: 1, moistureContentPercent: 20 });
+  const result = createDeliverySchema.safeParse({ ...POSTING_FIELDS, facilityId: UUID_B,
+    deliveryDate: "" });
   expect(result.success).toBe(false);
   if (!result.success) expect(result.error.issues).toContainEqual(expect.objectContaining({ path: ["deliveryDate"], message: "Delivery date is required" }));
 });

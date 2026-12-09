@@ -11,7 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import {
   applications, certificationSubmissions, creditBatchApplications, creditBatchProductionRuns,
-  creditBatches, deliveries, facilities, feedstocks, productionProcesses,
+  creditBatches, deliveries, deliveryLines, facilities, feedstocks, productionProcesses,
 } from "@/db/schema";
 import { createOrderInTransaction } from "@/data-access/orders";
 import { cleanupCertifiedOutputLineage } from "./certified-output-lineage";
@@ -55,9 +55,11 @@ async function addBatch(
   const suffix = `${f.tag}-${args.label}`;
   const order = await db.transaction(tx => createOrderInTransaction(f.ctx, tx, { code: `E2E-LAB-O-${suffix}`, facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id,
     formulationId: f.pure.id, orderDate: new Date(DELIVERY_TIME), quantityKg: DELIVERED_KG, packaging: "loose" }));
-  const [delivery] = await db.insert(deliveries).values({ organizationId, code: `E2E-LAB-D-${suffix}`, facilityId: f.facility.id, orderId: order.id,
-    storageLocationId: f.bin.id, deliveryDate: new Date(DELIVERY_TIME), status: "delivered", deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
-  const [application] = await db.insert(applications).values({ organizationId, code: `E2E-LAB-A-${suffix}`, deliveryId: delivery.id,
+  const [delivery] = await db.insert(deliveries).values({ organizationId, code: `E2E-LAB-D-${suffix}`, facilityId: f.facility.id, customerLocationId: order.customerLocationId,
+    deliveryDate: new Date(DELIVERY_TIME), status: "delivered" }).returning();
+  const [line] = await db.insert(deliveryLines).values({ organizationId, deliveryId: delivery.id, customerLocationId: order.customerLocationId,
+    position: 0, orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: DELIVERED_KG, massDryKg: DELIVERED_KG }).returning();
+  const [application] = await db.insert(applications).values({ organizationId, code: `E2E-LAB-A-${suffix}`, deliveryLineId: line.id,
     applicationDate: new Date(DELIVERY_TIME), biocharAppliedTons: APPLIED_TONNES, biocharAppliedDryTons: APPLIED_TONNES, ...FIELD }).returning();
   const [batch] = await db.insert(creditBatches).values({ organizationId, code: `E2E-LAB-CB-${suffix}`, facilityId: f.facility.id,
     feedstockTypeId: args.feedstockTypeId, productionProcessId: args.processId,

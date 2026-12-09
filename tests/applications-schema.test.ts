@@ -22,7 +22,7 @@ describe("application schemas", () => {
   it("defaults to customer location when a coordinate pair is supplied", () => {
     const result = applicationFormSchema.parse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: 100,
       ...customerLocation,
     });
@@ -33,7 +33,7 @@ describe("application schemas", () => {
   it("requires coordinates for customer location evidence", () => {
     const result = applicationFormSchema.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: 100,
       fieldSizeHa: 1,
       evidenceMethod: "location",
@@ -55,7 +55,7 @@ describe("application schemas", () => {
   it("allows GIS and visual alternatives without coordinates", () => {
     const base = {
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: 100,
       fieldSizeHa: 1,
     };
@@ -78,7 +78,7 @@ describe("application schemas", () => {
   ])("rejects $label applied mass on the form schema", ({ value }) => {
     const result = applicationFormSchema.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: value,
       ...customerLocation,
     });
@@ -100,7 +100,7 @@ describe("application schemas", () => {
     expect(
       applicationFormSchema.safeParse({
         applicationDate: new Date("2026-06-13"),
-        deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
         biocharAppliedKg: MASS_KG_INPUT_STEP,
         ...customerLocation,
       }).success,
@@ -110,7 +110,7 @@ describe("application schemas", () => {
   it("rejects a zero-hectare field on the client form schema", () => {
     const result = applicationFormSchema.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: 100,
       ...customerLocation,
       fieldSizeHa: 0,
@@ -128,7 +128,7 @@ describe("application schemas", () => {
     expect(
       recordApplicationInput.safeParse({
         applicationDate: new Date("2026-06-13"),
-        deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
         appliedWetMassKg: 1,
         ...customerLocation,
         fieldSizeHa: 0,
@@ -139,7 +139,7 @@ describe("application schemas", () => {
   it("requires a field size on the client form and create server boundary", () => {
     const input = {
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       appliedWetMassKg: 1,
       gpsLatitude: customerLocation.gpsLatitude,
       gpsLongitude: customerLocation.gpsLongitude,
@@ -164,7 +164,7 @@ describe("application schemas", () => {
   ])("rejects $label applied mass on the create schema", ({ value }) => {
     const result = recordApplicationInput.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       appliedWetMassKg: value,
       ...customerLocation,
     });
@@ -186,7 +186,7 @@ describe("application schemas", () => {
     expect(
       recordApplicationInput.safeParse({
         applicationDate: new Date("2026-06-13"),
-        deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
         appliedWetMassKg: MASS_KG_INPUT_STEP,
         ...customerLocation,
       }).success,
@@ -224,7 +224,7 @@ describe("application schemas", () => {
   it("rejects a create payload with only one GPS coordinate", () => {
     const result = recordApplicationInput.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       appliedWetMassKg: 1,
       fieldSizeHa: 1,
       gpsLatitude: -3.3349,
@@ -283,7 +283,7 @@ describe("application schemas", () => {
   it("rejects submitted dry biochar at operation boundaries so the server remains authoritative", () => {
     const createResult = recordApplicationInput.safeParse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       appliedWetMassKg: 100,
       biocharAppliedDryTons: 1,
       ...customerLocation,
@@ -295,7 +295,7 @@ describe("application schemas", () => {
     });
     const formResult = applicationFormSchema.parse({
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       biocharAppliedKg: 100,
       biocharAppliedDryTons: 1,
       ...customerLocation,
@@ -309,7 +309,7 @@ describe("application schemas", () => {
   it("uses kilogram bounds and copy for client form mass fields", () => {
     const base = {
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       ...customerLocation,
     };
 
@@ -337,7 +337,7 @@ describe("application schemas", () => {
   it("uses kilogram bounds for the create action payload", () => {
     const base = {
       applicationDate: new Date("2026-06-13"),
-      deliveryId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      deliveryLineId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
       ...customerLocation,
     };
 

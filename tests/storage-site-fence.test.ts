@@ -1,3 +1,4 @@
+import { insertOutputDeliveryFixture } from "./helpers/output-contract-fixtures";
 import { ensureStorageLocation } from "@/fn/certification/storage-locations";
 import { deleteCustomer } from "@/lib/operations/customers";
 import { deleteApplication } from "@/lib/operations/applications";
@@ -168,10 +169,10 @@ async function registrationFixture() {
   await db.insert(certifierProjects).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
     provider: "isometric", externalProjectId, externalFacilityId: `fcl_${crypto.randomUUID()}` });
   const order = await runOperationInProcess(recordOrder, f.ctx, orderInput(f));
-  const [delivery] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
-    orderId: order.id, storageLocationId: f.bin.id, code: "E2E-FENCE-DEL", deliveryDate: new Date("2026-09-14"), deliveredWetMassKg: 100, massDryKg: 100 }).returning();
+  const [delivery] = await insertOutputDeliveryFixture(db, { organizationId: f.ctx.organizationId, facilityId: f.facility.id,
+    orderId: order.id, storageLocationId: f.bin.id, code: "E2E-FENCE-DEL", deliveryDate: new Date("2026-09-14"), deliveredWetMassKg: 100, massDryKg: 100 }, row => row);
   const [application] = await db.insert(applications).values({ organizationId: f.ctx.organizationId,
-    code: "E2E-FENCE-APP", deliveryId: delivery.id, applicationDate: new Date("2026-09-15"), fieldSizeHa: 1,
+    code: "E2E-FENCE-APP", deliveryLineId: delivery.lines[0].id, applicationDate: new Date("2026-09-15"), fieldSizeHa: 1,
     biocharAppliedTons: 0.1, biocharAppliedDryTons: 0.1 }).returning();
   return { ...f, order, delivery, application, externalProjectId };
 }

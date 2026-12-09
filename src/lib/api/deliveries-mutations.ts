@@ -7,7 +7,7 @@ import { recordDeliveryInput, updateDeliveryApiInput } from "@/schemas/delivery-
 import { canonicalUuid } from "./canonical-uuid";
 import { parseIfMatch } from "./etag";
 import { remainingDeadlineMs } from "./write-checks";
-import { deliveryBody, recordedDeliveryBody, representationCheckedRecord, representationCheckedUpdate, withCurrentOnStale } from "./delivery-write-checks";
+import { deliveryBody, previewDeliveryAllocations, recordedDeliveryBody, representationCheckedRecord, representationCheckedUpdate, withCurrentOnStale } from "./delivery-write-checks";
 import { mutationQuerySchema, parseApiQuery } from "./query";
 import { readIdempotencyKey, readJsonBody } from "./request-body";
 import { deliveryEtag } from "./representation-etags";
@@ -26,7 +26,7 @@ export async function createDeliveryResponse(request: Request, { ctx, headers, d
     deadlineAt, dryRun,
     audit: apiAudit(ctx, requestId, "rest"),
     idempotency: key ? { credentialId: ctx.credentialId, key } : undefined,
-  }, data => data.basisFingerprint, data => data.allocations);
+  }, data => data.basisFingerprint, previewDeliveryAllocations, data => data.binBasisFingerprints);
   const responseBody = recordedDeliveryBody(result, dryRun);
   if (result.replayed) headers.set("Idempotent-Replayed", "true");
   if (dryRun) headers.set("Dry-Run", "true");

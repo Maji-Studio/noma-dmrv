@@ -21,9 +21,9 @@ function allocationIds(ctx: OrgContext, column: "production_run_id" | "biochar_p
       and effect.${sql.raw(column)} is not null
   )`;
 }
-function allocationLink(ctx: OrgContext, column: "delivery_id" | "target_biochar_product_id") {
+function allocationLink(ctx: OrgContext, column: "delivery_line_id" | "target_biochar_product_id") {
   return sql<string | null>`(
-    select min(effect.${sql.raw(column)}::text)
+    select min(effect.${sql.raw(column)}::text)::uuid
     from ${outputStockAllocations} as effect
     where effect.organization_id = ${ctx.organizationId}
       and effect.movement_id = "bin_movements"."id"
@@ -71,7 +71,11 @@ function movementFields(ctx: OrgContext) {
     productionRunIds: allocationIds(ctx, "production_run_id"),
     biocharProductIds: allocationIds(ctx, "biochar_product_id"),
     targetBiocharProductId: allocationLink(ctx, "target_biochar_product_id"),
-    deliveryId: allocationLink(ctx, "delivery_id"),
+    deliveryLineId: sql<string | null>`coalesce((${allocationLink(ctx, "delivery_line_id")})::text, "bin_movements"."input_snapshot"->>'deliveryLineId')`,
+    deliveryId: sql<string | null>`coalesce((
+      select line.delivery_id from delivery_lines line
+      where line.organization_id = ${ctx.organizationId} and line.id = ${allocationLink(ctx, "delivery_line_id")}
+    )::text, "bin_movements"."input_snapshot"->>'deliveryId')`,
     createdAt: binMovements.createdAt,
     cursorCreatedAt: lookupCursorCreatedAt(binMovements.createdAt),
   };

@@ -40,3 +40,9 @@ it("labels a removal by its code, not a short id", async () => {
   ]);
   expect(labels.get(`removal:${id}`)?.label).toBe("RM-26-001");
 });
+
+it("resolves both delivery codes in historical application source changes", () => {
+  const records = new Map(["DL-1", "DL-2"].map(code => [`delivery:${code}`, { label: code, deleted: false, facilityId: null, facilityTimezone: null }]));
+  expect(activityChangeLabels("application", { deliveryId: { from: "DL-1", to: "DL-2" } }, records))
+    .toEqual({ deliveryId: { from: { type: "delivery", deleted: false, label: "DL-1" }, to: { type: "delivery", deleted: false, label: "DL-2" } } });
+});

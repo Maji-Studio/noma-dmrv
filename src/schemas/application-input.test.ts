@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applicationFormSchema } from "./applications";
 import { recordApplicationInput, updateApplicationInput } from "./application-input";
-const input = { deliveryId: "11111111-1111-4111-8111-111111111111", applicationDate: "2026-01-02", appliedWetMassKg: 4001, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 };
+const input = { deliveryLineId: "11111111-1111-4111-8111-111111111111", applicationDate: "2026-01-02", appliedWetMassKg: 4001, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 };
 describe("application operation input", () => {
   it("keeps kilograms and decodes a calendar day", () => {
     expect(recordApplicationInput.parse(input)).toMatchObject({ appliedWetMassKg: 4001, applicationDate: new Date("2026-01-02T00:00:00Z") });
@@ -15,7 +15,7 @@ describe("application operation input", () => {
     expect(recordApplicationInput.safeParse({ ...input, gpsLongitude: null }).success).toBe(false);
   });
   it("preserves omission and explicit clearing on PATCH", () => {
-    const patch = updateApplicationInput.parse({ applicationId: input.deliveryId, expectedVersion: 1, cropType: null });
+    const patch = updateApplicationInput.parse({ applicationId: input.deliveryLineId, expectedVersion: 1, cropType: null });
     expect(patch.cropType).toBeNull();
     expect(patch).not.toHaveProperty("evidenceMethod");
     expect(patch).not.toHaveProperty("gpsLatitude");
@@ -36,12 +36,12 @@ it("defers an omitted GPS pair to site defaults but refuses partial and null loc
 });
 
 it("accepts visual on update for the writer to compare with the saved method", () => {
-  expect(updateApplicationInput.safeParse({ applicationId: input.deliveryId, expectedVersion: 1, evidenceMethod: "visual" }).success).toBe(true);
+  expect(updateApplicationInput.safeParse({ applicationId: input.deliveryLineId, expectedVersion: 1, evidenceMethod: "visual" }).success).toBe(true);
 });
 
 it.each([
   ["gpsLatitude", 91, "Latitude must be between -90 and 90"],
   ["gpsLongitude", 181, "Longitude must be between -180 and 180"],
 ])("uses shared GPS copy for %s", (field, value, message) => {
-  expect(updateApplicationInput.safeParse({ applicationId: input.deliveryId, expectedVersion: 1, [field]: value }).error?.issues[0].message).toBe(message);
+  expect(updateApplicationInput.safeParse({ applicationId: input.deliveryLineId, expectedVersion: 1, [field]: value }).error?.issues[0].message).toBe(message);
 });

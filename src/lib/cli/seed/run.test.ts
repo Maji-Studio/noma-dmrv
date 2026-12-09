@@ -14,8 +14,8 @@ vi.mock("@/db", async () => {
       from: (table: Parameters<typeof getTableName>[0]) => {
         const name = getTableName(table);
         const query = {
-          innerJoin: (_table: unknown, condition: unknown) => {
-            state.joinConditions.set(name, condition);
+          innerJoin: (joined: Parameters<typeof getTableName>[0], condition: unknown) => {
+            state.joinConditions.set(getTableName(joined), condition);
             return query;
           },
           where: (condition: unknown) => {
@@ -101,7 +101,8 @@ describe("Mafinga seed idempotency", () => {
     expect(seedInfrastructure).not.toHaveBeenCalled();
     expect(console.log).toHaveBeenCalledWith(`Mafinga seed already present (${MAFINGA_CODE}); skipping.`);
     expect(columnNames(state.conditions.get("applications"))).toEqual(["organization_id", "facility_id"]);
-    expect(columnNames(state.joinConditions.get("applications"))).toEqual(["id", "delivery_id", "organization_id"]);
+    expect(columnNames(state.joinConditions.get("delivery_lines"))).toEqual(["id", "delivery_line_id", "organization_id"]);
+    expect(columnNames(state.joinConditions.get("deliveries"))).toEqual(["id", "delivery_id", "organization_id"]);
   });
 
   it("refuses a delivery-only seed even when it has the old facility code", async () => {

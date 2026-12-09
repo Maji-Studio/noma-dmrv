@@ -19,7 +19,7 @@ const distanceHint = (sections: DetailPanelSection[]) =>
   sections.flatMap(section => section.fields).find(field => field.label === "One-way distance")?.hint;
 
 const delivery = (override: number | null) => deliverySheetSections({
-  id: "delivery", code: "DL-26-001", facilityId: "facility", deliveryDate: new Date("2026-10-03T12:00:00Z"), status: "delivered",
+  id: "delivery", code: "DL-26-001", facilityId: "facility", deliveryDate: new Date("2026-10-03T12:00:00Z"), lines: [{ id: "line", deliveredWetMassKg: 50, massDryKg: 40 }], status: "delivered",
   distanceKmOverride: override, distanceNote: override ? "Detour" : null, recordedDistanceKm: 25, recordedDistanceSource: "manual",
   destinationName: "Dar farm", effectiveDistanceKm: override ?? 25, effectiveDistanceSource: "manual",
 } as never, []);

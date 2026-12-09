@@ -24,6 +24,8 @@ export const REACTOR_LINK_TEXT = "Reactor used";
 export const isBinKind = (kind: LineageNodeKind) => STORAGE_BIN_KINDS.has(kind);
 
 export interface RecordLink {
+  edgeId?: string;
+  orderCode?: string;
   nodeId: string;
   data: ChainNodeData;
   wetKg: number | null;
@@ -58,6 +60,8 @@ export function recordLinks(nodeId: string, nodes: Node[], edges: Edge[]): Recor
     const data = graphEdge.data as ChainEdgeBuildData | undefined;
     const feedstockLane = other.kind === "feedstock" || self.kind === "feedstock";
     return [{
+      edgeId: graphEdge.id,
+      orderCode: data?.orderCode,
       nodeId: otherId,
       data: other,
       wetKg: data?.wetKg ?? null,

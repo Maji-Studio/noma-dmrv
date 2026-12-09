@@ -77,17 +77,17 @@ export async function seedApplications(ctx: OrgContext, input: {
     formulationId: input.formulationId, orderDate, quantityKg: DELIVERY_WET_MASS_KG, packaging: "loose",
   }, SCRIPT_OPTIONS)).data;
   const delivery = (await runOperation(recordDelivery, ctx, {
-    vehicleId: input.vehicleId, orderId: order.id, storageLocationId: productBin.id, deliveredAt: instant(DELIVERED_HOURS_AGO),
-    deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT,
+    vehicleId: input.vehicleId, customerLocationId: input.customerLocationId, deliveredAt: instant(DELIVERED_HOURS_AGO),
+    lines: [{ orderId: order.id, storageLocationId: productBin.id, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: BIOCHAR_MOISTURE_PERCENT }],
   }, SCRIPT_OPTIONS)).data.delivery;
   const application = (await runOperation(recordApplicationApi, ctx, {
-    deliveryId: delivery.id, applicationDate, appliedWetMassKg: APPLICATION_WET_MASS_KG,
+    deliveryLineId: delivery.lines[0].id, applicationDate, appliedWetMassKg: APPLICATION_WET_MASS_KG,
     fieldSizeHa: FIELD_SIZE_HA, evidenceMethod: "location", gisBoundary: BOUNDARY,
     gpsLatitude: input.gpsLatitude, gpsLongitude: input.gpsLongitude,
   }, SCRIPT_OPTIONS)).data.application;
   return {
     applicationId: application.id, applicationCode: application.code, applicationEtag: applicationEtag(application),
-    applicationDeliveryId: delivery.id, applicationDeliveryCode: delivery.code, applicationDate,
+    applicationDeliveryId: delivery.id, applicationDeliveryLineId: delivery.lines[0].id, applicationDeliveryCode: delivery.code, applicationDate,
     applicationGpsLatitude: input.gpsLatitude, applicationGpsLongitude: input.gpsLongitude,
   };
 }

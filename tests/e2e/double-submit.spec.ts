@@ -173,7 +173,7 @@ test.describe("Double-click on Create", () => {
       await selectFirstEntity(page, "Order");
       await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
       await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-      await page.locator('input[name="deliveredWetMassKg"]').fill(ORDER_KG);
+      await page.locator('input[name="lines.0.deliveredWetMassKg"]').fill(ORDER_KG);
       await fillStockMoisture(page, "delivery", DELIVERY_MOISTURE_PERCENT);
       await page.getByRole("dialog").getByRole("button", { name: "Create delivery", exact: true }).click();
       await waitForSideSheetClose(page);

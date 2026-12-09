@@ -720,6 +720,9 @@ measured-vs-derived family as an **emission estimate**. Document-backed
 distances (bill of lading, weigh ticket) are the authoritative form.
 _Avoid_: treating a routed distance as a measurement.
 
+**Delivery line**:
+One order shipped from one source bin on a delivery.
+
 **Distance source**:
 The provenance of a stored distance — `map_estimate` (routed via the
 map's routing service), `manual` (hand-entered), or `document`

@@ -6,7 +6,7 @@ const now = new Date("2026-10-06T12:00:00Z");
 const row: OutputStockMovementRepresentationInput = {
   id, storageLocationId: id, kind: "loss", occurredAt: now, wetMassKg: 12.5, moisturePercent: 4,
   dryDeltaKg: "-12.000", balanceBeforeDryKg: "100.000", balanceAfterDryKg: "88.000", reason: "Spilled", correctsMovementId: null,
-  correctedByMovementId: null, productionRunIds: [id], biocharProductIds: [], targetBiocharProductId: null, deliveryId: null, createdAt: now,
+  correctedByMovementId: null, productionRunIds: [id], biocharProductIds: [], targetBiocharProductId: null, deliveryId: null, deliveryLineId: null, createdAt: now,
 };
 
 it("reads exact ledger text as numbers and strips ledger internals", () => {

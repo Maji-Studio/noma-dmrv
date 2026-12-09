@@ -10,7 +10,7 @@ const MAX_FIELD_IDENTIFIER_LENGTH = 255;
 const MAX_CROP_TYPE_LENGTH = 100;
 const MAX_CODE_LENGTH = 50;
 const fields = {
-  deliveryId: uuidSchema().describe("Delivered source delivery UUID."),
+  deliveryLineId: uuidSchema().describe("Source delivery line UUID."),
   applicationDate: calendarDateSchema().describe("Application calendar date, YYYY-MM-DD, on the delivery facility clock; not before delivery or in the future."),
   appliedWetMassKg: positiveMassKgSchema().min(MASS_KG_INPUT_STEP, MASS_MIN_KG_MESSAGE).describe("Applied wet kilograms of delivered product in 0.001 kg steps. Dry biochar is derived, never supplied."),
   fieldSizeHa: z.number().positive(FIELD_SIZE_POSITIVE_MESSAGE).min(MIN_FIELD_SIZE_HA, FIELD_SIZE_MIN_MESSAGE).max(MAX_FIELD_SIZE_HA, FIELD_SIZE_MAX_MESSAGE).describe("Measured field area in hectares. Never invent field size."),

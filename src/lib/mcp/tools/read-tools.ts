@@ -74,7 +74,7 @@ const labels: Record<ResourcePath, { singular: string; plural: string }> = {
 const guidance: Record<ResourcePath, string> = {
   "production-runs": PRODUCTION_RUN_GUIDANCE,
   customers: `${readDescriptions.customers} Use the customer id or code with find_customer_locations.`,
-  deliveries: `${readDescriptions.deliveries} Filter by shipping facilityId, orderId, storageLocationId, code or q; deliveredFrom is inclusive and deliveredBefore exclusive, with explicit offsets. hasRemainingMass: ${resourceQueries.deliveries.list.shape.hasRemainingMass.description}`,
+  deliveries: `${readDescriptions.deliveries} Filter by shipping facilityId, customerLocationId, orderId, storageLocationId, code or q; deliveredFrom is inclusive and deliveredBefore exclusive, with explicit offsets. hasRemainingMass: ${resourceQueries.deliveries.list.shape.hasRemainingMass.description}`,
   orders: `${readDescriptions.orders} Call whoami for facility ids. ${ORDER_GUIDANCE}`,
   reactors: "Call whoami first for the run facility. Use the reactor UUID with start_production_run.",
   facilities: "Call whoami first for the credential's active facilities and local dates.",
@@ -132,7 +132,7 @@ export const readTools: ReadTool[] = [
   findTool("deliveries", resourceQueries.deliveries.list, readDeliveryListFromInput),
   defineRead({ name: "get_delivery", scope: "deliveries:read",
     summarize: (body) => { const row = body.data as z.infer<typeof deliveryRepresentationSchema>; return `Delivery ${row.code}, version ${row.version}.`; },
-    description: `${readDescriptions.get} Call find_deliveries first for an id or code. Pass version as expectedVersion to update_delivery. Read drawn products through find_output_stock_movements with biochar-products:read, using the storageLocationId and matching deliveryId in the returned rows. ${readDescriptions.deliveries}`,
+    description: `${readDescriptions.get} Call find_deliveries first for an id or code. Pass version as expectedVersion to update_delivery. Read drawn products through find_output_stock_movements with biochar-products:read, using each line’s storageLocationId and matching deliveryLineId in the returned rows. ${readDescriptions.deliveries}`,
     input: resourceQueries.deliveries.get.extend({ idOrCode: z.string().describe("Delivery UUID or exact code.") }),
     output: itemEnvelopeSchema(deliveryRepresentationSchema),
   }, async (ctx, { idOrCode }) => ({ data: await readApiDelivery(ctx, lookupIdentifier(idOrCode)) })),

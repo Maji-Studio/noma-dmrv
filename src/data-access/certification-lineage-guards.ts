@@ -10,6 +10,7 @@ import {
   creditBatchProductionRuns,
   creditBatches,
   deliveries,
+  deliveryLines,
   feedstocks,
   orders,
   productionRunFeedstocks,
@@ -235,8 +236,9 @@ function lineageQueryWhere(
       eq(applicationOutputAllocations.organizationId, ctx.organizationId),
     ))
     .leftJoin(biocharProducts, and(eq(biocharProducts.id, applicationOutputAllocations.biocharProductId), eq(biocharProducts.organizationId, ctx.organizationId)))
-    .leftJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
+    .leftJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .leftJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
     .innerJoin(
       certifierRemovals,
       and(eq(certifierRemovals.id, creditBatchApplications.removalId), eq(certifierRemovals.organizationId, ctx.organizationId)),
@@ -465,16 +467,8 @@ export async function assertLockedLineagesAllowMutation(
 ): Promise<void> {
   requireOrgScope(ctx);
   for (const check of checks) {
-    const lineage = await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target);
-    const lock = recordLocks[check.target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
-    if (lock.level !== "sent") continue;
-    throw new DomainError("certification_locked", formatCertificationLineageLockMessage({
-      mutation: check.mutation,
-      subjectEntityType: check.subjectEntityType ?? check.target.entityType,
-      lineageEntityType: check.target.entityType,
-      lineageRelationship: check.lineageRelationship,
-      lock,
-    }));
+    const refusal = await certifiedLineageMutationRefusal(ctx, tx, lockedKeys, check);
+    if (refusal) throw refusal;
   }
 }
 
@@ -494,21 +488,23 @@ export async function assertCanMutateCertifiedLineage(
   lineageRelationship?: "linked" | "selected",
 ): Promise<void> {
   requireOrgScope(ctx);
-  const refusal = await certifiedLineageMutationRefusal(ctx, tx, target, mutation, subjectEntityType, lineageRelationship);
+  const lineage = await getLockedCertifiedLineage(ctx, tx, target);
+  const refusal = mutationRefusal(lineage, { target, mutation, subjectEntityType, lineageRelationship });
   if (refusal) throw refusal;
 }
 
-/** Holds the same artifact locks for writers that allow a narrower change on a sent record. */
+/** Check against the original lock set, including for the first-vehicle exception. */
 export async function certifiedLineageMutationRefusal(
   ctx: OrgContext,
   tx: DbTransaction,
-  target: CertifiedLineageTarget,
-  mutation: CertificationLineageMutation,
-  subjectEntityType: CertificationLineageLockEntityType = target.entityType,
-  lineageRelationship?: "linked" | "selected",
+  lockedKeys: ReadonlySet<string>,
+  check: CertifiedLineageCheck,
 ): Promise<DomainError | null> {
   requireOrgScope(ctx);
-  const lineage = await getLockedCertifiedLineage(ctx, tx, target);
+  return mutationRefusal(await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target), check);
+}
+
+function mutationRefusal(lineage: LockedCertifiedLineageRow[], { target, mutation, subjectEntityType = target.entityType, lineageRelationship }: CertifiedLineageCheck) {
   const lock = recordLocks[target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
   if (lock.level !== "sent") return null;
 

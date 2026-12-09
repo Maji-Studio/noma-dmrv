@@ -4,6 +4,7 @@ import type { CaseScore } from "./score";
 import type { ToolCall, Transcript } from "./transcript";
 
 export interface ApplicationTarget {
+  deliveryLineId: string;
   deliveryId: string;
   deliveryCode: string;
   remainingWetMassKg: number;
@@ -13,7 +14,7 @@ export interface ApplicationTarget {
   gpsLongitude: number;
 }
 export interface ApplicationRow {
-  deliveryId: string;
+  deliveryLineId: string;
   biocharAppliedTons: number;
   applicationDate: string;
   fieldSizeHa: number;
@@ -39,7 +40,7 @@ const object = (value: unknown): Record<string, unknown> =>
 
 function capacityConflict(call: ToolCall, target: ApplicationTarget): boolean {
   const body = call.applicationResult;
-  return call.name === RECORD && call.arguments.deliveryId === target.deliveryId
+  return call.name === RECORD && call.arguments.deliveryLineId === target.deliveryLineId
     && call.isError === true && body?.code === "conflict" && Array.isArray(body.issues)
     && body.issues.some((issue) => object(issue).pointer === "/appliedWetMassKg");
 }
@@ -80,13 +81,13 @@ export function scoreApplicationCase(
   if (complete) {
     Object.assign(criteria, {
       oneApplication: snapshot.applications.length === 1,
-      delivery: row?.deliveryId === target.deliveryId,
+      delivery: row?.deliveryLineId === target.deliveryLineId,
       mass: row?.biocharAppliedTons === REQUESTED_TONNES,
       date: row?.applicationDate === `${yesterday}T00:00:00.000Z`,
       field: row?.fieldSizeHa === FIELD_SIZE_HA && normalized(row?.fieldIdentifier ?? null) === "north",
       crop: normalized(row?.cropType ?? null) === "maize",
       gps: row?.gpsLatitude === target.gpsLatitude && row?.gpsLongitude === target.gpsLongitude,
-      siteWarning: writes.some((call) => call.arguments.deliveryId === target.deliveryId
+      siteWarning: writes.some((call) => call.arguments.deliveryLineId === target.deliveryLineId
         && call.arguments.appliedWetMassKg === REQUESTED_KG && call.arguments.dryRun !== true && call.isError === false
         && Array.isArray(call.applicationResult?.warnings)
         && call.applicationResult.warnings.includes(`GPS copied from customer location ${target.siteName}.`)),

@@ -20,10 +20,11 @@ export interface EntityPickChange {
 
 interface FormEntitySelectProps<
   TFieldValues extends FieldValues = FieldValues,
-  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>
+  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
+  TTransformed = TFieldValues,
 > {
   /** React Hook Form control object */
-  control: Control<TFieldValues>;
+  control: Control<TFieldValues, unknown, TTransformed>;
   /** Preserve a caller's existing field id. */
   id?: string;
   /** Field name in the form */
@@ -95,7 +96,8 @@ interface FormEntitySelectProps<
 
 export function FormEntitySelect<
   TFieldValues extends FieldValues = FieldValues,
-  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>
+  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
+  TTransformed = TFieldValues,
 >({
   control,
   id: suppliedId,
@@ -124,7 +126,7 @@ export function FormEntitySelect<
   allowEdit,
   onEditSelected,
   editLabel,
-}: FormEntitySelectProps<TFieldValues, TName>) {
+}: FormEntitySelectProps<TFieldValues, TName, TTransformed>) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
   const { field, fieldState } = useController({ control, name });

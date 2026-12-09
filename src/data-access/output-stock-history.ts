@@ -53,6 +53,7 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
     const savedWetDeltaKg = difference(preview?.afterEstimatedWetKg, preview?.beforeEstimatedWetKg);
     const targetProductId = m.inputSnapshot?.targetBiocharProductId;
     const deliveryId = allocations.find(a => a.deliveryId)?.deliveryId ?? (typeof m.inputSnapshot?.deliveryId === 'string' ? m.inputSnapshot.deliveryId : null);
+    const deliveryLineId = allocations.find(a => a.deliveryLineId)?.deliveryLineId ?? (typeof m.inputSnapshot?.deliveryLineId === "string" ? m.inputSnapshot.deliveryLineId : null);
     const savedSources = orderedSourcesSchema.safeParse(m.inputSnapshot?.sources);
     const drawPolicy = allocations[0]?.basisSnapshot.policy;
     // Default split draws have no saved sources. Replay their frozen draw order,
@@ -72,7 +73,7 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
       reason: m.reason, wetMassKg: typeof m.inputSnapshot?.wetMassKg === 'number' ? m.inputSnapshot.wetMassKg : null,
       moisturePercent: typeof m.inputSnapshot?.moisturePercent === 'number' ? m.inputSnapshot.moisturePercent : null,
       dryMassKg: -Number(m.outputDryDeltaKg), beforeDryKg: Number(m.balanceBeforeDryKg), afterDryKg: Number(m.balanceAfterDryKg),
-      correctsMovementId: m.correctsMovementId, deliveryId,
+      correctsMovementId: m.correctsMovementId, deliveryId, deliveryLineId,
       source: deliveryId ? { entity: 'delivery', id: deliveryId }
         : typeof targetProductId === 'string' ? { entity: 'biocharProduct', id: targetProductId } : undefined,
       savedWetDeltaKg, wetDeltaKg: savedWetDeltaKg,
@@ -110,7 +111,7 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
   }));
   for (const r of receipts) history.push({ id: r.id, kind: 'intake', occurredAt: r.occurredAt, recordedAt: r.recordedAt.toISOString(), actorName: null,
     reason: `Intake ${r.code}`, wetMassKg: r.wet, moisturePercent: r.moisture, dryMassKg: -r.dry, beforeDryKg: 0, afterDryKg: 0,
-    correctsMovementId: null, deliveryId: null, source: { entity: bin.type === 'product_bin' ? 'biocharProduct' : 'productionRun', id: r.id },
+    correctsMovementId: null, deliveryId: null, deliveryLineId: null, source: { entity: bin.type === 'product_bin' ? 'biocharProduct' : 'productionRun', id: r.id },
     // Every new terminal run requires wet output, moisture and a matching bin in the application.
     wetDeltaKg: r.wet, solidsDeltaKg: r.solids, allocations: [{ layerId: r.id, code: r.code, wetMassKg: r.wet, dryMassKg: r.dry, runs: r.runs }] });
   for (const [productId, movement] of new Map(deletedPlacements.map(row => [row.id, row.movement]))) {
@@ -143,10 +144,10 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
     if (live) liveBalance -= entry.dryMassKg;
   }
   // The correction path refuses an applied delivery too; locking it here keeps the delivery's other fields saveable.
-  const deliveryIds = [...new Set(history.flatMap(entry => entry.deliveryId ? [entry.deliveryId] : []))];
-  const applied = deliveryIds.length === 0 ? [] : await reader.select({ deliveryId: applications.deliveryId, code: applications.code }).from(applications)
-    .where(and(eq(applications.organizationId, ctx.organizationId), inArray(applications.deliveryId, deliveryIds)));
-  const applicationCode = new Map(applied.map(row => [row.deliveryId, row.code]));
+  const lineIds = [...new Set(history.flatMap(entry => entry.deliveryLineId ? [entry.deliveryLineId] : []))];
+  const applied = lineIds.length === 0 ? [] : await reader.select({ lineId: applications.deliveryLineId, code: applications.code })
+    .from(applications).where(and(eq(applications.organizationId, ctx.organizationId), inArray(applications.deliveryLineId, lineIds)));
+  const applicationCode = new Map(applied.map(row => [row.lineId, row.code]));
   let layers: Awaited<ReturnType<typeof readOutputBinAllLayers>>['layers'] | null = null;
   try {
     ({ layers } = await readOutputBinAllLayers(ctx, storageLocationId, reader, { includeArchived: true }));
@@ -166,16 +167,22 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
   const certificationLocks = await getOutputMovementCertificationLocks(ctx, reader, editableIds, rows);
   const reversedIds = new Set(movements.filter(({ movement }) => movement.outputKind === 'reversal').map(({ movement }) => movement.correctsMovementId));
   const replacedIds = new Set(movements.filter(({ movement }) => movement.outputKind === 'replacement').map(({ movement }) => movement.correctsMovementId));
+  const liveDeliveryDraws = history.filter(entry => entry.deliveryId && (entry.eventKind ?? entry.kind) === 'delivery' &&
+    entry.kind !== 'reversal' && !reversedIds.has(entry.id));
+  const liveLineIds = new Set(liveDeliveryDraws.map(entry => entry.deliveryLineId).filter(Boolean));
   for (const entry of history) {
     if (entry.kind === 'reversal' || !['loss', 'delivery'].includes(entry.eventKind ?? entry.kind)) continue;
     if (reversedIds.has(entry.id)) {
-      entry.editLockedReason = replacedIds.has(entry.id) ? ALREADY_CORRECTED_MESSAGE : ALREADY_DELETED_MESSAGE;
+      entry.editLockedReason = (replacedIds.has(entry.id) || liveLineIds.has(entry.deliveryLineId)) ? ALREADY_CORRECTED_MESSAGE : ALREADY_DELETED_MESSAGE;
       continue;
     }
     const original = movements.find(row => row.movement.id === entry.id)?.movement;
-    const code = entry.deliveryId ? applicationCode.get(entry.deliveryId) : undefined;
+    const code = entry.deliveryLineId ? applicationCode.get(entry.deliveryLineId) : undefined;
     if (original) entry.editLockedReason = code ? deliveryAppliedLockedReason(code) : await outputMovementLockReason(ctx, storageLocationId, original.id, reader, { original, facilityId: bin.facilityId, all: rows, layers, certificationLocks: certificationLocks.get(original.id) ?? [] });
   }
+  // Editing any line will repost every live draw of its delivery in this bin.
+  const binLockByDelivery = new Map(liveDeliveryDraws.flatMap(entry => entry.editLockedReason ? [[entry.deliveryId, entry.editLockedReason] as const] : []));
+  for (const entry of liveDeliveryDraws) entry.editLockedReason ??= binLockByDelivery.get(entry.deliveryId) ?? null;
   return history;
 }
 
@@ -187,6 +194,6 @@ function frozenSolidsKg(value: unknown): number | null {
 /** The "Moisture updated" row a movement's readings add to the bin's history. */
 function moistureUpdateEntry(movement: OutputStockHistoryEntry, reset: OutputMoistureReset): OutputStockHistoryEntry {
   return { ...movement, id: `${movement.id}:moisture`, kind: 'moisture_update', eventKind: undefined, reason: '', wetMassKg: null, moisturePercent: null,
-    dryMassKg: 0, beforeDryKg: movement.afterDryKg, correctsMovementId: null, deliveryId: null, allocations: [], sources: undefined,
+    dryMassKg: 0, beforeDryKg: movement.afterDryKg, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], sources: undefined,
     measuredByMovementId: movement.id, moistureReset: reset };
 }

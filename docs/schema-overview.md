@@ -25,7 +25,7 @@ migrations, and soft-delete semantics live in [`database.md`](./database.md).
 | Production runs, readings, samples, incidents, run↔physical-bin draw ledger, run↔feedstock provenance junction | `src/db/schema/production.ts` |
 | Production processes (epochs + Method-B prerequisites) | `src/db/schema/production-processes.ts` |
 | Formulations, ingredients, biochar products | `src/db/schema/products.ts` |
-| Vehicles, orders, deliveries, transport legs | `src/db/schema/logistics.ts` |
+| Vehicles, orders, deliveries, delivery lines, transport legs | `src/db/schema/logistics.ts` |
 | Applications, soil temperature measurements | `src/db/schema/application.ts` |
 | Credit batches + application/production-run membership | `src/db/schema/credits.ts` |
 | Certifier credentials, organization settings, projects, GHG statements, generated statement reports, removals, submissions, uploads, sync events | `src/db/schema/certification.ts` |
@@ -40,6 +40,8 @@ migrations, and soft-delete semantics live in [`database.md`](./database.md).
 | Facility emission factors (dormant, ADR 0031) | `src/db/schema/emission-factors.ts` |
 | Route cache | `src/db/schema/geo.ts` |
 | Shared enums / shared numeric column types | `src/db/schema/common.ts` · `src/db/schema/numeric-families.ts` |
+
+A row in `deliveries` identifies the trip and its customer location. Ordered `delivery_lines` hold the order, source bin, delivered wet mass, measured moisture and dry biochar mass. Applications and stock allocations reference the individual line.
 
 Production runs, incident reports, in-process production samples, and biochar
 products each carry a required integer `version`, initially 1. Every row update

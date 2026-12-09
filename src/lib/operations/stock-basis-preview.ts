@@ -22,6 +22,7 @@ function withoutBasis(input: unknown): unknown {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
   const rest: Record<string, unknown> = { ...input };
   delete rest.basisFingerprint;
+  if (Array.isArray(rest.lines)) rest.lines = rest.lines.map(withoutBasis);
   return rest;
 }
 
@@ -50,6 +51,7 @@ export async function runWithStockBasisPreview<Input extends z.ZodType, Output>(
   options: StockBasisPreviewOptions,
   basisOf: (data: Jsonified<Output>) => string | undefined,
   allocationsOf?: (data: Jsonified<Output>) => StockPreview["allocations"],
+  binBasesOf?: (data: Jsonified<Output>) => StockPreview["binBasisFingerprints"],
 ): Promise<OperationResult<Output>> {
   const { deadlineAt, ...runOptions } = options;
   if (remainingMs(deadlineAt) <= 0) throw deadlineExceeded("before starting");
@@ -65,6 +67,7 @@ export async function runWithStockBasisPreview<Input extends z.ZodType, Output>(
       const basisFingerprint = basisOf(fresh.data);
       if (basisFingerprint && fresh.stockEffects) preview = {
         basisFingerprint, stockEffects: fresh.stockEffects,
+        ...(binBasesOf ? { binBasisFingerprints: binBasesOf(fresh.data) } : {}),
         ...(allocationsOf ? { allocations: allocationsOf(fresh.data) } : {}),
       };
     } catch (previewError) {

@@ -1,14 +1,14 @@
 import type { StockModeChange } from '@/lib/output-stock/stock-mode';
 import { deletedProductIds } from './output-stock-active-movements';
 import { db, type DbTransaction } from '@/db';
-import { binMovements, biocharProducts, biocharProductSourceAllocations, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, storageLocations } from '@/db/schema';
+import { deliveryLines, binMovements, biocharProducts, biocharProductSourceAllocations, outputStockAllocations, outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, storageLocations } from '@/db/schema';
 import type { OrgContext } from '@/lib/auth/server';
 import { SafeError } from '@/lib/errors';
 import type { OutputStockLayer } from '@/lib/output-stock';
 import { outputStockBalance, projectBiocharLayers, projectMoistureBases, projectProductLayers, preLedgerWetRemovals, UnresolvedOutputStockError, type MoistureReadingRow, type WetRemovalRow } from '@/lib/output-stock/layer-projection';
 import { estimateStock, type LayerMoistureBasis } from '@/lib/output-stock/moisture-estimate';
 import { productionRunAddsStockSql } from './production-run-output-stock';
-import { and, asc, eq, inArray, isNotNull, isNull, sql, notInArray } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, inArray, isNotNull, isNull, sql, notInArray } from 'drizzle-orm';
 import { isCountMovementSql } from './output-stock-count';
 import { requireOrgScope } from './utils';
 
@@ -23,18 +23,20 @@ export interface OutputBinRef { id: string; type: OutputBinType; facilityId: str
 const isOutputBinType = (type: string): type is OutputBinType => type === 'biochar_bin' || type === 'product_bin';
 
 /** Saved history, including linked reversals. Never rerun FIFO for provenance consumers. */
-export async function getOutputStockAllocationProjection(ctx: OrgContext, filter: { sourceStorageLocationId?: string; sourceStorageLocationIds?: readonly string[]; deliveryId?: string }, reader: Reader = db) {
+export async function getOutputStockAllocationProjection(ctx: OrgContext, filter: { sourceStorageLocationId?: string; sourceStorageLocationIds?: readonly string[]; deliveryId?: string; deliveryLineId?: string }, reader: Reader = db) {
   requireOrgScope(ctx);
   const sourceIds = filter.sourceStorageLocationIds ?? (filter.sourceStorageLocationId ? [filter.sourceStorageLocationId] : undefined);
-  if (!sourceIds && !filter.deliveryId) throw new SafeError('A bin or delivery is required');
+  if (!sourceIds && !filter.deliveryId && !filter.deliveryLineId) throw new SafeError('A bin or delivery is required');
   if (sourceIds && !sourceIds.length) return [];
-  return reader.select({ allocation: outputStockAllocations, run: outputStockRunAllocations, movement: binMovements })
+  return reader.select({ allocation: { ...getTableColumns(outputStockAllocations), deliveryId: deliveryLines.deliveryId }, run: outputStockRunAllocations, movement: binMovements })
     .from(outputStockAllocations)
+    .leftJoin(deliveryLines, and(eq(deliveryLines.id, outputStockAllocations.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(binMovements, and(eq(binMovements.id, outputStockAllocations.movementId), eq(binMovements.organizationId, ctx.organizationId)))
     .leftJoin(outputStockRunAllocations, and(eq(outputStockRunAllocations.allocationId, outputStockAllocations.id), eq(outputStockRunAllocations.organizationId, ctx.organizationId)))
     .where(and(eq(outputStockAllocations.organizationId, ctx.organizationId),
       sourceIds ? inArray(outputStockAllocations.sourceStorageLocationId, [...sourceIds]) : undefined,
-      filter.deliveryId ? eq(outputStockAllocations.deliveryId, filter.deliveryId) : undefined))
+      filter.deliveryLineId ? eq(outputStockAllocations.deliveryLineId, filter.deliveryLineId) : undefined,
+      filter.deliveryId ? eq(deliveryLines.deliveryId, filter.deliveryId) : undefined))
     .orderBy(asc(binMovements.postingSequence), asc(outputStockAllocations.id), asc(outputStockRunAllocations.productionRunId));
 }
 
@@ -234,9 +236,9 @@ async function readMoistureRows(ctx: OrgContext, bins: readonly Pick<OutputBinRe
   return { modes, modeChanges, recordedWetKg: new Map([...runWet, ...productWet].map(row => [row.id, row.wet])), readings, removals, sourceDraws, corrections };
 }
 
-function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType<typeof readMoistureRows>>, ignoreMovementId?: string) {
+function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType<typeof readMoistureRows>>, ignoreMovementIds: readonly string[] = []) {
   const reversedMovementIds = new Set(rows.corrections.flatMap(row => row.binId === bin.id && row.correctsMovementId ? [row.correctsMovementId] : []));
-  if (ignoreMovementId) reversedMovementIds.add(ignoreMovementId);
+  for (const id of ignoreMovementIds) reversedMovementIds.add(id);
   const readings: MoistureReadingRow[] = rows.readings.flatMap(({ reading, sequence }) => {
     const layerId = reading.biocharProductId ?? reading.productionRunId;
     return reading.storageLocationId === bin.id && layerId ? [{ layerId, movementId: reading.movementId, moisturePercent: reading.moisturePercent, solidsBasisKg: reading.solidsBasisKg, occurredAt: reading.occurredAt, sequence }] : [];
@@ -259,13 +261,13 @@ function moistureRowsFor(bin: Pick<OutputBinRef, 'id'>, rows: Awaited<ReturnType
 /**
  * What each layer's wet mass and moisture are known from: the wet mass and
  * solids it was recorded with when it entered the bin, every count reading on
- * it, and the wet mass every removal took, leaving out what a correction reversed. `ignoreMovementId` drops the readings of the entry a
+ * it, and the wet mass every removal took, leaving out what a correction reversed. `ignoreMovementIds` drops the readings of the entries a
  * correction is replacing, so its preview starts from the stock before it.
  */
-export async function getLayerMoistureBases(ctx: OrgContext, bin: { id: string; type: string }, layers: readonly OutputStockLayer[], reader: Reader = db, options: { ignoreMovementId?: string } = {}): Promise<LayerMoistureBasis[]> {
+export async function getLayerMoistureBases(ctx: OrgContext, bin: { id: string; type: string }, layers: readonly OutputStockLayer[], reader: Reader = db, options: { ignoreMovementIds?: readonly string[] } = {}): Promise<LayerMoistureBasis[]> {
   requireOrgScope(ctx);
   const rows = await readMoistureRows(ctx, [{ id: bin.id, type: bin.type === 'product_bin' ? 'product_bin' : 'biochar_bin' }], reader);
-  return projectMoistureBases(layers, moistureRowsFor(bin, rows, options.ignoreMovementId));
+  return projectMoistureBases(layers, moistureRowsFor(bin, rows, options.ignoreMovementIds));
 }
 
 /** Every row one bin's layers and moisture bases are projected from, read through `reader`. */
@@ -281,7 +283,7 @@ export function projectOutputBinLayers(bin: OutputBinRef, rows: OutputBinRows): 
   return projectBinLayers(bin, rows.layers);
 }
 
-/** The moisture bases of `layers` from the bin's rows; `ignoreMovementId` as in `getLayerMoistureBases`. */
-export function projectOutputBinMoistureBases(bin: OutputBinRef, layers: readonly OutputStockLayer[], rows: OutputBinRows, ignoreMovementId?: string): LayerMoistureBasis[] {
-  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementId));
+/** The moisture bases of `layers` from the bin's rows; `ignoreMovementIds` as in `getLayerMoistureBases`. */
+export function projectOutputBinMoistureBases(bin: OutputBinRef, layers: readonly OutputStockLayer[], rows: OutputBinRows, ignoreMovementIds?: readonly string[]): LayerMoistureBasis[] {
+  return projectMoistureBases(layers, moistureRowsFor(bin, rows.moisture, ignoreMovementIds));
 }

@@ -3,11 +3,11 @@ import type { DbTransaction } from "@/db";
 import type { OrgContext } from "@/lib/auth/server";
 import { recordActivity, recordActivityChange } from "./activity-events";
 import { SafeError } from "@/lib/errors";
-import { deliveryProductAllocations, getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
+import { deliveryProductAllocations, getDeliveryLineAllocationProvenance } from "./delivery-allocation-provenance";
 import { recordDocumentActivity, recordMembershipActivity, resolveWriteActivityScopes } from "./write-activity";
 
 vi.mock("./activity-events", () => ({ recordActivity: vi.fn(), recordActivityChange: vi.fn() }));
-vi.mock("./delivery-allocation-provenance", () => ({ deliveryProductAllocations: vi.fn(() => ({ deliveryId: "deliveryId" })), getDeliveryAllocationProvenance: vi.fn() }));
+vi.mock("./delivery-allocation-provenance", () => ({ deliveryProductAllocations: vi.fn(() => ({ deliveryLineId: "deliveryLineId" })), getDeliveryLineAllocationProvenance: vi.fn() }));
 
 const ctx = { organizationId: "org", userId: "actor", orgRole: "admin", isPlatformAdmin: false } satisfies OrgContext;
 const tx = {} as DbTransaction;
@@ -90,22 +90,22 @@ it("refuses unknown document owners before recording", async () => {
 });
 
 it.each(["delivery", "order"])("resolves %s scopes from net shares, preserving the sole current run", async entityType => {
-  const where = vi.fn().mockResolvedValueOnce([{ id: "delivery" }]).mockResolvedValueOnce([{ creditBatchId: "batch" }]);
+  const where = vi.fn().mockResolvedValueOnce([{ id: "line" }]).mockResolvedValueOnce([{ creditBatchId: "batch" }]);
   const query = { from: () => ({ where, innerJoin: () => ({ where }) }) };
   const scopeTx = { select: () => query, selectDistinct: () => query } as unknown as DbTransaction;
-  vi.mocked(getDeliveryAllocationProvenance).mockResolvedValueOnce([
-    { deliveryId: "delivery", biocharProductId: "reversed-product", productionRunId: "former-run", dryMassKg: 0, wetMassKg: 0 },
-    { deliveryId: "delivery", biocharProductId: "current-product", productionRunId: "run", dryMassKg: 1, wetMassKg: 2 },
-    { deliveryId: "delivery", biocharProductId: "second-product", productionRunId: "run", dryMassKg: 0, wetMassKg: 1 },
+  vi.mocked(getDeliveryLineAllocationProvenance).mockResolvedValueOnce([
+    { deliveryLineId: "line", biocharProductId: "reversed-product", productionRunId: "former-run", dryMassKg: 0, wetMassKg: 0 },
+    { deliveryLineId: "line", biocharProductId: "current-product", productionRunId: "run", dryMassKg: 1, wetMassKg: 2 },
+    { deliveryLineId: "line", biocharProductId: "second-product", productionRunId: "run", dryMassKg: 0, wetMassKg: 1 },
   ]);
   expect(await resolveWriteActivityScopes(ctx, scopeTx, entityType, "owner")).toEqual([{ creditBatchId: "batch", productionRunId: "run" }]);
-  expect(getDeliveryAllocationProvenance).toHaveBeenCalledExactlyOnceWith(ctx, ["delivery"], scopeTx);
+  expect(getDeliveryLineAllocationProvenance).toHaveBeenCalledExactlyOnceWith(ctx, ["line"], scopeTx);
 });
 
 it.each([true, false])("uses unscoped activity only for SafeError provenance failures (%s)", async safe => {
   const error = safe ? new SafeError("Unbalanced saved provenance") : new Error("Unexpected failure");
-  const scopeTx = { selectDistinct: () => ({ from: () => ({ innerJoin: () => ({ where: async () => [{ id: "delivery" }] }) }) }) } as unknown as DbTransaction;
-  vi.mocked(getDeliveryAllocationProvenance).mockRejectedValueOnce(error);
+  const scopeTx = { selectDistinct: () => ({ from: () => ({ innerJoin: () => ({ where: async () => [{ id: "line" }] }) }) }) } as unknown as DbTransaction;
+  vi.mocked(getDeliveryLineAllocationProvenance).mockRejectedValueOnce(error);
   const result = resolveWriteActivityScopes(ctx, scopeTx, "delivery", "delivery");
   if (safe) expect(await result).toEqual([{}]);
   else await expect(result).rejects.toBe(error);

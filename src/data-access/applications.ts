@@ -2,18 +2,18 @@ import { db } from "@/db";
 import { numericAggregate } from "@/db/aggregate";
 import { applications, type Application } from "@/db/schema/application";
 import { facilities, storageLocations } from "@/db/schema/facilities";
-import { deliveries, orders } from "@/db/schema/logistics";
+import { deliveries, deliveryLines, orders } from "@/db/schema/logistics";
 import { customerLocations, customers } from "@/db/schema/parties";
 import { formulations } from "@/db/schema/products";
 import type { OrgContext } from "@/lib/auth/server";
 import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
 import type { ApplicationEvidenceMethod, ApplicationStatus } from "@/schemas/applications";
 import type { DeliveryStatus } from "@/schemas/deliveries";
-import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, or, SQL, sql } from "drizzle-orm";
 import { getApplicationAllocationShares, type ApplicationAllocationShare } from "./delivery-allocation-provenance";
 import { getMixBinHeldApplicationIds } from "./mix-bin-credit-hold";
 import { applicationEvidenceGapCountSql } from "./application-evidence-sql";
-import { inDeliveryCreditBatchLineage } from "./credit-batch-lineage-filter";
+import { inApplicationCreditBatchLineage } from "./credit-batch-lineage-filter";
 import { facilityTimestampDateExpr } from "./output-stock-dates";
 import { requireOrgScope } from "./utils";
 import { applicationSiteDefaultsQuery } from "./application-site-defaults";
@@ -21,6 +21,8 @@ const DEFAULT_PAGE_SIZE = 100;
 
 export interface ApplicationDeliveryOptionData {
   id: string;
+  deliveryId: string;
+  facilityTimezone: string | null;
   code: string;
   status: DeliveryStatus;
   deliveryDate: Date;
@@ -49,6 +51,7 @@ export interface ApplicationDeliveryOptionData {
  * location) resolved from the delivery's order customer location.
  */
 export interface ApplicationListItem extends Application {
+  deliveryId: string;
   /** Owning delivery's facility, used by linked-record facility reconciliation. */
   facilityId: string;
   allocationShares: ApplicationAllocationShare[];
@@ -105,10 +108,10 @@ export async function getApplications(
   }
   if (options?.creditBatchId) {
     conditions.push(
-      inDeliveryCreditBatchLineage(
+      inApplicationCreditBatchLineage(
         ctx,
         options.creditBatchId,
-        deliveries.id,
+        applications.id,
       ),
     );
   }
@@ -149,15 +152,16 @@ export async function getApplications(
   const [{ totalCount }] = await db
     .select({ totalCount: count() })
     .from(applications)
-    .innerJoin(deliveries, and(eq(applications.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .innerJoin(deliveries, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(deliveryLines.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(
       customerLocations,
       and(
         eq(
           customerLocations.id,
-          orders.customerLocationId,
+          deliveries.customerLocationId,
         ),
         eq(customerLocations.organizationId, ctx.organizationId),
       ),
@@ -173,7 +177,8 @@ export async function getApplications(
       code: applications.code,
       status: applications.status,
       applicationDate: applications.applicationDate,
-      deliveryId: applications.deliveryId,
+      deliveryLineId: applications.deliveryLineId,
+      deliveryId: deliveries.id,
       facilityId: deliveries.facilityId,
       deliveryCode: deliveries.code,
       biocharAppliedTons: applications.biocharAppliedTons,
@@ -198,16 +203,17 @@ export async function getApplications(
       evidenceGapCount: applicationEvidenceGapCountSql(),
     })
     .from(applications)
-    .innerJoin(deliveries, and(eq(applications.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .innerJoin(deliveries, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
     .innerJoin(facilities, and(eq(facilities.id, deliveries.facilityId), eq(facilities.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(deliveryLines.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(
       customerLocations,
       and(
         eq(
           customerLocations.id,
-          orders.customerLocationId,
+          deliveries.customerLocationId,
         ),
         eq(customerLocations.organizationId, ctx.organizationId),
       ),
@@ -245,14 +251,14 @@ export async function getApplicationDeliveryOptions(
 /** One application's recorded source, including facility-cascade archives. Never authorizes writes. */
 export async function getLinkedApplicationDelivery(ctx: OrgContext, applicationId: string): Promise<(ApplicationDeliveryOptionData & { facilityTimezone: string | null }) | null> {
   requireOrgScope(ctx);
-  const linkedDelivery = db.select({ deliveryId: applications.deliveryId }).from(applications)
+  const linkedDelivery = db.select({ deliveryLineId: applications.deliveryLineId }).from(applications)
     .where(and(eq(applications.id, applicationId), eq(applications.organizationId, ctx.organizationId)));
   const archivedFacility = db.select({ id: facilities.id }).from(facilities).where(and(
     eq(facilities.organizationId, ctx.organizationId), isNotNull(facilities.archivedAt),
     eq(deliveries.archivedAt, facilities.archivedAt),
   ));
   const results = await readApplicationDeliveries(ctx, and(
-    inArray(deliveries.id, linkedDelivery),
+    inArray(deliveryLines.id, linkedDelivery),
     or(isNull(deliveries.archivedAt), inArray(deliveries.facilityId, archivedFacility)),
   ));
   return results[0] ?? null;
@@ -266,7 +272,8 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
   const [rawDeliveries, appliedRows] = await Promise.all([
     db
       .select({
-        id: deliveries.id,
+        id: deliveryLines.id,
+        deliveryId: deliveries.id,
         code: deliveries.code,
         status: deliveries.status,
         deliveryDate: deliveries.deliveryDate,
@@ -275,32 +282,33 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
         orderCode: orders.code,
         formulationName: formulations.name,
         productBinName: storageLocations.name,
-        massDryKg: deliveries.massDryKg,
-        deliveredWetMassKg: deliveries.deliveredWetMassKg,
+        massDryKg: deliveryLines.massDryKg,
+        deliveredWetMassKg: deliveryLines.deliveredWetMassKg,
         orderQuantityKg: orders.quantityKg,
-        moistureContentPercent: deliveries.moistureContentPercent,
+        moistureContentPercent: deliveryLines.moistureContentPercent,
         defaultSoilTemperatureC: site.defaultSoilTemperatureC,
         facilityDefaultSoilTemperatureC: site.facilityDefaultSoilTemperatureC,
         destinationGpsLatitude: site.gpsLatitude,
         destinationGpsLongitude: site.gpsLongitude,
       })
       .from(deliveries)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
       .leftJoin(facilities, and(eq(facilities.id, deliveries.facilityId), eq(facilities.organizationId, ctx.organizationId)))
-      .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
+      .leftJoin(orders, and(eq(deliveryLines.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
       .leftJoin(site, eq(site.deliveryId, deliveries.id))
       .leftJoin(formulations, and(eq(formulations.id, sql`orders.formulation_id`), eq(formulations.organizationId, ctx.organizationId)))
       .leftJoin(
         storageLocations,
         and(
-          eq(deliveries.storageLocationId, storageLocations.id),
+          eq(deliveryLines.storageLocationId, storageLocations.id),
           eq(storageLocations.organizationId, ctx.organizationId),
         ),
       )
       .where(whereClause)
-      .orderBy(desc(deliveries.deliveryDate)),
+      .orderBy(desc(deliveries.deliveryDate), deliveries.id, deliveryLines.position),
     db
       .select({
-        deliveryId: applications.deliveryId,
+        deliveryLineId: applications.deliveryLineId,
         totalAppliedKg: numericAggregate(
           sql<number>`coalesce(sum(${applications.biocharAppliedTons}) * ${KG_PER_TONNE}, 0)`,
         ),
@@ -309,19 +317,20 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
         ),
       })
       .from(applications)
-      .innerJoin(deliveries, and(eq(applications.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .innerJoin(deliveries, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
       .where(and(whereClause, eq(applications.organizationId, ctx.organizationId)))
-      .groupBy(applications.deliveryId),
+      .groupBy(applications.deliveryLineId),
   ]);
 
-  const appliedByDeliveryId = new Map(
-    appliedRows.map((row) => [row.deliveryId, row])
+  const appliedByLineId = new Map(
+    appliedRows.map((row) => [row.deliveryLineId, row])
   );
 
-  return rawDeliveries.map((delivery) => {
-    const applied = appliedByDeliveryId.get(delivery.id);
+  return rawDeliveries.map((line) => {
+    const applied = appliedByLineId.get(line.id);
     return {
-      ...delivery,
+      ...line,
       alreadyAppliedWetKg: applied?.totalAppliedKg ?? 0,
       alreadyAppliedDryKg: applied?.totalAppliedDryKg ?? 0,
     };
@@ -331,11 +340,12 @@ async function readApplicationDeliveries(ctx: OrgContext, rowFilter: SQL | undef
 /**
  * Get application by ID
  */
-export async function getApplicationById(ctx: OrgContext, id: string): Promise<(Application & { allocationShares: ApplicationAllocationShare[] }) | null> {
+export async function getApplicationById(ctx: OrgContext, id: string): Promise<(Application & { deliveryId: string; allocationShares: ApplicationAllocationShare[] }) | null> {
   requireOrgScope(ctx);
   const [application] = await db
-    .select()
+    .select({ ...getTableColumns(applications), deliveryId: deliveryLines.deliveryId })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .where(and(eq(applications.id, id), eq(applications.organizationId, ctx.organizationId)));
   return application ? { ...application, allocationShares: await getApplicationAllocationShares(ctx, [application.id]) } : null;
 }

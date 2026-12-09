@@ -15,7 +15,7 @@ export async function loadRecordedDeliveryLegs(
   if (claims.some(({ row }) => row.organizationId !== ctx.organizationId)) throw new SafeError("A Removal delivery could not be loaded.");
   const removalIds = [...new Set(claims.flatMap(({ claimedBy }) => claimedBy ?? []))];
   const sentTrips = await loadSentDeliveryComponents(ctx, removalIds, executor);
-  return claims.map(({ row: delivery, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
+  return claims.map(({ row: delivery, loadMassKg, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
     const route = resolveDeliveryTransportRoute({ ...delivery, location: location ? { ...location, distanceKm: delivery.recordedDistanceKm, distanceSource: delivery.recordedDistanceSource } : null });
     const derived = deriveTransportLeg({
       origin: facility, destination: {
@@ -23,7 +23,7 @@ export async function loadRecordedDeliveryLegs(
         gpsLatitude: route.locationGpsLatitude,
         gpsLongitude: route.locationGpsLongitude,
       }, vehicle: { vehicleType },
-      loadMassKg: delivery.deliveredWetMassKg,
+      loadMassKg,
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });

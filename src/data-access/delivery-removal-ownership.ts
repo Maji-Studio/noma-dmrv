@@ -1,3 +1,4 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { SafeError } from "@/lib/errors";
 import { draftResendsStoredSnapshot } from "@/lib/certification/removal-source-freeze";
 import { hasDeliveryVehicleOwner } from "@/lib/certification/delivery-vehicle-types";
@@ -10,7 +11,7 @@ import { resolveBatchPin } from "@/lib/certification/resolve-batch-pin";
 import { getLatestTemplateObservations } from "./removal-template-observations";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
-import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, orders, customerLocations, vehicles, facilities as facilityTable } from "@/db/schema";
+import { certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatches, deliveries, customerLocations, vehicles, facilities as facilityTable } from "@/db/schema";
 import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from "@/lib/isometric/utils/constants";
 import { loadAppliedDeliveryMemberships } from "./emission-allocation-removals";
 import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
@@ -99,7 +100,7 @@ export async function loadDeliveryRemovalOwnership(ctx: OrgContext, facilities: 
 export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader: Executor) {
   requireOrgScope(ctx);
   if (!ids.length) return [];
-  const rows = await reader.select({ delivery: deliveries, facility: { name: facilityTable.name, gpsLatitude: facilityTable.gpsLatitude, gpsLongitude: facilityTable.gpsLongitude },
+  const rows = await reader.select({ delivery: deliveries, loadMassKg: deliveryTripLoad(ctx).deliveredWetMassKg, facility: { name: facilityTable.name, gpsLatitude: facilityTable.gpsLatitude, gpsLongitude: facilityTable.gpsLongitude },
     timezone: facilityTable.timezone, location: customerLocations,
     transportEvidenceDocumentCount: transportEvidenceDocumentCount(ctx.organizationId, "delivery", "deliveryId"),
     vehicleType: vehicles.vehicleType, reservation: {
@@ -112,8 +113,7 @@ export async function loadDeliveryClaims(ctx: OrgContext, ids: string[], reader:
     metadata: certificationSubmissions.metadata,
   } }).from(deliveries)
     .innerJoin(facilityTable, and(eq(facilityTable.id, deliveries.facilityId), eq(facilityTable.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
-    .leftJoin(customerLocations, and(eq(customerLocations.id, orders.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(customerLocations, and(eq(customerLocations.id, deliveries.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
     .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
     .leftJoin(certificationSubmissions, and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       eq(certificationSubmissions.id, deliveries.transportReservedBySubmissionId)))

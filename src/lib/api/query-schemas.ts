@@ -93,7 +93,8 @@ export const orderListSchema = z.strictObject({
 });
 export const deliveryListSchema = z.strictObject({
   ...paginationShape, facilityId: facilityIdSchema.describe("Shipping facility filter, UUID."), code: codeSchema,
-  orderId: uuidSchema().optional().describe("Order filter, UUID."),
+  customerLocationId: uuidSchema().optional().describe("Destination customer location filter, UUID."),
+  orderId: uuidSchema().optional().describe("Order carried on the delivery, UUID."),
   storageLocationId: uuidSchema().optional().describe("Source product bin filter, UUID."),
   hasRemainingMass: z.enum(["true", "false"]).optional().describe("true selects deliveries with at least 0.001 kg of remaining wet product mass. false selects exhausted deliveries. Uses the application balance arithmetic."),
   q: prefixSchema.describe("Case-insensitive literal prefix search on delivery code."),

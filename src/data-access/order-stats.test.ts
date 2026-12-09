@@ -1,7 +1,8 @@
+import { insertOutputDeliveryFixture } from "../../tests/helpers/output-contract-fixtures";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/db";
-import { deliveries, orders } from "@/db/schema";
+import { orders } from "@/db/schema";
 import { cleanupOutputStockFixture } from "../../tests/helpers/output-stock-cleanup";
 import { seedOutputStockParents } from "../../tests/helpers/output-stock-fixture";
 import { getOrders } from "./orders";
@@ -71,14 +72,14 @@ describe("getOrderStats whole-facility totals", () => {
       deliveredWetMassKg: DELIVERY_WET_KG,
     });
     // org-scope-ok: fixture insert; the values helper sets organizationId
-    await db.insert(deliveries).values([
+    await insertOutputDeliveryFixture(db, [
       ...active.map((order) => deliveryValues(order)),
       deliveryValues(active[0]),
       { ...deliveryValues(active[0]), archivedAt: FIXTURE_DATE },
       deliveryValues(archived),
       deliveryValues(otherOrder, other),
       deliveryValues(foreignOrder, foreign),
-    ]);
+    ], row => row);
   });
 
   afterAll(async () => {

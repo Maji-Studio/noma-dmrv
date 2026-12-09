@@ -1,7 +1,7 @@
 import { customerLocationDistanceLink, supplierLocationDistanceLink } from "@/lib/location-distance-links";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { deliveries, feedstocks, orders, supplierLocations } from "@/db/schema";
+import { deliveries, feedstocks, customerLocations, supplierLocations } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { requireOrgScope } from "./utils";
 
@@ -17,8 +17,8 @@ export async function getTransportDistanceFixLinks(
     for (const row of rows) links.set(row.id, supplierLocationDistanceLink({ facilityId: row.facilityId, partyId: row.supplierId, locationId: row.locationId }));
   }
   if (deliveryIds.length) {
-    const rows = await db.select({ id: deliveries.id, facilityId: deliveries.facilityId, customerId: orders.customerId, locationId: orders.customerLocationId })
-      .from(deliveries).innerJoin(orders, and(eq(orders.organizationId, ctx.organizationId), eq(orders.id, deliveries.orderId)))
+    const rows = await db.select({ id: deliveries.id, facilityId: deliveries.facilityId, customerId: customerLocations.customerId, locationId: deliveries.customerLocationId })
+      .from(deliveries).innerJoin(customerLocations, and(eq(customerLocations.organizationId, ctx.organizationId), eq(customerLocations.id, deliveries.customerLocationId)))
       .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.id, deliveryIds)));
     for (const row of rows) links.set(row.id, customerLocationDistanceLink({ facilityId: row.facilityId, partyId: row.customerId, locationId: row.locationId }));
   }

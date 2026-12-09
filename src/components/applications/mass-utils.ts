@@ -14,7 +14,9 @@ import {
 import { SOIL_TEMPERATURE_SOURCE_GLOBAL } from "@/lib/application-guidance";
 
 export interface ApplicationDeliveryOption {
+  /** The selected delivery line. */
   id: string;
+  deliveryId: string;
   code: string;
   status: DeliveryStatus;
   deliveryDate: Date | string;

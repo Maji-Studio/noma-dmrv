@@ -15,6 +15,7 @@ import { facilities } from "@/db/schema/facilities";
 import { deliveries, orders } from "@/db/schema/logistics";
 import { customerLocations, customers } from "@/db/schema/parties";
 import { biocharProducts, formulations } from "@/db/schema/products";
+import { deliveryLines } from "@/db/schema";
 import { TEST_GIS_BOUNDARY } from "./helpers/application-evidence-fixtures";
 
 const TEST_USER_ID = "test-user-00000000-0000-0000-0000-000000000001";
@@ -27,6 +28,7 @@ interface ApplicationMutationFixture {
   productId: string;
   orderId: string;
   deliveryIds: string[];
+  deliveryLineIds: string[];
   applicationIds: string[];
 }
 
@@ -118,7 +120,7 @@ async function createMutationFixture(runId: string): Promise<ApplicationMutation
           massDryKg: 2_700,
           moistureContentPercent: 5,
         },
-      ], row => ({ id: row.id }));
+      ], row => ({ id: row.id, lineId: row.lines[0].id }));
 
     return {
       facilityId: facility.id,
@@ -127,6 +129,7 @@ async function createMutationFixture(runId: string): Promise<ApplicationMutation
       formulationId: formulation.id,
       productId: product.id,
       orderId: order.id,
+      deliveryLineIds: insertedDeliveries.map(row => row.lineId),
       deliveryIds: insertedDeliveries.map((delivery) => delivery.id),
       applicationIds: [],
     };
@@ -146,10 +149,10 @@ async function insertUnresolvedDelivery(
       deliveryDate: new Date("2025-07-07"),
       deliveredWetMassKg: 4_000,
       moistureContentPercent: 15,
-    }, row => ({ id: row.id }));
+    }, row => ({ id: row.id, lineId: row.lines[0].id }));
 
   fixture.deliveryIds.push(delivery.id);
-  return delivery.id;
+  return delivery.lineId;
 }
 
 async function cleanupMutationFixture(fixture: ApplicationMutationFixture): Promise<void> {
@@ -176,7 +179,7 @@ describe("application mutations", () => {
   it("rejects missing or zero field size at the data-access create boundary", async () => {
     const base = {
       code: `AP-AM-${crypto.randomUUID()}-INVALID-FIELD`,
-      deliveryId: crypto.randomUUID(),
+      deliveryLineId: crypto.randomUUID(),
       applicationDate: new Date("2025-07-08"),
       appliedWetMassKg: 1000,
     };
@@ -206,7 +209,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-CREATE`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -230,7 +233,7 @@ describe("application mutations", () => {
         fixture.facilityId,
       );
       expect(
-        options.find((option) => option.id === fixture.deliveryIds[0]),
+        options.find((option) => option.id === fixture.deliveryLineIds[0]),
       ).toMatchObject({
         alreadyAppliedWetKg: 2_000,
         alreadyAppliedDryKg: 1_600,
@@ -247,14 +250,14 @@ describe("application mutations", () => {
     try {
       const first = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-PARTIAL`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
       });
       const last = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-REMAINDER`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-09"),
         appliedWetMassKg: 3000,
         fieldSizeHa: 1,
@@ -277,7 +280,7 @@ describe("application mutations", () => {
       const [corrupt] = await insertOutputApplicationFixture(db, {
           organizationId: TEST_ORG_ID,
           code: `AP-AM-${runId}-CORRUPT`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           biocharAppliedTons: 4,
           fieldSizeHa: 1,
@@ -288,7 +291,7 @@ describe("application mutations", () => {
       await expect(
         createTestApplication(makeTestOrgContext(TEST_USER_ID), {
           code: `AP-AM-${runId}-AFTER-CORRUPT`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-09"),
           appliedWetMassKg: 1000,
           fieldSizeHa: 1,
@@ -306,7 +309,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-EVIDENCE`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -328,7 +331,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-BOUNDARY`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -351,7 +354,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-CLEAR-GIS`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -382,7 +385,7 @@ describe("application mutations", () => {
         fixture.facilityId,
       );
       const deliveryOption = options.find(
-        (option) => option.id === fixture.deliveryIds[0],
+        (option) => option.id === fixture.deliveryLineIds[0],
       );
 
       expect(deliveryOption).toMatchObject({
@@ -408,7 +411,7 @@ describe("application mutations", () => {
       await expect(
         createTestApplication(makeTestOrgContext(TEST_USER_ID), {
           code,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 6000,
           fieldSizeHa: 1,
@@ -433,13 +436,13 @@ describe("application mutations", () => {
 
     try {
       await db
-        .update(deliveries)
+        .update(deliveryLines)
         .set({ moistureContentPercent: null })
-        .where(eq(deliveries.id, fixture.deliveryIds[0]));
+        .where(eq(deliveryLines.id, fixture.deliveryLineIds[0]));
 
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
           code,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -458,15 +461,15 @@ describe("application mutations", () => {
 
     try {
       await db
-        .update(deliveries)
+        .update(deliveryLines)
         .set({ moistureContentPercent: null })
-        .where(eq(deliveries.id, fixture.deliveryIds[0]));
+        .where(eq(deliveryLines.id, fixture.deliveryLineIds[0]));
 
       const application = await createTestApplication(
         makeTestOrgContext(TEST_USER_ID),
         {
           code: `AP-AM-${runId}-DRY-UPDATE`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -491,12 +494,12 @@ describe("application mutations", () => {
     const code = `AP-AM-${runId}-UNRESOLVED`;
 
     try {
-      const unresolvedDeliveryId = await insertUnresolvedDelivery(fixture, runId);
+      const unresolvedDeliveryLineId = await insertUnresolvedDelivery(fixture, runId);
 
       await expect(
         createTestApplication(makeTestOrgContext(TEST_USER_ID), {
           code,
-          deliveryId: unresolvedDeliveryId,
+          deliveryLineId: unresolvedDeliveryLineId,
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -524,7 +527,7 @@ describe("application mutations", () => {
       await expect(
         createTestApplication(makeTestOrgContext(TEST_USER_ID), {
           code: `AP-AM-${runId}-EARLY`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-04"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -542,7 +545,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-SAME-DAY`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-05"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -562,7 +565,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-EARLY-UPDATE`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -588,7 +591,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-REPOINT`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -597,11 +600,11 @@ describe("application mutations", () => {
       });
       fixture.applicationIds.push(application.id);
 
-      const unresolvedDeliveryId = await insertUnresolvedDelivery(fixture, runId);
+      const unresolvedDeliveryLineId = await insertUnresolvedDelivery(fixture, runId);
 
       await expect(
         updateTestApplication(makeTestOrgContext(TEST_USER_ID), application.id, { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "applications", application.id),
-          deliveryId: unresolvedDeliveryId,
+          deliveryLineId: unresolvedDeliveryLineId,
         }),
       ).rejects.toThrow(
         /saved|provenance|dry/i,
@@ -618,7 +621,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-UPDATE`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -628,7 +631,7 @@ describe("application mutations", () => {
       fixture.applicationIds.push(application.id);
 
       const updated = await updateTestApplication(makeTestOrgContext(TEST_USER_ID), application.id, { expectedVersion: await labLogisticsVersion(makeTestOrgContext(TEST_USER_ID), "applications", application.id),
-        deliveryId: fixture.deliveryIds[1],
+        deliveryLineId: fixture.deliveryLineIds[1],
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
       });
@@ -648,7 +651,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-GPS-CLEAR`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -688,7 +691,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-GPS-HALF-CLEAR`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -729,7 +732,7 @@ describe("application mutations", () => {
         makeTestOrgContext(TEST_USER_ID),
         {
           code: `AP-AM-${runId}-LOCATION-WITHOUT-GPS`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -764,7 +767,7 @@ describe("application mutations", () => {
         makeTestOrgContext(TEST_USER_ID),
         {
           code: `AP-AM-${runId}-BOUNDARY-GPS-CLEAR`,
-          deliveryId: fixture.deliveryIds[0],
+          deliveryLineId: fixture.deliveryLineIds[0],
           applicationDate: new Date("2025-07-08"),
           appliedWetMassKg: 2000,
           fieldSizeHa: 1,
@@ -801,7 +804,7 @@ describe("application mutations", () => {
     try {
       const application = await createTestApplication(makeTestOrgContext(TEST_USER_ID), {
         code: `AP-AM-${runId}-REJECT`,
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         applicationDate: new Date("2025-07-08"),
         appliedWetMassKg: 2000,
         fieldSizeHa: 1,
@@ -819,7 +822,7 @@ describe("application mutations", () => {
 
       const [persisted] = await db
         .select({
-          deliveryId: applications.deliveryId,
+          deliveryLineId: applications.deliveryLineId,
           biocharAppliedTons: applications.biocharAppliedTons,
           fieldSizeHa: applications.fieldSizeHa,
           biocharAppliedDryTons: applications.biocharAppliedDryTons,
@@ -828,7 +831,7 @@ describe("application mutations", () => {
         .where(eq(applications.id, application.id));
 
       expect(persisted).toEqual({
-        deliveryId: fixture.deliveryIds[0],
+        deliveryLineId: fixture.deliveryLineIds[0],
         biocharAppliedTons: 2,
         fieldSizeHa: 1,
         biocharAppliedDryTons: expect.closeTo(1.6),

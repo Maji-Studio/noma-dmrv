@@ -18,7 +18,6 @@ import {
   deliveries,
   facilities,
   feedstocks,
-  orders,
   samples,
   supplierLocations,
   suppliers,
@@ -716,7 +715,6 @@ async function syncLockedBiocharProductTransportLeg(
     throw new SafeError("Biochar product or its facility not found");
   }
 
-  // Every delivery inherits its order's customer location.
   const allocated = deliveryProductAllocations(ctx, tx);
   const rows = await tx
     .select({
@@ -733,11 +731,10 @@ async function syncLockedBiocharProductTransportLeg(
     })
     .from(deliveries)
     .innerJoin(allocated, eq(allocated.deliveryId, deliveries.id))
-    .leftJoin(orders, and(eq(deliveries.orderId, orders.id), eq(orders.organizationId, ctx.organizationId)))
     .leftJoin(
       customerLocations,
       and(
-        eq(customerLocations.id, orders.customerLocationId),
+        eq(customerLocations.id, deliveries.customerLocationId),
         eq(customerLocations.organizationId, ctx.organizationId),
       ),
     )

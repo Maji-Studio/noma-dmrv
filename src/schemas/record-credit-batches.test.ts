@@ -35,7 +35,7 @@ describe("recordCreditBatchPreviewSchema", () => {
   });
 
   it("accepts an application with no amount yet, and refuses a zero amount", () => {
-    const application = { kind: "application", deliveryId: RECORD_ID, applicationId: null };
+    const application = { kind: "application", deliveryLineId: RECORD_ID, applicationId: null };
     expect(recordCreditBatchPreviewSchema.safeParse({ ...application, appliedWetMassKg: null }).success).toBe(true);
     expect(recordCreditBatchPreviewSchema.safeParse({ ...application, appliedWetMassKg: 0 }).success).toBe(false);
   });

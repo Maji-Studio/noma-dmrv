@@ -14,7 +14,7 @@ import { facilityListHref, plural, STATION_COUNT_WORDS } from "@/lib/dashboard-l
 import { recordHref } from "@/lib/record-links";
 import { db } from "@/db";
 import { countRows } from "@/db/aggregate";
-import {
+import { deliveryLines,
   applications,
   biocharProducts,
   creditBatches,
@@ -215,10 +215,11 @@ async function loadStationAggregates(
       ),
     })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
     .innerJoin(
       deliveries,
       and(
-        eq(applications.deliveryId, deliveries.id),
+        eq(deliveryLines.deliveryId, deliveries.id),
         eq(deliveries.organizationId, orgId),
       ),
     )
@@ -389,10 +390,11 @@ async function loadActivityRows(
         sortMs: epochMs(applications.applicationDate),
       })
       .from(applications)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, orgId)))
       .innerJoin(
         deliveries,
         and(
-          eq(applications.deliveryId, deliveries.id),
+          eq(deliveryLines.deliveryId, deliveries.id),
           eq(deliveries.organizationId, orgId),
         ),
       )

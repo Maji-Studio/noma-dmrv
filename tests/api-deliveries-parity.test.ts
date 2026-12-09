@@ -48,9 +48,9 @@ async function mcp(f: ApiDeliveryWriteFixture, name: string, args: Record<string
 }
 /** The real form uses its own names, ISO instant, preview basis and movement request key. */
 function formInput(f: ApiDeliveryWriteFixture, basisFingerprint: string, changes: Record<string, unknown> = {}) {
-  const { deliveredAt, moisturePercent, ...rest } = deliveryInput(f, changes);
+  const { deliveredAt, ...rest } = deliveryInput(f, changes);
   return { ...rest, code: "", status: "delivered", facilityId: f.facility.id, deliveryDate: deliveredAt,
-    moistureContentPercent: moisturePercent, basisFingerprint, idempotencyKey: randomUUID() } as unknown as z.infer<typeof createDeliverySchema>;
+    basisFingerprint, idempotencyKey: randomUUID() } as unknown as z.infer<typeof createDeliverySchema>;
 }
 function scrub(value: unknown, f: ApiDeliveryWriteFixture): unknown {
   const dropped = new Set(["id", "code", "createdAt", "updatedAt", "cursorCreatedAt"]);
@@ -71,7 +71,7 @@ async function create(transport: Transport, changes: Record<string, unknown> = {
     const result = await createDeliveryFn(formInput(f, bases.get(transport)!, changes));
     if (!result.success) throw new Error(`Create refused: ${result.error}`);
     expect(result).not.toHaveProperty("warning");
-    return { data: representDelivery({ ...result.data, orderCustomerLocationId: f.order.customerLocationId }), warnings: [] };
+    return { data: representDelivery({ ...result.data, lines: result.data.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }), warnings: [] };
   }
   if (transport === "rest") {
     const response = await postDelivery(f, deliveryInput(f, changes));
@@ -91,7 +91,7 @@ async function update(transport: Transport, id: string, changes: Record<string, 
     const result = await updateDeliveryFn({ deliveryId: id, expectedVersion: current.data.version, ...changes } as z.infer<typeof updateDeliverySchema>);
     if (!result.success) throw new Error(`Update refused: ${result.error}`);
     expect(result).not.toHaveProperty("warning");
-    return { data: representDelivery({ ...result.data, orderCustomerLocationId: f.order.customerLocationId }), warnings: [] };
+    return { data: representDelivery({ ...result.data, lines: result.data.lines.map(line => ({ ...line, moisturePercent: line.moistureContentPercent })) }), warnings: [] };
   }
   if (transport === "rest") {
     const response = await patchDelivery(f, id, changes, current.etag);
@@ -181,7 +181,7 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
         const output = await update(transport, outputs.get(transport)!.data.id, patch(fixtures.get(transport)!));
         expect(output.warnings).toEqual([]);
         expect(output.data.deliveredAt).toBe(DELIVERY_AT);
-        expect(output.data.deliveredWetMassKg).toBe(DELIVERY_WET_KG);
+        expect(output.data.lines[0].deliveredWetMassKg).toBe(DELIVERY_WET_KG);
         expect(output.data.vehicleId).toBe(fixtures.get(transport)!.vehicle.id);
         outputs.set(transport, output);
       }
@@ -189,14 +189,14 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
     }
   });
   const cases = [
-    { setup: "foreign", code: "not_found", pointer: "/orderId" },
-    { setup: "formulation", code: "validation_failed", pointer: "/storageLocationId" },
-    { setup: "mix", code: "validation_failed", pointer: "/sources" },
-    { setup: "moisture", code: "validation_failed", pointer: "/moisturePercent" },
-    { setup: "balance", code: "conflict", pointer: "/deliveredWetMassKg" },
-    { setup: "stock", code: "insufficient_stock", pointer: "/deliveredWetMassKg" },
+    { setup: "foreign", code: "not_found", pointer: "/lines/0/orderId" },
+    { setup: "formulation", code: "validation_failed", pointer: "/lines/0/storageLocationId" },
+    { setup: "mix", code: "validation_failed", pointer: "/lines/0/sources" },
+    { setup: "moisture", code: "validation_failed", pointer: "/lines/0/moisturePercent" },
+    { setup: "balance", code: "conflict", pointer: "/lines/0/deliveredWetMassKg" },
+    { setup: "stock", code: "insufficient_stock", pointer: "/lines/0/deliveredWetMassKg" },
     { setup: "future", code: "validation_failed", pointer: "/deliveredAt" },
-    { setup: "archived", code: "not_found", pointer: "/orderId" },
+    { setup: "archived", code: "not_found", pointer: "/lines/0/orderId" },
   ];
   it.each(cases)("returns matching refusal codes, paths and meta for $setup without side effects", async ({ setup, code, pointer }) => {
     const failures = new Map<Transport, Refusal>();
@@ -215,6 +215,7 @@ describe("three-way delivery parity", { timeout: TIMEOUT_MS }, () => {
       if (setup === "future") changes = { deliveredAt: "2099-09-14T12:00:00Z" };
       if (setup === "archived") await archiveReadOrder(f, f.order.id);
       const beforeStock = await stockState(f);
+      if (["foreign", "mix", "moisture", "balance", "stock"].includes(setup)) changes = { lines: [{ ...deliveryInput(f).lines[0], ...changes }] };
       const failure = await refuse(transport, changes);
       expect(failure).toMatchObject({ code, issues: expect.arrayContaining([expect.objectContaining({ pointer })]) });
       if (setup === "balance") expect(failure.issues[0].meta).toEqual({ measure: "order_remaining_wet", availableWetKg: f.order.quantityKg, requestedWetKg: EXCESS_WET_KG, unit: "kg" });

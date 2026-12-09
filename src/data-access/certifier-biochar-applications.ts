@@ -12,7 +12,7 @@ import {
   certificationSubmissions,
   certifierProjects,
 } from "@/db/schema/certification";
-import { deliveries, orders } from "@/db/schema/logistics";
+import { deliveries, deliveryLines } from "@/db/schema/logistics";
 import { customerLocations } from "@/db/schema/parties";
 import type { OrgContext } from "@/lib/auth/server";
 import type { CreateBiocharApplicationRequest } from "@/lib/isometric/biochar-applications";
@@ -80,7 +80,7 @@ export async function getBiocharApplicationRegistryInputs(
       fieldSizeHa: applications.fieldSizeHa,
       deliveryId: deliveries.id,
       deliveryCode: deliveries.code,
-      deliveredWetMassKg: deliveries.deliveredWetMassKg,
+      deliveredWetMassKg: deliveryLines.deliveredWetMassKg,
       facilityId: deliveries.facilityId,
       certifierProjectId: certifierProjects.id,
       externalProjectId: certifierProjects.externalProjectId,
@@ -90,18 +90,12 @@ export async function getBiocharApplicationRegistryInputs(
       longitude: customerLocations.gpsLongitude,
     })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(
       deliveries,
       and(
-        eq(applications.deliveryId, deliveries.id),
+        eq(deliveryLines.deliveryId, deliveries.id),
         eq(deliveries.organizationId, ctx.organizationId),
-      ),
-    )
-    .innerJoin(
-      orders,
-      and(
-        eq(deliveries.orderId, orders.id),
-        eq(orders.organizationId, ctx.organizationId),
       ),
     )
     .leftJoin(
@@ -109,7 +103,7 @@ export async function getBiocharApplicationRegistryInputs(
       and(
         eq(
           customerLocations.id,
-          orders.customerLocationId,
+          deliveries.customerLocationId,
         ),
         eq(customerLocations.organizationId, ctx.organizationId),
       ),

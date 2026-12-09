@@ -1,7 +1,7 @@
 import { activeOutputMovement, deletedProductIds, liveOutputMovementPredicate } from "./output-stock-active-movements";
 import { and, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { applications, biocharProductSourceAllocations, creditBatchApplications, creditBatchProductionRuns, deliveries, outputStockAllocations, productionRunFeedstocks, samples, outputStockRunAllocations, binMovements, productionRuns, biocharProducts, storageLocations } from "@/db/schema";
+import { applications, biocharProductSourceAllocations, creditBatchApplications, creditBatchProductionRuns, deliveryLines, deliveries, outputStockAllocations, productionRunFeedstocks, samples, outputStockRunAllocations, binMovements, productionRuns, biocharProducts, storageLocations } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { RecordLockHolder } from "@/lib/record-lock";
 import type { CertifiedLineageEntityType, CertifiedLineageTarget } from "./certification-lineage-guards";
@@ -10,6 +10,14 @@ import { requireOrgScope } from "./utils";
 import { productionRunAddsStockSql } from "./production-run-output-stock";
 
 type Reader = Pick<DbTransaction, "select">;
+
+/** A date edit affects the trip; a stock edit affects the applications on that line. */
+export function readDeliveryApplicationHolders(ctx: OrgContext, tx: Reader, deliveryIds: string[]) {
+  requireOrgScope(ctx);
+  return tx.select({ deliveryId: deliveryLines.deliveryId, lineId: deliveryLines.id, id: applications.id, label: applications.code }).from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(eq(applications.organizationId, ctx.organizationId), inArray(deliveryLines.deliveryId, deliveryIds)));
+}
 
 /** Saved lineage determines freezes. Sharing a bin alone does not. */
 export async function readRecordDependents(ctx: OrgContext, tx: Reader, target: CertifiedLineageTarget): Promise<RecordLockHolder[]> {
@@ -89,14 +97,14 @@ export async function readRecordDependentsBatch(
       return result;
     }
     case "order": {
-      const rows = await tx.select({ orderId: deliveries.orderId, id: deliveries.id, label: deliveries.code }).from(deliveries)
-        .where(and(eq(deliveries.organizationId, org), inArray(deliveries.orderId, wanted)));
+      const rows = await tx.select({ orderId: deliveryLines.orderId, id: deliveries.id, label: deliveries.code }).from(deliveries)
+        .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, org)))
+        .where(and(eq(deliveries.organizationId, org), inArray(deliveryLines.orderId, wanted)));
       for (const row of rows) push(row.orderId, { kind: "delivery", id: row.id, label: row.label });
       return result;
     }
     case "delivery": {
-      const rows = await tx.select({ deliveryId: applications.deliveryId, id: applications.id, label: applications.code }).from(applications)
-        .where(and(eq(applications.organizationId, org), inArray(applications.deliveryId, wanted)));
+      const rows = await readDeliveryApplicationHolders(ctx, tx, wanted);
       for (const row of rows) if (row.deliveryId) push(row.deliveryId, { kind: "application", id: row.id, label: row.label });
       return result;
     }

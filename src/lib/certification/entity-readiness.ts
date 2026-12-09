@@ -29,7 +29,7 @@ export type EntityCertifyWarning = Omit<EntityCertifyGap, "kind">;
 export type EntityReadinessRecord = object;
 
 export const REMOVAL_FIELD_CHECK_SCOPE =
-  "Fields complete checks this record's own fields and, for deliveries, the distance and proof of delivery. Removal submission also checks linked production runs, Samples, transport legs, delivery distances and the order’s customer location.";
+  "Fields complete checks this record's own fields and, for deliveries, the distance and proof of delivery. Removal submission also checks linked production runs, Samples, transport legs, delivery distances and the delivery’s customer location.";
 
 const TERMINAL_STATUS_BY_ENTITY: Partial<Record<CertifyEntityKind, string[]>> = {
   productionRun: ["complete"],

@@ -122,6 +122,7 @@ export interface OutputStockHistoryEntry {
   afterDryKg: number;
   correctsMovementId: string | null;
   deliveryId: string | null;
+  deliveryLineId: string | null;
   /** The form this movement came from, when it has one. */
   source?: { entity: 'productionRun' | 'biocharProduct' | 'delivery' | 'application'; id: string };
   /** Wet change in the current balance model; intakes keep recorded wet. Null means unknown. */

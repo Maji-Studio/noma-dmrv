@@ -214,6 +214,7 @@ function fieldUnitSuffix(field: string): string {
  * carries is added: values on an activity line never repeat it.
  */
 export function activityFieldLabel(entityType: string, field: string): string {
+  if (entityType === "delivery" && field === "lines") return "Orders";
   const known = ACTIVITY_FIELD_LABELS[field];
   if (known) return known;
   if (entityType === "production_run" && field === "biocharDryMassKg") return qualifyMassLabel(DRY_MASS_FIELD_LABEL, RUN_OUTPUT_LABEL);

@@ -51,6 +51,7 @@ interface MassPair {
 }
 
 export interface BinRoute {
+  lineId?: string;
   from: string;
   to: string;
   flowKey: string;
@@ -222,6 +223,17 @@ function placementRoute(
     mass: { wet: product.placedWetMassKg ?? null, dry: product.placedDryBiocharKg ?? null }, dedupe: edgeIdOf(from, bin) }];
 }
 
+/** Include sibling order bins even when this application's product came from a different bin. */
+function tripBinRoutes(delivery: Pick<ChainOfCustodyData["delivery"], "id" | "lines" | "sourceBinId">, hasBin: HasBin): BinRoute[] {
+  const to = deliveryNodeIdOf(delivery.id);
+  const siblingBins = new Set((delivery.lines ?? []).map(line => line.binId));
+  if (delivery.sourceBinId) siblingBins.delete(delivery.sourceBinId);
+  return [...siblingBins].filter(hasBin).map(binId => ({
+    from: storageBinNodeId(binId), to, flowKey: flowKey("", to),
+    basis: "recorded", inferred: false, unit: "tDry",
+  }));
+}
+
 /** One expanded rollback slice (one application × product) as bin routes. */
 export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
   const hasBin = lineageBinPredicate(lineage);
@@ -251,6 +263,7 @@ export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
   // The delivery's recorded bin stands on its own: with no product allocation,
   // or a product placed elsewhere, the link out of the bin is still drawn, and
   // only the leg into it waits for the product's own placement there.
+  routes.push(...tripBinRoutes(lineage.delivery, hasBin));
   const binId = lineage.delivery.sourceBinId;
   if (hasBin(binId)) {
     const to = deliveryNodeIdOf(lineage.delivery.id);
@@ -258,9 +271,10 @@ export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
     const id = flowKey(productNode ?? "", to);
     const through = !!productNode && throughBin(product?.storageBinId, binId, hasBin);
     const key = through ? id : flowKey("", to);
+    const lineId = lineage.delivery.lines?.find(line => line.order.id === lineage.order?.id)?.id;
     const appliedWetTonnes = lineage.application.biocharAppliedTons ?? null;
     if (through && productNode) routes.push(intoBinRoute(productNode, binId, key));
-    routes.push({ from: bin, to, flowKey: key, inferred: false, basis: "applied", unit: "tDry",
+    routes.push({ lineId, from: bin, to, flowKey: key, inferred: false, basis: "applied", unit: "tDry",
       mass: {
         wet: appliedWetTonnes == null ? null : tonnesToKg(appliedWetTonnes),
         dry: lineage.application.biocharAppliedDryTons,
@@ -269,10 +283,10 @@ export function rollbackBinRoutes(lineage: ChainOfCustodyData): BinRoute[] {
     for (const source of productNode ? sources : []) {
       const shipped = source.recordedShipment;
       if (!shipped) continue;
-      routes.push({ from: bin, to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
+      routes.push({ lineId, from: bin, to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
         mass: { wet: shipped.wetKg, dry: shipped.dryKg == null ? null : kgToTonnes(shipped.dryKg) },
         ...(shipped.dryKg == null ? {} : { recordedDryKg: shipped.dryKg }),
-        dedupe: `${runNodeId(source.productionRun.id)}|${id}` });
+        dedupe: `${runNodeId(source.productionRun.id)}|${id}|${lineId ?? ""}` });
     }
   }
   return routes;
@@ -296,16 +310,23 @@ export function rollForwardBinRoutes(rollForward: ChainRunRollForward): BinRoute
     }
     routes.push(...placementRoute(entry.product, hasBin));
     for (const shipped of entry.deliveries) {
-      const binId = shipped.delivery.sourceBinId;
-      if (!hasBin(binId)) continue;
+      routes.push(...tripBinRoutes(shipped.delivery, hasBin));
       const to = deliveryNodeIdOf(shipped.delivery.id);
       const id = flowKey(product, to);
-      const through = throughBin(entry.product.storageBinId, binId, hasBin);
-      const key = through ? id : flowKey("", to);
-      if (through) routes.push(intoBinRoute(product, binId, key));
-      routes.push({ from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
-        mass: { wet: shipped.wetMassKg, dry: kgToTonnes(shipped.dryMassKg) },
-        recordedDryKg: shipped.dryMassKg, dedupe: `${run}|${id}` });
+      const binByLine = new Map(shipped.delivery.lines?.map(line => [line.id, line.binId]));
+      const soleLine = shipped.delivery.lines?.length === 1 ? shipped.delivery.lines[0] : undefined;
+      const shares = shipped.lineShares ?? [{ lineId: soleLine?.id,
+        wetKg: shipped.wetMassKg, dryKg: shipped.dryMassKg }];
+      for (const share of shares) {
+        const binId = share.lineId ? binByLine.get(share.lineId) : shipped.delivery.sourceBinId;
+        if (!hasBin(binId)) continue;
+        const through = throughBin(entry.product.storageBinId, binId, hasBin);
+        const key = through ? id : flowKey("", to);
+        if (through) routes.push(intoBinRoute(product, binId, key));
+        routes.push({ lineId: share.lineId, from: storageBinNodeId(binId), to, flowKey: key, inferred: false, basis: "recorded", unit: "tDry",
+          mass: { wet: share.wetKg, dry: kgToTonnes(share.dryKg) },
+          recordedDryKg: share.dryKg, dedupe: `${run}|${id}|${share.lineId ?? ""}` });
+      }
     }
   }
   return routes;

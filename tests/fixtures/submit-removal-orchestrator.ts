@@ -580,8 +580,11 @@ export function makeLineage(args: {
   code?: string;
   applicationDate?: Date;
   biocharMassKg?: number;
+  lines?: import("@/data-access/chain-of-custody").ChainDeliveryLine[];
 }): certifyContext.RemovalSubmissionContext["lineages"][number] {
   const biocharMassKg = args.biocharMassKg ?? ORIGINAL_BIOCHAR_MASS_KG;
+  const lines = args.lines ?? [{ id: "line-1", binId: "bin-1", wetKg: biocharMassKg, dryKg: biocharMassKg,
+    order: { id: "order-1", code: "OR-1", orderDate: new Date("2026-01-01"), quantityKg: biocharMassKg, href: "/orders" } }];
   return {
     facility: { id: FACILITY_ID, code: "F", name: "F" },
     application: {
@@ -590,8 +593,8 @@ export function makeLineage(args: {
       applicationDate: args.applicationDate ?? new Date("2026-04-05T00:00:00Z"),
       biocharAppliedDryTons: biocharMassKg / 1000,
     } as never,
-    delivery: { id: "del-1", code: "D-0012", customerLocationId: "location-1", proofOfDeliveryCount: 1 } as never,
-    order: null,
+    delivery: { id: "del-1", code: "D-0012", customerLocationId: "location-1", lines, proofOfDeliveryCount: 1 } as never,
+    order: lines[0].order,
     biocharProduct: { id: "bp-1" } as never,
     productionRun: { id: PRODUCTION_RUN_ID } as never,
     reactor: null,

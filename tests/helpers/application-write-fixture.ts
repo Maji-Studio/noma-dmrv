@@ -2,7 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, certifierProjects, facilities, deliveries, orders, customerLocations, customers, biocharProducts, formulations } from "@/db/schema";
 import { TEST_SITE_POSITION, TEST_ORG_ID } from "./test-org";
-import { outputProductFixtureValues, outputOrderFixtureValues, insertOutputDeliveryFixture, deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, deleteOutputFacilityFixtures } from "./output-contract-fixtures";
+import { type LineFixture, outputProductFixtureValues, outputOrderFixtureValues, insertOutputDeliveryFixture, deleteOutputApplicationFixtures, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, deleteOutputFacilityFixtures } from "./output-contract-fixtures";
 interface ApplicationMutationFixture {
   facilityId: string;
   customerId: string;
@@ -11,10 +11,12 @@ interface ApplicationMutationFixture {
   productId: string;
   orderId: string;
   deliveryIds: string[];
+  deliveryLineIds: string[];
+  linesByDelivery: string[][];
   applicationIds: string[];
 }
 
-export async function createMutationFixture(runId: string, organizationId = TEST_ORG_ID): Promise<ApplicationMutationFixture> {
+export async function createMutationFixture(runId: string, organizationId = TEST_ORG_ID, additionalLines: LineFixture[] = []): Promise<ApplicationMutationFixture> {
   return db.transaction(async (tx) => {
     const [customer] = await tx
       .insert(customers)
@@ -84,12 +86,9 @@ export async function createMutationFixture(runId: string, organizationId = TEST
           organizationId,
           code: `DL-AM-${runId}-A`,
           facilityId: facility.id,
-          orderId: order.id,
           status: "delivered",
           deliveryDate: new Date("2025-07-05"),
-          deliveredWetMassKg: 5_000,
-          massDryKg: 4_000,
-          moistureContentPercent: 40,
+          lines: [{ orderId: order.id, deliveredWetMassKg: 5_000, massDryKg: 4_000, moistureContentPercent: 40 }, ...additionalLines],
         },
         {
           organizationId,
@@ -102,7 +101,7 @@ export async function createMutationFixture(runId: string, organizationId = TEST
           massDryKg: 2_700,
           moistureContentPercent: 5,
         },
-      ], row => ({ id: row.id }));
+      ], row => ({ id: row.id, lineId: row.lines[0].id, lineIds: row.lines.map(line => line.id) }));
 
     return {
       facilityId: facility.id,
@@ -111,6 +110,8 @@ export async function createMutationFixture(runId: string, organizationId = TEST
       formulationId: formulation.id,
       productId: product.id,
       orderId: order.id,
+      linesByDelivery: insertedDeliveries.map(delivery => delivery.lineIds),
+      deliveryLineIds: insertedDeliveries.map(delivery => delivery.lineId),
       deliveryIds: insertedDeliveries.map((delivery) => delivery.id),
       applicationIds: [],
     };

@@ -25,7 +25,7 @@ describe("submission readiness predicates", () => {
     expect(missingFeedstockTransportIds(["FS-1"], [{ entityId: "FS-1", distanceKm: 10, loadMassKg: value }])).toEqual(["FS-1"]);
   });
   it("names the Application and directs the operator to the order", () => {
-    expect(applicationDestinationBlocker({ applicationCode: "AP-1", customerLocationId: null })).toContain("Application AP-1 has no customer location. Select a customer location on the order");
+    expect(applicationDestinationBlocker({ applicationCode: "AP-1", customerLocationId: null })).toContain("Application AP-1 has no customer location. Restore the customer location linked to the delivery");
     expect(applicationDestinationBlocker({ applicationCode: "AP-1", customerLocationId: "location" })).toBeNull();
   });
   it("accepts either positive distance source and checks delivered deliveries only", () => {

@@ -16,7 +16,7 @@ import { storageLocationKeys } from "./storage-location-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 import { unwrap } from "@/hooks/types";
-import type { BiocharProductRecord, Delivery } from "@/db/schema";
+import type { BiocharProductRecord, DeliveryWithLines } from "@/db/schema";
 import type { RemoveLossData } from "@/schemas/bin-movements";
 import { throwRecordLossError } from "./use-bin-movements";
 import { activityKeys } from "./activity-query-keys";
@@ -128,7 +128,7 @@ export function useRemoveOutputLoss() {
   });
 }
 
-function updateOutputStockCaches(client: QueryClient, data: { savedProducts: BiocharProductRecord[]; savedDeliveries: Delivery[] }) {
+function updateOutputStockCaches(client: QueryClient, data: { savedProducts: BiocharProductRecord[]; savedDeliveries: DeliveryWithLines[] }) {
   void client.invalidateQueries({ queryKey: activityKeys.all });
   for (const row of data.savedDeliveries) {
     patchListCachesWithSavedRow(client, deliveryKeys.lists(), row);

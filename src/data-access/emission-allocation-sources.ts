@@ -33,10 +33,10 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   const rows = await loadDeliveryClaims(ctx, ids, reader);
   const legs = await loadRecordedDeliveryLegs(ctx, rows, reader);
   const byId = new Map(legs.map(leg => [leg.id, leg]));
-  return rows.map(({ row, claimedBy, reservedBy, hasReservation }) => ({ claimedBy, reservedBy, hasReservation,
+  return rows.map(({ row, loadMassKg, claimedBy, reservedBy, hasReservation }) => ({ claimedBy, reservedBy, hasReservation,
     id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
     vehicleType: byId.get(row.id)?.vehicleType ?? null,
-    wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
+    wetKg: loadMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
     loads: loads.get(row.id) ?? [] }));
 }
 

@@ -45,7 +45,9 @@ const sources: Record<string, LabelSource> = {
     facility: sql<string | null>`(select ${creditBatches.facilityId} from ${creditBatches} where ${creditBatches.id} = ${samples.creditBatchId} and ${creditBatches.organizationId} = ${samples.organizationId})` },
   // An application's facility is its delivery's.
   application: { table: applications, id: applications.id, organizationId: applications.organizationId, label: applications.code,
-    facility: sql<string | null>`(select ${deliveries.facilityId} from ${deliveries} where ${deliveries.id} = ${applications.deliveryId} and ${deliveries.organizationId} = ${applications.organizationId})` },
+    facility: sql<string | null>`(select d.facility_id from delivery_lines line join deliveries d
+      on d.id = line.delivery_id and d.organization_id = line.organization_id
+      where line.id = applications.delivery_line_id and line.organization_id = applications.organization_id)` },
   document: { table: documents, id: documents.id, organizationId: documents.organizationId, label: sql<string>`'Document'`, facility: null },
   removal: { table: certifierRemovals, id: certifierRemovals.id, organizationId: certifierRemovals.organizationId,
     label: certifierRemovals.code, facility: certifierRemovals.facilityId },

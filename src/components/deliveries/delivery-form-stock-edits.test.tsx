@@ -3,7 +3,8 @@ import { ActionError } from "@/lib/action-error";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Delivery } from "@/db/schema";
+import type { Delivery as Trip, DeliveryLine } from "@/db/schema";
+type Delivery = Trip & { lines: DeliveryLine[] };
 import { DeliveryForm } from "./delivery-form";
 
 const ids = vi.hoisted(() => ({
@@ -19,7 +20,7 @@ vi.mock("@/fn/transport-distance-refresh", () => ({
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/fn/output-stock", () => ({
-  getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery,
+  getOutputStockHistoryFn: async () => ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryLineId: "00000000-0000-4000-8000-000000000008", deliveryId: ids.delivery,
     editLockedReason: state.lockedReason, sources: [{ layerId: ids.a, moisturePercent: 20 }] }] }),
   getOutputSubBinsFn: async () => ({ success: true, data: { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
     layerId, code: index === 0 ? "P1" : "P2", placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: 1000, solidsKg: 1000,
@@ -45,8 +46,9 @@ vi.mock("@/components/storage-locations/output-stock-preview", () => ({ OutputSt
 const drift = { entityType: "delivery", entityId: ids.delivery, expectedVersion: 3, distanceKmOverride: null,
   recordedDistanceKm: 42, recordedDistanceSource: "manual", currentDistanceKm: 55, currentDistanceSource: "manual",
   locationId: "location", facilityId: ids.facility, isOverridden: false, hasDrift: true, hasSubmittedRemoval: false };
-const delivery = { id: ids.delivery, facilityId: ids.facility, orderId: ids.order, vehicleId: ids.vehicle, storageLocationId: ids.bin,
-  deliveryDate: new Date("2026-10-01T12:00:00Z"), deliveredWetMassKg: 100, moistureContentPercent: 20,
+const delivery = { id: ids.delivery, facilityId: ids.facility, vehicleId: ids.vehicle,
+  deliveryDate: new Date("2026-10-01T12:00:00Z"), customerLocationId: "00000000-0000-4000-8000-000000000007",
+  lines: [{ id: "00000000-0000-4000-8000-000000000008", orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moistureContentPercent: 20 }] as DeliveryLine[],
   distanceKmOverride: null, distanceSource: null } as Delivery;
 let client: QueryClient;
 beforeEach(() => {
@@ -99,14 +101,14 @@ it("waits for the changed reading's preview before saving the correction", async
   await act(async () => { resolvePreview({ success: true, data: { basisFingerprint: "changed-basis", blockingMessage: null } }); });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   await act(async () => { fireEvent.submit(form); });
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ sources: [{ layerId: ids.a, moisturePercent: 30 }],
-    correctsMovementId: ids.movement, basisFingerprint: "changed-basis" }), expect.any(Function), undefined);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [expect.objectContaining({ sources: [{ layerId: ids.a, moisturePercent: 30 }],
+    correctsMovementId: ids.movement, basisFingerprint: "changed-basis" })] }), expect.any(Function), undefined);
 });
 
 it("allows a metadata-only save without requesting a stock correction preview", async () => {
   const { save, form } = await open();
   await act(async () => { fireEvent.submit(form); });
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ deliveredWetMassKg: 100, moistureContentPercent: 20, sources: undefined, correctsMovementId: undefined }), expect.any(Function), undefined);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ lines: [{ id: delivery.lines[0].id, orderId: ids.order, storageLocationId: ids.bin, deliveredWetMassKg: 100, moisturePercent: 20, sources: undefined }] }), expect.any(Function), undefined);
   expect(state.preview).not.toHaveBeenCalled();
 });
 
@@ -268,7 +270,7 @@ it("posts a date-only change as a stock correction at the new time", async () =>
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   await act(async () => { fireEvent.submit(form); });
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
-    deliveryDate: new Date("2026-10-02T09:30:00.000Z"), correctsMovementId: ids.movement, basisFingerprint: "fresh-basis" }), expect.any(Function), undefined));
+    deliveryDate: new Date("2026-10-02T09:30:00.000Z"), lines: [expect.objectContaining({ correctsMovementId: ids.movement, basisFingerprint: "fresh-basis" })] }), expect.any(Function), undefined));
 });
 
 it("shows a refusal caused by the new time under the date", async () => {
@@ -294,7 +296,7 @@ it("restores the saved delivery mass after a lineage refusal", async () => {
   const { save, form, button } = await open();
   save.mockImplementation((_data, onRefusal) => onRefusal(new ActionError({
     error: "Sent to a Removal.", code: "certification_locked",
-    issues: [{ path: ["sources"], code: "certification_locked", message: "Sent to a Removal." }],
+    issues: [{ path: ["lines", 0, "sources"], code: "certification_locked", message: "Sent to a Removal." }],
   }), "Delivery was not saved."));
   const mass = screen.getByRole("spinbutton", { name: /Biochar product wet mass/ }) as HTMLInputElement;
   fireEvent.change(mass, { target: { value: "120" } });
@@ -309,7 +311,7 @@ it("restores a changed sub-bin reading when only sources are refused", async () 
   const { save, reading, form, button } = await open();
   save.mockImplementation((_data, onRefusal) => onRefusal(new ActionError({
     error: "Sent to a Removal.", code: "certification_locked",
-    issues: [{ path: ["sources"], code: "certification_locked", message: "Sent to a Removal." }],
+    issues: [{ path: ["lines", 0, "sources"], code: "certification_locked", message: "Sent to a Removal." }],
   }), "Delivery was not saved."));
   fireEvent.change(reading, { target: { value: "30" } });
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));

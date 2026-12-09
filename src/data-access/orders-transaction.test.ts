@@ -13,7 +13,7 @@ describe('order transaction customer-location validation', () => {
     const responses = [[saved], [{ id: 'facility' }], [saved], [{ id: 'customer' }], customerId == null ? [] : [{ customerId }], []];
     const tx = { select: vi.fn(() => {
       const rows = responses.shift();
-      const query = { from: () => query, where: () => query, for: () => query, then: (resolve: (rows: unknown) => unknown) => Promise.resolve(rows).then(resolve) };
+      const query = { from: () => query, innerJoin: () => query, where: () => query, for: () => query, then: (resolve: (rows: unknown) => unknown) => Promise.resolve(rows).then(resolve) };
       return query;
     }), update: vi.fn(() => ({ set: () => ({ where: () => ({ returning: async () => [saved] }) }) })) } as unknown as DbTransaction;
     vi.spyOn(db, 'transaction').mockImplementation(async callback => callback(tx));
@@ -36,7 +36,7 @@ describe('order snapshot revalidation', () => {
     const responses = [[snapshot], [{ id: 'facility' }], [{ ...snapshot, ...changed }]];
     const tx = { select: vi.fn(() => {
       const rows = responses.shift();
-      const query = { from: () => query, where: () => query, for: () => query,
+      const query = { from: () => query, innerJoin: () => query, where: () => query, for: () => query,
         then: (resolve: (rows: unknown) => unknown) => Promise.resolve(rows).then(resolve) };
       return query;
     }), update: vi.fn() } as unknown as DbTransaction;

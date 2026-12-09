@@ -183,7 +183,7 @@ test.describe("Output-bin conserved FIFO", () => {
     const saved = await readOutputStockBrowserFixture(f);
     expect(saved.deliveries).toHaveLength(1);
     const delivery = saved.deliveries[0];
-    expect(delivery.massDryKg).toBe(1150);
+    expect(delivery.lines[0].massDryKg).toBe(1150);
     expect(saved.products.reduce((sum, product) => sum + Number(product.massKg), 0)).toBe(2500);
     expect(saved.balance.beforeDryKg).toBe(350);
 
@@ -191,7 +191,7 @@ test.describe("Output-bin conserved FIFO", () => {
     await waitForFacilityHydration(page, f.facility.name);
     await page.getByRole("button", { name: "New application", exact: true }).click();
     await page.locator("#applicationDate").fill(FIFO_BROWSER_DATE);
-    await selectEntity(page, "Delivery", delivery.id, delivery.code);
+    await selectEntity(page, "Delivery", delivery.lines[0].id, delivery.code);
     await page.locator("#biocharAppliedKg").fill("1000");
     await page.locator("#fieldSizeHa").fill("1");
     await page.getByRole("button", { name: "Create application", exact: true }).click();

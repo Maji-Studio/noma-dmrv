@@ -62,7 +62,7 @@ function calendarDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 function applicationInput() {
-  return { deliveryId: fixture.delivery.id, applicationDate: calendarDate(ACTIVITY_FIXTURE_DATE), appliedWetMassKg: APPLICATION_WET_KG, fieldSizeHa: 1, evidenceMethod: "location" as const, gpsLatitude: 1, gpsLongitude: 1 };
+  return { deliveryLineId: fixture.delivery.lines[0].id, applicationDate: calendarDate(ACTIVITY_FIXTURE_DATE), appliedWetMassKg: APPLICATION_WET_KG, fieldSizeHa: 1, evidenceMethod: "location" as const, gpsLatitude: 1, gpsLongitude: 1 };
 }
 // Application writes run on the operation runner, which records their activity.
 async function createApplication(_ctx: OrgContext, input: ReturnType<typeof applicationInput>) {
@@ -125,9 +125,9 @@ it.each(["different", "same", "unbatched"] as const)("records both run scopes wh
     sourceStorageLocationId: nextRun.biocharStorageLocationId!, allocatedWetMassKg: nextRun.biocharOutputKg!, allocatedDryMassKg: nextRun.biocharDryMassKg!,
   });
   const [nextDelivery] = await insertOutputDeliveryFixture(db, {
-    ...fixture.delivery, id: crypto.randomUUID(), code: "ACT-DL-NEXT", biocharProductId: nextProduct.id, deliveryDate: nextDate,
+    ...fixture.delivery, id: crypto.randomUUID(), code: "ACT-DL-NEXT", lines: [{ ...fixture.delivery.lines[0], biocharProductId: nextProduct.id }], deliveryDate: nextDate,
   }, row => row);
-  await updateApplication(ctx, created.id, { expectedVersion: created.version, deliveryId: nextDelivery.id, applicationDate: calendarDate(nextDate) });
+  await updateApplication(ctx, created.id, { expectedVersion: created.version, deliveryLineId: nextDelivery.lines[0].id, applicationDate: calendarDate(nextDate) });
   const updates = (await events("application", created.id)).filter(row => row.action === "updated");
   expect(updates).toHaveLength(2);
   expect(updates).toEqual(expect.arrayContaining([
@@ -348,7 +348,9 @@ it.each(["update", "delete"] as const)("rolls back application %s and its activi
     : deleteApplication(ctx, saved.id, saved.version)).rejects.toBe(FAILURE);
   expect(await allEvents()).toEqual(before);
   const [stored] = await db.select().from(applications).where(eq(applications.id, saved.id));
-  expect(stored).toEqual(saved);
+  const { deliveryId, ...savedRow } = saved;
+  expect(deliveryId).toBe(fixture.delivery.id);
+  expect(stored).toEqual(savedRow);
 });
 
 it.each(["update", "delete"] as const)("rolls back batch %s, membership and activity after a recording failure", async action => {
@@ -563,7 +565,7 @@ it("excludes fully reversed product shares from delivery and order activity scop
   const [nextProduct] = await db.insert(biocharProducts).values({ ...fixture.product, id: crypto.randomUUID(), code: "ACT-BP-NEXT", linkedProductionRunId: nextRun.id, productionDate: formatUtcDate(NEXT_ACTIVITY_DATE), placedAt: NEXT_ACTIVITY_DATE }).returning();
   await db.insert(biocharProductSourceAllocations).values({ organizationId: ctx.organizationId, biocharProductId: nextProduct.id, productionRunId: nextRun.id,
     sourceStorageLocationId: nextRun.biocharStorageLocationId!, allocatedWetMassKg: nextRun.biocharOutputKg!, allocatedDryMassKg: nextRun.biocharDryMassKg! });
-  const [original] = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, fixture.delivery.id));
+  const [original] = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, fixture.delivery.lines[0].id));
   const [movement] = await db.select().from(binMovements).where(eq(binMovements.id, original.movementId));
   const [reversalMovement] = await db.insert(binMovements).values({ ...movement, id: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(), outputKind: "reversal", correctsMovementId: movement.id,
     massDeltaKg: -movement.massDeltaKg!, outputDryDeltaKg: String(-Number(movement.outputDryDeltaKg)),
@@ -571,10 +573,10 @@ it("excludes fully reversed product shares from delivery and order activity scop
   const [reversal] = await db.insert(outputStockAllocations).values({ ...original, id: crypto.randomUUID(), movementId: reversalMovement.id, reversesAllocationId: original.id,
     dryMassKg: String(-Number(original.dryMassKg)), wetMassKg: String(-Number(original.wetMassKg)) }).returning();
   await db.insert(outputStockRunAllocations).values({ organizationId: ctx.organizationId, allocationId: reversal.id, productionRunId: fixture.run.id, dryMassKg: reversal.dryMassKg });
-  const [replacementDelivery] = await insertOutputDeliveryFixture(db, { ...fixture.delivery, id: crypto.randomUUID(), code: "ACT-DL-REPLACEMENT", biocharProductId: nextProduct.id }, row => row);
-  await db.update(outputStockAllocations).set({ deliveryId: fixture.delivery.id }).where(eq(outputStockAllocations.deliveryId, replacementDelivery.id));
+  const [replacementDelivery] = await insertOutputDeliveryFixture(db, { ...fixture.delivery, id: crypto.randomUUID(), code: "ACT-DL-REPLACEMENT", lines: [{ ...fixture.delivery.lines[0], biocharProductId: nextProduct.id }] }, row => row);
+  await db.update(outputStockAllocations).set({ deliveryLineId: fixture.delivery.lines[0].id }).where(eq(outputStockAllocations.deliveryLineId, replacementDelivery.lines[0].id));
   await db.delete(deliveries).where(eq(deliveries.id, replacementDelivery.id));
-  for (const [type, id] of [["delivery", fixture.delivery.id], ["order", fixture.delivery.orderId]] as const) {
+  for (const [type, id] of [["delivery", fixture.delivery.id], ["order", fixture.delivery.lines[0].orderId]] as const) {
     expect(await db.transaction(tx => resolveWriteActivityScopes(ctx, tx, type, id))).toEqual([{ creditBatchId: nextBatch.id, productionRunId: nextRun.id }]);
     const document = await insertDocument(ctx, documentInput(type, id));
     expect(await events("document", document.id)).toMatchObject([{ creditBatchId: nextBatch.id, productionRunId: nextRun.id }]);
@@ -587,7 +589,7 @@ it("excludes zero-mass application shares in another batch from activity ownersh
   const [nextBatch] = await db.insert(creditBatches).values({ ...fixture.batch, id: crypto.randomUUID(), code: "ACT-CB-ZERO", startDate: "2026-02-01", endDate: "2026-02-28" }).returning();
   await db.insert(creditBatchProductionRuns).values({ organizationId: ctx.organizationId, creditBatchId: nextBatch.id, productionRunId: nextRun.id });
   await db.insert(applicationOutputAllocations).values({
-    organizationId: ctx.organizationId, applicationId: application.id, deliveryId: fixture.delivery.id,
+    organizationId: ctx.organizationId, applicationId: application.id, deliveryLineId: fixture.delivery.lines[0].id,
     biocharProductId: fixture.product.id, productionRunId: nextRun.id, wetMassKg: "0", dryMassKg: "0",
   });
   const document = await insertDocument(ctx, documentInput("application", application.id));

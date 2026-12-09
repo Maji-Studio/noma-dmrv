@@ -6,17 +6,15 @@ import { feedstockTransportMessage } from "@/lib/certification/submission-readin
 const lineage = {
   application: { id: "app-1", code: "AP-1" },
   order: { id: "order-1", code: "OR-1" },
-  delivery: { id: "delivery-1", code: "DL-1", status: "delivered", proofOfDeliveryCount: 1, customerLocationId: null, distanceKmOverride: null, recordedDistanceKm: null },
+  delivery: { id: "delivery-1", code: "DL-1", status: "delivered", proofOfDeliveryCount: 1, customerLocationId: "location", distanceKmOverride: null, recordedDistanceKm: null },
 } as unknown as ChainOfCustodyData;
 
 describe("submission lineage blockers", () => {
-  it("reads destination and delivery distance from the existing lineage facts", () => {
+  it("reads delivery distance from the existing lineage facts", () => {
     expect(buildSubmissionLineageBlockers([lineage, lineage], [], {}, ["biochar"]).map((blocker) => blocker.detail)).toEqual([
-      "Application AP-1 has no customer location. Select a customer location on the order before submitting.",
       "Delivery DL-1 has no positive transport distance. Set the customer location distance or a delivery distance override before submitting.",
     ]);
     expect(buildSubmissionLineageBlockers([lineage], [], {}, ["biochar"])).toMatchObject([
-      { fixTarget: "orders", record: { id: "order-1", code: "OR-1" } },
       { fixTarget: "deliveryDistances", record: { id: "delivery-1", code: "DL-1" } },
     ]);
     expect(buildSubmissionLineageBlockers([{

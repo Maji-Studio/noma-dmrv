@@ -15,8 +15,8 @@ export function deliveryValidationFailed(path: DomainIssue["path"], message: str
   return refusal("validation_failed", path, message);
 }
 
-export function deliveryBalanceExceeded(availableWetKg: number, requestedWetKg: number): DomainError {
-  return refusal("conflict", ["deliveredWetMassKg"], deliveryOrderBalanceMessage(availableWetKg), {
+export function deliveryBalanceExceeded(availableWetKg: number, requestedWetKg: number, path: DomainIssue["path"] = ["deliveredWetMassKg"]): DomainError {
+  return refusal("conflict", path, deliveryOrderBalanceMessage(availableWetKg), {
     measure: "order_remaining_wet", availableWetKg, requestedWetKg, unit: "kg",
   });
 }
