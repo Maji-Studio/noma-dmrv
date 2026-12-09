@@ -10,6 +10,9 @@ describe("detailText", () => {
     ["moved", 350, null, "Wet: 350 kg · Dry: Not recorded"],
     ["moved", null, null, "Wet: Not recorded · Dry: Not recorded"],
     ["stock", 350, 315, "Wet: 350 kg · Dry: 315 kg"],
+    // Stock reads at stock precision; a movement keeps a small figure visible.
+    ["stock", 0.04, 0.03, "Wet: 0 kg · Dry: 0 kg"],
+    ["moved", 0.04, 0.03, "Wet: 0.04 kg · Dry: 0.03 kg"],
     ["known", 350, 315, "Wet: 350 kg · Dry: 315 kg"],
     ["known", 350, null, "Wet: 350 kg"],
     ["known", null, 315, "Dry: 315 kg"],

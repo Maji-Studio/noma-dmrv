@@ -80,7 +80,7 @@ describe("a bin's stock now", () => {
 
 it("says wet once when the key figure's label already names it", () => {
   const { container } = render(
-    <KeyFigureBlock figure={{ label: "Wet drawn into runs", wet: "0.4 kg", dry: null, rowIndex: 0, mass: null }} />,
+    <KeyFigureBlock figure={{ label: "Wet drawn into runs", wet: "0.4 kg", dry: null, rowIndex: 0, mass: null, wetCaption: true }} />,
   );
   expect(container.textContent).toBe("Wet drawn into runs0.4 kg");
 });

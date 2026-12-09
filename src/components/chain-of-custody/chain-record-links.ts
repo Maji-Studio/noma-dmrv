@@ -138,6 +138,8 @@ export interface KeyFigure {
   rowIndex: number;
   /** The figures behind it, when the row is comparable (`RowMass`). */
   mass: RowMass | null;
+  /** An intake's wet draw: its label already names the wet basis, so the sheet shows one caption. */
+  wetCaption: boolean;
 }
 
 /** The record's lead figure: its first wet and dry pair (a feedstock intake: its wet allocation). */
@@ -148,11 +150,11 @@ export function keyFigure(data: Pick<ChainNodeData, "kind" | "details">): KeyFig
     const row = rows[pairIndex]!;
     const pair = detailPair(row)!;
     const dry = WET_ONLY_FIGURE_KINDS.has(data.kind) ? null : pair.dry;
-    return { label: row.label, wet: pair.wet, dry, rowIndex: pairIndex, mass: rowMass(row) };
+    return { label: row.label, wet: pair.wet, dry, rowIndex: pairIndex, mass: rowMass(row), wetCaption: false };
   }
   if (data.kind === "feedstock") {
     const index = rows.findIndex((row) => row.role === "intakeDrawn");
-    if (index >= 0) return { label: rows[index]!.label, wet: detailText(rows[index]!), dry: null, rowIndex: index, mass: rowMass(rows[index]!) };
+    if (index >= 0) return { label: rows[index]!.label, wet: detailText(rows[index]!), dry: null, rowIndex: index, mass: rowMass(rows[index]!), wetCaption: true };
   }
   return null;
 }
