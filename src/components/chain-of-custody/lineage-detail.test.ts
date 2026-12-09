@@ -29,8 +29,8 @@ describe("detailText", () => {
 
 describe("detailPair", () => {
   it("reads a wet and dry pair, wet first, from its figures", () => {
-    expect(detailPair(figures(350, 315, "moved"))).toEqual({ wet: "350 kg", dry: "315 kg" });
-    expect(detailPair(figures(350, null, "moved"))).toEqual({ wet: "350 kg", dry: "Not recorded" });
+    expect(detailPair(figures(350, 315, "moved"))).toEqual({ wet: "350 kg", dry: "315 kg", dryRecorded: true });
+    expect(detailPair(figures(350, null, "moved"))).toEqual({ wet: "350 kg", dry: "Not recorded", dryRecorded: false });
   });
 
   it("is null for a single-sided figure and for text, however it reads", () => {

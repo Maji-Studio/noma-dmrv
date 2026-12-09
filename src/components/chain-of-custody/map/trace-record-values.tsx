@@ -50,7 +50,7 @@ function figures(model: TraceModel, record: TraceRecord) {
     // Judged by kind, not by value: a record that carries a dry mass shows it as
     // "Not recorded" when it is missing; only an order's quantity never has one.
     if (!KINDS_WITHOUT_DRY_MASS.includes(record.kind)) {
-      stats.push({ label: "Dry", value: isMissingValueCopy(pair.dry) ? MISSING_VALUE.notRecorded : pair.dry });
+      stats.push({ label: "Dry", value: pair.dryRecorded ? pair.dry : MISSING_VALUE.notRecorded });
     }
   }
   const legs = recordLegs(model, record.id);
@@ -89,9 +89,9 @@ export function recordSummary(model: TraceModel, record: TraceRecord): string {
   for (const row of record.details) {
     const pair = detailPair(row);
     if (pair) {
-      return isMissingValueCopy(pair.dry)
-        ? `${row.label}: ${pair.wet} wet`
-        : `${row.label}: ${pair.wet} wet · ${pair.dry} dry`;
+      return pair.dryRecorded
+        ? `${row.label}: ${pair.wet} wet · ${pair.dry} dry`
+        : `${row.label}: ${pair.wet} wet`;
     }
   }
   return positionLine(model, record);

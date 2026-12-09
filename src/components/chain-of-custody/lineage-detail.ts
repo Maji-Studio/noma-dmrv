@@ -5,8 +5,8 @@
  * read the figures and roles; `detailText` turns an entry into display text at
  * the edge, so no consumer parses a string or matches a label.
  */
-import { formatRecordedMass } from "@/lib/mass-moisture";
-import { dryLabel, formatKg, movedSides, wetLabel, type EdgeMassBasis } from "./chain-edge-mass";
+import { formatRecordedMass, formatWetDryMass, isRecordedMass } from "@/lib/mass-moisture";
+import { dryLabel, formatKg, formatMovedMass, movedSides, wetLabel, type EdgeMassBasis } from "./chain-edge-mass";
 
 /** Entries a consumer must find; every other entry is shown in order and nothing more. */
 export type LineageDetailRole =
@@ -74,18 +74,29 @@ export type LineageDetail = LineageTextDetail | LineageFiguresDetail;
 
 const hasFigures = (detail: LineageDetail): detail is LineageFiguresDetail => "figures" in detail;
 
+/** A wet and dry pair: each side as displayed, and whether the dry side holds a recorded figure. */
+export interface DetailPair {
+  wet: string;
+  dry: string;
+  dryRecorded: boolean;
+}
+
+/** Whether the figures read as a wet and dry pair. */
+function isPair({ wetKg, dryKg, form }: LineageFigures): boolean {
+  return form === "moved" || form === "stock" || (form === "known" && wetKg != null && dryKg != null);
+}
+
 /** The two sides of a wet and dry pair, each as displayed; null when the figures do not read as a pair. */
-function pairOf({ wetKg, dryKg, form }: LineageFigures): { wet: string; dry: string } | null {
-  if (form === "moved") return movedSides({ wetKg, dryKg });
-  if (form === "stock") return { wet: formatRecordedMass(wetKg), dry: formatRecordedMass(dryKg) };
-  if (form === "known" && wetKg != null && dryKg != null) return movedSides({ wetKg, dryKg });
-  return null;
+function pairOf(figures: LineageFigures): DetailPair | null {
+  if (!isPair(figures)) return null;
+  const { wetKg, dryKg, form } = figures;
+  const sides = form === "stock" ? { wet: formatRecordedMass(wetKg), dry: formatRecordedMass(dryKg) } : movedSides({ wetKg, dryKg });
+  return { ...sides, dryRecorded: isRecordedMass(dryKg) };
 }
 
 /** Figures as display text; null when there is nothing to show (a row is then left out). */
 export function figuresText(figures: LineageFigures): string | null {
-  const pair = pairOf(figures);
-  if (pair) return `Wet: ${pair.wet} · Dry: ${pair.dry}`;
+  if (isPair(figures)) return figures.form === "stock" ? formatWetDryMass(figures) : formatMovedMass(figures);
   if (figures.form === "kg") return formatKg(figures.wetKg);
   if (figures.form === "wet") return wetLabel(figures.wetKg);
   return figures.wetKg == null ? dryLabel(figures.dryKg) : wetLabel(figures.wetKg);
@@ -108,7 +119,7 @@ export function detailText(detail: LineageDetail): string {
 }
 
 /** The entry's wet and dry sides when it is a pair (the first one leads a record); null otherwise. */
-export function detailPair(detail: LineageDetail): { wet: string; dry: string } | null {
+export function detailPair(detail: LineageDetail): DetailPair | null {
   return hasFigures(detail) ? pairOf(detail.figures) : null;
 }
 

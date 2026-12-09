@@ -41,9 +41,9 @@ import {
   createPopupCardElement,
   POPUP_MAX_WIDTH_PX,
   POPUP_OFFSET_PX,
+  detailText,
   type PopupCardInput,
 } from "@/components/chain-of-custody/map";
-import { detailText } from "@/components/chain-of-custody/lineage-detail";
 import {
   resolveRouteLine,
   type RoutePoint,

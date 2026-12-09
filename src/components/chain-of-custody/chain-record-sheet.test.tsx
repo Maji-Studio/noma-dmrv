@@ -44,8 +44,10 @@ function renderSheet(nodeId: string, { nodes, edges }: ReturnType<typeof useChai
 
 it("keeps a 0.4 kg intake draw visible once its single link drops the repeated figure", () => {
   const sheet = renderSheet(INTAKE, useChainGraph(smallDraw(), { timeZone: UNKNOWN_FACILITY_TIMEZONE }));
-  // The key figure carries the movement...
+  // The key figure carries the movement, under its own wet caption only...
   expect(sheet.textContent).toMatch(/0\.4\s*kg/);
+  expect(within(sheet).getByText("Wet drawn into runs")).toBeTruthy();
+  expect(within(sheet).queryByText("Wet", { exact: true })).toBeNull();
   expect(sheet.textContent).not.toMatch(/(^|[^.\d])0\s*kg/);
   // ...and the one Went to row stays a link to the bin, without the figure again.
   const row = within(sheet).getByRole("button", { name: /Cob pile/ });
