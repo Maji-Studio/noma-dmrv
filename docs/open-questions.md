@@ -28,7 +28,7 @@ Accepted in the 2026-12-08 audit: none has an operator scenario ([code-style.md]
 - **Entry saved during a Send** (#1757): an emission entry saved on a member batch while another operator's Send runs. Worst case: it goes with the next Removal. `src/data-access/production-claim-reservations.ts:reserveProductionEmissionsClaims`
 - **Correction retries once** (#1804): after another Removal's send fails for good, a correction's review and its post-claim check read delivery ownership differently, and the first correction draft is retired. The resend works. `src/fn/certification/removal-submission-freshness.ts:assertClaimedRemovalPayloadFresh`
 - **Project switch after a verifier submission made in Isometric** (#1791): a switch drops the local copy of a draft statement that holds no noma Removals. Worst case: a sync of the old project rebuilds it; Isometric is untouched. `src/data-access/detach-synced-ghg-drafts.ts:detachSyncedGhgDrafts`
-- **Intake edit during a run draw** (#1823): an intake PATCH that waits on locks while a production run drawing on that intake commits gets a retryable `conflict` instead of the stock refusal. The retry runs the stock check. `src/data-access/failed-feedstock-emission-write.ts:prepareFailedFeedstockEmissionWrite`
+- **Intake edit during a run draw** (#1823): an intake PATCH that waits on locks while a production run drawing on that intake commits can get a retryable `conflict`. A retry runs the normal checks. `src/data-access/failed-feedstock-emission-write.ts:prepareFailedFeedstockEmissionWrite`
 
 ## Counted transport IDs when an ownership write precedes a claim (#1490)
 
