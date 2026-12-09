@@ -15,6 +15,8 @@ export interface PrefillContext {
   order: { code: string; openKg: number } | null;
   /** Every product bin that holds the order's formulation, with the wet mass each holds now (null when unknown). */
   bins: readonly { id: string; wetKg: number | null }[];
+  /** Wet balance from the last preceding draw on each bin, including any moisture re-estimate. */
+  plannedWetKg?: Readonly<Record<string, number | null>>;
   /** Wet mass the other lines of this delivery still draw, by bin id, beyond what is already posted. */
   drawnByOtherLinesKg: Readonly<Record<string, number>>;
 }
@@ -23,6 +25,7 @@ export interface PrefillContext {
 export const openKgOf = (order: { quantityKg: number; totalDeliveredKg: number }) => Math.max(0, order.quantityKg - order.totalDeliveredKg);
 
 const binLeftKg = (context: PrefillContext, binId: string) => {
+  if (context.plannedWetKg && binId in context.plannedWetKg) return context.plannedWetKg[binId] ?? 0;
   const bin = context.bins.find((candidate) => candidate.id === binId);
   return bin ? Math.max(0, (bin.wetKg ?? 0) - (context.drawnByOtherLinesKg[binId] ?? 0)) : 0;
 };
@@ -64,7 +67,7 @@ export function unpostedDrawsByBin(
   const drawn: Record<string, number> = {};
   const add = (binId: string, kg: number) => { drawn[binId] = (drawn[binId] ?? 0) + kg; };
   lines.forEach((line, i) => {
-    if (i === index || !line.storageLocationId) return;
+    if (i >= index || !line.storageLocationId) return;
     const saved = line.id ? savedLines.find((candidate) => candidate.id === line.id) : undefined;
     add(line.storageLocationId, (Number(line.deliveredWetMassKg) || 0) - (saved?.deliveredWetMassKg ?? 0));
   });

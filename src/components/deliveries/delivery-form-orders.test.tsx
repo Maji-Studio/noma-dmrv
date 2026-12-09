@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { planOutputStock } from "@/lib/output-stock/planner";
+import { decimal } from "@/lib/output-stock/exact";
+import { estimateStock, planWetRemovals, withMovement } from "@/lib/output-stock/moisture-estimate";
 import type { RecordLockView } from "@/lib/record-lock-view";
 import { DeliveryForm } from "./delivery-form";
 
@@ -116,6 +119,33 @@ it("plans the second order on a shared bin after the first: it reads the sub-bin
     // A new delivery has no saved draw to restore.
     undefined,
   ));
+});
+
+it("prefills the next order from the wet balance the save re-estimates after the preceding draw", async () => {
+  const at = "2026-09-12T12:00:00.000Z";
+  const layers = [ids.a, ids.b].map((id, i) => {
+    const dry = i === 0 ? 400 : 1000;
+    return { id, placedAt: at, postingSequence: BigInt(i), establishedDryBiocharKg: dry, remainingDryBiocharKg: dry, ingredientDrySolidsKg: 0,
+      runs: [{ productionRunId: id, establishedDryKg: dry, remainingDryKg: dry }] };
+  });
+  const saved = planOutputStock(layers, at, { kind: "ordered", wetKg: 500, sources: [{ layerId: ids.a, moisturePercent: 80 }] });
+  const bases = saved.remainingLayers.map(layer => ({ layerId: layer.id, placedAt: at,
+    remainingSolidsKg: layer.remainingSolidsKg ?? decimal(layer.remainingDryBiocharKg),
+    recorded: { solidsKg: decimal(layer.establishedDryBiocharKg), wetKg: decimal(Number(layer.establishedDryBiocharKg) * 1.25) },
+    readings: [], removals: [] }));
+  const left = estimateStock(withMovement(bases, { readings: [], removals: planWetRemovals(saved) }, at, BigInt(1), "delivery"), at).wetKg;
+  expect(left).toBe(2750);
+  // Picking the second order need not wait for the network to return the first preview.
+  state.preview.mockImplementation(() => new Promise(() => {}));
+  state.orders = [order(ids.orderOne, "OR-1", 500, ids.formulation), order(ids.orderTwo, "OR-2", 3000, ids.formulation)];
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  fireEvent.change(await screen.findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "80" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe(String(left)));
 });
 
 it("keeps a slow bin lookup for an earlier order from writing over the order picked after it", async () => {

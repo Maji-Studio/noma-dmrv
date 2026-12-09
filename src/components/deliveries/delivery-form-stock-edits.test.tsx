@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { planOutputStock, UntickSubBinError } from "@/lib/output-stock/planner";
+import { PREVIEW_SETTLE_MS } from "@/hooks/use-settled-preview";
 import { ActionError } from "@/lib/action-error";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -270,7 +272,39 @@ it("reads a changed saved order's sub-bins after the saved order above it, as th
   expect(within(row(1)).queryByText(/Untick/)).toBeNull();
 });
 
+it("holds the trip batch preview until every shared-bin order has its save request", async () => {
+  const { row, openRow } = await openSplitSiblings();
+  await openRow(1);
+  const reading = await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/ });
+  fireEvent.change(reading, { target: { value: "" } });
+  expect(await screen.findByText("Complete each order on the shared bin to see the credit batch.")).toBeTruthy();
+  await new Promise(resolve => setTimeout(resolve, PREVIEW_SETTLE_MS * 2));
+  expect(state.creditPreview.mock.calls.some(([input]) => input.kind === "delivery-trip" && input.draws.some((line: { bin?: unknown }) => line.bin))).toBe(false);
+  fireEvent.change(reading, { target: { value: "30" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(expect.objectContaining({ wetMassKg: 400 }), expect.any(Array), 1, ids.movement));
+  const [, lines] = state.preview.mock.calls.find(([input]) => input.wetMassKg === 400)!;
+  await waitFor(() => expect(state.creditPreview).toHaveBeenCalledWith(expect.objectContaining({
+    kind: "delivery-trip", draws: [0, 1].map(position => expect.objectContaining({ group: { lines, position, restoreMovementId: ids.movement } })),
+  })));
+});
+
 it("moves the saved order below to the next sub-bin once the order above empties P1", async () => {
+  const at = delivery.deliveryDate.toISOString();
+  const layers = [ids.a, ids.b].map((id, index) => ({ id, placedAt: at, postingSequence: BigInt(index), establishedDryBiocharKg: 1000,
+    remainingDryBiocharKg: 1000, ingredientDrySolidsKg: 0, runs: [{ productionRunId: id, establishedDryKg: 1000, remainingDryKg: 1000 }] }));
+  state.preview.mockImplementation(async (input, lines, target) => {
+    let remaining = layers as Parameters<typeof planOutputStock>[0];
+    for (const [position, line] of (lines ?? []).entries()) {
+      const sources = position === target ? input.sources : line.sources ?? state.sources[position];
+      try {
+        remaining = planOutputStock(remaining, at, { kind: "ordered", wetKg: line.deliveredWetMassKg, sources }).remainingLayers;
+      } catch (error) {
+        if (!(error instanceof UntickSubBinError)) throw error;
+        return { success: true, data: { refusedPosition: position, blockingMessage: "P1 is empty." } };
+      }
+    }
+    return { success: true, data: { blockingMessage: null } };
+  });
   const { row, openRow } = await openSplitSiblings();
   await openRow(0);
   await within(row(0)).findByRole("spinbutton", { name: /^P1 moisture/ });
@@ -285,6 +319,9 @@ it("moves the saved order below to the next sub-bin once the order above empties
   // The second order reads what the first leaves (P2 only), but stays as saved: only its own edits change it.
   await openRow(1);
   expect(within(row(1)).queryByRole("spinbutton", { name: /^P1 moisture/ })).toBeNull();
+  expect(await within(row(1)).findByText("OR-26-002: P1 is empty.")).toBeTruthy();
+  expect(within(row(0)).queryByText(/P1 is empty/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Update delivery" }).hasAttribute("disabled")).toBe(true);
   expect(state.preview).not.toHaveBeenCalledWith(expect.objectContaining({ correctsMovementId: ids.movementTwo }), expect.anything(), expect.anything(), expect.anything());
 });
 

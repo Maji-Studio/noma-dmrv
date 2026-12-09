@@ -23,6 +23,8 @@ export interface DeliveryLineStatus {
   dateBlockingMessage?: string;
   /** The draw editor holds a change the form fields do not show (a sub-bin reading). */
   drawChanged?: boolean;
+  /** Wet mass the bin holds after this line, for the prefill of the next order on it; undefined until known. */
+  afterWetKg?: number | null;
   /** The line as the save will send it, for the other orders on its bin; null until complete. */
   request?: DeliveryDrawRequest | null;
   /** A saved order whose mass, moisture, sub-bins or date changed: the save posts its bin again. */

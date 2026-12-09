@@ -68,7 +68,7 @@ export class InsufficientSolidsError extends RangeError {
 /** Grid (per kg) a split draw's partial solids and a mix draw's shares are floored to: 1e-9 kg, one microgram. */
 const SOLIDS_GRID_PER_KG = BigInt(1_000_000_000);
 const gridUnits = (value: Rational) => value.numerator * SOLIDS_GRID_PER_KG / value.denominator;
-function floorToGrid(value: Rational): Rational {
+export function floorToGrid(value: Rational): Rational {
   return rational(gridUnits(value), SOLIDS_GRID_PER_KG);
 }
 
