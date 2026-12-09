@@ -16,6 +16,7 @@ import {
   getCustomers as getCustomersData,
   getCustomerWithRelations as getCustomerWithRelationsData,
   getCustomerLocations as getCustomerLocationsData,
+  getDeliveryDestinations,
   type PaginatedCustomers,
   type CustomerDetail,
   type CreatedCustomerWithLocations,
@@ -125,6 +126,14 @@ export async function getCustomerLocationsFn(
   }, {
     fallbackMessage: "Failed to load customer locations",
     log: { message: LOG_MESSAGE, context: { op: "customer:locations" } },
+  });
+}
+
+/** Where a delivery can go: every active customer location, with its customer's name. */
+export async function getDeliveryDestinationsFn(): Promise<ActionResult<Array<{ id: string; name: string; customerName: string }>>> {
+  return withAction((ctx) => getDeliveryDestinations(ctx), {
+    fallbackMessage: "Failed to load customer locations",
+    log: { message: LOG_MESSAGE, context: { op: "customer:delivery-destinations" } },
   });
 }
 

@@ -20,7 +20,7 @@ const metadata = {
 
 const lineFields = z.strictObject({
   orderId: uuidSchema("Select an order.").describe("Order UUID. The order determines the shipping facility and formulation."),
-  storageLocationId: uuidSchema().describe("Source product bin UUID, in the order facility and holding its formulation."),
+  storageLocationId: uuidSchema("Select a source bin.").describe("Source product bin UUID, in the order facility and holding its formulation."),
   deliveredWetMassKg: requiredPositiveMassKgSchema(
     "Delivered wet mass is required", "Delivered wet mass must be a number", "Delivered wet mass must be greater than 0",
     { value: DELIVERED_WET_MASS_MIN_KG, message: DELIVERED_WET_MASS_RANGE_MESSAGE },

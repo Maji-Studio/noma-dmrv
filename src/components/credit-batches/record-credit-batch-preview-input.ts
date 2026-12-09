@@ -34,7 +34,9 @@ export function outputDrawCreditBatchPreview(
   return {
     kind,
     bin: { storageLocationId: bin.storageLocationId, facilityId: bin.facilityId, occurredAt },
-    draw: draw ? { wetMassKg: draw.wetMassKg, moisturePercent: draw.moisturePercent ?? null, sources: draw.sources } : null,
+    draw: draw ? { wetMassKg: draw.wetMassKg, moisturePercent: draw.moisturePercent ?? null, sources: draw.sources,
+      // A saved delivery's correction: the planner reads its saved readings back, as the stock preview does.
+      ...(kind === "delivery" && draw.correctsMovementId ? { correctsMovementId: draw.correctsMovementId } : {}) } : null,
   };
 }
 

@@ -32,6 +32,7 @@ import { eq, ilike, inArray, or } from "drizzle-orm";
 import * as schema from "../../src/db/schema";
 import { fillStockMoisture } from "./helpers/stock-moisture";
 import { chooseRunStatus } from "./helpers/run-status";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 // ============================================
 // Full Chain Smoke Test
@@ -566,8 +567,7 @@ test.describe("Full Chain UI Smoke Test", () => {
       // Applications require a delivered delivery (issue #284)
 
       // Select the first available order (FormEntitySelect, not a native <select>)
-      await selectFirstEntity(page, "Order");
-      await selectEntityById(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+      await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
       await selectEntityById(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
 
       await page.fill('input[name="lines.0.deliveredWetMassKg"]', "95");

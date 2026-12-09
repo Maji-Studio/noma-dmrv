@@ -33,6 +33,7 @@ import {
 } from "./fixtures/page-helpers";
 import type { Page } from "@playwright/test";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 /** 5000 kg applied from a delivery at 10% moisture, then edited to 3000 kg: dry is 90% of each. */
 const APPLIED_DRY_BEFORE = "4.50 t";
@@ -67,8 +68,7 @@ async function createApplicationForLineage(
   await page.click('button:has-text("New delivery")');
   await waitForSideSheet(page);
 
-  await selectFirstEntity(page, "Order");
-  await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
   await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="lines.0.deliveredWetMassKg"]', "10000");
   await fillStockMoisture(page, "delivery", "10");

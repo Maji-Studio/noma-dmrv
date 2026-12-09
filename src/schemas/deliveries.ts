@@ -1,4 +1,3 @@
-import type { DeliveryLine } from "@/db/schema";
 import { EXACT_ID_FILTER_MAX } from "@/lib/exact-id-filter";
 import { offsetInstantSchema } from "./event-instant";
 import { DELIVERY_CODE_MAX_LENGTH, DELIVERY_CODE_PATTERN, DELIVERY_DISTANCE_MESSAGE, DELIVERY_DISTANCE_NOTE_MAX_LENGTH, deliveryLinesInput, recordDeliveryInput } from "./delivery-input";
@@ -202,36 +201,17 @@ export type DeleteDeliveryData = z.infer<typeof deleteDeliverySchema>;
  * `occurredAt` and `wetMassKg` are the stock posting's names for the delivery
  * date and load mass on an edit.
  */
+type DeliveryFormPath = FieldPath<z.output<typeof createDeliverySchema>>;
+
 export const DELIVERY_REFUSAL_ALIASES = {
   deliveredAt: "deliveryDate",
   occurredAt: "deliveryDate",
   wetMassKg: "lines.0.deliveredWetMassKg",
   deliveredWetMassKg: "lines.0.deliveredWetMassKg",
-  "lines.0.sources": "lines.0.deliveredWetMassKg",
-  "lines.0.sources.*.moisturePercent": "lines.0.deliveredWetMassKg",
-} as const satisfies Readonly<Record<string, FieldPath<z.output<typeof createDeliverySchema>>>>;
-
-/** The one-order editor changes the first line and carries the rest through unchanged. */
-export function deliveryFormLines(
-  draft: DeliveryFormData["lines"][number],
-  savedLines: readonly Pick<DeliveryLine, "id" | "orderId" | "storageLocationId" | "deliveredWetMassKg" | "moistureContentPercent">[],
-  stock: { changed: boolean; basisFingerprint?: string; correctsMovementId?: string },
-): DeliveryFormData["lines"] {
-  const [first, ...otherLines] = savedLines;
-  return [{
-    ...(first ? { id: first.id } : {}),
-    orderId: draft.orderId,
-    storageLocationId: draft.storageLocationId,
-    deliveredWetMassKg: !stock.changed && first ? first.deliveredWetMassKg : draft.deliveredWetMassKg,
-    moisturePercent: !stock.changed && first ? first.moistureContentPercent ?? undefined : draft.moisturePercent,
-    sources: stock.changed ? draft.sources : undefined,
-    ...(stock.changed && stock.basisFingerprint ? { basisFingerprint: stock.basisFingerprint } : {}),
-    ...(first && stock.changed && stock.correctsMovementId ? { correctsMovementId: stock.correctsMovementId } : {}),
-  }, ...otherLines.map(line => ({
-    id: line.id, orderId: line.orderId, storageLocationId: line.storageLocationId,
-    deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined,
-  }))];
-}
+  // `*` is the order's position: every order's sources refusal shows at its own wet mass.
+  "lines.*.sources": "lines.*.deliveredWetMassKg",
+  "lines.*.sources.*.moisturePercent": "lines.*.deliveredWetMassKg",
+} as const satisfies Readonly<Record<string, DeliveryFormPath | `lines.*.${FieldPath<z.output<typeof deliveryLinesInput>[number]>}`>>;
 
 /** The form's facility mirror is ignored; the order supplies the authoritative facility. */
 export function deliveryOperationInput(data: z.output<typeof createDeliverySchema>): z.input<typeof recordDeliveryInput> & { code?: string; idempotencyKey: string } {

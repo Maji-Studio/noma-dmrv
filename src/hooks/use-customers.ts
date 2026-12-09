@@ -40,6 +40,7 @@ import {
   getCustomerStatsFn,
   getCustomerWithRelationsFn,
   getCustomerLocationsFn,
+  getDeliveryDestinationsFn,
   createCustomerWithLocationsFn,
   updateCustomerFn,
   deleteCustomerFn,
@@ -150,6 +151,20 @@ export function useCustomerWithRelations(customerId: string, enabled = true) {
   });
 }
 
+/** Every active customer location a delivery can go to, with its customer's name. */
+export function useDeliveryDestinations(enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.deliveryDestinations(),
+    queryFn: async () => {
+      const result = await getDeliveryDestinationsFn();
+      if (!result.success) throwActionError(result);
+      return result.data;
+    },
+    enabled,
+    staleTime: 30000,
+  });
+}
+
 /**
  * Hook to fetch locations for a specific customer
  */
@@ -186,6 +201,7 @@ export function useCustomerDeletePreview(customer: { id: string; version: number
           // A stale row refreshes the list, as a stale delete does, so reopening the dialog reads the current version.
           if (error instanceof StaleVersionError) {
             void queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+            void queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
             void queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
           }
           throw error;
@@ -232,6 +248,7 @@ export function useCreateCustomerWithLocations(
     },
     onSuccess: async (data, variables) => {
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
       queryClient.invalidateQueries({
         queryKey: customerKeys.locations(data.customer.id),
@@ -353,6 +370,7 @@ export function useUpdateCustomer(
         data,
       );
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
       invalidateEntityTypeQueries(queryClient, CUSTOMER_ENTITY_TYPE);
       invalidateEntityTypeQueries(queryClient, "order");
@@ -478,6 +496,7 @@ export function useDeleteCustomer(
       });
       // Invalidate lists for consistency
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
       // Drop the deleted customer from the pickers
       queryClient.removeQueries({
@@ -516,6 +535,7 @@ export function useDeleteCustomer(
     onSettled: async (data, error, variables) => {
             // Refetch lists to ensure consistency
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
 
       await callbacks?.onSettled?.(data, error, variables);
@@ -557,6 +577,7 @@ function useCustomerLifecycle(
       invalidateEntityTypeQueries(queryClient, "order");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: customerKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() }),
         queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() }),
         queryClient.invalidateQueries({ queryKey: customerKeys.detailWithRelations(data.id) }),
       ]);
@@ -612,6 +633,7 @@ export function useCreateCustomerLocation(
       });
       // Invalidate customer lists (location count changed)
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
 
       // Pre-populate the detail cache
@@ -657,6 +679,9 @@ export function useUpdateCustomerLocation(
     },
     onSuccess: async (data, variables) => {
       patchArrayListCacheByExactKeyWithSavedRow<CustomerLocation>(queryClient, customerKeys.locations(data.customerId), data);
+      // A renamed location renames the delivery form's destination too.
+      queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
       void queryClient.invalidateQueries({ queryKey: activityKeys.all });
@@ -733,6 +758,7 @@ export function useDeleteCustomerLocation(
       });
       // Invalidate customer lists (location count changed)
       queryClient.invalidateQueries({ queryKey: customerKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() });
       queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() });
 
       queryClient.invalidateQueries({ queryKey: orderKeys.selects() });
@@ -787,6 +813,7 @@ function useCustomerLocationLifecycle(
         queryClient.invalidateQueries({ queryKey: customerKeys.detailWithRelations(customerId) }),
         // The list's location count covers active locations only.
         queryClient.invalidateQueries({ queryKey: customerKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: customerKeys.deliveryDestinations() }),
         queryClient.invalidateQueries({ queryKey: customerKeys.statsPrefix() }),
       ]);
       await callbacks?.onSuccess?.(data, variables);

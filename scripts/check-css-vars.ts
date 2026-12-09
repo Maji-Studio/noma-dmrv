@@ -39,6 +39,7 @@ const LIBRARY_PROPERTIES = new Set([
   "--available-width",
   "--available-height",
   "--transform-origin",
+  "--collapsible-panel-height",
 ]);
 const LIBRARY_PREFIXES = ["--tw-"];
 

@@ -9,7 +9,14 @@
  * as the operator types.
  */
 
+import { compare, decimal, divide, multiply, rational, subtract } from './exact';
+import { estimateStock, type LayerMoistureBasis } from './moisture-estimate';
+
 const PERCENT = 100;
+/** Decimals a form figure keeps when replayed through the exact ledger. */
+const LEDGER_DECIMALS = 9;
+/** A percent as stored: at most six decimals (the moisture fields' own limit). */
+const STORED_PERCENT = /^\d+(\.\d{1,6})?$/;
 /**
  * Floating-point slack only: the planner closes a sub-bin at its exact wet
  * content and no further, so a load even a gram over reaches the next row.
@@ -99,4 +106,111 @@ export function moveSubBin(order: readonly string[], layerId: string, move: -1 |
   const next = order.filter(id => id !== layerId);
   next.splice(to, 0, layerId);
   return next;
+}
+
+/**
+ * The solids a planned load takes from each sub-bin it reaches: an emptied
+ * sub-bin gives all it holds, the last one the load's remaining wet mass at
+ * its moisture. Null while the walk is incomplete, since the take is unknown.
+ */
+export function drawnSolidsByLayer(ordered: readonly SubBinCapacity[], readings: SubBinReadings, plan: SubBinRowPlan): Record<string, number> | null {
+  if (!plan.complete) return null;
+  const drawn: Record<string, number> = {};
+  for (const row of plan.rows) {
+    const subBin = ordered.find(s => s.layerId === row.layerId);
+    const moisture = usablePercent(readings[row.layerId]) ?? usablePercent(subBin?.estimatedMoisturePercent);
+    if (!subBin || moisture === null || row.wetKg === null) return null;
+    drawn[row.layerId] = row.emptied ? subBin.solidsKg : Math.min(subBin.solidsKg, row.wetKg * (1 - moisture / PERCENT));
+  }
+  return drawn;
+}
+
+/** What one load takes from one sub-bin: its solids, its wet mass, and the reading it was drawn at. */
+export interface SubBinTake { solidsKg: number; wetKg: number; moisturePercent: number | null }
+
+/** What a planned load takes from each sub-bin it reaches; null while the walk is incomplete. */
+export function takesByLayer(ordered: readonly SubBinCapacity[], readings: SubBinReadings, plan: SubBinRowPlan): Record<string, SubBinTake> | null {
+  const solids = drawnSolidsByLayer(ordered, readings, plan);
+  if (!solids || plan.rows.some(row => row.wetKg === null)) return null;
+  return Object.fromEntries(plan.rows.map(row => [row.layerId, {
+    solidsKg: solids[row.layerId], wetKg: row.wetKg!,
+    moisturePercent: usablePercent(readings[row.layerId]) ?? usablePercent(ordered.find(s => s.layerId === row.layerId)?.estimatedMoisturePercent),
+  }]));
+}
+
+/**
+ * What a draw posted at one moisture takes, as the save posts it again: the
+ * bin's draw order, every sub-bin it reaches at that moisture.
+ */
+export function takesAtOneMoisture(subBins: readonly { layerId: string; solidsKg: number }[], wetKg: number, moisturePercent: number): Record<string, SubBinTake> | null {
+  const capacities = subBins.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: moisturePercent }));
+  const readings = Object.fromEntries(subBins.map(s => [s.layerId, moisturePercent]));
+  return takesByLayer(capacities, readings, planSubBinRows(capacities, readings, wetKg));
+}
+
+/** A form figure as an exact decimal for the ledger's replay (sub-gram float noise rounded away). */
+const exactKg = (kg: number) => decimal(Math.max(0, kg).toFixed(LEDGER_DECIMALS));
+
+/**
+ * A reading the ledger can take: a stored percent (at most six decimals, below
+ * 100). A draft with more precision stays out of the replay; the moisture
+ * field reports it.
+ */
+const ledgerReading = (percent: number | null) =>
+  percent !== null && Number.isFinite(percent) && percent >= 0 && percent < PERCENT && STORED_PERCENT.test(String(percent)) ? percent : null;
+
+/**
+ * The sub-bin's wet stock and moisture as the ledger holds them, seeded
+ * separately: the moisture as the layer's basis, then the wet balance reached
+ * by a step that takes wet mass and no solids, so the basis stays until a
+ * draw re-estimates it. Without a known moisture the wet balance is the basis.
+ */
+function seededBasis(subBin: { layerId: string; placedAt: string; solidsKg: number; wetEstimateKg: number | null; moisturePercent: number | null }) {
+  if (subBin.wetEstimateKg === null || subBin.wetEstimateKg <= 0) return { recorded: null, removals: [] };
+  const solids = exactKg(subBin.solidsKg);
+  const wet = exactKg(subBin.wetEstimateKg);
+  const reading = ledgerReading(subBin.moisturePercent);
+  if (reading === null) return { recorded: { solidsKg: solids, wetKg: wet }, removals: [] };
+  const fraction = subtract(rational(BigInt(1)), divide(decimal(String(reading)), rational(BigInt(PERCENT))));
+  // A recorded balance at the basis moisture large enough to step down to the wet balance.
+  const atBasis = compare(multiply(wet, fraction), solids) > BigInt(0) ? multiply(wet, fraction) : solids;
+  const recordedWet = divide(atBasis, fraction);
+  return {
+    recorded: { solidsKg: atBasis, wetKg: recordedWet },
+    removals: [{ wetKg: subtract(recordedWet, wet), solidsKg: solids, sequence: BigInt(0) }],
+  };
+}
+
+/**
+ * The sub-bins as a later load on the same delivery finds them: the earlier
+ * loads, in list order, are replayed through the stock ledger's own wet rule
+ * (`estimateStock`): each takes its wet mass off the wet stock, and when that
+ * would leave less wet mass than solids, what stays is re-estimated at that
+ * load's reading. A sub-bin they emptied is gone.
+ */
+export function afterEarlierDraws<T extends { layerId: string; placedAt: string; solidsKg: number; dryMassKg: number; wetEstimateKg: number | null; moisturePercent: number | null }>(
+  subBins: readonly T[],
+  earlier: readonly Readonly<Record<string, SubBinTake>>[] = [],
+): T[] {
+  return subBins.flatMap(subBin => {
+    const takes = earlier.flatMap(load => (load[subBin.layerId] && load[subBin.layerId].solidsKg > 0 ? [load[subBin.layerId]] : []));
+    if (takes.length === 0) return [subBin];
+    const solidsKg = subBin.solidsKg - takes.reduce((sum, take) => sum + take.solidsKg, 0);
+    if (solidsKg <= CLOSE_TOLERANCE_KG) return [];
+    const seed = seededBasis(subBin);
+    let left = subBin.solidsKg;
+    const basis: LayerMoistureBasis = {
+      layerId: subBin.layerId, placedAt: subBin.placedAt, remainingSolidsKg: exactKg(solidsKg),
+      recorded: seed.recorded,
+      readings: [],
+      removals: [...seed.removals, ...takes.map((take, i) => {
+        left -= take.solidsKg;
+        return { wetKg: exactKg(take.wetKg), solidsKg: exactKg(left), moisturePercent: ledgerReading(take.moisturePercent),
+          occurredAt: subBin.placedAt, kind: 'delivery', sequence: BigInt(i + 1) };
+      })],
+    };
+    const estimate = estimateStock([basis], subBin.placedAt);
+    return [{ ...subBin, solidsKg, dryMassKg: subBin.dryMassKg * (solidsKg / subBin.solidsKg),
+      wetEstimateKg: estimate.wetKg, moisturePercent: estimate.moisturePercent ?? subBin.moisturePercent }];
+  });
 }

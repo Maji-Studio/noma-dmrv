@@ -24,6 +24,12 @@ describe("outputDrawCreditBatchPreview", () => {
       ...BIN, kind: "delivery", wetMassKg: 50, sources,
     })).toEqual({ kind: "delivery", bin: BIN, draw: { wetMassKg: 50, moisturePercent: null, sources } });
   });
+
+  it("sends a saved delivery's correction with its draw, as the stock preview does", () => {
+    const correctsMovementId = "00000000-0000-4000-8000-000000000001";
+    expect(outputDrawCreditBatchPreview("delivery", BIN, { ...BIN, kind: "delivery", wetMassKg: 50, moisturePercent: 20, correctsMovementId }))
+      .toEqual({ kind: "delivery", bin: BIN, draw: { wetMassKg: 50, moisturePercent: 20, sources: undefined, correctsMovementId } });
+  });
 });
 
 describe("applicationCreditBatchPreview", () => {

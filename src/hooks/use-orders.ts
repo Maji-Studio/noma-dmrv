@@ -80,11 +80,11 @@ export function useOrderWithRelations(orderId: string, enabled = true) {
  */
 export function useOrdersForSelect(
   facilityId?: string,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; excludeDeliveryId?: string },
 ) {
   return useQuery({
-    queryKey: orderKeys.select(facilityId),
-    queryFn: async () => unwrap(await getOrdersForSelectFn(facilityId)),
+    queryKey: orderKeys.select(facilityId, options?.excludeDeliveryId),
+    queryFn: async () => unwrap(await getOrdersForSelectFn(facilityId, options?.excludeDeliveryId)),
     staleTime: 30000,
     enabled: options?.enabled,
   });
@@ -109,8 +109,9 @@ export function useCreateOrder(
       await callbacks?.onMutate?.(variables);
     },
     onSuccess: async (data, variables) => {
-      // Invalidate all order lists
+      // Invalidate all order lists, and the pickers a delivery offers its orders from.
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: orderKeys.selects() });
       queryClient.invalidateQueries({ queryKey: orderKeys.statsPrefix() });
       invalidateStockEntityQueries(queryClient, "order");
       // Order writes record activity on the batches their deliveries reach.
@@ -306,8 +307,9 @@ export function useDeleteOrder(callbacks?: MutationCallbacks<void, DeleteOrderDa
       queryClient.removeQueries({
         queryKey: orderKeys.detailWithRelations(orderId),
       });
-      // Invalidate lists for consistency
+      // Invalidate lists for consistency, and the pickers a delivery offers its orders from.
       queryClient.invalidateQueries({ queryKey: orderKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: orderKeys.selects() });
       queryClient.invalidateQueries({ queryKey: orderKeys.statsPrefix() });
       invalidateStockEntityQueries(queryClient, "order");
       // Order writes record activity on the batches their deliveries reach.

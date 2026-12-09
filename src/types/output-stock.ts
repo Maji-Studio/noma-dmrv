@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { MoistureBasis } from '@/lib/output-stock/moisture-estimate';
 import type { OutputDrawOrder, OutputStockMode } from '@/lib/output-stock/stock-mode';
+import type { deliveryLinesInput } from '@/schemas/delivery-input';
 import type { orderedSourceSchema } from '@/schemas/output-stock';
 import type { SubBinIngredient } from '@/lib/output-stock/sub-bin-ingredients';
 /** Serializable operator read models; exact fractions remain inside the ledger. */
@@ -139,8 +140,13 @@ export interface OutputStockHistoryEntry {
   /** Product bins: the ingredient solids this entry moved, by material, signed like the stock change. */
   ingredientSolidsDeltas?: SubBinIngredient[];
   allocations: OutputStockAllocationView[];
-  /** Split draws: the sub-bins and readings the entry was posted with. */
+  /**
+   * Split draws: the sub-bins and readings of the entry. Posted readings when
+   * `sourcesPosted`; otherwise rebuilt from a default draw's allocations.
+   */
   sources?: { layerId: string; moisturePercent: number }[];
+  /** True when the entry was posted with its own sub-bin readings (not one moisture). */
+  sourcesPosted?: boolean;
   /** "Moisture updated" entries: the count whose readings reset the estimate, and the change. */
   measuredByMovementId?: string;
   moistureReset?: OutputMoistureReset;
@@ -237,4 +243,12 @@ export interface LinkedOutputBinInventory {
       basis: MoistureBasis | null;
     };
   };
+}
+
+/** The delivery's draft lines a preview plans with, and the line it previews. */
+export interface OutputDrawGroup {
+  lines: z.input<typeof deliveryLinesInput>;
+  position: number;
+  /** On a bin the save posts again: the saved draw its preview restores the bin's draws from. */
+  restoreMovementId?: string;
 }

@@ -4,14 +4,15 @@ import { throwActionError } from "@/lib/stale-version";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 
 import { getLinkedOutputBinInventoryFn, getMatchingOutputBinsFn, getOutputStockHistoryFn, getOutputSubBinsFn, postOutputStockFn, previewOutputStockFn, removeOutputLossFn } from "@/fn/output-stock";
-import type { LinkedOutputBinInventoryInput, OutputStockPostInput, OutputStockPreviewInput, OutputSubBinsInput } from "@/types/output-stock";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { LinkedOutputBinInventoryInput, OutputDrawGroup, OutputStockPostInput, OutputStockPreviewInput, OutputSubBinsInput } from "@/types/output-stock";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { invalidateStockEntityQueries } from "./entity-query-keys";
 import { biocharProductKeys } from "./biochar-product-query-keys";
 import { orderKeys } from "./order-query-keys";
 import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { deliveryKeys } from "./delivery-query-keys";
+import { patchDeliveryCachesWithSavedRow } from "./use-deliveries";
 import { storageLocationKeys } from "./storage-location-query-keys";
 import { certificationKeys } from "./certification-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
@@ -22,13 +23,18 @@ import { throwRecordLossError } from "./use-bin-movements";
 import { activityKeys } from "./activity-query-keys";
 import { outputStockKeys } from "./output-stock-query-keys";
 
-export function useOutputStockPreview(input: OutputStockPreviewInput | null) {
+/**
+ * The delivery lines that draw from one bin, in list order, and the position of
+ * the line being previewed among them. The server plans the lines before it
+ * first, so a later order on a shared bin previews what is left after them.
+ */
+export function useOutputStockPreview(input: OutputStockPreviewInput | null, group?: OutputDrawGroup | null) {
   return useQuery({
-    queryKey: outputStockKeys.preview(input),
+    queryKey: outputStockKeys.preview(input, group),
     enabled: input !== null,
     queryFn: async () => {
       if (!input) throw new Error("Choose a storage bin first.");
-      return unwrap(await previewOutputStockFn(input));
+      return unwrap(await (group ? previewOutputStockFn(input, group.lines, group.position, group.restoreMovementId) : previewOutputStockFn(input)));
     },
     staleTime: 0,
     retry: false,
@@ -74,12 +80,20 @@ export function useOutputSubBins(input: OutputSubBinsInput | null) {
   });
 }
 
+/** Every active product bin of a formulation at a facility, with its wet stock: no search limit. */
+const matchingOutputBinsQuery = (facilityId: string, formulationId: string) => queryOptions({
+  queryKey: outputStockKeys.matching(facilityId, formulationId),
+  queryFn: async () => unwrap(await getMatchingOutputBinsFn({ facilityId, formulationId })),
+});
+
 export function useMatchingOutputBins(facilityId: string, formulationId: string, enabled = true) {
-  return useQuery({
-    queryKey: outputStockKeys.matching(facilityId, formulationId),
-    enabled: enabled && !!facilityId && !!formulationId,
-    queryFn: async () => unwrap(await getMatchingOutputBinsFn({ facilityId, formulationId })),
-  });
+  return useQuery({ ...matchingOutputBinsQuery(facilityId, formulationId), enabled: enabled && !!facilityId && !!formulationId });
+}
+
+/** Reads the matching bins from an event handler, through the same cache as `useMatchingOutputBins`. */
+export function useMatchingOutputBinsLoader() {
+  const client = useQueryClient();
+  return (facilityId: string, formulationId: string) => client.fetchQuery(matchingOutputBinsQuery(facilityId, formulationId));
 }
 
 export function useOutputStockHistory(storageLocationId: string, enabled = true) {
@@ -131,8 +145,7 @@ export function useRemoveOutputLoss() {
 function updateOutputStockCaches(client: QueryClient, data: { savedProducts: BiocharProductRecord[]; savedDeliveries: DeliveryWithLines[] }) {
   void client.invalidateQueries({ queryKey: activityKeys.all });
   for (const row of data.savedDeliveries) {
-    patchListCachesWithSavedRow(client, deliveryKeys.lists(), row);
-    client.setQueriesData({ queryKey: deliveryKeys.detail(row.id) }, (old: object | undefined) => old ? { ...old, ...row } : old);
+    patchDeliveryCachesWithSavedRow(client, row);
   }
   for (const row of data.savedProducts) {
     patchListCachesWithSavedRow(client, biocharProductKeys.lists(), row);

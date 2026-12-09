@@ -39,6 +39,11 @@ function formatFieldPosition(
   return `${latitude}, ${longitude}`;
 }
 
+/** One line: the delivery code, then the order its line supplied (DL-26-008 · OR-031). */
+export function deliveryWithOrderLabel(application: Pick<ApplicationListItem, "deliveryCode" | "orderCode">): string {
+  return [application.deliveryCode, application.orderCode].filter(Boolean).join(" · ");
+}
+
 export function applicationSheetSections(application: ApplicationListItem, context: ApplicationSheetContext): DetailPanelSection[] {
   // A failed refetch over a delivery that already loaded changes nothing the sheet shows.
   const deliveryReadFailed = !!context.deliveryRead?.error && !context.delivery;
@@ -47,6 +52,7 @@ export function applicationSheetSections(application: ApplicationListItem, conte
       title: "Application details",
       fields: [
         { label: "Application date", value: formatCalendarDate(application.applicationDate) },
+        { label: "Delivery", value: deliveryWithOrderLabel(application) },
         // The failed read shows as the notice below, so the row is left out rather than say it twice.
         ...(deliveryReadFailed ? [] : [{
           label: "Delivery source",

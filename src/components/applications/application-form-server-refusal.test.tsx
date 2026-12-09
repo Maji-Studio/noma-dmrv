@@ -39,8 +39,8 @@ const EDITED_BOUNDARY = {
     } as const;
 
 const DELIVERY: ApplicationDeliveryOption = {
-  deliveryId: "00000000-0000-4000-8000-000000000015",
   id: "11111111-1111-4111-8111-111111111111",
+  deliveryId: "22222222-2222-4222-8222-222222222222",
   code: "DL-26-001",
   status: "delivered",
   deliveryDate: "2026-09-22",
@@ -83,13 +83,13 @@ const LOCK_REASON = "This application is in a Removal sent to Isometric. Correct
 const lockRefusal = (path: string) =>
   new ActionError({ error: LOCK_REASON, code: "certification_locked", issues: [{ path: [path], code: "certification_locked", message: LOCK_REASON }] });
 
-function renderRefused(error: ActionError, { footer = null as string | null, edit = () => {}, record = APPLICATION } = {}) {
+function renderRefused(error: ActionError, { footer = null as string | null, edit = () => {}, record = APPLICATION, deliveries = [DELIVERY] } = {}) {
   const onSubmit = vi.fn((_data, onRefusal) => {
     expect(onRefusal(error, "Application was not saved. Try again.")).toBe(footer);
   });
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
-      <ApplicationForm application={record} lock={OPEN_LOCK} deliveries={[DELIVERY]} onSubmit={onSubmit} />
+      <ApplicationForm application={record} lock={OPEN_LOCK} deliveries={deliveries} onSubmit={onSubmit} />
     </QueryClientProvider>,
   );
   edit();
@@ -110,6 +110,15 @@ describe("ApplicationForm server refusals", () => {
     // The reason shows once, at the field; the summary link names the field only.
     expect(await screen.findAllByText(message)).toHaveLength(1);
     expect(screen.getByText("Not saved. Fix 1 field.")).toBeTruthy();
+  });
+
+  it("keeps the server's reason beside a picked order of a delivery with several orders", async () => {
+    const second = { ...DELIVERY, id: "33333333-3333-4333-8333-333333333333", orderCode: "OR-26-002" };
+    const message = "Delivery DL-26-001 is not marked as delivered. Mark it as delivered before recording an application.";
+    const onSubmit = renderRefused(refusal("deliveryLineId", message), { deliveries: [DELIVERY, second] });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(await screen.findAllByText(message)).toHaveLength(1);
+    expect(screen.queryByText("Select the order this field received.")).toBeNull();
   });
 
   it("shows a date before the delivery at the application date", async () => {

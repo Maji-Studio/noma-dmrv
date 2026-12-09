@@ -9,7 +9,7 @@
  * the runs whose stock the source holds at that time (`basis: "source"`): the
  * mass decides which of their batches the record joins.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, type DbTransaction } from "@/db";
 import { deliveryLines } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
@@ -17,9 +17,11 @@ import { resolveApplicationDryMassTons } from "@/lib/application-write-rules";
 import { KG_PER_TONNE } from "@/lib/calculations/unit-conversions";
 import { drawnSourceRunIds, heldLayers, productSourceRunIds, sharedSourceRunIds, type DrawnLayer } from "@/lib/credit-batches/source-runs";
 import { SafeError } from "@/lib/errors";
+import { deliveryBinGroup } from "@/lib/output-stock/delivery-bin-group";
 import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batches";
 import type { OutputStockPreviewInput } from "@/types/output-stock";
 import type { RecordCreditBatchPreview } from "@/types/record-credit-batches";
+import { deliverySourceRunIds } from "./credit-batch-lineage-filter";
 import { getCreditBatchesForSourceRuns } from "./credit-batch-source-runs";
 import { appliedOnDeliveryLine, planApplicationShares } from "./delivery-allocation-provenance";
 import { getMixDrawnSources } from "./mix-bin-credit-hold";
@@ -28,6 +30,7 @@ import { requireOrgScope } from "./utils";
 
 type OutputPreviewInput = Extract<RecordCreditBatchPreviewInput, { kind: "delivery" | "biochar-product" }>;
 type ApplicationPreviewInput = Extract<RecordCreditBatchPreviewInput, { kind: "application" }>;
+type TripPreviewInput = Extract<RecordCreditBatchPreviewInput, { kind: "delivery-trip" }>;
 
 /** The save path's stock kind for each record. */
 const DRAW_KIND = { delivery: "delivery", "biochar-product": "production_draw" } as const;
@@ -61,19 +64,46 @@ function sourceRuns(kind: OutputPreviewInput["kind"], layers: readonly DrawnLaye
  * A planned draw names its runs exactly. A draw the save would refuse names
  * none. Before a draw is entered, the line reads the runs the bin holds then.
  */
-async function previewOutputDraw(ctx: OrgContext, tx: DbTransaction, input: OutputPreviewInput): Promise<RecordCreditBatchPreview> {
+async function outputDrawRuns(ctx: OrgContext, tx: DbTransaction, input: OutputPreviewInput): Promise<{ runIds: string[]; basis: "planned" | "source" } | null> {
   if (input.draw) {
     const draw: OutputStockPreviewInput = { ...input.bin, kind: DRAW_KIND[input.kind], ...input.draw };
-    const prepared = await prepareOutputStock(ctx, draw, tx).catch(refusedAsNull);
-    if (!prepared?.plan || prepared.preview.blockingMessage) return nothingToResolve("refused");
-    return resolve(ctx, tx, sourceRuns(input.kind, prepared.preview.allocations), "planned");
+    // A draw after other orders on its bin is planned after them, as the save plans it.
+    const group = input.kind === "delivery" && input.group ? deliveryBinGroup(input.group.lines, input.bin.storageLocationId, input.group.position) : null;
+    const restore = input.kind === "delivery" ? input.group?.restoreMovementId : undefined;
+    const prepared = await prepareOutputStock(ctx, draw, tx, "preview", group?.sameBin, group?.binPosition, restore).catch(refusedAsNull);
+    if (!prepared?.plan || prepared.preview.blockingMessage) return null;
+    return { runIds: sourceRuns(input.kind, prepared.preview.allocations), basis: "planned" };
   }
   const bin = await prepareOutputStock(ctx, { ...input.bin, kind: "count", wetMassKg: 0, moisturePercent: null }, tx);
   const held = heldLayers(bin.layers, input.bin.occurredAt).map(layer => ({
     layerId: layer.id,
     runs: layer.runs.map(run => ({ productionRunId: run.productionRunId, dryMassKg: Number(run.remainingDryKg) })),
   }));
-  return resolve(ctx, tx, sourceRuns(input.kind, held), "source");
+  return { runIds: sourceRuns(input.kind, held), basis: "source" };
+}
+
+async function previewOutputDraw(ctx: OrgContext, tx: DbTransaction, input: OutputPreviewInput): Promise<RecordCreditBatchPreview> {
+  const runs = await outputDrawRuns(ctx, tx, input);
+  return runs ? resolve(ctx, tx, runs.runIds, runs.basis) : nothingToResolve("refused");
+}
+
+/** A trip's batches: every order's runs, named once; a refused draw plans nothing, an open one reads its bin. */
+async function previewDeliveryTrip(ctx: OrgContext, tx: DbTransaction, input: TripPreviewInput): Promise<RecordCreditBatchPreview> {
+  const runIds = new Set<string>();
+  let basis: "planned" | "source" = "planned";
+  for (const draw of input.draws) {
+    if ("deliveryLineId" in draw) {
+      // A saved order the edit leaves posted keeps the runs its saved draw holds.
+      const rows = await tx.execute<{ production_run_id: string }>(deliverySourceRunIds(ctx, draw.deliveryId, sql`${draw.deliveryLineId}`));
+      for (const row of rows.rows) runIds.add(row.production_run_id);
+      continue;
+    }
+    const runs = await outputDrawRuns(ctx, tx, { kind: "delivery", ...draw });
+    if (!runs) return nothingToResolve("refused");
+    if (runs.basis === "source") basis = "source";
+    for (const id of runs.runIds) runIds.add(id);
+  }
+  return resolve(ctx, tx, [...runIds], basis);
 }
 
 /**
@@ -119,7 +149,9 @@ export async function previewRecordCreditBatches(ctx: OrgContext, input: RecordC
   requireOrgScope(ctx);
   // One snapshot for the plan and the membership read; read only, so nothing posts.
   return db.transaction(
-    tx => input.kind === "application" ? previewApplication(ctx, tx, input) : previewOutputDraw(ctx, tx, input),
+    tx => input.kind === "application" ? previewApplication(ctx, tx, input)
+      : input.kind === "delivery-trip" ? previewDeliveryTrip(ctx, tx, input)
+        : previewOutputDraw(ctx, tx, input),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }

@@ -8,28 +8,45 @@ import { publishOrderBalanceKg } from "@/lib/delivery-order-balance";
 import { decimal, subtract } from "@/lib/output-stock/exact";
 import { orderQuantityBelowAllocated } from "@/lib/order-domain-errors";
 import { isStockOverdraw } from "@/lib/stock-overdraw";
-import { and, count, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { requireOrgScope } from "./utils";
 
 type QueryExecutor = typeof db | DbTransaction;
+
+interface AllocationOptions { excludeDeliveryId?: string; includeArchived?: boolean }
+
+/** The order-balance rule: the lines of delivered (and, by default, unarchived) deliveries count against an order. */
+function allocatedLineConditions(ctx: OrgContext, { excludeDeliveryId, includeArchived = false }: AllocationOptions): SQL[] {
+  const conditions = [eq(deliveries.status, "delivered"), eq(deliveries.organizationId, ctx.organizationId)];
+  if (!includeArchived) conditions.push(isNull(deliveries.archivedAt));
+  if (excludeDeliveryId) conditions.push(ne(deliveries.id, excludeDeliveryId));
+  return conditions;
+}
+
+/**
+ * Wet mass each order has had delivered, by the same rule the save enforces, as
+ * a subquery to left join on `orderId`; an order with no delivered line has no row.
+ */
+export function deliveredWetKgByOrder(ctx: OrgContext, options: AllocationOptions = {}) {
+  requireOrgScope(ctx);
+  return db
+    .select({ orderId: deliveryLines.orderId, allocatedWetKg: sumNumeric(deliveryLines.deliveredWetMassKg).as("allocated_wet_kg") })
+    .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(...allocatedLineConditions(ctx, options)))
+    .groupBy(deliveryLines.orderId)
+    .as("delivered_by_order");
+}
 
 export async function readDeliveryOrderAllocation(
   ctx: OrgContext,
   dbOrTx: QueryExecutor,
   orderId: string,
-  options: { excludeDeliveryId?: string; orderQuantityKg?: number; includeArchived?: boolean } = {},
+  options: AllocationOptions & { orderQuantityKg?: number } = {},
 ) {
   requireOrgScope(ctx);
-  const { excludeDeliveryId, orderQuantityKg, includeArchived = false } = options;
-  const conditions = [
-    eq(deliveryLines.orderId, orderId),
-    eq(deliveries.status, "delivered"),
-    eq(deliveries.organizationId, ctx.organizationId),
-  ];
-  if (!includeArchived) conditions.push(isNull(deliveries.archivedAt));
-  if (excludeDeliveryId) {
-    conditions.push(ne(deliveries.id, excludeDeliveryId));
-  }
+  const { orderQuantityKg } = options;
+  const conditions = [eq(deliveryLines.orderId, orderId), ...allocatedLineConditions(ctx, options)];
 
   const [row] = await dbOrTx
     .select({ allocatedWetKg: sumNumeric(deliveryLines.deliveredWetMassKg), deliveryCount: count(),

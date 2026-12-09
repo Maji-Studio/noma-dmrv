@@ -13,8 +13,10 @@ export const orderKeys = {
   detailWithRelations: (id: string) =>
     [...orderKeys.details(), id, "relations"] as const,
   selects: () => [...orderKeys.all, "select"] as const,
-  select: (facilityId?: string) =>
-    [...orderKeys.selects(), facilityId] as const,
+  select: (facilityId?: string, excludeDeliveryId?: string) =>
+    excludeDeliveryId
+      ? ([...orderKeys.selects(), facilityId, excludeDeliveryId] as const)
+      : ([...orderKeys.selects(), facilityId] as const),
   codeCheck: (code: string, excludeId?: string) =>
     [...orderKeys.all, "codeCheck", code, excludeId] as const,
 };

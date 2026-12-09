@@ -38,7 +38,7 @@ describe("new feedstock", () => {
 });
 
 describe.each([
-  ["delivery", "Choose an actual source bin to see the credit batch."],
+  ["delivery", "Choose a source bin to see the credit batch."],
   ["application", "Choose a delivery to see the credit batch."],
   ["biochar-product", "Choose a biochar bin to see the credit batch."],
 ] as const)("new %s", (kind, lead) => {
@@ -132,7 +132,7 @@ describe.each(PREVIEWED)("preview (%s)", (kind) => {
 });
 
 describe.each([
-  ["delivery", "Enter the biochar product wet mass and moisture", "The actual source bin holds"],
+  ["delivery", "Enter the wet mass and moisture", "The source bin holds"],
   ["application", "Enter the biochar product applied", "This delivery has"],
   ["biochar-product", "Enter the biochar wet mass and moisture", "The biochar bin holds"],
 ] as const)("form labels in the %s copy", (kind, enter, source) => {

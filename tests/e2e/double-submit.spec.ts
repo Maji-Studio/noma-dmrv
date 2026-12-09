@@ -16,6 +16,7 @@ import { test, expect } from "./fixtures";
 import { selectEntity, selectFirstEntity, waitForSideSheet, waitForSideSheetClose } from "./fixtures/page-helpers";
 import { seedCreditBatch } from "./fixtures/seed-chain-data";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const VIEWPORT = { width: 1440, height: 1000 };
 /** The sidebar footer shows the signed-in email; evidence crops it off. */
@@ -170,8 +171,7 @@ test.describe("Double-click on Create", () => {
       await waitForSideSheetClose(page);
 
       await openCreateSheet(page, `/deliveries?facility=${seededData.facility.id}`, seededData.facility.name, "New delivery");
-      await selectFirstEntity(page, "Order");
-      await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+      await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
       await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
       await page.locator('input[name="lines.0.deliveredWetMassKg"]').fill(ORDER_KG);
       await fillStockMoisture(page, "delivery", DELIVERY_MOISTURE_PERCENT);

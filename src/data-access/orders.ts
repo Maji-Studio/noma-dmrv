@@ -67,7 +67,7 @@ import { lockFormulationReference } from "./formulation-reference-guards";
 import { lockActiveFacilityReference } from "./facility-reference-guards";
 import { CODE_CONFLICT_MESSAGES, withUniqueCodeGuard } from "./code-generator";
 import { assertCanMutateCertifiedLineage } from "./certification-lineage-guards";
-import { assertOrderQuantityCoversAllocations } from "./delivery-order-balance";
+import { assertOrderQuantityCoversAllocations, deliveredWetKgByOrder } from "./delivery-order-balance";
 import { retireDocumentsForEntities } from "./documents";
 import {
   lockBiocharTransportRouteTopology
@@ -262,7 +262,9 @@ export async function getOrderWithRelationsById(ctx: OrgContext, id: string): Pr
  */
 export async function getOrdersForSelect(
   ctx: OrgContext,
-  facilityId?: string
+  facilityId?: string,
+  /** A delivery being edited: its own lines are not counted as delivered, so its orders show what they had open before it. */
+  options: { excludeDeliveryId?: string } = {},
 ): Promise<
   Array<{
     id: string;
@@ -272,6 +274,8 @@ export async function getOrdersForSelect(
     formulationName: string | null;
     formulationId: string;
     quantityKg: number;
+    /** Wet mass already delivered on this order, from the other deliveries. */
+    totalDeliveredKg: number;
     customerLocationId: string;
     /** Destination (order's customer location) name and GPS. */
     destinationName: string | null;
@@ -293,6 +297,8 @@ export async function getOrdersForSelect(
   }
 
   const whereClause = and(...conditions);
+  // The save's own order-balance rule, so the open mass shown is the one it enforces.
+  const delivered = deliveredWetKgByOrder(ctx, { excludeDeliveryId: options.excludeDeliveryId });
 
   return db
     .select({
@@ -303,6 +309,7 @@ export async function getOrdersForSelect(
       formulationName: formulations.name,
       formulationId: orders.formulationId,
       quantityKg: orders.quantityKg,
+      totalDeliveredKg: numericAggregate(sql<number>`coalesce(${delivered.allocatedWetKg}, 0)`),
       customerLocationId: orders.customerLocationId,
       destinationName: customerLocations.name,
       destinationGpsLatitude: customerLocations.gpsLatitude,
@@ -314,6 +321,7 @@ export async function getOrdersForSelect(
     .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(formulations, and(eq(orders.formulationId, formulations.id), eq(formulations.organizationId, ctx.organizationId)))
     .leftJoin(customerLocations, and(eq(orders.customerLocationId, customerLocations.id), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(delivered, eq(delivered.orderId, orders.id))
     .leftJoin(customerLocationFacilityDistances, and(
       eq(customerLocationFacilityDistances.organizationId, ctx.organizationId),
       eq(customerLocationFacilityDistances.locationId, customerLocations.id),

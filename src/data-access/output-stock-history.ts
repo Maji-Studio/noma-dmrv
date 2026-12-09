@@ -84,7 +84,9 @@ export async function getOutputStockHistory(ctx: OrgContext, storageLocationId: 
         code: (a.biocharProductId ? productCode.get(a.biocharProductId) : runCode.get(a.productionRunId!)) ?? String(a.basisSnapshot.code),
         wetMassKg: a.wetMassKg === null ? null : Number(a.wetMassKg), dryMassKg: Number(a.dryMassKg),
         runs: effects.filter(e => e.allocation.id === a.id && e.run).map(e => ({ productionRunId: e.run!.productionRunId, code: runCode.get(e.run!.productionRunId) ?? e.run!.productionRunId, dryMassKg: Number(e.run!.dryMassKg) })) })),
-      ...(correctionSources.length ? { sources: correctionSources } : {}) };
+      ...(correctionSources.length ? { sources: correctionSources } : {}),
+      // Readings the entry was posted with; `sources` above may be rebuilt from its allocations instead.
+      sourcesPosted: savedSources.success };
     // A reading gets its own row right after the movement that measured it,
     // showing the change the operator saw when it was saved.
     const reset = m.outputKind === 'reversal' ? null : preview?.moistureReset;

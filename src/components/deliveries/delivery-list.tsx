@@ -364,6 +364,8 @@ export function DeliveryList() {
       const created = await createDelivery.mutateAsync(createData);
       const createdDelivery: DeliverySheetRecord = {
         ...created,
+        // The names come with the next read; the form shows the orders it already holds.
+        lines: created.lines.map((line) => ({ ...line, orderCode: "", formulationName: null, binName: null })),
         status: "delivered",
         orderCode: null,
         facilityName: null,

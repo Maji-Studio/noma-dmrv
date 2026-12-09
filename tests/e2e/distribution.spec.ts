@@ -17,8 +17,9 @@ import { TEST_SITE_POSITION } from "../helpers/test-org";
 import { createDbConnection } from "./fixtures/db";
 import { test, expect, type SeededChainData } from "./fixtures";
 import { deliveryStatuses } from "../../src/schemas/deliveries";
-import { selectEntity, selectEntityByText } from "./fixtures/page-helpers";
+import { selectEntity } from "./fixtures/page-helpers";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 // ============================================
 // Test Constants
@@ -83,8 +84,7 @@ async function createDeliveryViaUi(page: Page, seededData: SeededChainData) {
   await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
 
   await page.fill('input[name="deliveryDate"]', "2026-03-02T12:00");
-  await selectEntityByText(page, "Order", seededData.customer.name);
-  await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
   await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
   await page.fill('input[name="lines.0.deliveredWetMassKg"]', "95");
   await fillStockMoisture(page, "delivery", "10");
