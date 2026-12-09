@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { focusField } from "@/components/forms/form-error-summary-dom";
+import { formatMassKg } from "@/lib/format-utils";
 import { DeliveryLineRow } from "./delivery-line-row";
 
 afterEach(cleanup);
@@ -44,8 +45,11 @@ it("keeps the header line on an open order: its code, one remove and the close c
   expect(screen.getByText("OR-1")).toBeTruthy();
   expect(screen.getAllByText("Blend A").length).toBeGreaterThan(0);
   expect(screen.getAllByRole("button", { name: /^Remove / })).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Close OR-1" })).toBeTruthy();
+  const close = screen.getByRole("button", { name: "Close OR-1" });
+  // Trash and chevron sit on the header line, never inside the order's fields.
+  const fields = document.getElementById(close.getAttribute("aria-controls")!)!;
+  expect(within(fields).queryByRole("button", { name: /^(Remove|Close) / })).toBeNull();
   // The open fields carry the bin and wet mass, so the header does not repeat them.
   expect(screen.queryByText("Bin 06")).toBeNull();
-  expect(screen.queryByText("1,200 kg")).toBeNull();
+  expect(screen.queryByText(formatMassKg(1200))).toBeNull();
 });

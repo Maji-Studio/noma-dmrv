@@ -97,7 +97,7 @@ function RowHeader({ index, summary, open, hasError, onToggle }: {
 }) {
   const { orderCode, productName } = summary;
   const binName = open ? null : summary.binName;
-  const wetMassKg = open ? null : summary.wetMassKg;
+  const { wetMassKg } = summary;
   return (
     <button
       type="button"
@@ -107,18 +107,21 @@ function RowHeader({ index, summary, open, hasError, onToggle }: {
     >
       <span className="sr-only">Order {index + 1}: </span>
       <span className={ROW_COLUMNS}>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-8">
+        {/* Open, the title takes the bin and mass tracks too, so a long product name stays on one line. */}
+        <span className={cn("flex min-w-0 flex-wrap items-baseline gap-x-8", open && "col-span-2 sm:col-span-3")}>
           <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>
           {orderCode && productName && <span className="hidden body-small text-[var(--color-text-secondary)] sm:inline">{productName}</span>}
         </span>
         {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass. */}
-        <span className="col-span-full row-start-2 body-small text-[var(--color-text-secondary)] sm:col-span-1 sm:col-start-2 sm:row-start-1">
+        <span className={cn("col-span-full row-start-2 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
           {orderCode && productName && <span className="sm:hidden">{productName}{binName ? ", " : ""}</span>}
           {binName ?? (orderCode && !open ? "No bin yet" : null)}
         </span>
-        <span className="col-start-2 row-start-1 whitespace-nowrap text-right body-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
-          {wetMassKg != null ? formatMassKg(wetMassKg) : null}
-        </span>
+        {!open && (
+          <span className="col-start-2 row-start-1 whitespace-nowrap text-right body-medium tabular-nums text-[var(--color-text-primary)] sm:col-start-3">
+            {wetMassKg != null ? formatMassKg(wetMassKg) : null}
+          </span>
+        )}
         {hasError && !open && (
           <span className="col-span-full body-caption text-[var(--color-signal-red)]">Open this order to fix it.</span>
         )}
