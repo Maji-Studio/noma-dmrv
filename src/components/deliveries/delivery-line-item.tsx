@@ -235,7 +235,9 @@ export function DeliveryLineItem({
   const takes = savedLine && !stockChanged && !openedMovement?.sourcesPosted && savedLine.moistureContentPercent != null && draw.active
     ? takesAtOneMoisture(draw.subBins, savedLine.deliveredWetMassKg, savedLine.moistureContentPercent) : draw.takes;
   // Picking the next order can precede the preview response. Replay this split draw for its prefill too.
-  const afterWetKg = stockPreview.data ? stockPreview.data.afterEstimatedWetKg
+  // A failed refresh keeps its old data: its balance is stale, so the next order falls back to the bin estimate.
+  const afterWetKg = stockPreview.error ? undefined
+    : stockPreview.data ? stockPreview.data.afterEstimatedWetKg
     : ownRequest && takes && !keptAsSaved ? afterEarlierDraws(draw.subBins, [takes])
       .reduce<number | null>((sum, subBin) => sum !== null && subBin.wetEstimateKg !== null ? sum + subBin.wetEstimateKg : null, 0)
     : undefined;
