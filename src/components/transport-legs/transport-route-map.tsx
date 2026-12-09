@@ -74,17 +74,17 @@ function legCards(
       ...ends.origin,
       code: leg.originName ?? MISSING_VALUE.notRecorded,
       details: [
-        { label: "Coordinates", value: formatCoordinates(origin) },
-        ...(leg.loadKg != null ? [{ label: "Load", value: formatMass(leg.loadKg) }] : []),
+        { label: "Coordinates", text: formatCoordinates(origin) },
+        ...(leg.loadKg != null ? [{ label: "Load", text: formatMass(leg.loadKg) }] : []),
       ],
     },
     destination: {
       ...ends.destination,
       code: leg.destinationName ?? MISSING_VALUE.notRecorded,
       details: [
-        { label: "Coordinates", value: formatCoordinates(destination) },
-        { label: "One way", value: formatDistanceKm(leg.oneWayKm) },
-        ...(leg.sourceLabel ? [{ label: "Source", value: leg.sourceLabel }] : []),
+        { label: "Coordinates", text: formatCoordinates(destination) },
+        { label: "One way", text: formatDistanceKm(leg.oneWayKm) },
+        ...(leg.sourceLabel ? [{ label: "Source", text: leg.sourceLabel }] : []),
       ],
     },
   };

@@ -18,7 +18,7 @@ import {
   UNCARBONIZED_WORD,
   type LineageNodeKind,
 } from "./chain-constants";
-import type { LineageDetailRow, RowMass } from "./use-chain-graph";
+import type { LineageDetail } from "./lineage-detail";
 
 /** Lighting the Flow chart stamps on at render. */
 export interface FlowLighting {
@@ -46,15 +46,13 @@ export interface ChainNodeData extends FlowLighting {
   href: string | null;
   status?: string | null;
   date: string | null;
-  details: LineageDetailRow[];
+  details: LineageDetail[];
   /** The shared selection (map marker, rail, chip or a click here). */
   highlighted?: boolean;
   /** Batch Flow application record: its sheet offers "Trace rollback". */
   drillable?: boolean;
   /** A storage bin's own record: its stock now and its Uncarbonized tag. */
   bin?: ChainStorageBinLineage;
-  /** The figures behind the mass rows, by row label (use-chain-graph.ts `RowMass`). */
-  masses?: Record<string, RowMass>;
   [key: string]: unknown;
 }
 
