@@ -1,0 +1,4515 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`traceability detail output > flow sheet: lineage without bins, with a reactor 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 1,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "380 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 380,
+        "wetKg": 400,
+      },
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 1,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "reactor:reactor-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Code",
+        "value": "RX-1",
+      },
+      {
+        "label": "Type",
+        "value": "Retort",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Code",
+        "value": "RX-1",
+      },
+      {
+        "label": "Type",
+        "value": "Retort",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "RX-1",
+      },
+      {
+        "label": "Type",
+        "value": "Retort",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: merged wet and dry from two lineages 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "820 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 820,
+        "wetKg": 850,
+      },
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 0,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: one dry side missing 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": null,
+      },
+      "rowIndex": 0,
+      "wet": "Not recorded",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": null,
+      },
+      "rowIndex": 0,
+      "wet": "Not recorded",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "820 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 820,
+        "wetKg": 850,
+      },
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 0,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: one wet side missing 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "Not recorded",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": null,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "Not recorded",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": null,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "820 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 820,
+        "wetKg": 850,
+      },
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 0,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "850 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: recorded lineage with a roll-forward 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 1,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-3": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Drawn from runs",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "100 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "380 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 380,
+        "wetKg": 400,
+      },
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 1,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "storage-bin:fb-1",
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [
+      "storage-bin:bb-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "storage-bin:bb-1": {
+    "binFlow": [
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Dry: 90 kg",
+      },
+      {
+        "label": "Drawn into products",
+        "value": "Wet: 400 kg · Dry: 360 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "BB-1",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Dry: 90 kg",
+      },
+      {
+        "label": "Drawn into products",
+        "value": "Wet: 400 kg · Dry: 360 kg",
+      },
+    ],
+  },
+  "storage-bin:fb-1": {
+    "binFlow": [
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 3,000 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "FB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+      {
+        "label": "Stock now",
+        "value": "1,234 kg",
+      },
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 3,000 kg",
+      },
+    ],
+  },
+  "storage-bin:pb-1": {
+    "binFlow": [
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Shipped from this bin",
+        "value": "Wet: 200 kg · Dry: 180 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "PB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Shipped from this bin",
+        "value": "Wet: 200 kg · Dry: 180 kg",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: roll-forward only 1`] = `
+{
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "270 kg",
+      "label": "Drawn from runs",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "300 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 300 kg · Dry: 270 kg",
+      },
+    ],
+  },
+  "biochar-product:product-3": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Drawn from runs",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "100 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "380 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 380,
+        "wetKg": 400,
+      },
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 1,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "storage-bin:fb-1",
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [
+      "storage-bin:bb-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+    ],
+  },
+  "storage-bin:bb-1": {
+    "binFlow": [
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Drawn into products",
+        "value": "Wet: 400 kg · Dry: 360 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "BB-1",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Drawn into products",
+        "value": "Wet: 400 kg · Dry: 360 kg",
+      },
+    ],
+  },
+  "storage-bin:fb-1": {
+    "binFlow": [
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 3,000 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "production-run:run-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "FB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+      {
+        "label": "Stock now",
+        "value": "1,234 kg",
+      },
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 3,000 kg",
+      },
+    ],
+  },
+  "storage-bin:pb-1": {
+    "binFlow": [
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Shipped from this bin",
+        "value": "Wet: 200 kg · Dry: 180 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "PB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Shipped from this bin",
+        "value": "Wet: 200 kg · Dry: 180 kg",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > flow sheet: two lineages and a roll-forward through bins 1`] = `
+{
+  "application:application-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 1,
+      "wet": "120 kg",
+    },
+    "restated": [
+      "delivery:delivery-1",
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "application:application-2": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "60 kg",
+      "label": "Biochar applied",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 60,
+        "wetKg": 80,
+      },
+      "rowIndex": 1,
+      "wet": "80 kg",
+    },
+    "restated": [
+      "delivery:delivery-2",
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 2",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+  },
+  "biochar-product:product-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 90,
+        "wetKg": 120,
+      },
+      "rowIndex": 0,
+      "wet": "120 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "biochar-product:product-2": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "60 kg",
+      "label": "Applied from this product",
+      "mass": {
+        "basis": "applied",
+        "dryKg": 60,
+        "wetKg": 80,
+      },
+      "rowIndex": 0,
+      "wet": "80 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+  },
+  "biochar-product:product-3": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "90 kg",
+      "label": "Drawn from runs",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "100 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "delivery:delivery-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "380 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 380,
+        "wetKg": 400,
+      },
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+  },
+  "delivery:delivery-2": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": "380 kg",
+      "label": "Biochar delivered",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 380,
+        "wetKg": 400,
+      },
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 3000,
+      },
+      "rowIndex": 1,
+      "wet": "3,000 kg",
+    },
+    "restated": [
+      "storage-bin:fb-1",
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "feedstock:feedstock-2": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": null,
+      "label": "Wet drawn into runs",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": null,
+        "wetKg": 2000,
+      },
+      "rowIndex": 1,
+      "wet": "2,000 kg",
+    },
+    "restated": [
+      "storage-bin:fb-1",
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+  },
+  "order:order-1": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "order:order-2": {
+    "binFlow": undefined,
+    "details": [],
+    "detailsWithoutLinks": [],
+    "keyFigure": {
+      "dry": null,
+      "label": "Quantity",
+      "mass": null,
+      "rowIndex": 0,
+      "wet": "400 kg",
+    },
+    "restated": [],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+  },
+  "production-run:run-1": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "900 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 900,
+        "wetKg": 1000,
+      },
+      "rowIndex": 0,
+      "wet": "1,000 kg",
+    },
+    "restated": [
+      "storage-bin:bb-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "production-run:run-2": {
+    "binFlow": undefined,
+    "details": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 2,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 2,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+    "keyFigure": {
+      "dry": "700 kg",
+      "label": "Biochar out",
+      "mass": {
+        "basis": "recorded",
+        "dryKg": 700,
+        "wetKg": 800,
+      },
+      "rowIndex": 0,
+      "wet": "800 kg",
+    },
+    "restated": [
+      "storage-bin:bb-1",
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 800 kg · Dry: 700 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 2,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+  },
+  "storage-bin:bb-1": {
+    "binFlow": [
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,800 kg · Dry: 1,600 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Dry: 150 kg",
+      },
+      {
+        "label": "Drawn, not applied yet",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "BB-1",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Run output put in",
+        "value": "Wet: 1,800 kg · Dry: 1,600 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Dry: 150 kg",
+      },
+      {
+        "label": "Drawn, not applied yet",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+    ],
+  },
+  "storage-bin:fb-1": {
+    "binFlow": [
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 5,000 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "FB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Draw method",
+        "value": "Mass weighted",
+      },
+      {
+        "label": "Stock now",
+        "value": "1,234 kg",
+      },
+      {
+        "label": "Drawn by these runs",
+        "value": "Wet: 5,000 kg",
+      },
+    ],
+  },
+  "storage-bin:pb-1": {
+    "binFlow": [
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,500 kg · Dry: 1,350 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Wet: 200 kg · Dry: 150 kg",
+      },
+    ],
+    "details": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "detailsWithoutLinks": [
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+    ],
+    "keyFigure": null,
+    "restated": [],
+    "rows": [
+      {
+        "label": "Code",
+        "value": "PB-1",
+      },
+      {
+        "label": "Holds",
+        "value": "Pure biochar",
+      },
+      {
+        "label": "Stock mode",
+        "value": "Mix: one blended pile",
+      },
+      {
+        "label": "Stock now",
+        "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+      },
+      {
+        "label": "Products put in",
+        "value": "Wet: 1,500 kg · Dry: 1,350 kg",
+      },
+      {
+        "label": "Applied from this bin",
+        "value": "Wet: 200 kg · Dry: 150 kg",
+      },
+    ],
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: lineage without bins, with a reactor 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Field",
+          "value": "Field 1",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Field",
+        "Field 1",
+      ],
+      [
+        "Biochar applied",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar applied: 120 kg wet · 90 kg dry",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Applied from this product: 120 kg wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "380 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 400 kg · Dry: 380 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+    ],
+    "summary": "Biochar delivered: 400 kg wet · 380 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Type",
+          "value": "Maize cobs",
+        },
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Type",
+        "Maize cobs",
+      ],
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 400 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 400 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 120 kg · Dry: 90 kg",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: merged wet and dry from two lineages 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Biochar applied",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar applied: 120 kg wet · 90 kg dry",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Applied from this product: 120 kg wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "820 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 850 kg · Dry: 820 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+    "summary": "Biochar delivered: 850 kg wet · 820 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 850 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 850 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 120 kg · Dry: 90 kg",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: one dry side missing 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "Not recorded",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Biochar applied",
+        "Wet: Not recorded · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar applied: Not recorded wet · 90 kg dry",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "Not recorded",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: Not recorded · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+    "summary": "Applied from this product: Not recorded wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "820 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 850 kg · Dry: 820 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+    "summary": "Biochar delivered: 850 kg wet · 820 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 850 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 850 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: Not recorded · Dry: 90 kg",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: Not recorded · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: Not recorded · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: one wet side missing 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "Not recorded",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Biochar applied",
+        "Wet: 120 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Biochar applied: 120 kg wet",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "Not recorded",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 120 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Applied from this product: 120 kg wet",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "820 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 850 kg · Dry: 820 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 850 kg · Dry: 820 kg",
+      },
+    ],
+    "summary": "Biochar delivered: 850 kg wet · 820 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "850 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 850 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 850 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 850 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 120 kg · Dry: Not recorded",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 120 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: recorded lineage with a roll-forward 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Field",
+          "value": "Field 1",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Field",
+        "Field 1",
+      ],
+      [
+        "Biochar applied",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar applied: 120 kg wet · 90 kg dry",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Applied from this product: 120 kg wet · 90 kg dry",
+  },
+  "biochar-product:product-3": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "100 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Drawn from runs",
+    },
+    "popup": [
+      [
+        "Drawn from runs",
+        "Wet: 100 kg · Dry: 90 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Drawn from runs: 100 kg wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "380 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 400 kg · Dry: 380 kg",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Biochar delivered: 400 kg wet · 380 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Type",
+          "value": "Maize cobs",
+        },
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Type",
+        "Maize cobs",
+      ],
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 400 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 400 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 120 kg · Dry: 90 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: roll-forward only 1`] = `
+{
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "300 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "270 kg",
+        },
+      ],
+      "statsTitle": "Drawn from runs",
+    },
+    "popup": [
+      [
+        "Drawn from runs",
+        "Wet: 300 kg · Dry: 270 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 300 kg · Dry: 270 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Drawn from runs: 300 kg wet · 270 kg dry",
+  },
+  "biochar-product:product-3": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "100 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Drawn from runs",
+    },
+    "popup": [
+      [
+        "Drawn from runs",
+        "Wet: 100 kg · Dry: 90 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Drawn from runs: 100 kg wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "380 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 400 kg · Dry: 380 kg",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Biochar delivered: 400 kg wet · 380 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Type",
+          "value": "Maize cobs",
+        },
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Type",
+        "Maize cobs",
+      ],
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 400 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 400 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > map panel, summary and popup: two lineages and a roll-forward through bins 1`] = `
+{
+  "application:application-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Field",
+          "value": "Field 1",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Field",
+        "Field 1",
+      ],
+      [
+        "Biochar applied",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 1",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+    ],
+    "summary": "Biochar applied: 120 kg wet · 90 kg dry",
+  },
+  "application:application-2": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Field",
+          "value": "Field 2",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "80 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "60 kg",
+        },
+      ],
+      "statsTitle": "Biochar applied",
+    },
+    "popup": [
+      [
+        "Field",
+        "Field 2",
+      ],
+      [
+        "Biochar applied",
+        "Wet: 80 kg · Dry: 60 kg",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Field",
+        "value": "Field 2",
+      },
+      {
+        "label": "Biochar applied",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+    ],
+    "summary": "Biochar applied: 80 kg wet · 60 kg dry",
+  },
+  "biochar-product:product-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "120 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Applied from this product: 120 kg wet · 90 kg dry",
+  },
+  "biochar-product:product-2": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "80 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "60 kg",
+        },
+      ],
+      "statsTitle": "Applied from this product",
+    },
+    "popup": [
+      [
+        "Applied from this product",
+        "Wet: 80 kg · Dry: 60 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Applied from this product",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Applied from this product: 80 kg wet · 60 kg dry",
+  },
+  "biochar-product:product-3": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "100 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "90 kg",
+        },
+      ],
+      "statsTitle": "Drawn from runs",
+    },
+    "popup": [
+      [
+        "Drawn from runs",
+        "Wet: 100 kg · Dry: 90 kg",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Drawn from runs",
+        "value": "Wet: 100 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Drawn from runs: 100 kg wet · 90 kg dry",
+  },
+  "delivery:delivery-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "380 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 400 kg · Dry: 380 kg",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Biochar delivered: 400 kg wet · 380 kg dry",
+  },
+  "delivery:delivery-2": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Product bin",
+          "value": "Bag store",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "380 kg",
+        },
+      ],
+      "statsTitle": "Biochar delivered",
+    },
+    "popup": [
+      [
+        "Biochar delivered",
+        "Wet: 400 kg · Dry: 380 kg",
+      ],
+      [
+        "Product bin",
+        "Bag store",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar delivered",
+        "value": "Wet: 400 kg · Dry: 380 kg",
+      },
+      {
+        "label": "Product bin",
+        "value": "Bag store",
+      },
+    ],
+    "summary": "Biochar delivered: 400 kg wet · 380 kg dry",
+  },
+  "feedstock:feedstock-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Type",
+          "value": "Maize cobs",
+        },
+        {
+          "label": "Wet drawn into runs",
+          "value": "3,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Type",
+        "Maize cobs",
+      ],
+      [
+        "Wet drawn into runs",
+        "3,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "3,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "feedstock:feedstock-2": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Type",
+          "value": "Maize cobs",
+        },
+        {
+          "label": "Wet drawn into runs",
+          "value": "2,000 kg",
+        },
+        {
+          "label": "Intake dry mass",
+          "value": "2,000 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+      ],
+      "stats": [],
+      "statsTitle": null,
+    },
+    "popup": [
+      [
+        "Type",
+        "Maize cobs",
+      ],
+      [
+        "Wet drawn into runs",
+        "2,000 kg",
+      ],
+      [
+        "Intake dry mass",
+        "2,000 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Type",
+        "value": "Maize cobs",
+      },
+      {
+        "label": "Wet drawn into runs",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Intake dry mass",
+        "value": "2,000 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+    ],
+    "summary": "No location recorded",
+  },
+  "order:order-1": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 400 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 400 kg wet",
+  },
+  "order:order-2": {
+    "panel": {
+      "missing": [],
+      "rows": [],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "400 kg",
+        },
+      ],
+      "statsTitle": "Quantity",
+    },
+    "popup": [
+      [
+        "Quantity",
+        "Wet: 400 kg · Dry: Not recorded",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Quantity",
+        "value": "Wet: 400 kg · Dry: Not recorded",
+      },
+    ],
+    "summary": "Quantity: 400 kg wet",
+  },
+  "production-run:run-1": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 120 kg · Dry: 90 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "1,000 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "900 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 1,000 kg · Dry: 900 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 3,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 120 kg · Dry: 90 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 1,000 kg · Dry: 900 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 120 kg · Dry: 90 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+    ],
+    "summary": "Biochar out: 1,000 kg wet · 900 kg dry",
+  },
+  "production-run:run-2": {
+    "panel": {
+      "missing": [],
+      "rows": [
+        {
+          "label": "Feedstock in",
+          "value": "Wet: 2,000 kg · Dry: 2,000 kg",
+        },
+        {
+          "label": "Applied from this run",
+          "value": "Wet: 80 kg · Dry: 60 kg",
+        },
+        {
+          "label": "Feedstock bin",
+          "value": "Cob pile",
+        },
+        {
+          "label": "Biochar bin",
+          "value": "Curing pad",
+        },
+      ],
+      "stats": [
+        {
+          "label": "Wet",
+          "value": "800 kg",
+        },
+        {
+          "label": "Dry",
+          "value": "700 kg",
+        },
+      ],
+      "statsTitle": "Biochar out",
+    },
+    "popup": [
+      [
+        "Biochar out",
+        "Wet: 800 kg · Dry: 700 kg",
+      ],
+      [
+        "Feedstock in",
+        "Wet: 2,000 kg · Dry: 2,000 kg",
+      ],
+      [
+        "Applied from this run",
+        "Wet: 80 kg · Dry: 60 kg",
+      ],
+      [
+        "Feedstock bin",
+        "Cob pile",
+      ],
+      [
+        "Biochar bin",
+        "Curing pad",
+      ],
+    ],
+    "rows": [
+      {
+        "label": "Biochar out",
+        "value": "Wet: 800 kg · Dry: 700 kg",
+      },
+      {
+        "label": "Feedstock in",
+        "value": "Wet: 2,000 kg · Dry: 2,000 kg",
+      },
+      {
+        "label": "Applied from this run",
+        "value": "Wet: 80 kg · Dry: 60 kg",
+      },
+      {
+        "label": "Feedstock bin",
+        "value": "Cob pile",
+      },
+      {
+        "label": "Biochar bin",
+        "value": "Curing pad",
+      },
+    ],
+    "summary": "Biochar out: 800 kg wet · 700 kg dry",
+  },
+}
+`;
+
+exports[`traceability detail output > popup nodes built straight from a lineage 1`] = `
+{
+  "application:application-1": [
+    {
+      "label": "Field",
+      "value": "Field 1",
+    },
+    {
+      "label": "Biochar applied",
+      "value": "Wet: 120 kg · Dry: 90 kg",
+    },
+  ],
+  "biochar-product:product-1": [
+    {
+      "label": "Applied from this product",
+      "value": "Wet: 120 kg · Dry: 90 kg",
+    },
+  ],
+  "delivery:delivery-1": [
+    {
+      "label": "Biochar delivered",
+      "value": "Wet: 400 kg · Dry: 380 kg",
+    },
+  ],
+  "feedstock:feedstock-1": [
+    {
+      "label": "Type",
+      "value": "Maize cobs",
+    },
+    {
+      "label": "Wet drawn into runs",
+      "value": "3,000 kg",
+    },
+    {
+      "label": "Intake dry mass",
+      "value": "2,000 kg",
+    },
+  ],
+  "order:order-1": [
+    {
+      "label": "Quantity",
+      "value": "Wet: 400 kg · Dry: Not recorded",
+    },
+  ],
+  "production-run:run-1": [
+    {
+      "label": "Biochar out",
+      "value": "Wet: 1,000 kg · Dry: 900 kg",
+    },
+    {
+      "label": "Feedstock in",
+      "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+    },
+    {
+      "label": "Applied from this run",
+      "value": "Wet: 120 kg · Dry: 90 kg",
+    },
+  ],
+  "storage-bin:bb-1": [
+    {
+      "label": "Code",
+      "value": "BB-1",
+    },
+    {
+      "label": "Stock mode",
+      "value": "Mix: one blended pile",
+    },
+    {
+      "label": "Stock now",
+      "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+    },
+  ],
+  "storage-bin:fb-1": [
+    {
+      "label": "Code",
+      "value": "FB-1",
+    },
+    {
+      "label": "Holds",
+      "value": "Maize cobs",
+    },
+    {
+      "label": "Draw method",
+      "value": "Mass weighted",
+    },
+    {
+      "label": "Stock now",
+      "value": "1,234 kg",
+    },
+  ],
+  "storage-bin:pb-1": [
+    {
+      "label": "Code",
+      "value": "PB-1",
+    },
+    {
+      "label": "Holds",
+      "value": "Pure biochar",
+    },
+    {
+      "label": "Stock mode",
+      "value": "Mix: one blended pile",
+    },
+    {
+      "label": "Stock now",
+      "value": "Wet: 1,234 kg · Dry: 1,000 kg",
+    },
+  ],
+}
+`;
+
+exports[`traceability detail output > popup nodes built straight from a lineage 2`] = `
+{
+  "application:application-1": [
+    {
+      "label": "Biochar applied",
+      "value": "Wet: Not recorded · Dry: 90 kg",
+    },
+  ],
+  "biochar-product:product-1": [
+    {
+      "label": "Applied from this product",
+      "value": "Wet: Not recorded · Dry: 90 kg",
+    },
+  ],
+  "delivery:delivery-1": [
+    {
+      "label": "Biochar delivered",
+      "value": "Wet: 850 kg · Dry: 820 kg",
+    },
+  ],
+  "feedstock:feedstock-1": [
+    {
+      "label": "Wet drawn into runs",
+      "value": "3,000 kg",
+    },
+    {
+      "label": "Intake dry mass",
+      "value": "2,000 kg",
+    },
+  ],
+  "order:order-1": [
+    {
+      "label": "Quantity",
+      "value": "Wet: 850 kg · Dry: Not recorded",
+    },
+  ],
+  "production-run:run-1": [
+    {
+      "label": "Biochar out",
+      "value": "Wet: 1,000 kg · Dry: 900 kg",
+    },
+    {
+      "label": "Feedstock in",
+      "value": "Wet: 3,000 kg · Dry: 2,000 kg",
+    },
+    {
+      "label": "Applied from this run",
+      "value": "Wet: Not recorded · Dry: 90 kg",
+    },
+  ],
+}
+`;

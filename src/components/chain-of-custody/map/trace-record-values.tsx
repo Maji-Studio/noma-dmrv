@@ -35,7 +35,7 @@ function valueClass(value: string, present: string): string {
 }
 
 /** Key figures and the remaining rows, each fact once. */
-function figures(model: TraceModel, record: TraceRecord) {
+export function figures(model: TraceModel, record: TraceRecord) {
   const stats: Stat[] = [];
   let statsTitle: string | null = null;
   const rows = [...record.details];
