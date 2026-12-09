@@ -199,7 +199,8 @@ export function DeliveryLineItem({
   const refusedElsewhere = refusedPosition !== undefined && refusedPosition !== group?.position;
   const reason = stockPreview.data?.blockingMessage;
   const blockingMessage = refusedElsewhere ? undefined : reason ?? undefined;
-  // This draw fits, but leaves too little for a later order on the bin: that order states the refusal, this one names it.
+  // Another order on the bin is refused: it states why, this one names it. Only a changed draw above it can have caused it.
+  const causedRefusal = refusedElsewhere && !!group && refusedPosition > group.position && stockChanged;
   const refusedOrderId = refusedElsewhere ? group?.lines[refusedPosition]?.orderId : undefined;
   const refusedOrderCode = refusedOrderId
     ? orders.find((candidate) => candidate.id === refusedOrderId)?.code ?? savedLines.find((saved) => saved.orderId === refusedOrderId)?.orderCode
@@ -509,7 +510,9 @@ export function DeliveryLineItem({
       {stockPreview.error && <p role="alert" className="body-caption text-[var(--color-status-error)]">{stockPreview.error.message}</p>}
       {refusedElsewhere && (
         <p role="status" className="body-caption text-[var(--color-text-secondary)]">
-          {refusedOrderCode ? `With this wet mass, ${refusedOrderCode} no longer fits in the bin.` : "With this wet mass, a later order no longer fits in the bin."}
+          {causedRefusal
+            ? `With this wet mass, ${refusedOrderCode ?? "a later order"} no longer fits in the bin.`
+            : `${refusedOrderCode ?? "Another order on this bin"} does not fit in the bin, so this order shows no stock preview.`}
         </p>
       )}
       {stockPreview.data && !refusedElsewhere && (

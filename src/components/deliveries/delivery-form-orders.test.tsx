@@ -121,6 +121,23 @@ it("plans the second order on a shared bin after the first: it reads the sub-bin
   ));
 });
 
+it("names an order above that does not fit without blaming the order below", async () => {
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("500"));
+  fireEvent.change(await within(screen.getByTestId("delivery-order-0")).findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe("300"));
+  // The first order is refused when the second previews: the second order's mass plays no part in it.
+  state.preview.mockResolvedValue({ success: true, data: { refusedPosition: 0, blockingMessage: "Only 400 kg remains." } });
+  fireEvent.change(await within(screen.getByTestId("delivery-order-1")).findByRole("spinbutton", { name: /^P2 moisture/ }), { target: { value: "25" } });
+  const second = screen.getByTestId("delivery-order-1");
+  expect(await within(second).findByText("OR-1 does not fit in the bin, so this order shows no stock preview.")).toBeTruthy();
+  expect(within(second).queryByText(/With this wet mass/)).toBeNull();
+});
+
 it("prefills the next order from the wet balance the save re-estimates after the preceding draw", async () => {
   const at = "2026-09-12T12:00:00.000Z";
   const layers = [ids.a, ids.b].map((id, i) => {
