@@ -74,6 +74,7 @@ When a command below runs in the background (`codex exec` or a stdin-fed `codex 
 ## Prompt requirements — tell Codex
 
 - Exact goal + acceptance criteria.
+- Smallest diff that fixes the case the brief names, with the repo's standing rules still met (org scoping, locks). Extra guards, fallbacks and checks for states the brief does not name go in the report as suggestions, unbuilt.
 - Repo path and branch context.
 - Which existing patterns/files/tests to inspect first.
 - Files/behavior that must NOT change; preserve unrelated user changes.

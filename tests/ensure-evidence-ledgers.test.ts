@@ -12,7 +12,7 @@ vi.mock("@/fn/certification/durability-evidence-ledger", () => ({
 import { ensureDurabilityEvidenceLedgerSourceFromContext } from "@/fn/certification/durability-evidence-ledger";
 import { ensureTransportEvidenceLedgerSourceFromContext } from "@/fn/certification/evidence-ledger";
 import { ensureEvidenceLedgersFromContext } from "@/fn/certification/ensure-evidence-ledgers";
-import { DRAFT_RESENDS_SNAPSHOT_REASON, EvidenceLedgerRetirementError } from "@/fn/certification/evidence-ledger-core";
+import { EvidenceLedgerRetirementError } from "@/fn/certification/evidence-ledger-core";
 import { SafeError } from "@/lib/errors";
 
 const orgCtx = makeTestOrgContext("user-1");
@@ -49,20 +49,6 @@ describe("ensureEvidenceLedgersFromContext", () => {
       "Old certification evidence could not be replaced. Submit the Removal again.",
     );
     expect(log.warn).toHaveBeenCalledOnce();
-  });
-
-  // #1775: the ledger core found a plain draft this send did not prepare from.
-  it.each([
-    { latestSubmission: null, rejects: true },
-    { latestSubmission: { status: "draft", externalId: null, metadata: {} }, rejects: false },
-  ])("asks for a reload only when the skipped draft is not the one this send read ($latestSubmission)", async ({ latestSubmission, rejects }) => {
-    vi.mocked(ensureTransportEvidenceLedgerSourceFromContext).mockResolvedValue([
-      { status: "skipped", reason: DRAFT_RESENDS_SNAPSHOT_REASON },
-    ]);
-    const run = ensureEvidenceLedgersFromContext(orgCtx, "removal-1", { ...ctx, latestSubmission } as RemovalSubmissionContext, log as never);
-
-    if (rejects) await expect(run).rejects.toThrow("Reload and try again.");
-    else await expect(run).resolves.toBeUndefined();
   });
 
   it("fails closed when ordinary ledger generation fails", async () => {

@@ -1,6 +1,5 @@
 // The harness registers its module mocks on import, so it must load before any module that pulls in the mocked ones.
 import { makeContext, makeTemplate, fakeExternalIds, makeInventorySourceDocument } from "./fixtures/submit-removal-orchestrator";
-import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import type { TransportLeg } from "@/db/schema";
 import { classifyRemovalSourceCandidate } from "@/lib/certification/removal-source-bindings";
 import { generatedEvidenceFacts } from "@/lib/certification/generated-evidence-facts";
@@ -196,7 +195,7 @@ it.each(["run", "distance"] as const)("detects a %s-only correction, fences the 
     const facts = await loadBatchEmissionContext(org, f.facilityId, scope.memberBatches, facilityFacts,
       { claimedAttempt: advisory ? undefined : { removalId: f.removalId, submissionId: options?.claimedSubmissionId } });
     const entries = await loadRemovalEntryContext(org, scope, facts, facilityFacts);
-    const result = makeContext(undefined, { observedMemberEntries: collectObservedMemberEntries(facts.batchFacts), facilityId: f.facilityId, removalId: f.removalId, removalTemplate: template, lineSources,
+    const result = makeContext(undefined, { facilityId: f.facilityId, removalId: f.removalId, removalTemplate: template, lineSources,
       latestSubmission: null, memberBatchClaims: [], batchesWithSamples, removalEntryContext: entries });
     result.memberBatches[0] = { ...result.memberBatches[0], id: f.batchId, removalTemplateId: template.id };
     result.mapping = { ...result.mapping!, facilityId: f.facilityId };

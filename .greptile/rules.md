@@ -18,8 +18,11 @@ linting, dependency advice, and routine style feedback.
    partial external failure, stale client state, archived parents, empty data,
    boundary values, and a different active facility.
 5. Before commenting, state the concrete execution path, the invariant that is
-   violated, and the observable user, security, accounting, or data consequence.
-   Do not report speculative preferences as defects.
+   violated, and the **operator scenario** that shows the consequence
+   (`docs/code-style.md`, "Guard what an operator can reach", which also lists
+   the always-guarded rules). A window whose worst outcome is a refusal the
+   user retries or a late entry that goes with the next Removal has none; leave
+   it unreported. Do not report speculative preferences as defects.
 
 ## Domain-critical invariants
 
@@ -51,7 +54,8 @@ linting, dependency advice, and routine style feedback.
 Pay special attention to:
 
 - list/detail/aggregate queries that scope or filter differently;
-- read-check-write sequences that are safe only without concurrency;
+- read-check-write sequences where ordinary work by operators or API clients
+  interleaves and a wrong figure or record is saved or sent;
 - multi-row mutations or external calls that can partially succeed;
 - duplicated SQL and TypeScript implementations of one readiness or accounting
   rule;

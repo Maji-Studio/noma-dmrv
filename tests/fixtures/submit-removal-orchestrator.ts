@@ -772,10 +772,7 @@ beforeEach(() => {
       }
     },
   );
-  vi.mocked(productionClaimReservations.reserveProductionEmissionsClaims).mockImplementation(async (_ctx, { submissionId }) => {
-    const row = storedRows.find(candidate => candidate.id === submissionId);
-    return !row?.externalId && !BLOCKING_EXTERNAL_MUTATIONS.has(getMetadataValue(row?.metadata, SUBMISSION_METADATA_KEYS.externalMutation));
-  });
+  vi.mocked(productionClaimReservations.reserveProductionEmissionsClaims).mockResolvedValue(undefined);
   vi.mocked(
     productionClaimReservations.rejectSubmissionAndReleaseProductionClaims,
   ).mockImplementation(async (ctx, args) => {

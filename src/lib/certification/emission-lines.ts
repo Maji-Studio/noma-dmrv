@@ -36,8 +36,6 @@ export interface EmissionLineRecords {
   calculatedBy?: "isometric";
   heldDeliveryTrips?: readonly HeldDeliveryTrip[];
   tripsCountedOn?: readonly CountedOnTrip[];
-  /** Delivery trips already sent on this component that the preview leaves out: with a count of 0, the row says so instead of "No deliveries yet". */
-  displacedTrips?: boolean;
   /** Records no Removal holds yet, so the row does not count them. */
   notHeld?: readonly string[];
   /** Deliveries with member Removals, none eligible to send their unclaimed trip. */
@@ -83,7 +81,6 @@ export type EmissionLineEntryFact = EntryOrigin & {
   total: EmissionFigure | null; counts: boolean; reason?: string | null; unitMismatch?: boolean;
 }
 export interface BatchEmissionAutomaticFacts {
-  sentDeliveryTrips?: { code: string; componentId: string }[];
   unownedDeliveryCounts?: UnownedDeliveryCounts;
   deliveryComponentFigures?: DeliveryComponentFigures;
   deliveryComponentById?: Record<string, string>;

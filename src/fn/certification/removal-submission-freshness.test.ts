@@ -1,10 +1,8 @@
 import { SUBMISSION_LOCK_CHANGED_MESSAGE } from "@/lib/certification/submission-lock-message";
 import { SafeError } from "@/lib/errors";
-import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
-import type { ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 
 vi.mock("@/lib/certification/certify-context-core", () => ({
   loadRemovalSubmissionContext: vi.fn(),
@@ -42,13 +40,12 @@ const ROW = {
 } as CertificationSubmissionRow;
 const PREPARED = { externalProjectId: "prj-1" } as PreparedRemovalSubmission;
 
-function assertFresh(liveEntrySelection?: boolean) {
+function assertFresh() {
   return assertClaimedRemovalPayloadFresh({
     orgCtx: ORG_CTX,
     removalId: "rem-1",
     row: ROW,
     preserveForReconciliation: false,
-    liveEntrySelection,
   });
 }
 
@@ -76,19 +73,15 @@ describe("assertClaimedRemovalPayloadFresh", () => {
       semanticPayload: { hash: "hash-claimed" },
     } as never);
 
-    const observedMemberEntries: ObservedEntryRevision[] = [{
-      entryId: "unselected-member-entry", contentRevision: 2, version: 3, heldForRemovalId: null,
-    }];
-    vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({ observedMemberEntries } as never);
-    await expect(assertFresh()).resolves.toEqual(observedMemberEntries);
+    await expect(assertFresh()).resolves.toBeUndefined();
     expect(buildRemovalSubmissionBuild).toHaveBeenCalledWith(
       expect.objectContaining({ prepared: PREPARED }),
     );
     expect(retireClaimedRemovalDraftForDrift).not.toHaveBeenCalled();
-    expect(loadRemovalSubmissionContext).toHaveBeenCalledWith(ORG_CTX, "rem-1", { refreshEnrichment: true, claimedSubmissionId: ROW.id, liveEntrySelection: undefined });
+    expect(loadRemovalSubmissionContext).toHaveBeenCalledWith(ORG_CTX, "rem-1", { refreshEnrichment: true, claimedSubmissionId: ROW.id });
   });
 
-  it.each([false, true])("retires an equal-number payload when failed source identities drift (live selection %s)", async liveEntrySelection => {
+  it("retires an equal-number payload when failed source identities drift", async () => {
     vi.mocked(prepareRemovalSubmission).mockReturnValue({ prepared: PREPARED, blockers: [] });
     vi.mocked(buildRemovalSubmissionBuild).mockResolvedValue({ semanticPayload: {
       hash: "hash-claimed", productionSourceManifest: { version: 1, failedContributors: [{
@@ -97,25 +90,11 @@ describe("assertClaimedRemovalPayloadFresh", () => {
         creditBatchCode: "CB-1", kind: "failed", unresolvedReason: null,
       }], countedTransportFeedstockIds: ["stock"] },
     } } as never);
-    await expect(assertFresh(liveEntrySelection)).rejects.toThrow(/Removal source data changed/);
+    await expect(assertFresh()).rejects.toThrow(/Removal source data changed/);
     expect(retiredAsChanged()).toBe(true);
     expect(retireClaimedRemovalDraftForDrift).toHaveBeenCalledWith(expect.objectContaining({
       submissionId: ROW.id, expectedLockedAt: ROW.lockedAt,
     }));
-  });
-
-  it("reports a newly eligible entry even when preparation would block on template line review", async () => {
-    vi.mocked(loadRemovalSubmissionContext).mockResolvedValue({
-      removalEntryContext: { contributions: { entrySet: [{ entryId: "new", contentRevision: 1 }] } },
-    } as never);
-    vi.mocked(prepareRemovalSubmission).mockReturnValue({
-      prepared: null, blockers: [{ code: "templateLinesNeedReview", message: "Review template lines" }],
-    });
-
-    await expect(assertFresh(true)).rejects.toMatchObject({ code: "conflict", message: EMISSION_ENTRIES_CHANGED, retryable: true });
-    expect(retiredAsChanged()).toBe(true);
-    expect(prepareRemovalSubmission).not.toHaveBeenCalled();
-    expect(buildRemovalSubmissionBuild).not.toHaveBeenCalled();
   });
 
   it("propagates a lost lease during drift retirement", async () => {

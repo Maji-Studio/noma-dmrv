@@ -77,7 +77,7 @@ import { certificationKeys } from "./certification-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { deliveryKeys } from "./delivery-query-keys";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
-import { invalidateCertificationReadiness, invalidateGhgStatementRefreshReads } from "./stale-reads";
+import { invalidateCertificationReadiness } from "./stale-reads";
 import { unwrap } from "@/hooks/types";
 
 // Stale-time policy for certification queries. `LOCKED_REFETCH_INTERVAL_MS`
@@ -321,8 +321,7 @@ export function useIsometricFeedstockTypes(enabled = true) {
 export function useSaveFacilityCertifierMapping() {
   const queryClient = useQueryClient();
   return useMutation({
-    // Any outcome: a refused switch can still save verifier evidence from Isometric.
-    meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry),
+    meta: recordLockMeta(RECORD_LOCK_TOUCHES.registry, { onRefusalOnly: true }),
     mutationFn: async (input: SaveMappingInput) =>
       unwrap(await saveFacilityCertifierMapping(input)),
     onSuccess: (_data, variables) => {
@@ -335,9 +334,6 @@ export function useSaveFacilityCertifierMapping() {
       queryClient.invalidateQueries({ queryKey: activityKeys.all });
       invalidateOnboardingProgress(queryClient, variables.facilityId);
     },
-    // A refused switch can still save verifier evidence it read from Isometric.
-    // onSuccess already covers these reads, so only a failure refreshes them here.
-    onSettled: (_data, error) => (error ? invalidateGhgStatementRefreshReads(queryClient) : undefined),
   });
 }
 
