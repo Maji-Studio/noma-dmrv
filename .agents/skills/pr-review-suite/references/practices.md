@@ -69,18 +69,19 @@ payloads. Prioritize concrete failures involving:
 
 For every finding, `basis` must name the violated rule or invariant, `evidence`
 must name the execution path, and `problem` must state the observable
-consequence as an **operator scenario** (`docs/code-style.md`, "Guard what
-an operator can reach", which owns the rule). A window whose worst outcome is
-a refusal the user retries or a late entry that goes with the next Removal,
-and a defect the target did not introduce, go in `residual_risks`. Always
-guarded: organization isolation, sent records staying locked, blockers that
-stop a wrong figure reaching the registry, secrets and PII, and migrations on
-existing rows. A finding that breaks one of these counts on its evidence, even
-when it takes two requests in the same second, for example a sent-record lock
-or registry blocker that only fails under statement-level timing. Standards
-findings and test findings (a test that does not prove what it claims, for
-example one that bypasses the path it claims to cover) need no operator
-scenario. Do not report speculative preferences.
+consequence, as an **operator scenario** unless one of the exceptions below
+applies (`docs/code-style.md`, "Guard what an operator can reach", which owns
+the rule). A window whose worst outcome is a refusal the user retries or a late
+entry that goes with the next Removal, and a defect the target did not
+introduce, go in `residual_risks`. Always guarded: organization isolation, sent
+records staying locked, blockers that stop a wrong figure reaching the
+registry, secrets and PII, and migrations on existing rows. A finding that
+breaks one of these counts on its evidence, even when it takes two requests in
+the same second, for example a sent-record lock or registry blocker that only
+fails under statement-level timing. Standards findings and test findings (a
+test that does not prove what it claims, for example one that bypasses the path
+it claims to cover) need no operator scenario. Do not report speculative
+preferences.
 
 ## Design
 
