@@ -7,9 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import { creditBatchKeys } from "./credit-batch-query-keys";
 import { invalidateAfterFeedstockReplan } from "./feedstock-replan-invalidation";
 import { useRecordLoss } from "./use-bin-movements";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { certificationKeys } from "./certification-query-keys";
-import { productionRunKeys } from "./use-production-runs";
+import { productionRunKeys } from "./production-run-query-keys";
 
 const { recordLoss } = vi.hoisted(() => ({ recordLoss: vi.fn() }));
 vi.mock("@/fn/bin-movements", () => ({

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { MoistureBasis } from '@/lib/output-stock/moisture-estimate';
 import type { OutputDrawOrder, OutputStockMode } from '@/lib/output-stock/stock-mode';
+import type { deliveryLinesInput } from '@/schemas/delivery-input';
 import type { orderedSourceSchema } from '@/schemas/output-stock';
 import type { SubBinIngredient } from '@/lib/output-stock/sub-bin-ingredients';
 /** Serializable operator read models; exact fractions remain inside the ledger. */
@@ -242,4 +243,12 @@ export interface LinkedOutputBinInventory {
       basis: MoistureBasis | null;
     };
   };
+}
+
+/** The delivery's draft lines a preview plans with, and the line it previews. */
+export interface OutputDrawGroup {
+  lines: z.input<typeof deliveryLinesInput>;
+  position: number;
+  /** On a bin the save posts again: the saved draw its preview restores the bin's draws from. */
+  restoreMovementId?: string;
 }

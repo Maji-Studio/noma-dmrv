@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { requestUpload, deleteDocument } from "@/fn/documents";
 import { certificationKeys } from "./certification-query-keys";
-import { documentKeys, useDeleteDocument, useRequestUpload } from "./use-documents";
+import { documentKeys } from "./document-query-keys";
+import { useDeleteDocument, useRequestUpload } from "./use-documents";
 import { invalidateRecordLocksAfter, recordLockKeys } from "./record-lock-query-keys";
 
 vi.mock("@/fn/documents", () => ({

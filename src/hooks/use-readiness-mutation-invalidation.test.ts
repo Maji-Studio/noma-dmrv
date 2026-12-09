@@ -24,7 +24,7 @@ import {
   useUnarchiveFeedstockType,
   useUpdateFeedstockType,
 } from "./use-feedstock-types";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
 afterEach(() => vi.clearAllMocks());
 

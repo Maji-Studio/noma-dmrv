@@ -2,7 +2,8 @@
 
 import type { OutputStockPreviewInput } from "@/types/output-stock";
 import { useOutputMoistureEstimate } from "./use-output-moisture-estimate";
-import { useOutputStockPreview, type OutputDrawGroup } from "./use-output-stock";
+import type { OutputDrawGroup } from "@/types/output-stock";
+import { useOutputStockPreview } from "./use-output-stock";
 import type { useSubBinDraw } from "./use-sub-bin-draw";
 
 type Sources = NonNullable<OutputStockPreviewInput["sources"]>;

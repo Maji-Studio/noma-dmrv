@@ -111,6 +111,7 @@ function remoteMetadata(remote: GhgStatement): Record<string, unknown> {
   const period = getGhgStatementPeriod(remote);
   return {
     [SUBMISSION_METADATA_KEYS.remoteStatus]: remote.status,
+    ...(remote.status !== "DRAFT" ? { [SUBMISSION_METADATA_KEYS.seenByVerifier]: true } : {}),
     [SUBMISSION_METADATA_KEYS.pendingTotalCo2eRemovedKg]:
       remote.pending_total_co2e_removed_kg,
     reportUrl: redactReportUrlSecrets(remote.ghg_statement_report_url),

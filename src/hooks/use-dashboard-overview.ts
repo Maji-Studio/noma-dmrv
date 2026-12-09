@@ -6,8 +6,6 @@ import type { DashboardRange } from "@/data-access/dashboard-overview";
 import { unwrap } from "./types";
 import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
-export { dashboardOverviewKeys };
-
 // Dashboard aggregates are "current data" — 30s keeps the strip fresh without
 // refetching on every mount (project React Query convention).
 const DASHBOARD_OVERVIEW_STALE_TIME_MS = 30_000;

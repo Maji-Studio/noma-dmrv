@@ -9,7 +9,7 @@ import { DeliveryForm } from "./delivery-form";
 
 type FormDelivery = NonNullable<React.ComponentProps<typeof DeliveryForm>["delivery"]>;
 import { useCreateCustomerLocation, useUpdateCustomerLocation, useDeleteCustomerLocation } from "@/hooks/use-customers";
-import { orderKeys } from "@/hooks/use-orders";
+import { orderKeys } from "@/hooks/order-query-keys";
 import { customerKeys } from "@/hooks/customer-query-keys";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
 

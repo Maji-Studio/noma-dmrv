@@ -3,17 +3,9 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { getOnboardingStatusRead } from "@/lib/read-api/client";
 import { unwrap } from "@/hooks/types";
+import { onboardingKeys } from "./onboarding-query-keys";
 
 const ONBOARDING_STATUS_STALE_TIME_MS = 30_000;
-
-export const onboardingKeys = {
-  all: ["onboarding"] as const,
-  statuses: () => [...onboardingKeys.all, "status"] as const,
-  facilityStatuses: (facilityId: string) =>
-    [...onboardingKeys.statuses(), facilityId] as const,
-  status: (facilityId: string | null, organizationId: string | null) =>
-    [...onboardingKeys.statuses(), facilityId, organizationId] as const,
-};
 
 /**
  * Setup progress is derived from record existence, so every mutation that can

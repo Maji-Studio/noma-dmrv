@@ -53,7 +53,7 @@ import { DeliveryEvidenceSection } from "./delivery-trailing-sections";
 import { DeliveryLineItem, isDeliveryCertifyField, type DeliveryOrder } from "./delivery-line-item";
 import type { DeliveryDrawPreview } from "./delivery-form-types";
 import { DeliveryOrdersSection } from "./delivery-orders-section";
-import { outputStockKeys } from "@/hooks/use-output-stock";
+import { outputStockKeys } from "@/hooks/output-stock-query-keys";
 import type { DeliveryLineData } from "./delivery-form-types";
 import { useDeliveryLineRegistry } from "./use-delivery-line-registry";
 

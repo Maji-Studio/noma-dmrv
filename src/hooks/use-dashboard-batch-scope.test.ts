@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDashboardBatchScope } from "./use-dashboard-batch-scope";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), useQuery: vi.fn() }));
 vi.mock("@/lib/read-api/client", () => ({ getDashboardOverviewRead: vi.fn(), getDashboardBatchScopeRead: mocks.read }));

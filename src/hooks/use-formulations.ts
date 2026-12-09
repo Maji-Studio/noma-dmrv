@@ -30,25 +30,7 @@ import {
 
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
 import { unwrap, type MutationCallbacks, type OptimisticUpdateOptions } from "./types";
-
-// ============================================
-// Query Keys
-// ============================================
-
-export const formulationKeys = {
-  all: ["formulations"] as const,
-  lists: () => [...formulationKeys.all, "list"] as const,
-  list: (filters?: Partial<FormulationFilterData>) =>
-    [...formulationKeys.lists(), filters] as const,
-  stats: (filters?: { archived?: boolean }) =>
-    [...formulationKeys.all, "stats", filters] as const,
-  statsPrefix: () => [...formulationKeys.all, "stats"] as const,
-  details: () => [...formulationKeys.all, "detail"] as const,
-  detail: (id: string) => [...formulationKeys.details(), id] as const,
-  options: () => [...formulationKeys.all, "options"] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...formulationKeys.all, "codeCheck", code, excludeId] as const,
-};
+import { formulationKeys } from "./formulation-query-keys";
 
 const FORMULATION_DETAIL_STALE_TIME_MS = 30_000;
 

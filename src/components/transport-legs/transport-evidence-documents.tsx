@@ -14,11 +14,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { formatFileSize } from "@/lib/format-utils";
-import {
-  documentKeys,
-  useDeleteDocument,
-  useDocumentsForEntity,
-} from "@/hooks/use-documents";
+import { documentKeys } from "@/hooks/document-query-keys";
+import { useDeleteDocument, useDocumentsForEntity } from "@/hooks/use-documents";
 import { useIsRecordCertificationLocked } from "@/hooks/use-record-certification-lock";
 import { RecordFilesLockedNotice } from "@/components/record-locks/record-files-locked-notice";
 import type { DocumentEntityType } from "@/schemas/documents";

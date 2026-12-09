@@ -10,7 +10,8 @@ vi.mock("@/fn/formulations", () => ({
   updateFormulationFn: vi.fn(), deleteFormulationFn: vi.fn(),
   archiveFormulationFn: actions.archive, restoreFormulationFn: actions.restore,
 }));
-import { formulationKeys, useArchiveFormulation, useRestoreFormulation } from "./use-formulations";
+import { formulationKeys } from "./formulation-query-keys";
+import { useArchiveFormulation, useRestoreFormulation } from "./use-formulations";
 
 afterEach(cleanup);
 
