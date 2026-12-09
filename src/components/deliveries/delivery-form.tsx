@@ -17,8 +17,6 @@ import { openKgOf } from "@/lib/delivery-line-prefill";
 import { nullableNumericValue } from "@/lib/form-utils";
 import { useId, useState } from "react";
 
-import { CreditBatchLine } from "@/components/credit-batches/credit-batch-line";
-import { CREDIT_BATCH_LINE_BASE } from "@/components/credit-batches/credit-batch-line-copy";
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
 import type { RecordCreditBatchPreviewInput } from "@/schemas/record-credit-batches";
 import { EntitySelect, FormActions, FormEntitySelect, FormField, FormSection, FormSpine, makeCertFieldStatus, resolveCertFieldStatus, ResolvedErrorRevalidator } from "@/components/forms";
@@ -388,7 +386,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
   const incompleteSharedBin = lines.some((line, i) => line.storageLocationId && !lineStatuses[i]?.request
     && lines.some((other, j) => j !== i && other.storageLocationId === line.storageLocationId));
   const footerCreditBatch = draftChanged && incompleteSharedBin && !creditBatchWait
-    ? <CreditBatchLine copy={{ ...CREDIT_BATCH_LINE_BASE, lead: "Complete each order on the shared bin to see the credit batch." }} />
+    ? <RecordCreditBatchLine kind="delivery" preview={null} waiting={{ state: "incompleteSharedBin" }} />
     : draftChanged
     ? <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId}
       waiting={creditBatchWait === "error" ? { state: "error", retry: () => void queryClient.invalidateQueries({ queryKey: [...outputStockKeys.all, "history"] }) }

@@ -9,8 +9,8 @@
  * as the operator types.
  */
 
-import { compare, decimal, divide, multiply, rational, rationalToNumber, readRational, storeRational, subtract, type Rational, type StoredRational } from './exact';
-import { floorToGrid } from './planner';
+import { compare, divide, multiply, rational, rationalToNumber, readRational, storeRational, subtract, type Rational, type StoredRational } from './exact';
+import { floorToGrid, solidsFractionOf } from './planner';
 import { estimateStock, type LayerMoistureBasis } from './moisture-estimate';
 
 const PERCENT = 100;
@@ -25,7 +25,7 @@ function formDecimal(value: number) {
 }
 const solidsOf = (layer: { solidsKg: number; exactSolidsKg?: StoredRational }) =>
   layer.exactSolidsKg ? readRational(layer.exactSolidsKg) : formDecimal(layer.solidsKg);
-const solidsFraction = (percent: number) => divide(subtract(decimal(PERCENT), formDecimal(percent)), decimal(PERCENT));
+const solidsFraction = (percent: number) => solidsFractionOf(formDecimal(percent));
 
 /** What the walk needs to know about one sub-bin. */
 export interface SubBinCapacity {
@@ -165,7 +165,7 @@ function seededBasis(subBin: { layerId: string; placedAt: string; solidsKg: numb
   const wet = formDecimal(subBin.wetEstimateKg);
   const reading = ledgerReading(subBin.moisturePercent);
   if (reading === null) return { recorded: { solidsKg: solids, wetKg: wet }, removals: [] };
-  const fraction = subtract(rational(BigInt(1)), divide(decimal(String(reading)), rational(BigInt(PERCENT))));
+  const fraction = solidsFraction(reading);
   // A recorded balance at the basis moisture large enough to step down to the wet balance.
   const atBasis = compare(multiply(wet, fraction), solids) > BigInt(0) ? multiply(wet, fraction) : solids;
   const recordedWet = divide(atBasis, fraction);

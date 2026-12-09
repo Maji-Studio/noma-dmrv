@@ -37,7 +37,7 @@ interface RecordCreditBatchLineProps {
   /** What the form still waits for before it can preview, when not the usual source ("an order"). */
   awaiting?: string;
   /** The form has its source but cannot ask yet: it is still loading what the preview needs, or that failed. */
-  waiting?: { state: "pending" } | { state: "error"; retry: () => void };
+  waiting?: { state: "incompleteSharedBin" } | { state: "pending" } | { state: "error"; retry: () => void };
 }
 
 export function RecordCreditBatchLine({ kind, id, preview, facilityId, awaiting, waiting }: RecordCreditBatchLineProps) {

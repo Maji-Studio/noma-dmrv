@@ -196,9 +196,10 @@ export function DeliveryLineItem({
   const refusedPosition = stockPreview.data?.refusedPosition;
   const refusedElsewhere = refusedPosition !== undefined && refusedPosition !== group?.position;
   const reason = stockPreview.data?.blockingMessage;
-  const blockingMessage = refusedElsewhere || !reason ? undefined
-    : refusedPosition !== undefined ? `${order?.code ?? savedLine?.orderCode}: ${reason}` : reason;
+  const blockingMessage = refusedElsewhere ? undefined : reason ?? undefined;
   const blockedByDate = dateChanged && !massChanged;
+  const orderCode = order?.code ?? savedLine?.orderCode;
+  const dateReason = blockingMessage && lines.length > 1 && orderCode ? `${orderCode}: ${blockingMessage}` : blockingMessage;
   const stockLockedAndChanged = stockLocked && (massChanged || dateChanged);
   // The trip's credit batch line: a saved order the save leaves posted keeps its saved batches; any other
   // order is planned with the same group as its stock preview (a saved order alone on its bin as its own correction).
@@ -238,7 +239,7 @@ export function DeliveryLineItem({
       submitDisabled: submitDisabled || stockLockedAndChanged,
       lockedReason: stockLocked ? lockNotice : undefined,
       drawChanged: draw.changed,
-      dateBlockingMessage: blockedByDate ? blockingMessage : undefined,
+      dateBlockingMessage: blockedByDate ? dateReason : undefined,
       request: ownRequest,
       afterWetKg: reason ? undefined : afterWetKg,
       stockChanged: isSaved && stockChanged,
@@ -273,6 +274,8 @@ export function DeliveryLineItem({
   const binLeftKg = bin?.estimatedWetMassKg != null ? Math.max(0, bin.estimatedWetMassKg - (drawnByOthers[binId] ?? 0)) : null;
 
   // The operator typed the wet mass: the prefill never writes over it, even with the value it last wrote.
+  const latestStatuses = useRef(lineStatuses);
+  useEffect(() => { latestStatuses.current = lineStatuses; }, [lineStatuses]);
   const massTyped = useRef(isSaved);
   const wetRegistration = register(`lines.${index}.deliveredWetMassKg`, { setValueAs: nullableNumericValue });
   /** A typed wet mass is the operator's: a later prefill keeps it. */
@@ -304,10 +307,16 @@ export function DeliveryLineItem({
         order: nextOrder ? { code: nextOrder.code, openKg: openKgOf(nextOrder) } : null,
         bins: nextBins.map((option) => ({ id: option.id, wetKg: option.estimatedWetMassKg })),
         plannedWetKg: Object.fromEntries(nextBins.flatMap(option => {
-          const previous = values.slice(0, at).findLastIndex(candidate => candidate.storageLocationId === option.id);
-          const status = lineStatuses[previous];
-          return status?.request?.orderId === values[previous]?.orderId && status?.afterWetKg !== undefined
-            ? [[option.id, status.afterWetKg]] : [];
+          const preceding = values.slice(0, at).map((line, i) => ({ line, status: latestStatuses.current[i] }))
+            .filter(({ line }) => line.storageLocationId === option.id);
+          const complete = preceding.every(({ line, status }) => {
+            const request = status?.request;
+            return request?.orderId === line.orderId && request.storageLocationId === option.id
+              && request.deliveredWetMassKg === Number(line.deliveredWetMassKg)
+              && (request.sources != null || (request.moisturePercent ?? null) === (line.moisturePercent == null ? null : Number(line.moisturePercent)));
+          });
+          const balance = preceding.at(-1)?.status?.afterWetKg;
+          return complete && balance !== undefined ? [[option.id, balance]] : [];
         })),
         drawnByOtherLinesKg: unpostedDrawsByBin(values, at, savedLines),
       },
@@ -323,7 +332,7 @@ export function DeliveryLineItem({
 
   // ---- Errors ----
   // The planner's own reason, as of the delivery's time: today's stock figure cannot judge a backdated draw.
-  const stockError = blockingMessage && !blockedByDate ? blockingMessage : undefined;
+  const stockError = !blockedByDate ? blockingMessage : undefined;
   const wetError = lineErrors?.deliveredWetMassKg?.message ?? lineErrors?.sources?.message ?? stockError;
   const orderError = lineErrors?.orderId?.message;
   const binError = lineErrors?.storageLocationId?.message;

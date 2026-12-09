@@ -270,3 +270,45 @@ it("puts the focus on the new order's Order picker after Add order", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Add order" }));
   await waitFor(() => expect(document.activeElement?.id).toBe("lines.1.orderId"));
 });
+
+it("counts an incomplete first order before prefilling a third order on the bin", async () => {
+  const third = "00000000-0000-4000-8000-00000000000d";
+  state.orders = [order(ids.orderOne, "OR-1", 400, ids.formulation), order(ids.orderTwo, "OR-2", 300, ids.formulation),
+    order(third, "OR-3", 1000, ids.formulation)];
+  state.matching.mockResolvedValue({ success: true, data: [{ id: ids.bin, estimatedWetMassKg: 1000 }] });
+  state.preview.mockResolvedValue({ success: true, data: { afterEstimatedWetKg: 700 } });
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("400"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  fireEvent.change(await within(screen.getByTestId("delivery-order-1")).findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(2, third);
+  await waitFor(() => expect(wetMass(2).value).toBe("300"));
+});
+
+it("uses the edited first order when a pending bin lookup finishes", async () => {
+  state.orders = [order(ids.orderOne, "OR-1", 300, ids.formulation), order(ids.orderTwo, "OR-2", 2000, ids.formulation)];
+  const bins = { success: true, data: [{ id: ids.bin, code: "B1", name: "Bin", estimatedWetMassKg: 1750 }] };
+  let finish!: (value: typeof bins) => void;
+  state.matching.mockResolvedValue(bins);
+  state.preview.mockImplementation(() => new Promise(() => {}));
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  fireEvent.change(await screen.findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  state.matching.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(finish).toBeDefined());
+  const expand = (index: number) => fireEvent.click(within(screen.getByTestId(`delivery-order-${index}`)).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  expand(0);
+  fireEvent.change(wetMass(0), { target: { value: "500" } });
+  await act(async () => finish(bins));
+  expand(1);
+  await waitFor(() => expect(wetMass(1).value).toBe("1250"));
+});

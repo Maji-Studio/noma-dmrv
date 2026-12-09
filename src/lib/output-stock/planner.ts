@@ -97,7 +97,9 @@ function canonicalInstant(value: string): string {
 }
 /** The solids fraction (1 − moisture) of a reading. */
 function solidsFraction(moisturePercent: Decimal | undefined): Rational {
-  const moisture = decimal(moisturePercent as Decimal);
+  return solidsFractionOf(decimal(moisturePercent as Decimal));
+}
+export function solidsFractionOf(moisture: Rational): Rational {
   if (compare(moisture, rational(BigInt(100))) >= BigInt(0)) throw new RangeError('Moisture must be below 100 percent');
   return subtract(rational(BigInt(1)), divide(moisture, rational(BigInt(100))));
 }

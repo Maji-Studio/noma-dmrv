@@ -28,6 +28,7 @@ export type PreviewedRecordKind = Exclude<RecordCreditBatchKind, "feedstock">;
 export type RecordCreditBatchLineView =
   /** Unsaved, and nothing that decides the batch is chosen yet. */
   | { state: "new" }
+  | { state: "incompleteSharedBin" }
   | { state: "pending" }
   | { state: "error" }
   /** A mix-bin application, held out of credit batches (ADR 0030). */
@@ -170,6 +171,8 @@ export function describeRecordCreditBatchLine(
   awaiting?: string,
 ): CreditBatchLineCopy {
   switch (view.state) {
+    case "incompleteSharedBin":
+      return unknownLineCopy("Complete each order on the shared bin to see the credit batch.", RULE_INFO.delivery);
     case "new":
       if (kind === "feedstock") return { ...CREDIT_BATCH_LINE_BASE, lead: FEEDSTOCK_NEW_LEAD };
       return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${awaiting ?? SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };
