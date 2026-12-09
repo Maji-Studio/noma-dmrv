@@ -6,6 +6,13 @@ these areas; the entry rules and invariants live in
 
 ## Architecture
 
+### Delivery trip ownership reads (decided 2026-12-09)
+
+The reservation lifecycle pass (architecture review card 4) built nothing. Two refactors wait for a change that needs them:
+
+- **`architecture/delivery-trip-reader`:** `src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs` and `src/data-access/batch-delivery-transport-facts.ts:loadBatchDeliveryTransportFacts` each load claims, recorded legs and ownership, then call `ownerFor`. `src/data-access/production-claim-reservations.ts:reserveProductionEmissionsClaims` loads ownership for whole facilities inside its transaction. Fold these into one reader with the next change to the delivery owner rule in `src/data-access/delivery-removal-ownership.ts:loadDeliveryRemovalOwnership`. Keep three things: each member Removal's full batch list (template pins), the reserve's stricter replay of counted trips on resume (no frozen owner), and claims built from the reserve's locked rows with its injected `now`. Allocation (`src/data-access/emission-allocation.ts`) discovers deliveries from memberships, so it cannot pass delivery IDs.
+- **`architecture/claimed-removal-steps`:** the four steps after the draft claim in `src/fn/certification/submit-removal.ts:submitRemovalCore` (gate, payload check, reserve, payload check) can move into one function that derives the reserve arguments from the claimed row. It has one caller and changes no behaviour, so do it when `submit-removal.ts` needs room under the 1000-line limit.
+
 ### OAuth connection follow-ups
 
 - **`api/activity-client-name`:** `src/lib/operations/runner.ts:runOperation`
