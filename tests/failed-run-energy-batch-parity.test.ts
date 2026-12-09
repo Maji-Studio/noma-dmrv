@@ -248,8 +248,9 @@ it.each([
         { ...submission, version: 1, status: "submitted", submittedAt, externalId: `archive-trip-${removalId}`, payloadSnapshot },
         { ...submission, version: 2, status: "draft", payloadSnapshot: { transportFeedstockIds: [] } },
       ]);
-      let expectedOwner = snapshot === "sent" ? batchId : NOT_YET;
-      let expectedRun = snapshot === "sent" ? productionRunId : undefined;
+      // A legacy snapshot names no intakes, so its archived batch keeps the live owner like an unsent one (#1813).
+      let expectedOwner = snapshot === "omitted" ? NOT_YET : batchId;
+      let expectedRun = snapshot === "omitted" ? undefined : productionRunId;
       let unclaimedBatchId: string | undefined;
       if (earlierBatch !== "none") {
         const earlierEnd = new Date("2026-06-12T12:00:00Z");
@@ -295,7 +296,8 @@ it.each([
       expect(trip?.feedstock?.firstRun?.id).toBe(expectedRun);
       expect(trip?.feedstock?.tonneKm).toBe(sent.quantity.magnitude);
       const live = (await loadBatchesEmissionAutomaticFacts(ctx, [batchId], {}, tx))[batchId];
-      expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(0);
+      // Without the snapshot replay, the archived intake keeps its first run as owner (#1813).
+      expect(live.automaticRecordCounts?.["feedstock-transport"]).toBe(earlierBatch === "none" ? legs.length : 0);
       throw ROLLBACK;
     })).rejects.toBe(ROLLBACK);
   }, "none");
