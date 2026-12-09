@@ -49,11 +49,9 @@ export interface LineageComparison {
 }
 
 /** The figures behind a comparable entry. */
-export interface RowMass {
+export interface RowMass extends LineageComparison {
   wetKg: number | null;
   dryKg: number | null;
-  basis: EdgeMassBasis;
-  side?: "from" | "to";
 }
 
 interface LineageDetailBase {
@@ -127,6 +125,5 @@ export function detailPair(detail: LineageDetail): DetailPair | null {
 export function rowMass(detail: LineageDetail): RowMass | null {
   if (!hasFigures(detail) || !detail.comparison) return null;
   const { wetKg, dryKg } = detail.figures;
-  const { basis, side } = detail.comparison;
-  return { wetKg, dryKg, basis, ...(side ? { side } : {}) };
+  return { wetKg, dryKg, ...detail.comparison };
 }
