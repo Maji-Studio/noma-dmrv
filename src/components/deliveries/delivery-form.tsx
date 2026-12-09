@@ -383,7 +383,11 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
     || (delivery?.lines ?? []).some((saved) => !keptIds.has(saved.id));
   // A bin posted again waits for its history (the restore movement): the line says so instead of asking for a bin.
   const creditBatchWait = lineStatuses.find((status) => status?.creditBatchWait)?.creditBatchWait;
-  const footerCreditBatch = draftChanged
+  const incompleteSharedBin = lines.some((line, i) => line.storageLocationId && !lineStatuses[i]?.request
+    && lines.some((other, j) => j !== i && other.storageLocationId === line.storageLocationId));
+  const footerCreditBatch = draftChanged && incompleteSharedBin && !creditBatchWait
+    ? <RecordCreditBatchLine kind="delivery" preview={null} waiting={{ state: "incompleteSharedBin" }} />
+    : draftChanged
     ? <RecordCreditBatchLine kind="delivery" preview={tripCreditBatchPreview(lineStatuses.map((status) => status?.creditBatchPreview ?? null))} facilityId={formFacilityId}
       waiting={creditBatchWait === "error" ? { state: "error", retry: () => void queryClient.invalidateQueries({ queryKey: [...outputStockKeys.all, "history"] }) }
         : creditBatchWait ? { state: "pending" } : undefined} />
@@ -449,6 +453,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       <FormSpine control={control}>
       <form id={formId} onSubmit={(event) => {
         setAttempted(true);
+        const missing = lineStatuses.findIndex(status => status && !status.canSave && !status.submitDisabled && !status.request);
+        if (missing >= 0) setOpenIndex(missing);
         for (const key of keys) registry.submitFor(key)?.beginSubmit();
         return submitDelivery(event);
       }} className="space-y-20">
@@ -521,6 +527,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             dateChanged={dateChanged}
             lines={lines}
             lineStatuses={lineStatuses}
+            latestStatusAt={registry.latestStatusAt}
             open={openIndex === index}
             // A stock refusal disables Save too, so a closed order holding one says to open it.
             hasError={!!errors.lines?.[index] || !!lineStatuses[index]?.stockBlocked}

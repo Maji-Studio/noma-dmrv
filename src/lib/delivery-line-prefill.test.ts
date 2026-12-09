@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineOrderHint, prefillLine, unpostedDrawsByBin, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
+import { binLeftKg, plannedWetKgByBin, lineOrderHint, prefillLine, reservedDrawsByBin, type LineDraft, type PrefillContext } from "./delivery-line-prefill";
 
 const ORDER = { code: "OR-031", openKg: 1200 };
 const blank: LineDraft = { binId: "", wetMassKg: null, massTyped: false };
@@ -75,23 +75,52 @@ describe("prefillLine", () => {
   });
 });
 
-describe("unpostedDrawsByBin", () => {
+describe("plannedWetKgByBin", () => {
+  const request = { orderId: "first", storageLocationId: "bin-a", deliveredWetMassKg: 500, moisturePercent: 80 };
+  const bin = { id: "bin-a", wetKg: 1750 };
+
+  it("uses the preceding draw's re-estimated balance", () => {
+    expect(plannedWetKgByBin([request], [{ request, afterWetKg: 2750 }], 1)).toEqual({ "bin-a": 2750 });
+  });
+
+  it("keeps an unknown planned balance even when the bin has an estimate", () => {
+    const plannedWetKg = plannedWetKgByBin([request], [{ request, afterWetKg: null }], 1);
+    expect(binLeftKg(bin, { plannedWetKg, drawnByOtherLinesKg: {} })).toBeNull();
+  });
+
+  it("falls back to the estimate when an earlier order on the bin is incomplete", () => {
+    const lines = [{ ...request, orderId: "incomplete" }, request];
+    const plannedWetKg = plannedWetKgByBin(lines, [{ request: null }, { request, afterWetKg: 2750 }], 2);
+    expect(binLeftKg(bin, { plannedWetKg, drawnByOtherLinesKg: reservedDrawsByBin(lines, 2, [], plannedWetKg) })).toBe(750);
+  });
+});
+
+describe("reservedDrawsByBin", () => {
   const saved = [{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 600 }];
 
   it("counts a new line's whole mass", () => {
-    expect(unpostedDrawsByBin([{ storageLocationId: "bin-a", deliveredWetMassKg: 400 }, { storageLocationId: "bin-a" }], 1, [])).toEqual({ "bin-a": 400 });
+    expect(reservedDrawsByBin([{ storageLocationId: "bin-a", deliveredWetMassKg: 400 }, { storageLocationId: "bin-a" }], 1, [])).toEqual({ "bin-a": 400 });
+  });
+
+  it("reserves later orders and deducts earlier ones only when using current stock", () => {
+    const lines = [400, 200, 300].map(deliveredWetMassKg => ({ storageLocationId: "bin-a", deliveredWetMassKg }));
+    expect(reservedDrawsByBin(lines, 0, [])).toEqual({ "bin-a": 500 });
+    expect(reservedDrawsByBin(lines, 1, [])).toEqual({ "bin-a": 700 });
+    const plannedWetKg = { "bin-a": 800 };
+    const drawnByOtherLinesKg = reservedDrawsByBin(lines, 1, [], plannedWetKg);
+    expect(binLeftKg({ id: "bin-a", wetKg: 1000 }, { plannedWetKg, drawnByOtherLinesKg })).toBe(500);
   });
 
   it("counts an unchanged saved line as nothing, since the bin's stock already excludes it", () => {
-    expect(unpostedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 600 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 0 });
+    expect(reservedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 600 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 0 });
   });
 
   it("counts only the change of an edited saved line", () => {
-    expect(unpostedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 700 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 100 });
+    expect(reservedDrawsByBin([{ id: "saved-1", storageLocationId: "bin-a", deliveredWetMassKg: 700 }, { storageLocationId: "" }], 1, saved)).toEqual({ "bin-a": 100 });
   });
 
   it("gives a removed saved line's mass back to its bin", () => {
-    expect(unpostedDrawsByBin([{ storageLocationId: "" }], 0, saved)).toEqual({ "bin-a": -600 });
+    expect(reservedDrawsByBin([{ storageLocationId: "" }], 0, saved)).toEqual({ "bin-a": -600 });
   });
 });
 

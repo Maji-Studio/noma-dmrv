@@ -1,4 +1,10 @@
 // @vitest-environment jsdom
+import { planOutputStock, UntickSubBinError } from "@/lib/output-stock/planner";
+import { decimal, rational } from "@/lib/output-stock/exact";
+import { getOutputSubBins } from "@/data-access/output-sub-bins";
+import type { DbTransaction } from "@/db";
+import type { OutputSubBinsInput } from "@/types/output-stock";
+import { PREVIEW_SETTLE_MS } from "@/hooks/use-settled-preview";
 import { ActionError } from "@/lib/action-error";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -14,7 +20,7 @@ const ids = vi.hoisted(() => ({
   vehicle: "00000000-0000-4000-8000-000000000006", line: "00000000-0000-4000-8000-000000000007", movement: "00000000-0000-4000-8000-000000000005", lineTwo: "00000000-0000-4000-8000-000000000008", movementTwo: "00000000-0000-4000-8000-000000000009", orderTwo: "00000000-0000-4000-8000-00000000000c", a: "00000000-0000-4000-8000-00000000000a", b: "00000000-0000-4000-8000-00000000000b",
 }));
 const state = vi.hoisted(() => ({ preview: vi.fn(), drift: vi.fn(), refresh: vi.fn(), lockedReason: null as string | null, siblings: false, mix: false,
-  historyPending: false, creditPreview: vi.fn(), posted: [true, true],
+  exactStock: vi.fn(), historyPending: false, creditPreview: vi.fn(), posted: [true, true],
   sources: [[{ layerId: "", moisturePercent: 20 }], [{ layerId: "", moisturePercent: 20 }]] as { layerId: string; moisturePercent: number }[][] }));
 vi.mock("@/fn/transport-distance-refresh", () => ({
   getTransportDistanceDriftFn: (...args: unknown[]) => state.drift(...args),
@@ -26,12 +32,17 @@ vi.mock("@/fn/record-credit-batches", () => ({
   previewRecordCreditBatchesFn: (...args: unknown[]) => state.creditPreview(...args),
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock("@/data-access/output-bin-stock", () => ({ readOutputBinStockAt: (...args: unknown[]) => state.exactStock(...args) }));
+vi.mock("@/data-access/output-stock-history", () => ({ getOutputStockHistory: async () => [] }));
 vi.mock("@/fn/output-stock", () => ({
   getOutputStockHistoryFn: async () => state.historyPending ? new Promise(() => {}) : ({ success: true, data: [{ id: ids.movement, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.line,
     editLockedReason: state.lockedReason, sources: state.sources[0], sourcesPosted: state.posted[0] },
   ...(state.siblings ? [{ id: ids.movementTwo, kind: "delivery", deliveryId: ids.delivery, deliveryLineId: ids.lineTwo,
     editLockedReason: state.lockedReason, sources: state.sources[1], sourcesPosted: state.posted[1] }] : [])] }),
-  getOutputSubBinsFn: async () => ({ success: true, data: state.mix ? { stockMode: "mix", drawOrder: "oldest_first", subBins: [] } : { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
+  getOutputSubBinsFn: async (input: OutputSubBinsInput) => state.exactStock.getMockImplementation()
+    ? { success: true, data: await getOutputSubBins({ userId: "operator", organizationId: "org", isPlatformAdmin: false, orgRole: "member" }, input, {
+      select: () => ({ from: () => ({ where: () => [{ id: ids.bin, type: "biochar_bin", drawOrder: "oldest_first" }] }) }),
+    } as unknown as DbTransaction) } : ({ success: true, data: state.mix ? { stockMode: "mix", drawOrder: "oldest_first", subBins: [] } : { stockMode: "split", drawOrder: "oldest_first", subBins: [ids.a, ids.b].map((layerId, index) => ({
     layerId, code: index === 0 ? "P1" : "P2", placedAt: "2026-09-12T12:00:00.000Z", dryMassKg: 1000, solidsKg: 1000,
     wetEstimateKg: 1250, moisturePercent: 20, basis: null, recentMovements: [], ingredients: [],
   })) } }),
@@ -67,6 +78,7 @@ beforeEach(() => {
   state.lockedReason = null;
   state.siblings = false;
   state.mix = false;
+  state.exactStock.mockReset();
   state.historyPending = false;
   state.posted = [true, true];
   state.creditPreview.mockReset().mockResolvedValue({ success: true, data: { batches: [], heldOut: false, basis: "planned", sourceRunCount: 0, unbatchedRunCount: 0 } });
@@ -270,7 +282,45 @@ it("reads a changed saved order's sub-bins after the saved order above it, as th
   expect(within(row(1)).queryByText(/Untick/)).toBeNull();
 });
 
+it("holds the trip batch preview until every shared-bin order has its save request", async () => {
+  const { row, openRow } = await openSplitSiblings();
+  await openRow(1);
+  const reading = await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/ });
+  fireEvent.change(reading, { target: { value: "" } });
+  expect(await screen.findByText("Credit batch: Complete each order on the shared bin.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "How the credit batch is chosen" })).toBeTruthy();
+  await new Promise(resolve => setTimeout(resolve, PREVIEW_SETTLE_MS * 2));
+  expect(state.creditPreview.mock.calls.some(([input]) => input.kind === "delivery-trip" && input.draws.some((line: { bin?: unknown }) => line.bin))).toBe(false);
+  await openRow(1); // Close the row before submitting.
+  const update = screen.getByRole("button", { name: "Update delivery" });
+  expect(update.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(update);
+  const missing = await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/, description: /Enter the measured moisture/ });
+  fireEvent.change(missing, { target: { value: "30" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(expect.objectContaining({ wetMassKg: 400 }), expect.any(Array), 1, ids.movement));
+  const [, lines] = state.preview.mock.calls.find(([input]) => input.wetMassKg === 400)!;
+  await waitFor(() => expect(state.creditPreview).toHaveBeenCalledWith(expect.objectContaining({
+    kind: "delivery-trip", draws: [0, 1].map(position => expect.objectContaining({ group: { lines, position, restoreMovementId: ids.movement } })),
+  })));
+});
+
 it("moves the saved order below to the next sub-bin once the order above empties P1", async () => {
+  const at = delivery.deliveryDate.toISOString();
+  const layers = [ids.a, ids.b].map((id, index) => ({ id, placedAt: at, postingSequence: BigInt(index), establishedDryBiocharKg: 1000,
+    remainingDryBiocharKg: 1000, ingredientDrySolidsKg: 0, runs: [{ productionRunId: id, establishedDryKg: 1000, remainingDryKg: 1000 }] }));
+  state.preview.mockImplementation(async (input, lines, target) => {
+    let remaining = layers as Parameters<typeof planOutputStock>[0];
+    for (const [position, line] of (lines ?? []).entries()) {
+      const sources = position === target ? input.sources : line.sources ?? state.sources[position];
+      try {
+        remaining = planOutputStock(remaining, at, { kind: "ordered", wetKg: line.deliveredWetMassKg, sources }).remainingLayers;
+      } catch (error) {
+        if (!(error instanceof UntickSubBinError)) throw error;
+        return { success: true, data: { refusedPosition: position, blockingMessage: "P1 is empty." } };
+      }
+    }
+    return { success: true, data: { blockingMessage: null } };
+  });
   const { row, openRow } = await openSplitSiblings();
   await openRow(0);
   await within(row(0)).findByRole("spinbutton", { name: /^P1 moisture/ });
@@ -285,6 +335,11 @@ it("moves the saved order below to the next sub-bin once the order above empties
   // The second order reads what the first leaves (P2 only), but stays as saved: only its own edits change it.
   await openRow(1);
   expect(within(row(1)).queryByRole("spinbutton", { name: /^P1 moisture/ })).toBeNull();
+  expect(await within(row(1)).findByText("P1 is empty.")).toBeTruthy();
+  expect(within(row(0)).queryByText(/P1 is empty/)).toBeNull();
+  // The edited order names the order its draw pushed out, so the operator knows why Save is disabled.
+  expect(within(row(0)).getByText(/^With this wet mass, .+ no longer fits in the bin\.$/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Update delivery" }).hasAttribute("disabled")).toBe(true);
   expect(state.preview).not.toHaveBeenCalledWith(expect.objectContaining({ correctsMovementId: ids.movementTwo }), expect.anything(), expect.anything(), expect.anything());
 });
 
@@ -530,4 +585,47 @@ it("restores a refused order's own saved mass after an order above it was remove
   await act(async () => { fireEvent.submit(container.querySelector("form")!); });
   await waitFor(() => expect(save).toHaveBeenCalled());
   await waitFor(() => expect(mass.value).toBe("40"));
+});
+
+it.each(["one moisture", "positive remainder"] as const)("replays saved orders through the form with %s", async scenario => {
+  const oneMoisture = scenario === "one moisture";
+  const at = delivery.deliveryDate.toISOString();
+  const layerIds = [ids.a, ids.b, "00000000-0000-4000-8000-00000000000d"];
+  // Display precision hides the last digit. P1 holds just over 1 kg, and a
+  // one-moisture replay takes just enough from P2 for the next kg to reach P3.
+  const scale = BigInt(10) ** BigInt(13);
+  const balances = [rational(scale + BigInt(1), scale), rational(oneMoisture ? scale + BigInt(9995) : scale - BigInt(1), scale), decimal(1)];
+  const layers = layerIds.map((id, i) => ({ id, placedAt: at, postingSequence: BigInt(i), establishedDryBiocharKg: 2,
+    remainingDryBiocharKg: 1, remainingSolidsKg: balances[i], ingredientDrySolidsKg: 0,
+    runs: [{ productionRunId: id, establishedDryKg: 2, remainingDryKg: 1 }] }));
+  const firstKg = oneMoisture ? 1.001 : 1;
+  const moisture = oneMoisture ? 0.0999 : 0;
+  const first = planOutputStock(layers, at, oneMoisture ? { kind: "wet", wetKg: firstKg, moisturePercent: moisture }
+    : { kind: "ordered", wetKg: firstKg, sources: [{ layerId: ids.a, moisturePercent: moisture }] });
+  const next = planOutputStock(first.remainingLayers, at, { kind: "wet", wetKg: 1, moisturePercent: 0 });
+  const sources = next.allocations.map(({ layerId }) => ({ layerId, moisturePercent: 0 }));
+  expect(sources.map(s => s.layerId)).toEqual(oneMoisture ? layerIds.slice(1) : layerIds.slice(0, 2));
+  state.exactStock.mockResolvedValue({ stock: { status: "resolved", stockMode: "split",
+    totals: { dryBiocharKg: decimal(3), estimatedWetKg: null, estimatedMoisturePercent: null },
+    subBins: layerIds.map((layerId, i) => ({ layerId, code: `P${i + 1}`, placedAt: at, dryBiocharKg: decimal(1),
+      solidsKg: balances[i], estimatedWetKg: decimal(1), estimatedMoisturePercent: decimal(0) })) } });
+  state.siblings = true;
+  state.posted = [!oneMoisture, true];
+  state.sources = [first.allocations.map(({ layerId }) => ({ layerId, moisturePercent: moisture })), sources];
+  const record = { ...delivery, lines: [{ ...delivery.lines[0], deliveredWetMassKg: firstKg, moistureContentPercent: moisture },
+    { ...delivery.lines[0], id: ids.lineTwo, orderId: ids.orderTwo, deliveredWetMassKg: oneMoisture ? 1.001 : 0.5, orderCode: "OR-26-002" }] };
+  const save = vi.fn();
+  const { container } = render(<QueryClientProvider client={client}><DeliveryForm delivery={record} onSubmit={save} /></QueryClientProvider>);
+  const row = within(await screen.findByTestId("delivery-order-1"));
+  fireEvent.click(row.getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  await row.findByRole("spinbutton", { name: /^P2 moisture/ });
+  fireEvent.change(row.getByRole("spinbutton", { name: /^Wet mass/ }), { target: { value: "1" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalledWith(expect.objectContaining({ wetMassKg: 1, sources }),
+    expect.any(Array), 1, ids.movement));
+  for (const [index, id] of layerIds.entries()) {
+    expect(!!row.queryByRole("spinbutton", { name: new RegExp(`^P${index + 1} moisture`) })).toBe(sources.some(s => s.layerId === id));
+  }
+  await waitFor(() => expect(screen.getByRole("button", { name: "Update delivery" }).hasAttribute("disabled")).toBe(false));
+  await act(async () => { fireEvent.submit(container.querySelector("form")!); });
+  await waitFor(() => expect(save.mock.calls[0]?.[0].lines[1].sources).toEqual(sources));
 });

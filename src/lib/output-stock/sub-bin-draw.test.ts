@@ -1,3 +1,5 @@
+import { storeRational } from './exact';
+import { planOutputStock } from './planner';
 import { describe, expect, it } from 'vitest';
 import { afterEarlierDraws, takesAtOneMoisture, moveSubBin, orderSubBins, planSubBinRows, subBinSources, type SubBinCapacity } from './sub-bin-draw';
 
@@ -159,5 +161,38 @@ describe('takesAtOneMoisture', () => {
     expect(takes?.p1.solidsKg).toBeCloseTo(300);
     expect(takes?.p2.solidsKg).toBeCloseTo(100);
     expect(takes?.p2.moisturePercent).toBe(20);
+  });
+});
+
+describe('delivery replay against the save planner', () => {
+  const at = '2026-12-01T12:00:00.000Z';
+  const bins = ['p1', 'p2', 'p3'].map(layerId => ({ layerId, solidsKg: 1, dryMassKg: 1, wetEstimateKg: 1, moisturePercent: 0, placedAt: at }));
+  const layers = bins.map((bin, i) => ({ id: bin.layerId, placedAt: at, postingSequence: BigInt(i), establishedDryBiocharKg: 1,
+    remainingDryBiocharKg: 1, ingredientDrySolidsKg: 0, runs: [{ productionRunId: bin.layerId, establishedDryKg: 1, remainingDryKg: 1 }] }));
+
+  it('reaches the second sub-bin even when the saved one-reading draw takes less than a milligram there', () => {
+    const wetKg = 1.001;
+    const moisturePercent = 0.0999;
+    const saved = planOutputStock(layers, at, { kind: 'wet', wetKg, moisturePercent });
+    const takes = takesAtOneMoisture(bins, wetKg, moisturePercent);
+    expect(Object.keys(takes!)).toEqual(saved.allocations.map(a => a.layerId));
+    for (const a of saved.allocations) expect(takes![a.layerId].exactSolidsKg).toEqual(storeRational(a.solidsKg));
+    const remaining = afterEarlierDraws(bins, [takes!]);
+    const next = planSubBinRows(remaining.map(bin => ({ ...bin, estimatedMoisturePercent: 0 })), {}, 1);
+    const nextSave = planOutputStock(saved.remainingLayers, at, { kind: 'wet', wetKg: 1, moisturePercent: 0 });
+    expect(next.rows.map(row => row.layerId)).toEqual(nextSave.allocations.map(a => a.layerId));
+  });
+
+  it('carries a positive sub-milligram remainder into the next order and asks for both readings', () => {
+    const wetKg = 1;
+    const sources = [{ layerId: 'p1', moisturePercent: 0.00005 }];
+    const saved = planOutputStock(layers, at, { kind: 'ordered', wetKg, sources });
+    const capacities = bins.map(bin => ({ ...bin, estimatedMoisturePercent: 0 }));
+    const first = planSubBinRows(capacities, { p1: sources[0].moisturePercent }, wetKg);
+    const remaining = afterEarlierDraws(capacities, [first.takes!]);
+    expect(remaining[0]).toMatchObject({ layerId: 'p1', exactSolidsKg: storeRational(saved.remainingLayers[0].remainingSolidsKg!) });
+    const next = planSubBinRows(remaining, { p1: 0, p2: 0 }, wetKg);
+    const nextSave = planOutputStock(saved.remainingLayers, at, { kind: 'ordered', wetKg, sources: bins.slice(0, 2).map(({ layerId }) => ({ layerId, moisturePercent: 0 })) });
+    expect(next.rows.map(row => row.layerId)).toEqual(nextSave.allocations.map(a => a.layerId));
   });
 });

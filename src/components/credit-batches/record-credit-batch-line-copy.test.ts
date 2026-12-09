@@ -201,3 +201,9 @@ describe.each(KINDS)("describeRecordCreditBatchLine (%s)", (kind) => {
     for (const t of texts) expect(t).not.toMatch(/[–—]/);
   });
 });
+
+it("labels an incomplete shared bin and explains delivery provenance", () => {
+  expect(describeRecordCreditBatchLine("delivery", { state: "incompleteSharedBin" })).toMatchObject({
+    lead: "Credit batch: Complete each order on the shared bin.", info: "Credit batches follow the production runs that produced the delivered biochar.",
+  });
+});

@@ -106,7 +106,8 @@ function RowHeader({ index, summary, open, hasError, onToggle }: {
       className={cn("flex w-full min-h-56 items-start px-16 py-16 text-left transition-colors focus:outline-none", !open && "hover:bg-[var(--row-hover-bg)]")}
     >
       <span className="sr-only">Order {index + 1}: </span>
-      <span className={ROW_COLUMNS}>
+      {/* On a phone the second line starts below the trash's 44px hit area, so a tap on it never removes the order (#1832). */}
+      <span className={cn(ROW_COLUMNS, "max-sm:gap-y-10")}>
         {/* Open, the title takes the bin and mass tracks too, so a long product name stays on one line. */}
         <span className={cn("flex min-w-0 flex-wrap items-baseline gap-x-8", open && "col-span-2 sm:col-span-3")}>
           <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>

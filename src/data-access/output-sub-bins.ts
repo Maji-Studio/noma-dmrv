@@ -3,7 +3,7 @@ import { facilities, storageLocations } from '@/db/schema';
 import { SUB_BIN_RECENT_MOVEMENTS } from '@/config/output-stock';
 import type { OrgContext } from '@/lib/auth/server';
 import { SafeError } from '@/lib/errors';
-import { rationalToNumber } from '@/lib/output-stock';
+import { rationalToNumber, storeRational } from '@/lib/output-stock';
 import { splitIngredientSolids, type SavedIngredientSolids } from '@/lib/output-stock/sub-bin-ingredients';
 import { subBinMovements } from '@/lib/output-stock/sub-bin-movements';
 import { outputSubBinsSchema } from '@/schemas/output-stock';
@@ -79,6 +79,7 @@ async function readOutputBinInventory(ctx: OrgContext, raw: OutputSubBinsInput, 
     subBins: subBins.map(subBin => ({
       layerId: subBin.layerId, code: subBin.code ?? subBin.layerId, placedAt: subBin.placedAt,
       dryMassKg: rationalToNumber(subBin.dryBiocharKg), solidsKg: rationalToNumber(subBin.solidsKg),
+      exactSolidsKg: storeRational(subBin.solidsKg),
       ingredients: splitIngredientSolids(rationalToNumber(subBin.solidsKg) - rationalToNumber(subBin.dryBiocharKg), ingredients.get(subBin.layerId) ?? []),
       wetEstimateKg: subBin.estimatedWetKg ? rationalToNumber(subBin.estimatedWetKg) : null,
       moisturePercent: subBin.estimatedMoisturePercent ? rationalToNumber(subBin.estimatedMoisturePercent) : null,

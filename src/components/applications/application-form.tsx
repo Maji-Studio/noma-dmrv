@@ -69,6 +69,7 @@ import {
 import {
   formatStockLimitKg,
   isStockOverdraw,
+  pickerShowsRemainingStock,
   wholeStockDrawKg,
 } from "@/lib/stock-overdraw";
 import { allocateTrackedDryBiocharKg } from "@/lib/biochar-mass-accounting";
@@ -492,6 +493,7 @@ export function ApplicationForm({
               ? selectedDeliveryLineId ? errors.deliveryLineId.message : "Select the order this field received."
               : undefined}
             deliveryCue={stockCues.deliveryCue}
+            massCueHidden={pickerShowsRemainingStock({ availableKg, massError: biocharAppliedError, overdrawError: applicationStockError })}
             onDeliveryChange={(id) => {
               setPickedDeliveryId(id);
               setValue("deliveryPick", id, { shouldDirty: true });

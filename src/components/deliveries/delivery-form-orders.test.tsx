@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { planOutputStock } from "@/lib/output-stock/planner";
+import { decimal } from "@/lib/output-stock/exact";
+import { estimateStock, planWetRemovals, withMovement } from "@/lib/output-stock/moisture-estimate";
 import type { RecordLockView } from "@/lib/record-lock-view";
 import { DeliveryForm } from "./delivery-form";
 
@@ -116,6 +119,69 @@ it("plans the second order on a shared bin after the first: it reads the sub-bin
     // A new delivery has no saved draw to restore.
     undefined,
   ));
+});
+
+it("names an order above that does not fit without blaming the order below", async () => {
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("500"));
+  fireEvent.change(await within(screen.getByTestId("delivery-order-0")).findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe("300"));
+  // The first order is refused when the second previews: the second order's mass plays no part in it.
+  state.preview.mockResolvedValue({ success: true, data: { refusedPosition: 0, blockingMessage: "Only 400 kg remains." } });
+  fireEvent.change(await within(screen.getByTestId("delivery-order-1")).findByRole("spinbutton", { name: /^P2 moisture/ }), { target: { value: "25" } });
+  const second = screen.getByTestId("delivery-order-1");
+  expect(await within(second).findByText("OR-1 does not fit in the bin, so this order shows no stock preview.")).toBeTruthy();
+  expect(within(second).queryByText(/With this wet mass/)).toBeNull();
+});
+
+it("prefills the next order from the wet balance the save re-estimates after the preceding draw", async () => {
+  const at = "2026-09-12T12:00:00.000Z";
+  const layers = [ids.a, ids.b].map((id, i) => {
+    const dry = i === 0 ? 400 : 1000;
+    return { id, placedAt: at, postingSequence: BigInt(i), establishedDryBiocharKg: dry, remainingDryBiocharKg: dry, ingredientDrySolidsKg: 0,
+      runs: [{ productionRunId: id, establishedDryKg: dry, remainingDryKg: dry }] };
+  });
+  const saved = planOutputStock(layers, at, { kind: "ordered", wetKg: 500, sources: [{ layerId: ids.a, moisturePercent: 80 }] });
+  const bases = saved.remainingLayers.map(layer => ({ layerId: layer.id, placedAt: at,
+    remainingSolidsKg: layer.remainingSolidsKg ?? decimal(layer.remainingDryBiocharKg),
+    recorded: { solidsKg: decimal(layer.establishedDryBiocharKg), wetKg: decimal(Number(layer.establishedDryBiocharKg) * 1.25) },
+    readings: [], removals: [] }));
+  const left = estimateStock(withMovement(bases, { readings: [], removals: planWetRemovals(saved) }, at, BigInt(1), "delivery"), at).wetKg;
+  expect(left).toBe(2750);
+  // Picking the second order need not wait for the network to return the first preview.
+  state.preview.mockImplementation(() => new Promise(() => {}));
+  state.orders = [order(ids.orderOne, "OR-1", 500, ids.formulation), order(ids.orderTwo, "OR-2", 3000, ids.formulation)];
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  fireEvent.change(await screen.findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "80" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe(String(left)));
+  fireEvent.change(wetMass(1), { target: { value: "" } });
+  expect(await within(screen.getByTestId("delivery-order-1")).findByText("2,750 kg wet mass available to this order")).toBeTruthy();
+});
+
+it("reserves the second order's mass when replacing the first order", async () => {
+  const replacement = "00000000-0000-4000-8000-00000000000d";
+  state.orders = [order(ids.orderOne, "OR-1", 400, ids.formulation), order(ids.orderTwo, "OR-2", 300, ids.formulation),
+    order(replacement, "OR-3", 1000, ids.formulation)];
+  state.matching.mockResolvedValue({ success: true, data: [{ id: ids.bin, estimatedWetMassKg: 1000 }] });
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("400"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe("300"));
+  fireEvent.click(within(screen.getByTestId("delivery-order-0")).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  await pickOrder(0, replacement);
+  await waitFor(() => expect(wetMass(0).value).toBe("700"));
 });
 
 it("keeps a slow bin lookup for an earlier order from writing over the order picked after it", async () => {
@@ -239,4 +305,46 @@ it("puts the focus on the new order's Order picker after Add order", async () =>
   await waitFor(() => expect(wetMass(0).value).toBe("500"));
   fireEvent.click(screen.getByRole("button", { name: "Add order" }));
   await waitFor(() => expect(document.activeElement?.id).toBe("lines.1.orderId"));
+});
+
+it("counts an incomplete first order before prefilling a third order on the bin", async () => {
+  const third = "00000000-0000-4000-8000-00000000000d";
+  state.orders = [order(ids.orderOne, "OR-1", 400, ids.formulation), order(ids.orderTwo, "OR-2", 300, ids.formulation),
+    order(third, "OR-3", 1000, ids.formulation)];
+  state.matching.mockResolvedValue({ success: true, data: [{ id: ids.bin, estimatedWetMassKg: 1000 }] });
+  state.preview.mockResolvedValue({ success: true, data: { afterEstimatedWetKg: 700 } });
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("400"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  fireEvent.change(await within(screen.getByTestId("delivery-order-1")).findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(2, third);
+  await waitFor(() => expect(wetMass(2).value).toBe("300"));
+});
+
+it("uses the edited first order when a pending bin lookup finishes", async () => {
+  state.orders = [order(ids.orderOne, "OR-1", 300, ids.formulation), order(ids.orderTwo, "OR-2", 2000, ids.formulation)];
+  const bins = { success: true, data: [{ id: ids.bin, code: "B1", name: "Bin", estimatedWetMassKg: 1750 }] };
+  let finish!: (value: typeof bins) => void;
+  state.matching.mockResolvedValue(bins);
+  state.preview.mockImplementation(() => new Promise(() => {}));
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  fireEvent.change(await screen.findByRole("spinbutton", { name: /^P1 moisture/ }), { target: { value: "20" } });
+  await waitFor(() => expect(state.preview).toHaveBeenCalled());
+  state.matching.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(finish).toBeDefined());
+  const expand = (index: number) => fireEvent.click(within(screen.getByTestId(`delivery-order-${index}`)).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  expand(0);
+  fireEvent.change(wetMass(0), { target: { value: "500" } });
+  await act(async () => finish(bins));
+  expand(1);
+  await waitFor(() => expect(wetMass(1).value).toBe("1250"));
 });

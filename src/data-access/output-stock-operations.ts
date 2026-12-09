@@ -101,6 +101,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
       : { kind: 'wet', wetKg: input.wetMassKg, moisturePercent: input.moisturePercent! };
   const siblingReplacements = new Map<string, string[]>();
   const preceding: { request: OutputStockRequest; plan: ReturnType<typeof planOutputStock> }[] = [];
+  let refusedPosition: number | undefined;
   try {
     const savedDraws = correction?.siblings?.map(line => ({ id: line.id,
       deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined }));
@@ -134,7 +135,9 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
       }
       let remaining = planningLayers;
       for (const [index, draw] of requests.entries()) {
+        refusedPosition = draws[index].position;
         const next = planOutputStock(remaining, input.occurredAt, draw, policy);
+        refusedPosition = undefined;
         const lineId = draws[index].line.id;
         if (lineId) siblingReplacements.set(lineId, next.allocations.map(a => a.layerId));
         if (index === target) {
@@ -203,6 +206,7 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const reestimatedMoisture = reestimatedLayers[0]?.moisturePercent;
   const wetShares = postedWetShares(plan?.allocations ?? [], input.wetMassKg);
   const preview: OutputStockPreview = {
+    ...(correctionMode === 'preview' && targetPosition !== undefined && refusedPosition !== undefined ? { refusedPosition } : {}),
     expectedProductVersions: Object.fromEntries(productCodes.map(row => [row.id, row.version])),
     basisFingerprint, storageLocationId: bin.id, binName: bin.name, binCode: bin.code, formulationName: formulation?.name ?? null, lane, beforeDryKg,
     beforeAllocations: layerViews(layers, bases), afterAllocations: layerViews(afterLayers, afterBases),

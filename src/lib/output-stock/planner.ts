@@ -68,7 +68,7 @@ export class InsufficientSolidsError extends RangeError {
 /** Grid (per kg) a split draw's partial solids and a mix draw's shares are floored to: 1e-9 kg, one microgram. */
 const SOLIDS_GRID_PER_KG = BigInt(1_000_000_000);
 const gridUnits = (value: Rational) => value.numerator * SOLIDS_GRID_PER_KG / value.denominator;
-function floorToGrid(value: Rational): Rational {
+export function floorToGrid(value: Rational): Rational {
   return rational(gridUnits(value), SOLIDS_GRID_PER_KG);
 }
 
@@ -97,7 +97,9 @@ function canonicalInstant(value: string): string {
 }
 /** The solids fraction (1 − moisture) of a reading. */
 function solidsFraction(moisturePercent: Decimal | undefined): Rational {
-  const moisture = decimal(moisturePercent as Decimal);
+  return solidsFractionOf(decimal(moisturePercent as Decimal));
+}
+export function solidsFractionOf(moisture: Rational): Rational {
   if (compare(moisture, rational(BigInt(100))) >= BigInt(0)) throw new RangeError('Moisture must be below 100 percent');
   return subtract(rational(BigInt(1)), divide(moisture, rational(BigInt(100))));
 }

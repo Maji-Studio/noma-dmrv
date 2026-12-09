@@ -228,6 +228,16 @@ it("plans the selected delivery order after every earlier requested sibling", as
   expect(lastDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 60], ["1", 20]]);
   expect(lastDraw.basisFingerprint).not.toBe(firstDraw.basisFingerprint);
 
+  // The first draw fits, but leaves too little stock for the second saved order.
+  for (const target of [0, 1]) {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    const requests = [{ ...first, deliveredWetMassKg: 120 }, second];
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id,
+      occurredAt: at, wetMassKg: requests[target].deliveredWetMassKg, moisturePercent: 0 }, undefined, "preview", requests, target, id);
+    expect(result.preview.blockingMessage).toBeTruthy();
+    expect(result.preview.refusedPosition).toBe(1);
+  }
+
   for (const correcting of [false, true]) {
     mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
     const preceding = { deliveredWetMassKg: 80, moisturePercent: 0, ...(correcting ? { id: first.id, correctsMovementId: id } : {}) };

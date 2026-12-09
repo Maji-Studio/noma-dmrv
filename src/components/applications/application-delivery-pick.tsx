@@ -80,6 +80,8 @@ interface ApplicationDeliveryPickProps {
   lineError?: string;
   /** The picked line's remaining stock, shown under the delivery only when it carries one order. */
   deliveryCue?: string;
+  /** The applied mass shows no figure for what is left (no cue, or an error that hides it without stating it): the picked order keeps its balance. */
+  massCueHidden?: boolean;
   onDeliveryChange: (deliveryId: string) => void;
   onLineChange: (lineId: string) => void;
   /** The line field's blur: on the delivery while it picks the line, on the order group once there is one. */
@@ -87,7 +89,7 @@ interface ApplicationDeliveryPickProps {
 }
 
 export function ApplicationDeliveryPick({
-  deliveries, options, deliveryId, lineId, saved, disabled, deliveryError, lineError, deliveryCue, onDeliveryChange, onLineChange, onBlur,
+  deliveries, options, deliveryId, lineId, saved, disabled, deliveryError, lineError, deliveryCue, massCueHidden = false, onDeliveryChange, onLineChange, onBlur,
 }: ApplicationDeliveryPickProps) {
   const lines = deliveries.filter((line) => line.deliveryId === deliveryId);
   return (
@@ -133,7 +135,8 @@ export function ApplicationDeliveryPick({
               value: line.id,
               title: lineTitle(line),
               // The picked order's remainder is stated once, beside the applied mass; the others keep theirs to compare.
-              description: line.id === lineId ? lineSource(line) : lineDescription(line, saved),
+              // While a mass error hides that cue, the picked order keeps its own, so the operator still sees what is left.
+              description: line.id === lineId && !massCueHidden ? lineSource(line) : lineDescription(line, saved),
               disabled: lineAvailableToKg(line, saved) <= 0 && line.id !== lineId,
             }))}
           />

@@ -1,6 +1,6 @@
 "use client";
 
-import { afterEarlierDraws, orderSubBins, planSubBinRows, subBinSources, takesByLayer, type SubBinTake } from "@/lib/output-stock/sub-bin-draw";
+import { afterEarlierDraws, orderSubBins, planSubBinRows, subBinSources, type SubBinTake } from "@/lib/output-stock/sub-bin-draw";
 import type { OutputStockPreviewInput, OutputSubBin } from "@/types/output-stock";
 import { useState } from "react";
 import { useOutputSubBins } from "./use-output-stock";
@@ -79,7 +79,7 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
   const ticksEmptied = active && (changed || !!correction?.sourcesPosted) && !!choices.order?.length && !liveTicks?.length;
   const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
-  const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent }));
+  const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, exactSolidsKg: s.exactSolidsKg, estimatedMoisturePercent: s.moisturePercent }));
   const plan = planSubBinRows(capacities, readings, wetKg);
   // Only an order the operator chose can name a sub-bin the load never
   // reaches; the default order simply stops where the load does.
@@ -109,7 +109,7 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore,
     changed,
     sources,
     /** What this load takes from each sub-bin, for the loads after it; null until the walk completes. */
-    takes: subBins.length > 0 ? takesByLayer(capacities, readings, plan) : null,
+    takes: plan.takes ?? null,
     untickCode,
     needsTick,
     /** Every sub-bin the operator ticked is emptied by the orders above; they choose again under Change. */

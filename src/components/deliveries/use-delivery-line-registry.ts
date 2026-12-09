@@ -19,11 +19,16 @@ const NOT_REPORTED: DeliveryLineStatus = { canSave: false, submitDisabled: true 
  * row that was removed or has asked again since.
  */
 export function useDeliveryLineRegistry() {
+  const keysAt = useRef<string[]>([]);
+  const latestStatuses = useRef(new Map<string, DeliveryLineStatus>());
+  const latestStatusAt = (index: number) => latestStatuses.current.get(keysAt.current[index]);
   const submits = useRef(new Map<string, DeliveryLineSubmit>());
   const prefills = useRef(new Map<string, number>());
   const [statuses, setStatuses] = useState<Record<string, DeliveryLineStatus>>({});
 
-  const report = (key: string, status: DeliveryLineStatus, submit: DeliveryLineSubmit) => {
+  const report = (key: string, index: number, status: DeliveryLineStatus, submit: DeliveryLineSubmit) => {
+    keysAt.current[index] = key;
+    latestStatuses.current.set(key, status);
     submits.current.set(key, submit);
     setStatuses((current) => {
       const known = current[key];
@@ -59,8 +64,11 @@ export function useDeliveryLineRegistry() {
   const isCurrentPrefill = (key: string, token: number) => prefills.current.get(key) === token;
   /** Rows leaving the list: a lookup they started is dropped. */
   const forget = (keys: readonly string[]) => {
-    for (const key of keys) prefills.current.delete(key);
+    for (const key of keys) {
+      prefills.current.delete(key);
+      latestStatuses.current.delete(key);
+    }
   };
 
-  return { report, gateFor, notesFor, submitFor, statusOf, beginPrefill, isCurrentPrefill, forget };
+  return { report, gateFor, notesFor, submitFor, statusOf, latestStatusAt, beginPrefill, isCurrentPrefill, forget };
 }
