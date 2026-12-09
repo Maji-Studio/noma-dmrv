@@ -172,7 +172,7 @@ export function describeRecordCreditBatchLine(
 ): CreditBatchLineCopy {
   switch (view.state) {
     case "incompleteSharedBin":
-      return unknownLineCopy("Complete each order on the shared bin to see the credit batch.", RULE_INFO.delivery);
+      return unknownLineCopy("Complete each order on the shared bin.", RULE_INFO.delivery);
     case "new":
       if (kind === "feedstock") return { ...CREDIT_BATCH_LINE_BASE, lead: FEEDSTOCK_NEW_LEAD };
       return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${awaiting ?? SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };

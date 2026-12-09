@@ -287,11 +287,16 @@ it("holds the trip batch preview until every shared-bin order has its save reque
   await openRow(1);
   const reading = await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/ });
   fireEvent.change(reading, { target: { value: "" } });
-  expect(await screen.findByText("Credit batch: Complete each order on the shared bin to see the credit batch.")).toBeTruthy();
+  expect(await screen.findByText("Credit batch: Complete each order on the shared bin.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "How the credit batch is chosen" })).toBeTruthy();
   await new Promise(resolve => setTimeout(resolve, PREVIEW_SETTLE_MS * 2));
   expect(state.creditPreview.mock.calls.some(([input]) => input.kind === "delivery-trip" && input.draws.some((line: { bin?: unknown }) => line.bin))).toBe(false);
-  fireEvent.change(reading, { target: { value: "30" } });
+  await openRow(1); // Close the row before submitting.
+  const update = screen.getByRole("button", { name: "Update delivery" });
+  expect(update.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(update);
+  const missing = await within(row(1)).findByRole("spinbutton", { name: /^P2 moisture/, description: /Enter the measured moisture/ });
+  fireEvent.change(missing, { target: { value: "30" } });
   await waitFor(() => expect(state.preview).toHaveBeenCalledWith(expect.objectContaining({ wetMassKg: 400 }), expect.any(Array), 1, ids.movement));
   const [, lines] = state.preview.mock.calls.find(([input]) => input.wetMassKg === 400)!;
   await waitFor(() => expect(state.creditPreview).toHaveBeenCalledWith(expect.objectContaining({

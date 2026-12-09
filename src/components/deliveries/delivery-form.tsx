@@ -453,6 +453,8 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
       <FormSpine control={control}>
       <form id={formId} onSubmit={(event) => {
         setAttempted(true);
+        const missing = lineStatuses.findIndex(status => status && !status.canSave && !status.submitDisabled && !status.request);
+        if (missing >= 0) setOpenIndex(missing);
         for (const key of keys) registry.submitFor(key)?.beginSubmit();
         return submitDelivery(event);
       }} className="space-y-20">
@@ -525,6 +527,7 @@ export function DeliveryForm({ delivery, onSubmit, onCancel, isSubmitting = fals
             dateChanged={dateChanged}
             lines={lines}
             lineStatuses={lineStatuses}
+            latestStatusAt={registry.latestStatusAt}
             open={openIndex === index}
             // A stock refusal disables Save too, so a closed order holding one says to open it.
             hasError={!!errors.lines?.[index] || !!lineStatuses[index]?.stockBlocked}

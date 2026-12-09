@@ -5,7 +5,7 @@ import type { OutputDrawOrder, OutputStockMode } from '@/lib/output-stock/stock-
 import type { deliveryLinesInput } from '@/schemas/delivery-input';
 import type { orderedSourceSchema } from '@/schemas/output-stock';
 import type { SubBinIngredient } from '@/lib/output-stock/sub-bin-ingredients';
-/** Serializable operator read models; exact fractions remain inside the ledger. */
+/** Serializable operator read models. OutputSubBin.exactSolidsKg carries the StoredRational snapshot the client walk needs to match the planner. */
 export interface OutputStockAllocationView {
   layerId: string;
   code: string;

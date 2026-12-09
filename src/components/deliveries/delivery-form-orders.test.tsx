@@ -146,6 +146,25 @@ it("prefills the next order from the wet balance the save re-estimates after the
   fireEvent.click(screen.getByRole("button", { name: "Add order" }));
   await pickOrder(1, ids.orderTwo);
   await waitFor(() => expect(wetMass(1).value).toBe(String(left)));
+  fireEvent.change(wetMass(1), { target: { value: "" } });
+  expect(await within(screen.getByTestId("delivery-order-1")).findByText("2,750 kg wet mass in this bin")).toBeTruthy();
+});
+
+it("reserves the second order's mass when replacing the first order", async () => {
+  const replacement = "00000000-0000-4000-8000-00000000000d";
+  state.orders = [order(ids.orderOne, "OR-1", 400, ids.formulation), order(ids.orderTwo, "OR-2", 300, ids.formulation),
+    order(replacement, "OR-3", 1000, ids.formulation)];
+  state.matching.mockResolvedValue({ success: true, data: [{ id: ids.bin, estimatedWetMassKg: 1000 }] });
+  renderForm();
+  await pickLocation();
+  await pickOrder(0, ids.orderOne);
+  await waitFor(() => expect(wetMass(0).value).toBe("400"));
+  fireEvent.click(screen.getByRole("button", { name: "Add order" }));
+  await pickOrder(1, ids.orderTwo);
+  await waitFor(() => expect(wetMass(1).value).toBe("300"));
+  fireEvent.click(within(screen.getByTestId("delivery-order-0")).getAllByRole("button").find(button => button.hasAttribute("aria-controls"))!);
+  await pickOrder(0, replacement);
+  await waitFor(() => expect(wetMass(0).value).toBe("700"));
 });
 
 it("keeps a slow bin lookup for an earlier order from writing over the order picked after it", async () => {
