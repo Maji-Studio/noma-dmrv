@@ -492,6 +492,7 @@ export function ApplicationForm({
               ? selectedDeliveryLineId ? errors.deliveryLineId.message : "Select the order this field received."
               : undefined}
             deliveryCue={stockCues.deliveryCue}
+            massCueHidden={!!biocharAppliedError}
             onDeliveryChange={(id) => {
               setPickedDeliveryId(id);
               setValue("deliveryPick", id, { shouldDirty: true });

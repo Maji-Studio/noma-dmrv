@@ -126,6 +126,19 @@ describe("ApplicationDeliveryPick", () => {
     // Switching away by mistake leaves the way back open.
     expect((screen.getByRole("radio", { name: /OR-26-001/ }) as HTMLInputElement).disabled).toBe(false);
   });
+
+  it("keeps the picked order's balance on its radio while a mass error hides the cue", async () => {
+    renderForm([LINE, SECOND_LINE]);
+    await pickDelivery();
+    fireEvent.click(await screen.findByRole("radio", { name: /OR-26-002/ }));
+    const mass = screen.getByRole("spinbutton", { name: /Biochar product applied/ }) as HTMLInputElement;
+    await screen.findByDisplayValue("400");
+    const picked = () => screen.getByRole("radio", { name: /OR-26-002/ }).closest("label")?.textContent ?? "";
+    expect(picked()).not.toContain("left to apply");
+    // More than the 400 kg left on OR-26-002: the stock error replaces the cue under the mass.
+    fireEvent.change(mass, { target: { value: "900" } });
+    await waitFor(() => expect(picked()).toContain("400 kg left to apply"));
+  });
 });
 
 describe("deliveryPickOptions", () => {

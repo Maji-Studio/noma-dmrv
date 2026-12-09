@@ -112,8 +112,9 @@ function RowHeader({ index, summary, open, hasError, onToggle }: {
           <span className="body-medium font-medium text-[var(--color-text-primary)]">{orderCode ?? "New order"}</span>
           {orderCode && productName && <span className="hidden body-small text-[var(--color-text-secondary)] sm:inline">{productName}</span>}
         </span>
-        {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass. */}
-        <span className={cn("col-span-full row-start-2 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
+        {/* On a phone the product joins the bin on one second line, so neither wraps word by word beside the mass.
+            It starts below the trash's 44px hit area, so a tap on it never removes the order (#1832). */}
+        <span className={cn("col-span-full row-start-2 max-sm:mt-8 body-small text-[var(--color-text-secondary)]", !open && "sm:col-span-1 sm:col-start-2 sm:row-start-1", open && "sm:hidden")}>
           {orderCode && productName && <span className="sm:hidden">{productName}{binName ? ", " : ""}</span>}
           {binName ?? (orderCode && !open ? "No bin yet" : null)}
         </span>
