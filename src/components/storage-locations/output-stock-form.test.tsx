@@ -106,7 +106,7 @@ it("prefills a Lost mass edit and posts its correction target with the saved eve
   mocks.mutate.mockReset().mockResolvedValue({ id: "saved" });
   const correction = { id: "00000000-0000-4000-8000-000000000004", kind: "loss", wetMassKg: 10, moisturePercent: 20, reason: "Wrong reading",
     occurredAt: "2026-09-14T12:00:00.000Z", recordedAt: "2026-09-14T12:00:00.000Z", actorName: null, dryMassKg: 8,
-    beforeDryKg: 100, afterDryKg: 92, correctsMovementId: null, deliveryId: null, allocations: [], editLockedReason: null };
+    beforeDryKg: 100, afterDryKg: 92, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], editLockedReason: null };
   let renderer!: ReactTestRenderer;
   await act(async () => { renderer = create(<OutputStockForm storageLocationId="00000000-0000-4000-8000-000000000002" facilityId="00000000-0000-4000-8000-000000000003" correction={correction} onCancel={vi.fn()} onRecorded={vi.fn()} />); });
   expect(mocks.input).toMatchObject({ wetMassKg: 10, moisturePercent: 20, occurredAt: correction.occurredAt, correctsMovementId: correction.id });

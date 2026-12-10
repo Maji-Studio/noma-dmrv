@@ -320,11 +320,9 @@ describe("existing order continuation under an archived customer", { timeout: TI
     });
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(customerOps.archiveCustomer, f.ctx, { customerId: f.customer.id, expectedVersion: 1 });
-    const delivery = (await runOperation(recordDelivery, f.ctx, {
-      vehicleId: f.vehicle.id, orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
-    })).data.delivery;
+    const delivery = (await runOperation(recordDelivery, f.ctx, { vehicleId: f.vehicle.id, deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 20, moisturePercent: 20 }] })).data.delivery;
     const application = (await runOperation(recordApplication, f.ctx, {
-      deliveryId: delivery.id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,
+      deliveryLineId: delivery.lines[0].id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,
       gpsLatitude: f.location.gpsLatitude, gpsLongitude: f.location.gpsLongitude, soilTemperatureC: null,
     })).data.application;
     const [project] = await db.insert(certifierProjects).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
@@ -336,7 +334,7 @@ describe("existing order continuation under an archived customer", { timeout: TI
       externalProjectId: project.externalProjectId, externalStorageLocationId: `slc-${f.tag}`, supplierReference: f.location.id, submittedPayload: payload, payloadHash: "test" });
     expect(await getStorageLocationRegistration(f.ctx, f.location.id, project.externalProjectId)).toMatchObject({ id: mapping.id, submittedPayload: payload });
     expect(await getOrderWithRelationsById(f.ctx, order.id)).toMatchObject({ customerId: f.customer.id, customerName: f.customer.name });
-    expect(await getDeliveryWithRelations(f.ctx, delivery.id)).toMatchObject({ orderId: order.id });
+    expect(await getDeliveryWithRelations(f.ctx, delivery.id)).toMatchObject({ lines: [{ orderId: order.id }] });
     expect(await getApplicationById(f.ctx, application.id)).toMatchObject({ deliveryId: delivery.id, biocharAppliedTons: 0.01 });
     expect(await getCustomerWithRelations(f.ctx, f.customer.id)).toMatchObject({ archivedAt: expect.any(Date), version: 2, locations: [expect.objectContaining({ id: f.location.id })] });
     await expect(runOperation(customerOps.deleteCustomer, f.ctx, { customerId: f.customer.id, expectedVersion: 2 })).rejects.toMatchObject(issue("conflict", "customer"));

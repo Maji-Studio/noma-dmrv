@@ -9,6 +9,6 @@ export async function loadBatchEmissionLines(ctx: OrgContext, facilityId: string
   await requireOrgFacility(ctx, facilityId);
   const batch = await getCreditBatchById(ctx, creditBatchId, { skipPreview: true });
   if (!batch || batch.facilityId !== facilityId) throw new SafeError("Credit batch was not found.");
-  const results = await loadBatchesEmissionLines(ctx, [batch], { comments: true, componentNames: "historical" });
+  const results = await loadBatchesEmissionLines(ctx, [batch], { comments: true });
   return results.get(batch.id)!;
 }

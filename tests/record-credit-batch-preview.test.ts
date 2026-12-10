@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 /**
  * The form's credit batch preview (#1350) agrees with what saving does: each
  * record is previewed, saved through the real writer, and read back with the
@@ -8,14 +9,17 @@ import { afterAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, feedstockTypes, productionProcesses, storageLocations,
+  creditBatchApplications, creditBatchProductionRuns, creditBatches, feedstockTypes, productionProcesses, storageLocations,
 } from "@/db/schema";
 import { createBiocharProduct } from "@/data-access/biochar-product-create";
 import { deriveCompositionSourceBiocharMassKg } from "@/data-access/biochar-product-composition";
 import { previewRecordCreditBatches } from "@/data-access/record-credit-batch-preview";
 import { getRecordCreditBatches } from "@/data-access/record-credit-batches";
 import { previewOutputStock } from "@/data-access/output-stock-operations";
+import { getOutputStockHistory } from "@/data-access/output-stock-history";
+import { updateDelivery } from "@/lib/operations/deliveries";
 import { recordOrder } from "@/lib/operations/orders";
+import { recordCreditBatchPreviewSchema } from "@/schemas/record-credit-batches";
 import { runOperationInProcess } from "@/lib/operations/runner";
 import { createTestApplication } from "./helpers/application-writers";
 import { createDelivery } from "./helpers/create-delivery";
@@ -41,6 +45,9 @@ const RESIDUAL_MOISTURE = 10.00001;
 const RUN_ONE_BLEND_KG = 1200;
 const AFTER_RESIDUAL_BLEND_KG = 300;
 const TEST_TIMEOUT_MS = 30_000;
+/** More than the older product holds at this reading, so the trip's first order empties it. */
+const TRIP_FIRST_WET_KG = 800;
+const TRIP_SECOND_WET_KG = 100;
 const organizations: string[] = [];
 
 afterAll(async () => {
@@ -115,21 +122,16 @@ async function previewThenSaveDelivery(f: Fixture) {
   const binOnly = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw: null });
   const preview = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw });
   const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", ...draw });
-  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id,
-    code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, orderId: order.id, facilityId: f.facility.id,
-    deliveryDate: new Date(DELIVERED_AT), storageLocationId: f.bin.id,
-    deliveredWetMassKg: DELIVERY_WET_KG, moistureContentPercent: DELIVERY_MOISTURE,
-    idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint,
-  });
+  const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id, deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), basisFingerprint: stock.basisFingerprint, customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: DELIVERY_WET_KG, moisturePercent: DELIVERY_MOISTURE }] });
   const saved = await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id });
   return { binOnly, preview, saved, delivery };
 }
 
 /** Previews an application, saves it, and reads the saved line back. */
-async function previewThenSaveApplication(f: Fixture, deliveryId: string) {
-  const preview = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId, appliedWetMassKg: APPLIED_KG, applicationId: null });
+async function previewThenSaveApplication(f: Fixture, deliveryLineId: string) {
+  const preview = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId, appliedWetMassKg: APPLIED_KG, applicationId: null });
   const application = await createTestApplication(f.ctx, {
-    code: `E2E-PREVIEW-A-${randomUUID().slice(0, 6).toUpperCase()}`, deliveryId, applicationDate: new Date(DELIVERED_AT),
+    code: `E2E-PREVIEW-A-${randomUUID().slice(0, 6).toUpperCase()}`, deliveryLineId, applicationDate: new Date(DELIVERED_AT),
     appliedWetMassKg: APPLIED_KG, fieldSizeHa: 1,
   });
   const saved = await getRecordCreditBatches(f.ctx, { kind: "application", id: application.id });
@@ -167,16 +169,16 @@ describe("credit batch preview agrees with the save (real database)", () => {
     expect(delivery.saved).toEqual({ batches: delivery.preview.batches, heldOut: false });
 
     // An application takes proportional shares of the saved truck.
-    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.delivery.id, appliedWetMassKg: null, applicationId: null });
+    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.delivery.lines[0].id, appliedWetMassKg: null, applicationId: null });
     expect(before).toMatchObject({ basis: "source", heldOut: false });
     expect(ids(before.batches)).toEqual([f.early.id]);
-    const application = await previewThenSaveApplication(f, delivery.delivery.id);
+    const application = await previewThenSaveApplication(f, delivery.delivery.lines[0].id);
     expect(application.preview.basis).toBe("planned");
     expect(application.saved).toEqual({ batches: application.preview.batches, heldOut: false });
 
     // An amount the save would refuse names no batch.
     const tooMuch = await previewRecordCreditBatches(f.ctx, {
-      kind: "application", deliveryId: delivery.delivery.id, appliedWetMassKg: DELIVERY_WET_KG * 2, applicationId: null,
+      kind: "application", deliveryLineId: delivery.delivery.lines[0].id, appliedWetMassKg: DELIVERY_WET_KG * 2, applicationId: null,
     });
     expect(tooMuch).toEqual({ batches: [], heldOut: false, basis: "refused", sourceRunCount: 0, unbatchedRunCount: 0 });
   }, TEST_TIMEOUT_MS);
@@ -198,9 +200,9 @@ describe("credit batch preview agrees with the save (real database)", () => {
       eq(storageLocations.organizationId, f.ctx.organizationId), eq(storageLocations.id, f.bin.id)));
     await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
     const { delivery } = await previewThenSaveDelivery(f);
-    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null });
+    const before = await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null });
     expect(before).toMatchObject({ batches: [], heldOut: true, basis: "source" });
-    const application = await previewThenSaveApplication(f, delivery.id);
+    const application = await previewThenSaveApplication(f, delivery.lines[0].id);
     expect(application.preview).toMatchObject({ batches: [], heldOut: true, basis: "planned" });
     expect(application.saved).toEqual({ batches: [], heldOut: true });
   }, TEST_TIMEOUT_MS);
@@ -241,11 +243,124 @@ describe("credit batch preview agrees with the save (real database)", () => {
     const f = await fixture();
     await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
     const { delivery } = await previewThenSaveDelivery(f);
-    await db.update(deliveries).set({ massDryKg: Number(delivery.massDryKg) + 1 }).where(eq(deliveries.id, delivery.id));
+    await db.update(deliveryLines).set({ massDryKg: Number(delivery.lines[0].massDryKg) + 1 }).where(eq(deliveryLines.id, delivery.lines[0].id));
     for (const appliedWetMassKg of [null, APPLIED_KG]) {
-      expect(await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryId: delivery.id, appliedWetMassKg, applicationId: null }))
+      expect(await previewRecordCreditBatches(f.ctx, { kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg, applicationId: null }))
         .toEqual({ batches: [], heldOut: false, basis: "untraceable", sourceRunCount: 0, unbatchedRunCount: 0 });
     }
+  }, TEST_TIMEOUT_MS);
+
+  it("previews a two-order trip on one bin as the save draws it: the second order after the first", async () => {
+    const f = await fixture();
+    await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
+    await previewThenSaveProduct(f, LARGE_BLEND_KG, SECOND_PLACED_AT);
+    const order = () => runOperationInProcess(recordOrder, f.ctx, {
+      facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id,
+      formulationId: f.recipe.id, orderDate: "2026-09-12", quantityKg: 2000, packaging: "loose",
+    });
+    const orders = [await order(), await order()];
+    const bin = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: DELIVERED_AT };
+    // The first order empties the older product (run 1 only), so the second reaches the newer one (both runs).
+    const lines = [TRIP_FIRST_WET_KG, TRIP_SECOND_WET_KG].map((kg, i) => ({ orderId: orders[i].id, storageLocationId: f.bin.id, deliveredWetMassKg: kg, moisturePercent: MOISTURE }));
+    const draws = lines.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE }, group: { lines, position } }));
+    const alone = await previewRecordCreditBatches(f.ctx, { kind: "delivery", bin, draw: draws[1].draw });
+    expect(ids(alone.batches)).toEqual([f.early.id]);
+    const second = await previewRecordCreditBatches(f.ctx, { kind: "delivery", ...draws[1] });
+    expect(ids(second.batches)).toEqual([f.early.id, f.late.id]);
+    const trip = await previewRecordCreditBatches(f.ctx, { kind: "delivery-trip", draws });
+    expect(trip.basis).toBe("planned");
+    expect(ids(trip.batches)).toEqual([f.early.id, f.late.id]);
+
+    const stock = await Promise.all(lines.map((line, position) => previewOutputStock(f.ctx, { ...bin, kind: "delivery", wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE }, lines, position)));
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id,
+      deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), customerLocationId: f.location.id,
+      lines: lines.map((line, i) => ({ ...line, basisFingerprint: stock[i].basisFingerprint })) });
+    const saved = await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id });
+    expect(saved).toEqual({ batches: trip.batches, heldOut: false });
+  }, TEST_TIMEOUT_MS);
+
+  /** Two products in the bin and two orders for the trip; the first order's 800 kg empties the older product. */
+  async function tripOnOneBin() {
+    const f = await fixture();
+    await previewThenSaveProduct(f, SMALL_BLEND_KG, PLACED_AT);
+    await previewThenSaveProduct(f, LARGE_BLEND_KG, SECOND_PLACED_AT);
+    const order = () => runOperationInProcess(recordOrder, f.ctx, {
+      facilityId: f.facility.id, customerId: f.customer.id, customerLocationId: f.location.id,
+      formulationId: f.recipe.id, orderDate: "2026-09-12", quantityKg: 2000, packaging: "loose",
+    });
+    const orders = [await order(), await order()];
+    const bin = { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: DELIVERED_AT };
+    const lines = [TRIP_FIRST_WET_KG, TRIP_SECOND_WET_KG].map((kg, i) => ({ orderId: orders[i].id, storageLocationId: f.bin.id, deliveredWetMassKg: kg, moisturePercent: MOISTURE }));
+    const save = async (saved: typeof lines) => {
+      const stock = await Promise.all(saved.map((line, position) => previewOutputStock(f.ctx, { ...bin, kind: "delivery", wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE }, saved, position)));
+      return createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-PREVIEW-D-${randomUUID().slice(0, 6).toUpperCase()}`, facilityId: f.facility.id,
+        deliveryDate: new Date(DELIVERED_AT), idempotencyKey: randomUUID(), customerLocationId: f.location.id,
+        lines: saved.map((line, i) => ({ ...line, basisFingerprint: stock[i].basisFingerprint })) });
+    };
+    return { f, bin, lines, save };
+  }
+
+  it("previews an edit that keeps a saved order and adds one: the kept order its saved batches, the new one after it", async () => {
+    const { f, bin, lines, save } = await tripOnOneBin();
+    const delivery = await save([lines[0]]);
+    const kept = { deliveryId: delivery.id, deliveryLineId: delivery.lines[0].id };
+    const added = { bin, draw: { wetMassKg: TRIP_SECOND_WET_KG, moisturePercent: MOISTURE } };
+    const trip = await previewRecordCreditBatches(f.ctx, { kind: "delivery-trip", draws: [kept, added] });
+    expect(ids(trip.batches)).toEqual([f.early.id, f.late.id]);
+
+    const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", ...added.draw });
+    await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, lines: [
+      { ...lines[0], id: delivery.lines[0].id }, { ...lines[1], basisFingerprint: stock.basisFingerprint },
+    ] });
+    expect(await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id })).toEqual({ batches: trip.batches, heldOut: false });
+  }, TEST_TIMEOUT_MS);
+
+  it("previews a corrected order on a shared bin from the stock before the delivery, as the save posts the bin again", async () => {
+    const { f, bin, lines, save } = await tripOnOneBin();
+    const delivery = await save(lines);
+    const history = await getOutputStockHistory(f.ctx, f.bin.id);
+    const [firstDraw, secondDraw] = delivery.lines.map((line) => history.find((entry) => entry.kind === "delivery" && entry.deliveryLineId === line.id)!);
+    expect(secondDraw.id).not.toBe(firstDraw.id);
+    // The second order is corrected: it carries its own movement, and the bin restores from the first order's.
+    const edited = [lines[0], { ...lines[1], deliveredWetMassKg: TRIP_SECOND_WET_KG / 2 }];
+    const draws = edited.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE,
+      ...(position === 1 ? { correctsMovementId: secondDraw.id } : {}) },
+      group: { lines: edited, position, restoreMovementId: firstDraw.id } }));
+    // Through the action's own schema, so a field it strips would fail here.
+    const request = recordCreditBatchPreviewSchema.parse({ kind: "delivery-trip", draws });
+    expect(request.kind === "delivery-trip" && "draw" in request.draws[1] ? request.draws[1].draw?.correctsMovementId : null).toBe(secondDraw.id);
+    const trip = await previewRecordCreditBatches(f.ctx, request);
+    expect(trip.basis).toBe("planned");
+
+    const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", wetMassKg: edited[1].deliveredWetMassKg, moisturePercent: MOISTURE, correctsMovementId: secondDraw.id },
+      edited.map((line, i) => ({ ...line, id: delivery.lines[i].id })), 1, firstDraw.id);
+    await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, lines: [
+      { ...edited[0], id: delivery.lines[0].id },
+      { ...edited[1], id: delivery.lines[1].id, correctsMovementId: secondDraw.id, basisFingerprint: stock.basisFingerprint },
+    ] });
+    expect(await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id })).toEqual({ batches: trip.batches, heldOut: false });
+  }, TEST_TIMEOUT_MS);
+
+  it("previews a shrunk first order from the stock before the delivery, so the newer product drops out", async () => {
+    const { f, bin, lines, save } = await tripOnOneBin();
+    const delivery = await save(lines);
+    const history = await getOutputStockHistory(f.ctx, f.bin.id);
+    const [firstDraw] = delivery.lines.map((line) => history.find((entry) => entry.kind === "delivery" && entry.deliveryLineId === line.id)!);
+    // The first order shrinks to 100 kg: both orders now fit in the older product, so the newer one's batch drops out.
+    const edited = [{ ...lines[0], deliveredWetMassKg: TRIP_SECOND_WET_KG }, lines[1]];
+    // The corrected order carries its own movement, as the stock preview sends it; both share the restore anchor.
+    const draws = edited.map((line, position) => ({ bin, draw: { wetMassKg: line.deliveredWetMassKg, moisturePercent: MOISTURE,
+      ...(position === 0 ? { correctsMovementId: firstDraw.id } : {}) },
+      group: { lines: edited, position, restoreMovementId: firstDraw.id } }));
+    const trip = await previewRecordCreditBatches(f.ctx, { kind: "delivery-trip", draws });
+    expect(ids(trip.batches)).toEqual([f.early.id]);
+
+    const stock = await previewOutputStock(f.ctx, { ...bin, kind: "delivery", wetMassKg: TRIP_SECOND_WET_KG, moisturePercent: MOISTURE, correctsMovementId: firstDraw.id });
+    await updateDelivery(f.ctx, delivery.id, { expectedVersion: delivery.version, lines: [
+      { ...edited[0], id: delivery.lines[0].id, correctsMovementId: firstDraw.id, basisFingerprint: stock.basisFingerprint },
+      { ...edited[1], id: delivery.lines[1].id },
+    ] });
+    expect(await getRecordCreditBatches(f.ctx, { kind: "delivery", id: delivery.id })).toEqual({ batches: trip.batches, heldOut: false });
   }, TEST_TIMEOUT_MS);
 
   it("hides another organization's bin and saved delivery", async () => {
@@ -257,10 +372,10 @@ describe("credit batch preview agrees with the save (real database)", () => {
       kind: "delivery", bin: { storageLocationId: f.bin.id, facilityId: f.facility.id, occurredAt: DELIVERED_AT }, draw: null,
     })).rejects.toThrow(/not found/i);
     await expect(previewRecordCreditBatches(other, {
-      kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null,
+      kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null,
     })).rejects.toThrow(/not found/i);
     await expect(previewRecordCreditBatches({ ...f.ctx, organizationId: "" }, {
-      kind: "application", deliveryId: delivery.id, appliedWetMassKg: null, applicationId: null,
+      kind: "application", deliveryLineId: delivery.lines[0].id, appliedWetMassKg: null, applicationId: null,
     })).rejects.toThrow("Unauthorized");
   }, TEST_TIMEOUT_MS);
 });

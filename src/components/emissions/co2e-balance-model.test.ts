@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, isEmptyBalance, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, notInRemovalLine, emissionsText, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
+import { balanceSentence, buildCo2eBalance, isBlankRequiredLine, co2eAmount, co2eContributionText, co2eStoredOf, netPreviewLine, netText, notInPreviewReason, notInRemovalLine, emissionsText, shareOfStored, stepNote, storedLabel } from "./co2e-balance-model";
 import { buildChartModel, co2eCaptionDetail, tickLabel } from "./co2e-chart-model";
 import { makeEntry, makeLine } from "./emission-line-test-fixtures";
 
@@ -640,38 +640,6 @@ describe("net caption cause for unowned delivery trips", () => {
     expect(caption(balance)).toBe(TRIPS);
   });
 
-  describe("a retained delivery line with displaced trips", () => {
-    const displaced = [{ componentId: "delivery", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
-    const retained = (overrides: Record<string, unknown> = {}, records: Record<string, unknown> = {}) => makeLine({
-      ...power, componentId: "delivery", state: "empty", total: null, automaticFigure: null,
-      records: { source: "deliveries", count: 0, figure: null, displacedTrips: true, ...records }, ...overrides } as never);
-
-    it.each([
-      ["a blank component", {}],
-      ["a not-in-preview component with a generated zero", { state: "filled", total: { magnitude: "0", unit: "kWh" } }],
-    ])("is a trip cause only as %s", (_name, overrides) => {
-      const balance = buildCo2eBalance([diesel, retained(overrides)], stored, displaced);
-      expect(balance.netLowerCauses).toEqual({ components: false, trips: true });
-      expect(caption(balance)).toBe(TRIPS);
-      expect(balanceSentence(balance)).not.toMatch(/no preview|nothing recorded/);
-    });
-
-    it("leaves a retained line that cannot be converted to the trip warning when nothing has a preview", () => {
-      const balance = buildCo2eBalance([retained({ state: "filled", co2eFactor: null, total: { magnitude: "0", unit: "kWh" } })], stored, displaced);
-      expect(balanceSentence(balance)).toBe("");
-    });
-
-    it("still names components when the line has records of its own", () => {
-      const balance = buildCo2eBalance([diesel, retained({ state: "filled" }, { count: 1, figure: null })], stored, displaced);
-      expect(balance.netLowerCauses.components).toBe(true);
-    });
-
-    it("still names components when the line has a manual entry", () => {
-      const balance = buildCo2eBalance([diesel, retained({ state: "filled", co2eFactor: null, total: power.total, entries: [makeEntry()] })], stored, displaced);
-      expect(balance.netLowerCauses.components).toBe(true);
-    });
-  });
-
   it("names both when a delivery line has activity but no factor next to an unowned trip", () => {
     const noFactor = makeLine({ ...power, componentId: "delivery", co2eFactor: null, total: power.total, automaticFigure: power.total,
       records: { source: "deliveries", count: 1, figure: power.total, unownedDeliveryCounts: { missingVehicle: 1, unmappedType: 0 } } });
@@ -718,64 +686,13 @@ describe("isBlankRequiredLine", () => {
   });
 });
 
-describe("displaced sent trips", () => {
-  const gap = (tripCount: number, componentId = "truck") => ({
-    componentId, tripCount, fact: `${tripCount} trips`, instruction: "Fix it.", href: `/fix/${componentId}`, eligible: true,
-  });
-  const stored = { tonnes: 4, gap: null };
-
-  it("counts the trips as one reason in the sentence and leaves countedLines alone", () => {
-    const one = buildCo2eBalance([diesel], stored, [gap(1)]);
-    expect(balanceSentence(one)).toBe("4 t CO₂e stored, less 270 kg CO₂e from 1 component. One delivery trip is not in this preview, so the net can only be lower.");
-    expect(one.countedLines).toBe(1);
-    expect(one.netIsUpperBound).toBe(true);
-    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(4)]))).toContain("4 delivery trips are not in this preview, so the net can only be lower.");
-    // Two components add up: the sentence counts trips, the notices say which component.
-    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(3), gap(2, "van")]))).toContain("5 delivery trips are not in this preview");
-    expect(balanceSentence(buildCo2eBalance([diesel, direct], stored, [gap(1)])))
-      .toContain("One component has no preview and 1 delivery trip is not in this preview, so the net can only be lower.");
-  });
-
-  it("does not repeat the repair text in the sentence", () => {
-    expect(balanceSentence(buildCo2eBalance([diesel], stored, [gap(2)]))).not.toContain("Fix it.");
-  });
-
-  it("is not 'No emissions recorded yet' when only trips are left out", () => {
-    const only = buildCo2eBalance([], stored, [gap(2)]);
-    expect(only.countedLines).toBe(0);
-    expect(isEmptyBalance(only)).toBe(false);
-    expect(isEmptyBalance(buildCo2eBalance([], stored))).toBe(true);
-    // No preview yet: the warning says it, the sentence does not repeat it.
-    expect(balanceSentence(only)).toBe("");
-    expect(balanceSentence(buildCo2eBalance([], stored))).toBe("No emissions recorded yet.");
-  });
-
-  it("shows a gap line on the batch summary when nothing has a preview", () => {
-    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(1)]))).toBe("One sent delivery trip is not in the preview");
-    expect(netPreviewLine(buildCo2eBalance([], stored, [gap(3), gap(2, "van")]))).toBe("5 sent delivery trips are not in the preview");
-    expect(netPreviewLine(buildCo2eBalance([], stored))).toBeNull();
-    expect(netPreviewLine(buildCo2eBalance([diesel], stored, [gap(1)]))).toBe("3.73 t after emissions (preview)");
-  });
-});
-
 describe("net column caption cause", () => {
-  const gap = [{ componentId: "transport", tripCount: 2, fact: "", instruction: "", href: "", eligible: false }];
   const netColumn = (balance: ReturnType<typeof buildCo2eBalance>) =>
     buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.find((column) => column.kind === "end")!;
 
   it("names missing component figures", () => {
     const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null });
     expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures, so the net can only be lower.");
-  });
-
-  it("names delivery trips the preview cannot place", () => {
-    const balance = buildCo2eBalance([diesel], { tonnes: 4, gap: null }, gap);
-    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some delivery trips are not in the preview, so the net can only be lower.");
-  });
-
-  it("names both causes", () => {
-    const balance = buildCo2eBalance([diesel, direct], { tonnes: 4, gap: null }, gap);
-    expect(co2eCaptionDetail(netColumn(balance), balance)).toBe("CO₂e stored less the previewed emissions. Some components are still missing figures and some delivery trips are not in the preview, so the net can only be lower.");
   });
 
   it("adds no cause when nothing is left out", () => {

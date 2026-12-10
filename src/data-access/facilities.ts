@@ -10,7 +10,7 @@ import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, SQL, co
 import { db } from "@/db";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
-import {
+import { deliveryLines,
   facilities,
   reactors,
   storageLocations,
@@ -374,10 +374,11 @@ export async function getFacilityArchiveImpact(
     db
       .select({ count: count() })
       .from(applications)
+      .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
       .innerJoin(
         deliveries,
         and(
-          eq(applications.deliveryId, deliveries.id),
+          eq(deliveryLines.deliveryId, deliveries.id),
           eq(deliveries.organizationId, ctx.organizationId),
         ),
       )

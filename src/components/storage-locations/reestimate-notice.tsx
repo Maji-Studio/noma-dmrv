@@ -33,7 +33,7 @@ export function focusMoistureField(selectors: string | readonly string[]) {
 
 /** The selectors a draw form's notice action tries, the affected sub-bin's row first. */
 export function moistureFieldSelectors(idPrefix: string, singleFieldId: string, layerId?: string): string[] {
-  return [...(layerId ? [`[id="${idPrefix}-moisture-${layerId}"]`] : []), `#${singleFieldId}`, `input[id^='${idPrefix}-moisture-']`];
+  return [...(layerId ? [`[id="${idPrefix}-moisture-${layerId}"]`] : []), `[id="${singleFieldId}"]`, `input[id^='${idPrefix}-moisture-']`];
 }
 
 /** "A", "A and B", "A, B and C". */

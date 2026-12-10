@@ -57,7 +57,7 @@ async function fixture() {
   const order = await insertReadOrder(f, `OR-DOC-${f.tag}`);
   const delivery = await insertReadDelivery(f, order.id, 10);
   const [application] = await db.insert(applications).values({ organizationId: f.ctx.organizationId, code: `AP-DOC-${f.tag}`,
-    deliveryId: delivery.id, applicationDate: new Date("2026-09-16T00:00:00Z"), biocharAppliedTons: 0.001,
+    deliveryLineId: delivery.lines[0].id, applicationDate: new Date("2026-09-16T00:00:00Z"), biocharAppliedTons: 0.001,
     biocharAppliedDryTons: 0.001, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }).returning();
   const [process] = await db.insert(productionProcesses).values({ organizationId: f.ctx.organizationId,
     facilityId: f.facility.id, feedstockTypeId: feedstock.feedstockTypeId }).returning();
@@ -151,7 +151,7 @@ describe("nested document REST reads", { timeout: READ_TIMEOUT_MS }, () => {
       await lookupProblem(await call("delivery", "list", { query }), 400, "invalid_cursor");
     }
     await lookupProblem(await call("feedstock", "list", { query: `?cursor=${page.nextCursor}` }), 400, "invalid_cursor");
-    const secondOwner = await insertReadDelivery(a, a.owners.delivery.orderId, 10);
+    const secondOwner = await insertReadDelivery(a, a.owners.delivery.lines[0].orderId, 10);
     await lookupProblem(await call("delivery", "list", { id: secondOwner.id, query: `?cursor=${page.nextCursor}` }), 400, "invalid_cursor");
     await lookupProblem(await call("delivery", "list", { id: b.owners.delivery.id, key: b.key, query: `?cursor=${page.nextCursor}` }), 400, "invalid_cursor");
     expect(await ids(await call("delivery", "list", { id: a.owners.delivery.id.toUpperCase(), query: `?cursor=${page.nextCursor}` }))).toEqual(expected.slice(PAGE_LIMIT));
@@ -241,7 +241,7 @@ describe("nested document REST reads", { timeout: READ_TIMEOUT_MS }, () => {
 
   it("hides foreign, other-owner, wrong-type and public documents with no fallback", async () => {
     const foreign = await insert("delivery", { visibility: "public" }, b);
-    const secondOwner = await insertReadDelivery(a, a.owners.delivery.orderId, 10);
+    const secondOwner = await insertReadDelivery(a, a.owners.delivery.lines[0].orderId, 10);
     const another = await insert("delivery", { entityId: secondOwner.id });
     const wrongType = await insert("feedstock", { entityId: a.owners.delivery.id });
     const histogram = await insert("lab_sample", { documentType: "reflectance_histogram" });

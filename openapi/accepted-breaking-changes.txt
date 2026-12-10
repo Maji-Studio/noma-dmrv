@@ -248,3 +248,49 @@ POST /deliveries request property `vehicleId` list-of-types was narrowed by remo
 POST /deliveries added the pattern `^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$` to the request property `vehicleId` [request-property-pattern-added]. This is a breaking change because adding a pattern restriction to a previously unrestricted parameter will reject values that were previously accepted, breaking existing clients
 PATCH /deliveries/{idOrCode} request property `vehicleId` list-of-types was narrowed by removing types `null` from media type `application/json` [request-property-list-of-types-narrowed].
 PATCH /deliveries/{idOrCode} added the pattern `^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$` to the request property `vehicleId` [request-property-pattern-added]. This is a breaking change because adding a pattern restriction to a previously unrestricted parameter will reject values that were previously accepted, breaking existing clients
+
+# Issue #1797: deliveries, line-level stock and applications. Remove after the base advances.
+# Application reads and output stock movements add deliveryLineId and retain deliveryId.
+# Delivery PATCH remains metadata-only. Edit stock in the app.
+# Application writes report deliveryBalance for the selected line. The balance read includes the delivery total.
+# Committed allocations gain deliveryLineId. Previews gain position and orderId.
+POST /applications removed the request property `deliveryId` [request-property-removed].
+POST /applications added the new required request property `deliveryLineId` [new-required-request-property].
+PATCH /applications/{idOrCode} removed the request property `deliveryId` [request-property-removed].
+GET /deliveries removed the required property `data/items/deliveredWetMassKg` from the response with the `200` status [response-required-property-removed].
+GET /deliveries removed the required property `data/items/dryBiocharKg` from the response with the `200` status [response-required-property-removed].
+GET /deliveries removed the required property `data/items/moisturePercent` from the response with the `200` status [response-required-property-removed].
+GET /deliveries removed the required property `data/items/orderId` from the response with the `200` status [response-required-property-removed].
+GET /deliveries removed the required property `data/items/storageLocationId` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the request property `deliveredWetMassKg` [request-property-removed].
+POST /deliveries removed the request property `moisturePercent` [request-property-removed].
+POST /deliveries removed the request property `orderId` [request-property-removed].
+POST /deliveries removed the request property `sources` [request-property-removed].
+POST /deliveries removed the request property `storageLocationId` [request-property-removed].
+POST /deliveries added the new required request property `customerLocationId` [new-required-request-property].
+POST /deliveries added the new required request property `lines` [new-required-request-property].
+POST /deliveries removed the required property `data/deliveredWetMassKg` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the required property `data/dryBiocharKg` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the required property `data/moisturePercent` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the required property `data/orderId` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the required property `data/storageLocationId` from the response with the `200` status [response-required-property-removed].
+POST /deliveries removed the required property `data/deliveredWetMassKg` from the response with the `201` status [response-required-property-removed].
+POST /deliveries removed the required property `data/dryBiocharKg` from the response with the `201` status [response-required-property-removed].
+POST /deliveries removed the required property `data/moisturePercent` from the response with the `201` status [response-required-property-removed].
+POST /deliveries removed the required property `data/orderId` from the response with the `201` status [response-required-property-removed].
+POST /deliveries removed the required property `data/storageLocationId` from the response with the `201` status [response-required-property-removed].
+GET /deliveries/{idOrCode} removed the required property `data/deliveredWetMassKg` from the response with the `200` status [response-required-property-removed].
+GET /deliveries/{idOrCode} removed the required property `data/dryBiocharKg` from the response with the `200` status [response-required-property-removed].
+GET /deliveries/{idOrCode} removed the required property `data/moisturePercent` from the response with the `200` status [response-required-property-removed].
+GET /deliveries/{idOrCode} removed the required property `data/orderId` from the response with the `200` status [response-required-property-removed].
+GET /deliveries/{idOrCode} removed the required property `data/storageLocationId` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `data/deliveredWetMassKg` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `data/dryBiocharKg` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `data/moisturePercent` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `data/orderId` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `data/storageLocationId` from the response with the `200` status [response-required-property-removed].
+PATCH /deliveries/{idOrCode} removed the required property `allOf[subschema #2]/current/deliveredWetMassKg` from the response with the `412` status [response-required-property-removed]. This compared the `allOf` branches one at a time, so another branch may still guarantee what this one dropped. Run with --flatten-allof to merge the branches and compare what they describe together.
+PATCH /deliveries/{idOrCode} removed the required property `allOf[subschema #2]/current/dryBiocharKg` from the response with the `412` status [response-required-property-removed]. This compared the `allOf` branches one at a time, so another branch may still guarantee what this one dropped. Run with --flatten-allof to merge the branches and compare what they describe together.
+PATCH /deliveries/{idOrCode} removed the required property `allOf[subschema #2]/current/moisturePercent` from the response with the `412` status [response-required-property-removed]. This compared the `allOf` branches one at a time, so another branch may still guarantee what this one dropped. Run with --flatten-allof to merge the branches and compare what they describe together.
+PATCH /deliveries/{idOrCode} removed the required property `allOf[subschema #2]/current/orderId` from the response with the `412` status [response-required-property-removed]. This compared the `allOf` branches one at a time, so another branch may still guarantee what this one dropped. Run with --flatten-allof to merge the branches and compare what they describe together.
+PATCH /deliveries/{idOrCode} removed the required property `allOf[subschema #2]/current/storageLocationId` from the response with the `412` status [response-required-property-removed]. This compared the `allOf` branches one at a time, so another branch may still guarantee what this one dropped. Run with --flatten-allof to merge the branches and compare what they describe together.

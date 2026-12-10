@@ -146,7 +146,7 @@ it("Members can read and save every exposed entity family and authorize each doc
     // The document fixture has only an application header; saves require frozen source shares.
     await db.insert(applicationOutputAllocations).values({
       organizationId: app.organizationId, applicationId: chain.owners.application.id,
-      deliveryId: chain.owners.delivery.id, biocharProductId: product.id, productionRunId: chain.runs[0].id,
+      deliveryLineId: chain.owners.delivery.lines[0].id, biocharProductId: product.id, productionRunId: chain.runs[0].id,
       wetMassKg: String(tonnesToKg(chain.owners.application.biocharAppliedTons)),
       dryMassKg: String(tonnesToKg(chain.owners.application.biocharAppliedDryTons!)),
     });
@@ -156,7 +156,7 @@ it("Members can read and save every exposed entity family and authorize each doc
     const ids: Record<typeof families[number][0], string> = {
       feedstocks: chain.owners.feedstock.id, "production-runs": chain.runs[0].id,
       "biochar-products": product.id, formulations: chain.recipe.id, suppliers: supplier.id,
-      customers: chain.customer.id, orders: chain.owners.delivery.orderId!, deliveries: chain.owners.delivery.id,
+      customers: chain.customer.id, orders: chain.owners.delivery.lines[0].orderId!, deliveries: chain.owners.delivery.id,
       "lab-samples": chain.owners.lab_sample.id, applications: chain.owners.application.id,
     };
     for (const [family, read, operationId, idField] of families) {
@@ -221,10 +221,10 @@ const parityCases = {
   create_formulation: { name: "E2E parity formulation" },
   update_formulation: version("formulationId"), delete_formulation: version("formulationId"),
   archive_formulation: version("formulationId"), restore_formulation: version("formulationId"),
-  record_application: { deliveryId: absent, applicationDate: "2026-09-01", appliedWetMassKg: 1, fieldSizeHa: 1, evidenceMethod: "location", gpsLatitude: 0, gpsLongitude: 0 },
+  record_application: { deliveryLineId: absent, applicationDate: "2026-09-01", appliedWetMassKg: 1, fieldSizeHa: 1, evidenceMethod: "location", gpsLatitude: 0, gpsLongitude: 0 },
   update_application: version("applicationId"), delete_application: version("applicationId"),
   request_document_upload: { ownerType: "feedstock", ownerId: absent, documentType: "weighbridge_ticket", fileName: "parity.pdf", contentType: "application/pdf", sizeBytes: DOCUMENT_BYTES.length, sha256: DOCUMENT_SHA256 },
-  record_delivery: { vehicleId: absent, orderId: absent, storageLocationId: absent, deliveredAt: instant, deliveredWetMassKg: 1, moisturePercent: 10 },
+  record_delivery: { vehicleId: absent, customerLocationId: absent, deliveredAt: instant, lines: [{ orderId: absent, storageLocationId: absent, deliveredWetMassKg: 1, moisturePercent: 10 }] },
   update_delivery: { ...version("deliveryId"), vehicleId: absent },
   record_order: { facilityId: absent, customerId: absent, customerLocationId: absent, formulationId: absent, orderDate: "2026-09-01", quantityKg: 1 },
   update_order: version("orderId"), delete_order: version("orderId"),

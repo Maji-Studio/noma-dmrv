@@ -1,3 +1,4 @@
+import { insertOutputDeliveryFixture } from "./helpers/output-contract-fixtures";
 import { apiActivityWhere } from "./helpers/api-activity";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { createTestPool } from "./helpers/operation-fixture";
@@ -5,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { orders, deliveries, facilities, organizationSettings, documents, activityEvents } from "@/db/schema";
+import { orders, facilities, organizationSettings, documents, activityEvents } from "@/db/schema";
 import { recordOrder, updateOrder, deleteOrder } from "@/lib/operations/orders";
 import { runOperation } from "@/lib/operations/runner";
 import { cleanupOrderFixture, createOrderDestination, createOrderFixture, orderInput, type OrderFixture } from "./helpers/order-operation-fixture";
@@ -18,9 +19,9 @@ vi.hoisted(() => { process.env.DB_POOL_MAX = "1"; });
 const ALLOCATED_KG = 50;
 const ONE_GRAM_KG = 0.001;
 async function addDelivery(f: OrderFixture, orderId: string, archived = false) {
-  const [delivery] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id, orderId,
+  const [delivery] = await insertOutputDeliveryFixture(db, { organizationId: f.ctx.organizationId, facilityId: f.facility.id, orderId,
     code: `E2E-D-${f.tag}`, storageLocationId: f.bin.id, deliveryDate: new Date("2026-09-14T12:00:00Z"),
-    deliveredWetMassKg: ALLOCATED_KG, massDryKg: ALLOCATED_KG, archivedAt: archived ? new Date() : null }).returning();
+    deliveredWetMassKg: ALLOCATED_KG, massDryKg: ALLOCATED_KG, archivedAt: archived ? new Date() : null }, row => row);
   return delivery;
 }
 const SUITE_TIMEOUT_MS = 60_000;

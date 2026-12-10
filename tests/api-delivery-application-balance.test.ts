@@ -38,7 +38,7 @@ describe("delivery application balance", { timeout: READ_TIMEOUT_MS }, () => {
     expect(data.site).toEqual({ customerLocationId: a.location.id, gpsLatitude: a.location.gpsLatitude, gpsLongitude: a.location.gpsLongitude,
       defaultSoilTemperatureC: 21.5, soilTemperatureDefault: "customer_location" });
     expect(siteResponse.headers.get("etag")).toBe(bodyHashEtag(DELIVERY_APPLICATION_BALANCE_REPRESENTATION_REVISION, data));
-    expect((await getApplicationDeliveryOptions(a.ctx, a.facility.id)).find(d => d.id === a.delivery.id)).toMatchObject({
+    expect((await getApplicationDeliveryOptions(a.ctx, a.facility.id)).find(d => d.id === a.delivery.lines[0].id)).toMatchObject({
       defaultSoilTemperatureC: 21.5, facilityDefaultSoilTemperatureC: 24.5, destinationGpsLatitude: a.location.gpsLatitude,
       destinationGpsLongitude: a.location.gpsLongitude, alreadyAppliedWetKg: 0, alreadyAppliedDryKg: 0,
     });
@@ -70,7 +70,7 @@ describe("delivery application balance", { timeout: READ_TIMEOUT_MS }, () => {
 
   it("clamps overapplication and lists the same gram scale remaining mass", async () => {
     const exhausted = await insertReadDelivery(a, a.order.id, 25);
-    const over = await insertReadApplication(a, { deliveryId: exhausted.id, biocharAppliedTons: 0.025001 });
+    const over = await insertReadApplication(a, { deliveryLineId: exhausted.lines[0].id, biocharAppliedTons: 0.025001 });
     await insertReadApplication(a, { biocharAppliedTons: 0.1 });
     expect((await (await balance(exhausted.id)).json()).data.remainingWetMassKg).toBe(0);
     expect((await (await balance()).json()).data.remainingWetMassKg).toBe(0.001);

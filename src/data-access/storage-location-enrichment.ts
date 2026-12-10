@@ -22,11 +22,10 @@ import {
   numericAggregate,
   sumNumeric,
 } from "@/db/aggregate";
-import {
+import { deliveryLines,
   applications,
   binMovements,
   biocharProducts,
-  deliveries,
   feedstocks,
   feedstockTypes,
   formulations,
@@ -278,12 +277,12 @@ export async function enrichStorageLocationRows(
             ),
           )
           .groupBy(biocharProducts.storageLocationId),
-        tx.select({ storageLocationId: deliveries.storageLocationId, appliedApplicationCount: count(),
+        tx.select({ storageLocationId: deliveryLines.storageLocationId, appliedApplicationCount: count(),
           appliedDryMassKg: numericAggregate(sql<number>`COALESCE(SUM(COALESCE(${applications.biocharAppliedDryTons}, 0) * 1000), 0)`),
           lastAppliedAt: sql<Date | null>`MAX(${applications.applicationDate})`.mapWith(applications.applicationDate) })
-          .from(applications).innerJoin(deliveries, and(eq(applications.deliveryId, deliveries.id), eq(deliveries.organizationId, ctx.organizationId)))
-          .where(and(eq(applications.organizationId, ctx.organizationId), eq(applications.status, "applied"), inArray(deliveries.storageLocationId, storageLocationIds)))
-          .groupBy(deliveries.storageLocationId),
+          .from(applications).innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+          .where(and(eq(applications.organizationId, ctx.organizationId), eq(applications.status, "applied"), inArray(deliveryLines.storageLocationId, storageLocationIds)))
+          .groupBy(deliveryLines.storageLocationId),
         tx.execute<{
           storage_location_id: string;
           activity_type: "in" | "out";

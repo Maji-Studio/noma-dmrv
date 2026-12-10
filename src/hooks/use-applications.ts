@@ -7,6 +7,7 @@ import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
 import type { DeleteApplicationInput } from "@/schemas/application-input";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
+import { outputStockKeys } from "./output-stock-query-keys";
 import {
   useMutation,
   useQuery,
@@ -20,30 +21,13 @@ import {
   updateApplicationFn,
   deleteApplicationFn,
 } from "@/fn/applications";
-import { creditBatchKeys } from "@/hooks/use-credit-batches";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
+import { creditBatchKeys } from "@/hooks/credit-batch-query-keys";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
 import { invalidateCertificationReadiness } from "@/hooks/stale-reads";
 import type { ApplicationFormData } from "@/schemas/applications";
 import type { ApplicationListOptions } from "@/data-access/applications";
 import { unwrap } from "@/hooks/types";
-
-/**
- * Query key factory for applications
- */
-export const applicationKeys = {
-  all: ["applications"] as const,
-  lists: () => [...applicationKeys.all, "list"] as const,
-  list: (filters?: ApplicationListOptions) =>
-    [...applicationKeys.lists(), filters] as const,
-  stats: (filters?: { facilityId?: string }) =>
-    [...applicationKeys.all, "stats", filters] as const,
-  statsPrefix: () => [...applicationKeys.all, "stats"] as const,
-  deliveryOptions: (facilityId?: string) =>
-    [...applicationKeys.all, "deliveryOptions", facilityId] as const,
-  linkedDelivery: (id: string) => [...applicationKeys.all, "linked-delivery", id] as const,
-  details: () => [...applicationKeys.all, "detail"] as const,
-  detail: (id: string) => [...applicationKeys.details(), id] as const,
-};
+import { applicationKeys } from "./application-query-keys";
 
 export function useApplicationStats(facilityId?: string, options?: { enabled?: boolean }) {
   const filters = { facilityId };
@@ -108,6 +92,8 @@ export function useCreateApplication() {
       // membership isn't known here, so invalidate the whole credit-batch
       // scope rather than guessing a single detail key.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
       invalidateCertificationReadiness(queryClient);
     },
@@ -145,6 +131,8 @@ export function useUpdateApplication() {
       // batch's derived figures; batch membership isn't known here, so
       // invalidate the whole credit-batch scope rather than guessing.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       // Batch membership is not returned by the write; refresh application
       // geography and every batch/run projection that may include it.
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
@@ -183,6 +171,8 @@ export function useDeleteApplication() {
       // it belonged to; batch membership isn't known here, so invalidate
       // the whole credit-batch scope rather than guessing.
       queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
+      // An application can hold a delivery order's stock edits and removal; the history carries that lock.
+      queryClient.invalidateQueries({ queryKey: outputStockKeys.all });
       queryClient.invalidateQueries({ queryKey: chainOfCustodyKeys.all });
       invalidateCertificationReadiness(queryClient);
     },

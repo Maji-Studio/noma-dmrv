@@ -34,8 +34,8 @@ it("keeps order read and write tags on the same representation revision", () => 
 });
 
 it("keeps delivery read and write tags on the same representation revision", () => {
-  expect(deliveryEtag({ version: 2 })).toBe('"2.2"');
-  expect(deliveryEtag({ version: 3 })).toBe('"3.2"');
+  expect(deliveryEtag({ version: 2 })).toBe('"2.3"');
+  expect(deliveryEtag({ version: 3 })).toBe('"3.3"');
 });
 
 it("keeps upload request and confirm tags on the document read revision", () => {

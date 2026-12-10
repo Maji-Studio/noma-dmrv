@@ -92,18 +92,16 @@ export function biocharTransportEvidenceDocumentCount(
           and documents.document_type in (${docTypeList})
       ) as accepted_count
       from deliveries
-      left join orders
-        on orders.id = deliveries.order_id
-       and orders.organization_id = ${organizationId}
       where deliveries.organization_id = ${organizationId}
         and deliveries.status = 'delivered'
         and deliveries.archived_at is null
         and exists (
           select 1 from output_stock_allocations osa
+          join delivery_lines line on line.id = osa.delivery_line_id and line.organization_id = ${organizationId}
           where osa.organization_id = ${organizationId}
-            and osa.delivery_id = deliveries.id
+            and line.delivery_id = deliveries.id
             and osa.biochar_product_id = ${productReference}
-          group by osa.delivery_id, osa.biochar_product_id
+          group by line.delivery_id, osa.biochar_product_id
           having sum(osa.dry_mass_kg) > 0 or sum(osa.wet_mass_kg) > 0
         )
     ) per_delivery

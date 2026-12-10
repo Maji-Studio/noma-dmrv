@@ -13,7 +13,7 @@ const ADDED_AT = "2026-10-14T09:00:00.000Z";
 const DRAWN_AT = "2026-10-14T11:00:00.000Z";
 function entry(values: Partial<OutputStockHistoryEntry> & Pick<OutputStockHistoryEntry, "id" | "kind">): OutputStockHistoryEntry {
   return { occurredAt: ADDED_AT, recordedAt: ADDED_AT, actorName: null, reason: "", wetMassKg: null, moisturePercent: 20, dryMassKg: 0,
-    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, allocations: [], ...values };
+    beforeDryKg: 0, afterDryKg: 0, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], ...values };
 }
 
 /** A run of 100 kg wet at 20% moisture: 80 kg dry biochar. */

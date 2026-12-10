@@ -10,6 +10,7 @@ import {
   creditBatchProductionRuns,
   creditBatches,
   deliveries,
+  deliveryLines,
   feedstocks,
   orders,
   productionRunFeedstocks,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/certification/submission-lock";
 import { SafeError } from "@/lib/errors";
 import { and, eq, exists, inArray, or, sql, type SQL } from "drizzle-orm";
+import { submissionIsNotDeleted } from "./certifier-document-uploads";
 import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { requireOrgScope } from "./utils";
 import { readRecordLockLineage, type StatementReads } from "./record-lock-lineage";
@@ -102,6 +104,7 @@ function countedTransportCondition(ctx: OrgContext, feedstockId: string | SQL, r
       and ${certificationSubmissions.localEntityType} = 'removal'
       and ${certificationSubmissions.submissionType} = 'removal'
       and ${removalCondition}
+      and ${submissionIsNotDeleted()}
       and not ${neverSentSubmissionCondition()}
       and ${certificationSubmissions.payloadSnapshot} is not null
       and ((${includeLegacy} and not (${certificationSubmissions.payloadSnapshot} ? ${TRANSPORT_FEEDSTOCK_IDS_KEY}))
@@ -115,29 +118,18 @@ export async function getTransportFeedstockCountedRemovals(
   reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
 ): Promise<Map<string, Set<string>>> {
   requireOrgScope(ctx);
-  const counts = await getTransportFeedstockSnapshotOwners(ctx, ids, reader);
-  return new Map([...counts].map(([id, owners]) => [id, new Set(owners.keys())]));
-}
-
-/** A Removal is pending only if none of its counting snapshots has evidence of a send. */
-export async function getTransportFeedstockSnapshotOwners(
-  ctx: OrgContext, ids: readonly string[],
-  reader: Pick<DbTransaction, "select" | "selectDistinct"> = db,
-) {
-  requireOrgScope(ctx);
-  const result = new Map<string, Map<string, { removalId: string; pending: boolean }>>();
+  const result = new Map<string, Set<string>>();
   if (!ids.length) return result;
   const listing = alias(certificationSubmissions, "counted_transport_submission");
-  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId,
-    sent: sql<boolean>`(${listing.submittedAt} is not null or ${listing.externalId} is not null)` })
+  const rows = await reader.selectDistinct({ id: feedstocks.id, removalId: listing.localEntityId })
     .from(feedstocks).innerJoin(listing, and(
       eq(listing.organizationId, ctx.organizationId),
       countedTransportCondition(ctx, sql`${feedstocks.id}::text`,
         eq(certificationSubmissions.id, listing.id), false),
     )).where(and(eq(feedstocks.organizationId, ctx.organizationId), inArray(feedstocks.id, [...ids])));
   for (const row of rows) {
-    const removals = result.get(row.id) ?? new Map<string, { removalId: string; pending: boolean }>();
-    if (!removals.has(row.removalId) || row.sent) removals.set(row.removalId, { removalId: row.removalId, pending: !row.sent });
+    const removals = result.get(row.id) ?? new Set<string>();
+    removals.add(row.removalId);
     result.set(row.id, removals);
   }
   return result;
@@ -244,8 +236,9 @@ function lineageQueryWhere(
       eq(applicationOutputAllocations.organizationId, ctx.organizationId),
     ))
     .leftJoin(biocharProducts, and(eq(biocharProducts.id, applicationOutputAllocations.biocharProductId), eq(biocharProducts.organizationId, ctx.organizationId)))
-    .leftJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
+    .leftJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .leftJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, ctx.organizationId)))
+    .leftJoin(orders, and(eq(orders.id, deliveryLines.orderId), eq(orders.organizationId, ctx.organizationId)))
     .innerJoin(
       certifierRemovals,
       and(eq(certifierRemovals.id, creditBatchApplications.removalId), eq(certifierRemovals.organizationId, ctx.organizationId)),
@@ -474,16 +467,8 @@ export async function assertLockedLineagesAllowMutation(
 ): Promise<void> {
   requireOrgScope(ctx);
   for (const check of checks) {
-    const lineage = await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target);
-    const lock = recordLocks[check.target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
-    if (lock.level !== "sent") continue;
-    throw new DomainError("certification_locked", formatCertificationLineageLockMessage({
-      mutation: check.mutation,
-      subjectEntityType: check.subjectEntityType ?? check.target.entityType,
-      lineageEntityType: check.target.entityType,
-      lineageRelationship: check.lineageRelationship,
-      lock,
-    }));
+    const refusal = await certifiedLineageMutationRefusal(ctx, tx, lockedKeys, check);
+    if (refusal) throw refusal;
   }
 }
 
@@ -503,21 +488,23 @@ export async function assertCanMutateCertifiedLineage(
   lineageRelationship?: "linked" | "selected",
 ): Promise<void> {
   requireOrgScope(ctx);
-  const refusal = await certifiedLineageMutationRefusal(ctx, tx, target, mutation, subjectEntityType, lineageRelationship);
+  const lineage = await getLockedCertifiedLineage(ctx, tx, target);
+  const refusal = mutationRefusal(lineage, { target, mutation, subjectEntityType, lineageRelationship });
   if (refusal) throw refusal;
 }
 
-/** Holds the same artifact locks for writers that allow a narrower change on a sent record. */
+/** Check against the original lock set, including for the first-vehicle exception. */
 export async function certifiedLineageMutationRefusal(
   ctx: OrgContext,
   tx: DbTransaction,
-  target: CertifiedLineageTarget,
-  mutation: CertificationLineageMutation,
-  subjectEntityType: CertificationLineageLockEntityType = target.entityType,
-  lineageRelationship?: "linked" | "selected",
+  lockedKeys: ReadonlySet<string>,
+  check: CertifiedLineageCheck,
 ): Promise<DomainError | null> {
   requireOrgScope(ctx);
-  const lineage = await getLockedCertifiedLineage(ctx, tx, target);
+  return mutationRefusal(await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target), check);
+}
+
+function mutationRefusal(lineage: LockedCertifiedLineageRow[], { target, mutation, subjectEntityType = target.entityType, lineageRelationship }: CertifiedLineageCheck) {
   const lock = recordLocks[target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
   if (lock.level !== "sent") return null;
 

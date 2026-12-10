@@ -1,3 +1,5 @@
+import { diffActivityChanges } from "@/lib/activity-changes";
+import { deliveryLineChanges } from "@/lib/delivery-line-activity";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { describe, expect, it } from "vitest";
 import {
@@ -258,4 +260,32 @@ describe("entity-specific business dates", () => {
       expect(formatActivityValue(field, "2026-09-22T00:00:00Z", "America/Los_Angeles", entityType).text).toBe("Sep 22, 2026");
     },
   );
+});
+
+it("shows only changed order measurements with their stored precision", () => {
+  const key = "line.OR-031.deliveredWetMassKg";
+  const row = item({ entityType: "delivery", changedFields: [key], changes: { [key]: { from: 1000, to: 1000.001 } } });
+  expect(activityFieldLines(row, FACILITY_TIME_ZONE)).toMatchObject([{ key, label: "OR-031 · Wet mass (kg)",
+    from: { text: "1,000" }, to: { text: "1,000.001" } }]);
+});
+
+it("records only the changed product reading within a split-bin line", () => {
+  const sources = [{ layerId: "a", code: "BP-A", moisturePercent: 12 }, { layerId: "b", code: "BP-B", moisturePercent: 20 }];
+  const line = { orderCode: "OR-1", deliveredWetMassKg: 100, bin: "BIN", moisturePercent: 12, position: 1, sources };
+  const { changes } = deliveryLineChanges([line], [{ ...line, moisturePercent: 13, sources: [sources[0], { ...sources[1], moisturePercent: 21.75 }] }]);
+  expect(changes).toEqual({ "line.OR-1 · BP-B.moisturePercent": { from: 20, to: 21.75 } });
+});
+
+it("lists draw order without source lists and sorts trip and line fields together", () => {
+  const sources = [{ layerId: "a", code: "A", moisturePercent: 12 }, { layerId: "b", code: "B", moisturePercent: 20 }];
+  const line = { orderCode: "OR-1", deliveredWetMassKg: 100, bin: "BIN", moisturePercent: 12, position: 1, sources };
+  const diff = diffActivityChanges("delivery", { vehicleId: "a", lineFacts: [line] },
+    { vehicleId: "b", lineFacts: [{ ...line, sources: sources.toReversed() }] });
+  expect(diff).toEqual({ changedFields: ["line.OR-1.drawOrder", "vehicleId"], changes: { vehicleId: { from: "a", to: "b" } } });
+  for (const added of [true, false]) {
+    const membership = deliveryLineChanges(added ? [] : [line], added ? [line] : []);
+    expect(activityFieldLines(item({ entityType: "delivery", ...membership }), FACILITY_TIME_ZONE)).toEqual([
+      { key: "line.OR-1.included", kind: "membership", label: "OR-1", action: { text: added ? "Added" : "Removed", tone: "value" } },
+    ]);
+  }
 });

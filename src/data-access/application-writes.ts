@@ -26,7 +26,7 @@ import { parseGisBoundary } from "@/schemas/gis-boundary";
 import { z } from "zod";
 import { lockApplicationWriteScope, applicationNotFound } from "./application-write-scope";
 import { withUniqueCodeGuard } from "./code-generator";
-import { appliedOnDelivery, saveApplicationOutputAllocations, getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
+import { appliedOnDeliveryLine, saveApplicationOutputAllocations, getDeliveryLineAllocationProvenance } from "./delivery-allocation-provenance";
 import { reconcileUnassignedCreditBatchApplicationSlices } from "./credit-batch-application-slices";
 import { retireDocumentsForEntities } from "./documents";
 import { massGrams } from "./delivery-allocation-math";
@@ -54,11 +54,11 @@ function reparseBoundaryEnvelope(value: RecordApplicationInput["gisBoundary"]) {
     throw error;
   }
 }
-function writableDelivery(scope: Scope, deliveryId: string, date: Date, checkFutureDate = true) {
-  const delivery = scope.deliveries.find(row => row.id === deliveryId);
+function writableDelivery(scope: Scope, deliveryLineId: string, date: Date, checkFutureDate = true) {
+  const delivery = scope.deliveries.find(row => row.id === deliveryLineId);
   const facility = scope.facilities.find(row => row.id === delivery?.facilityId);
   if (!delivery || !facility || delivery.archivedAt || facility.archivedAt) throw applicationNotFound("delivery");
-  if (delivery.status !== "delivered") throw applicationRefusal("validation_failed", "deliveryId", `Delivery ${delivery.code} is not marked as delivered. Mark it as delivered before recording an application.`);
+  if (delivery.status !== "delivered") throw applicationRefusal("validation_failed", "deliveryLineId", `Delivery ${delivery.code} is not marked as delivered. Mark it as delivered before recording an application.`);
   assertApplicationDate(date, delivery.deliveryDate, facility.timezone, delivery.code, checkFutureDate ? new Date() : null);
   return delivery;
 }
@@ -68,14 +68,14 @@ function assertMutableSlices(scope: Scope, mutation: "update" | "delete") {
 }
 async function dryMass(ctx: OrgContext, tx: DbTransaction, delivery: Scope["deliveries"][number], wetKg: number, excludeId?: string) {
   requireOrgScope(ctx);
-  const applied = await appliedOnDelivery(ctx, tx, delivery.id, excludeId);
+  const applied = await appliedOnDeliveryLine(ctx, tx, delivery.id, excludeId);
   assertApplicationCapacity(delivery.deliveredWetMassKg, applied.wetKg, wetKg);
-  await withFeedstockErrors(() => getDeliveryAllocationProvenance(ctx, [delivery.id], tx), "conflict", ["deliveryId"]);
+  await withFeedstockErrors(() => getDeliveryLineAllocationProvenance(ctx, [delivery.id], tx), "conflict", ["deliveryLineId"]);
   return resolveApplicationDryMassTons({ requestedWetKg: wetKg, deliveryWetKg: delivery.deliveredWetMassKg, deliveryDryBiocharKg: delivery.massDryKg, alreadyAppliedWetKg: applied.wetKg, alreadyAppliedDryKg: applied.dryKg });
 }
 async function saveShares(ctx: OrgContext, tx: DbTransaction, application: Application) {
   requireOrgScope(ctx);
-  await withFeedstockErrors(() => saveApplicationOutputAllocations(ctx, tx, application), "conflict", ["deliveryId"]);
+  await withFeedstockErrors(() => saveApplicationOutputAllocations(ctx, tx, application), "conflict", ["deliveryLineId"]);
 }
 async function readApplicationAllocations(ctx: OrgContext, tx: DbTransaction, applicationId: string) {
   requireOrgScope(ctx);
@@ -86,13 +86,13 @@ async function readApplicationAllocations(ctx: OrgContext, tx: DbTransaction, ap
 export async function createApplicationInTransaction(ctx: OrgContext, tx: DbTransaction, input: RecordApplicationInput & { code: string }, capture?: CaptureActivity) {
   requireOrgScope(ctx);
   validateFieldSize(input.fieldSizeHa, input.code);
-  const scope = await lockApplicationWriteScope(ctx, tx, { mutation: "create", deliveryId: input.deliveryId });
-  const delivery = writableDelivery(scope, input.deliveryId, input.applicationDate);
+  const scope = await lockApplicationWriteScope(ctx, tx, { mutation: "create", deliveryLineId: input.deliveryLineId });
+  const delivery = writableDelivery(scope, input.deliveryLineId, input.applicationDate);
   validateEvidence(input, input.fieldSizeHa, input.code);
   const biocharAppliedDryTons = await dryMass(ctx, tx, delivery, input.appliedWetMassKg);
   const remainingBefore = await getApplicationRemainingWetMassKg(ctx, tx, delivery.id);
   const [application] = await tx.insert(applications).values({
-    organizationId: ctx.organizationId, code: input.code, status: "applied", deliveryId: input.deliveryId, applicationDate: input.applicationDate,
+    organizationId: ctx.organizationId, code: input.code, status: "applied", deliveryLineId: input.deliveryLineId, applicationDate: input.applicationDate,
     biocharAppliedTons: kgToTonnes(input.appliedWetMassKg), biocharAppliedDryTons, fieldSizeHa: input.fieldSizeHa,
     fieldIdentifier: optionalText(input.fieldIdentifier), cropType: optionalText(input.cropType), applicationMethodType: input.applicationMethod ?? null,
     evidenceMethod: input.evidenceMethod, gpsLatitude: input.gpsLatitude ?? null, gpsLongitude: input.gpsLongitude ?? null,
@@ -108,7 +108,7 @@ export async function updateApplicationInTransaction(ctx: OrgContext, tx: DbTran
   requireOrgScope(ctx);
   const { applicationId, expectedVersion, appliedWetMassKg, applicationMethod, ...fields } = input;
   const scope = await lockApplicationWriteScope(ctx, tx, {
-    applicationId, expectedVersion, deliveryId: fields.deliveryId, mutation: "update",
+    applicationId, expectedVersion, deliveryLineId: fields.deliveryLineId, mutation: "update",
     updateComparison: saved => ({
       previous: { ...saved, appliedWetMassKg: tonnesToKg(saved.biocharAppliedTons), applicationMethod: saved.applicationMethodType, gisBoundary: canonicalJson(saved.gisBoundary ?? null) },
       changes: {
@@ -125,10 +125,10 @@ export async function updateApplicationInTransaction(ctx: OrgContext, tx: DbTran
   if (scope.deliveries.some(row => row.archivedAt) || scope.facilities.some(row => row.archivedAt)) throw applicationNotFound("delivery");
   const patch = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
   const merged = { ...existing, ...patch };
-  const delivery = writableDelivery(scope, merged.deliveryId, merged.applicationDate, input.applicationDate !== undefined);
+  const delivery = writableDelivery(scope, merged.deliveryLineId, merged.applicationDate, input.applicationDate !== undefined);
   if (merged.evidenceMethod === "visual" && existing.evidenceMethod !== "visual") throw applicationRefusal("validation_failed", "evidenceMethod", "This evidence method is not available yet.");
   validateEvidence(merged, merged.fieldSizeHa, existing.code);
-  const massChanged = (input.deliveryId !== undefined && input.deliveryId !== existing.deliveryId) || (input.appliedWetMassKg !== undefined && massGrams(input.appliedWetMassKg) !== massGrams(tonnesToKg(existing.biocharAppliedTons)));
+  const massChanged = (input.deliveryLineId !== undefined && input.deliveryLineId !== existing.deliveryLineId) || (input.appliedWetMassKg !== undefined && massGrams(input.appliedWetMassKg) !== massGrams(tonnesToKg(existing.biocharAppliedTons)));
   assertRecordLockFields(recordLocks.application({ removals: [], dependents: scope.slices.flatMap(slice => slice.removalId ? [{ kind: "removal", id: slice.removalId }] : []) }),
     { ...existing, appliedWetMassKg: tonnesToKg(existing.biocharAppliedTons), applicationMethod: existing.applicationMethodType },
     { ...fields, appliedWetMassKg, applicationMethod });
@@ -146,7 +146,14 @@ export async function updateApplicationInTransaction(ctx: OrgContext, tx: DbTran
   const output = await getApplicationOperationOutput(ctx, tx, application, remainingBefore);
   // A repoint records under the batches it leaves and the ones it joins.
   const allocations = await readApplicationAllocations(ctx, tx, application.id);
-  capture?.(application.id, { ...existing, allocations: previousAllocations }, { ...application, allocations });
+  if (capture) {
+    const source = (lineId: string) => {
+      const line = scope.deliveries.find(row => row.id === lineId)!;
+      return { orderId: line.orderId, deliveryId: line.deliveryId };
+    };
+    capture(application.id, { ...existing, ...source(existing.deliveryLineId), allocations: previousAllocations },
+      { ...application, ...source(application.deliveryLineId), allocations });
+  }
   return { output, activityScopes: [...previousActivityScopes, ...await resolveWriteActivityScopes(ctx, tx, "application", application.id)] };
 }
 /** Returns the activity scopes resolved before the shares are deleted. */

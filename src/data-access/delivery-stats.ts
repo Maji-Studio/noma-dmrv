@@ -1,8 +1,8 @@
 import { db } from "@/db";
 import { sumNumeric } from "@/db/aggregate";
-import { deliveries, orders } from "@/db/schema";
+import { deliveries, deliveryLines } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
-import { and, count, eq, gte, lte } from "drizzle-orm";
+import { and, countDistinct, eq, gte, lte, sql } from "drizzle-orm";
 import { inDeliveryCreditBatchLineage } from "./credit-batch-lineage-filter";
 import {
   activeDeliveriesCondition,
@@ -31,7 +31,6 @@ export async function getDeliveryStats(
   requireOrgScope(ctx);
   const deliveryColumns = await getDeliveryColumnAvailability();
   const conditions = [
-    eq(deliveries.organizationId, ctx.organizationId),
     ...activeDeliveriesCondition(deliveryColumns),
   ];
 
@@ -44,6 +43,7 @@ export async function getDeliveryStats(
         ctx,
         filters.creditBatchId,
         deliveries.id,
+        deliveryLines.id,
       ),
     );
   }
@@ -54,49 +54,27 @@ export async function getDeliveryStats(
     conditions.push(lte(deliveries.deliveryDate, filters.toDate));
   }
 
-  const whereClause = and(...conditions);
-  const baseQuery = db
+  const [stats] = await db
     .select({
-      totalDeliveries: count(),
+      totalDeliveries: countDistinct(deliveries.id),
+      deliveredCount: sql<number>`count(distinct ${deliveries.id}) filter (where ${deliveries.status} = 'delivered')`.mapWith(Number),
       totalDeliveredWetMassKg: sumNumeric(
-        deliveries.deliveredWetMassKg,
+        deliveryLines.deliveredWetMassKg,
         eq(deliveries.status, "delivered"),
       ),
       totalMassDryKg: sumNumeric(
-        deliveries.massDryKg,
+        deliveryLines.massDryKg,
         eq(deliveries.status, "delivered"),
       ),
     })
     .from(deliveries)
-    .leftJoin(
-      orders,
-      and(
-        eq(deliveries.orderId, orders.id),
-        eq(orders.organizationId, ctx.organizationId),
-      ),
-    )
-    .where(whereClause);
-  const statusQuery = db
-    .select({ status: deliveries.status, count: count() })
-    .from(deliveries)
-    .leftJoin(
-      orders,
-      and(
-        eq(deliveries.orderId, orders.id),
-        eq(orders.organizationId, ctx.organizationId),
-      ),
-    )
-    .where(whereClause)
-    .groupBy(deliveries.status);
-  const [[stats], statusCounts] = await Promise.all([baseQuery, statusQuery]);
-  const statusCountMap = new Map(
-    statusCounts.map((row) => [row.status, Number(row.count)]),
-  );
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), ...conditions));
 
   return {
     totalDeliveries: Number(stats.totalDeliveries),
     totalDeliveredWetMassKg: stats.totalDeliveredWetMassKg || 0,
     totalMassDryKg: stats.totalMassDryKg || 0,
-    deliveredCount: statusCountMap.get("delivered") ?? 0,
+    deliveredCount: stats.deliveredCount,
   };
 }

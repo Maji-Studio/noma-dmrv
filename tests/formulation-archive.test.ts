@@ -194,12 +194,10 @@ describe("formulation archive and restore", { timeout: TIMEOUT_MS }, () => {
     });
     const order = (await runOperation(recordOrder, f.ctx, orderInput(f))).data;
     await runOperation(archiveFormulation, f.ctx, { formulationId: f.recipe.id, expectedVersion: 1 });
-    const delivery = (await runOperation(recordDelivery, f.ctx, {
-      vehicleId: f.vehicle.id, orderId: order.id, storageLocationId: f.bin.id, deliveredAt: "2026-09-14T12:00:00Z", deliveredWetMassKg: 20, moisturePercent: 20,
-    })).data.delivery;
-    expect(delivery).toMatchObject({ orderId: order.id, deliveredWetMassKg: 20 });
+    const delivery = (await runOperation(recordDelivery, f.ctx, { vehicleId: f.vehicle.id, deliveredAt: "2026-09-14T12:00:00Z", customerLocationId: order.customerLocationId, lines: [{ orderId: order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 20, moisturePercent: 20 }] })).data.delivery;
+    expect(delivery).toMatchObject({ lines: [{ orderId: order.id, deliveredWetMassKg: 20 }] });
     const application = (await runOperation(recordApplication, f.ctx, {
-      deliveryId: delivery.id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,
+      deliveryLineId: delivery.lines[0].id, applicationDate: "2026-09-15", appliedWetMassKg: 10, fieldSizeHa: 1,
       gpsLatitude: f.location.gpsLatitude, gpsLongitude: f.location.gpsLongitude, soilTemperatureC: null,
     })).data.application;
     expect(application).toMatchObject({ deliveryId: delivery.id, biocharAppliedTons: 0.01 });

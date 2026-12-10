@@ -26,7 +26,7 @@ const org = { organizationId: ctx.organizationId };
 const ids = Object.fromEntries([
   "facility", "otherFacility", "emptyFacility", "batchA", "batchB", "otherFacilityBatch", "foreignBatch",
   "runA", "runB", "outsideRun", "foreignRun", "foreignChildRun", "feedstock", "supplier", "product", "stockedProduct",
-  "sliceRemoval", "claimRemoval", "foreignRemoval", "delivery", "application", "order", "reactor", "outputBin", "productBin", "formulation",
+  "sliceRemoval", "claimRemoval", "foreignRemoval", "delivery", "deliveryLine", "destination", "application", "order", "reactor", "outputBin", "productBin", "formulation",
 ].map(key => [key, randomUUID()]));
 
 // Shadow every table used by the accounting loader, including its subqueries.
@@ -34,7 +34,7 @@ const tables: PgTable[] = [
   schema.creditBatches, schema.creditBatchProductionRuns, schema.creditBatchApplications,
   schema.facilities, schema.feedstockTypes, schema.productionRuns, schema.productionRunFeedstocks,
   schema.feedstocks, schema.suppliers, schema.reactors, schema.storageLocations,
-  schema.applications, schema.applicationOutputAllocations, schema.deliveries, schema.orders,
+  schema.applications, schema.applicationOutputAllocations, schema.deliveries, schema.deliveryLines, schema.orders,
   schema.customerLocations, schema.biocharProducts, schema.formulations,
   schema.biocharProductSourceAllocations, schema.outputStockAllocations, schema.outputStockRunAllocations,
   schema.binMovements, schema.documents, schema.samples, schema.certifierProjects, schema.certifierRemovals,
@@ -108,11 +108,12 @@ describe.skipIf(!available)("dashboard batch scope PostgreSQL queries", () => {
       sourceStorageLocationId: ids.outputBin, allocatedWetMassKg: 100, allocatedDryMassKg: 100,
     });
     await executor.insert(schema.deliveries).values({
-      ...org, id: ids.delivery, facilityId: ids.facility, code: "D", orderId: ids.order,
-      deliveryDate: new Date("2026-01-02"), storageLocationId: ids.productBin, deliveredWetMassKg: 200, massDryKg: 200,
+      ...org, id: ids.delivery, facilityId: ids.facility, code: "D", customerLocationId: ids.destination, deliveryDate: new Date("2026-01-02"),
     });
+    await executor.insert(schema.deliveryLines).values({ ...org, id: ids.deliveryLine, deliveryId: ids.delivery, customerLocationId: ids.destination,
+      orderId: ids.order, position: 0, storageLocationId: ids.productBin, deliveredWetMassKg: 200, massDryKg: 200 });
     await executor.insert(schema.applications).values({
-      ...org, id: ids.application, code: "A", deliveryId: ids.delivery,
+      ...org, id: ids.application, code: "A", deliveryLineId: ids.deliveryLine,
       applicationDate: new Date("2026-01-03"), evidenceMethod: "location", fieldSizeHa: 1,
       biocharAppliedTons: 0.2, biocharAppliedDryTons: 0.2,
     });
@@ -121,7 +122,7 @@ describe.skipIf(!available)("dashboard batch scope PostgreSQL queries", () => {
       sourceStorageLocationId: ids.outputBin, allocatedWetMassKg: 100, allocatedDryMassKg: 100,
     })));
     await executor.insert(schema.applicationOutputAllocations).values(["runA", "runB"].map(key => ({
-      ...org, applicationId: ids.application, deliveryId: ids.delivery, biocharProductId: ids.product,
+      ...org, applicationId: ids.application, deliveryLineId: ids.deliveryLine, biocharProductId: ids.product,
       productionRunId: ids[key], wetMassKg: "100", dryMassKg: "100",
     })));
     await executor.insert(schema.creditBatchApplications).values(["batchA", "batchB"].map(key => ({

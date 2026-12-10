@@ -18,6 +18,7 @@ export const outputStockMovementRepresentationSchema = z.object({
   productionRunIds: z.array(z.uuid()).describe("Production runs the stock was drawn from or restored to, ordered by id."),
   biocharProductIds: z.array(z.uuid()).describe("Biochar products the stock was drawn from or restored to, ordered by id."),
   targetBiocharProductId: z.uuid().nullable().describe("Product this draw created, UUID, or null."),
+  deliveryLineId: z.uuid().nullable().describe("Delivery line that drew the stock, UUID, or null."),
   deliveryId: z.uuid().nullable().describe("Delivery this movement shipped or corrected, UUID, or null."),
   createdAt: z.iso.datetime().describe("Posting instant in UTC, RFC 3339."),
 });
@@ -43,7 +44,7 @@ export function representOutputStockMovement(row: OutputStockMovementRepresentat
     dryDeltaKg: exact(row.dryDeltaKg), balanceBeforeDryKg: exact(row.balanceBeforeDryKg), balanceAfterDryKg: exact(row.balanceAfterDryKg),
     reason: row.reason, correctsMovementId: row.correctsMovementId, correctedByMovementId: row.correctedByMovementId,
     productionRunIds: row.productionRunIds, biocharProductIds: row.biocharProductIds,
-    targetBiocharProductId: row.targetBiocharProductId, deliveryId: row.deliveryId,
+    targetBiocharProductId: row.targetBiocharProductId, deliveryId: row.deliveryId, deliveryLineId: row.deliveryLineId,
     createdAt: new Date(row.createdAt).toISOString(),
   });
 }

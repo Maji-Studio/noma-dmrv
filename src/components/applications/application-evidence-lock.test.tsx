@@ -23,7 +23,6 @@ vi.mock("@/hooks/use-record-certification-lock", () => ({
   },
 }));
 vi.mock("@/hooks/use-documents", () => ({
-  documentKeys: { forEntity: (type: string, id: string) => [type, id] },
   useDeleteDocument: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useDocumentsForEntity: () => ({
     data: [
@@ -39,9 +38,6 @@ vi.mock("@/hooks/use-documents", () => ({
     error: null,
     isLoading: false,
   }),
-}));
-vi.mock("@/hooks/use-applications", () => ({
-  applicationKeys: { lists: () => ["applications", "list"] },
 }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn() }),

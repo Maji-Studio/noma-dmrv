@@ -23,9 +23,10 @@ const DELIVERY_STOCK_HINT =
 /** Names the whole in the bar's accessible name and in the ledger's total row. */
 const TOTAL_LABEL = "Dry biochar";
 
-export function DeliveryStockDetails({ deliveryId, storageLocationId, wetMassKg, dryMassKg }: { deliveryId: string; storageLocationId: string | null; wetMassKg: number | null; dryMassKg: number | null }) {
+/** `showWetMass` false: the sheet states this wet mass elsewhere (a one-order delivery), so only the batches show. */
+export function DeliveryStockDetails({ deliveryLineId, storageLocationId, wetMassKg, dryMassKg, showWetMass = true }: { deliveryLineId: string; storageLocationId: string | null; wetMassKg: number | null; dryMassKg: number | null; showWetMass?: boolean }) {
   const history = useOutputStockHistory(storageLocationId ?? "", !!storageLocationId);
-  const entries = history.data?.filter(entry => entry.deliveryId === deliveryId && entry.kind !== "reversal");
+  const entries = history.data?.filter(entry => entry.deliveryLineId === deliveryLineId && entry.kind !== "reversal");
   const reversedIds = new Set(history.data?.filter(entry => entry.kind === "reversal").map(entry => entry.correctsMovementId));
   const current = entries?.filter(entry => !reversedIds.has(entry.id)).at(-1);
   const allocations = current?.allocations ?? [];
@@ -57,7 +58,7 @@ export function DeliveryStockDetails({ deliveryId, storageLocationId, wetMassKg,
       {/* The saved wet measurement as corrected leads: it is the one number the
           delivery's own field can no longer show. Then the batches, so the block
           reads as one figure and one picture. */}
-      <StockRows label="Delivery stock figures" rows={[{ label: "Wet mass", value: formatWetAtMoisture(wetKg, moisturePercent) }]} />
+      {showWetMass && <StockRows label="Delivery stock figures" rows={[{ label: "Wet mass", value: formatWetAtMoisture(wetKg, moisturePercent) }]} />}
       {history.isLoading && <p role="status" className="body-caption text-[var(--color-text-secondary)]">Loading the batch breakdown</p>}
       {drawn.length > 0 && <div className="space-y-8">
         <SegmentBar label={TOTAL_LABEL} segments={drawn} />

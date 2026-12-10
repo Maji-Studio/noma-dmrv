@@ -1,41 +1,60 @@
 import { orderFulfillmentExpression } from "./order-fulfillment-sql";
 import { db, type DbTransaction } from "@/db";
 import { sumNumeric } from "@/db/aggregate";
-import { deliveries, orders } from "@/db/schema";
+import { deliveryLines, deliveries, orders } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { deliveryBalanceExceeded, deliveryReferenceNotFound } from "@/lib/delivery-domain-errors";
 import { publishOrderBalanceKg } from "@/lib/delivery-order-balance";
 import { decimal, subtract } from "@/lib/output-stock/exact";
 import { orderQuantityBelowAllocated } from "@/lib/order-domain-errors";
 import { isStockOverdraw } from "@/lib/stock-overdraw";
-import { and, count, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, count, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { requireOrgScope } from "./utils";
 
 type QueryExecutor = typeof db | DbTransaction;
+
+interface AllocationOptions { excludeDeliveryId?: string; includeArchived?: boolean }
+
+/** The order-balance rule: the lines of delivered (and, by default, unarchived) deliveries count against an order. */
+function allocatedLineConditions(ctx: OrgContext, { excludeDeliveryId, includeArchived = false }: AllocationOptions): SQL[] {
+  const conditions = [eq(deliveries.status, "delivered"), eq(deliveries.organizationId, ctx.organizationId)];
+  if (!includeArchived) conditions.push(isNull(deliveries.archivedAt));
+  if (excludeDeliveryId) conditions.push(ne(deliveries.id, excludeDeliveryId));
+  return conditions;
+}
+
+/**
+ * Wet mass each order has had delivered, by the same rule the save enforces, as
+ * a subquery to left join on `orderId`; an order with no delivered line has no row.
+ */
+export function deliveredWetKgByOrder(ctx: OrgContext, options: AllocationOptions = {}) {
+  requireOrgScope(ctx);
+  return db
+    .select({ orderId: deliveryLines.orderId, allocatedWetKg: sumNumeric(deliveryLines.deliveredWetMassKg).as("allocated_wet_kg") })
+    .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(...allocatedLineConditions(ctx, options)))
+    .groupBy(deliveryLines.orderId)
+    .as("delivered_by_order");
+}
 
 export async function readDeliveryOrderAllocation(
   ctx: OrgContext,
   dbOrTx: QueryExecutor,
   orderId: string,
-  options: { excludeDeliveryId?: string; orderQuantityKg?: number; includeArchived?: boolean } = {},
+  options: AllocationOptions & { orderQuantityKg?: number } = {},
 ) {
   requireOrgScope(ctx);
-  const { excludeDeliveryId, orderQuantityKg, includeArchived = false } = options;
-  const conditions = [
-    eq(deliveries.orderId, orderId),
-    eq(deliveries.organizationId, ctx.organizationId),
-  ];
-  if (!includeArchived) conditions.push(isNull(deliveries.archivedAt));
-  if (excludeDeliveryId) {
-    conditions.push(ne(deliveries.id, excludeDeliveryId));
-  }
+  const { orderQuantityKg } = options;
+  const conditions = [eq(deliveryLines.orderId, orderId), ...allocatedLineConditions(ctx, options)];
 
   const [row] = await dbOrTx
-    .select({ allocatedWetKg: sumNumeric(deliveries.deliveredWetMassKg), deliveryCount: count(),
+    .select({ allocatedWetKg: sumNumeric(deliveryLines.deliveredWetMassKg), deliveryCount: count(),
       // Cast back through real, exactly as the app's stored order column is
       // cast to numeric. Never compute the fulfillment boundary in JS floats.
-      fulfillmentStatus: orderQuantityKg === undefined ? sql<null>`null` : orderFulfillmentExpression(sql`${orderQuantityKg}::real`, count(), sumNumeric(deliveries.deliveredWetMassKg)), })
+      fulfillmentStatus: orderQuantityKg === undefined ? sql<null>`null` : orderFulfillmentExpression(sql`${orderQuantityKg}::real`, count(), sumNumeric(deliveryLines.deliveredWetMassKg)), })
     .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
     .where(and(...conditions));
 
   return { allocatedWetKg: Number(row?.allocatedWetKg ?? 0), deliveryCount: row?.deliveryCount ?? 0, fulfillmentStatus: row?.fulfillmentStatus ?? null };
@@ -87,6 +106,7 @@ export async function assertDeliveryWithinOrderBalance(
     orderId: string;
     orderQuantityKg: number;
     requestedWetKg: number | null | undefined;
+    linePosition?: number;
     excludeDeliveryId?: string;
   },
 ): Promise<void> {
@@ -104,7 +124,8 @@ export async function assertDeliveryWithinOrderBalance(
     Number(params.orderQuantityKg) - allocatedWetKg,
   );
   if (isStockOverdraw(params.requestedWetKg, availableKg)) {
-    throw deliveryBalanceExceeded(publishOrderBalanceKg(subtract(decimal(params.orderQuantityKg), decimal(allocatedWetKg))), params.requestedWetKg);
+    throw deliveryBalanceExceeded(publishOrderBalanceKg(subtract(decimal(params.orderQuantityKg), decimal(allocatedWetKg))), params.requestedWetKg,
+      params.linePosition === undefined ? undefined : ["lines", params.linePosition, "deliveredWetMassKg"]);
   }
 }
 
@@ -115,6 +136,7 @@ export async function lockDeliveryOrderAndAssertBalance(
   params: {
     orderId: string;
     requestedWetKg: number | null | undefined;
+    linePosition?: number;
     excludeDeliveryId?: string;
   },
 ): Promise<void> {

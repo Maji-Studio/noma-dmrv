@@ -15,13 +15,13 @@ import type { Page } from "@playwright/test";
 import { test, expect, type SeededChainData } from "./fixtures";
 import {
   selectEntity,
-  selectEntityByText,
   waitForFacilityHydration,
   waitForAppHydration,
   waitForSideSheet,
   waitForSideSheetClose,
 } from "./fixtures/page-helpers";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 // Past, after the seeded product placement, and distinct from seeded row dates.
 // Its list label finds the record this spec created.
@@ -130,14 +130,13 @@ test.describe("Transport one way (#852, #1767)", () => {
     await expect(dialog.locator('select[name="tripType"]')).toHaveCount(0);
 
     await page.fill('input[name="deliveryDate"]', `${PAST_DATE}T12:00`);
-    await selectEntityByText(page, "Order", seededData.customer.name);
+    await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
     // The seeded customer location is 25 km one way from the facility.
     await expect(
       dialog.getByRole("list", { name: "Biochar distribution route" })
     ).toContainText(/25 km\s*one way/);
-    await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
     await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-    await page.fill('input[name="deliveredWetMassKg"]', "45");
+    await page.fill('input[name="lines.0.deliveredWetMassKg"]', "45");
     await fillStockMoisture(page, "delivery", "10");
     await page.click('button[type="submit"]:has-text("Create delivery")');
     await waitForSideSheetClose(page);

@@ -33,7 +33,7 @@ describe("Removal orphan GC through credit batch slice deletion", () => {
 
     try {
       chain = await createMutationFixture(crypto.randomUUID(), organizationId);
-      const { facilityId, deliveryIds } = chain;
+      const { facilityId, deliveryLineIds } = chain;
       const fixture = await db.transaction(async (tx) => {
         const [feedstockType] = await tx.insert(feedstockTypes).values({
           organizationId, code: "FT-GC", name: "GC feedstock", category: "forestry", usage: "pyrolysis",
@@ -51,7 +51,7 @@ describe("Removal orphan GC through credit batch slice deletion", () => {
           metadata: marked ? { [REMOVAL_EXTERNAL_MUTATION_POSSIBLE_KEY]: true } : null,
         });
         const [application] = await tx.insert(applications).values({
-          organizationId, code: "AP-GC", deliveryId: deliveryIds[0],
+          organizationId, code: "AP-GC", deliveryLineId: deliveryLineIds[0],
           applicationDate: new Date("2025-07-08T00:00:00Z"),
           biocharAppliedTons: 0.2, biocharAppliedDryTons: 0.19, fieldSizeHa: 1,
         }).returning();

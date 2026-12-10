@@ -18,23 +18,14 @@ const UUID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 // friendly message instead of reaching Postgres as a numeric-field overflow.
 describe("mass input caps", () => {
   it("rejects a delivery mass above the shared kg cap", () => {
-    const result = deliveryFormSchema.safeParse({
-      vehicleId: UUID,
-      orderId: UUID,
-      storageLocationId: UUID,
-      idempotencyKey: "delivery-request",
-      basisFingerprint: "delivery-preview",
-      deliveryDate: new Date("2026-07-01"),
-      deliveredWetMassKg: MASS_INPUT_MAX_KG * 10,
-      moistureContentPercent: 10,
-    });
+    const result = deliveryFormSchema.safeParse({ vehicleId: UUID, idempotencyKey: "delivery-request", basisFingerprint: "delivery-preview", deliveryDate: new Date("2026-07-01"), customerLocationId: UUID, lines: [{ orderId: UUID, storageLocationId: UUID, deliveredWetMassKg: MASS_INPUT_MAX_KG * 10, moisturePercent: 10 }] });
 
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            path: ["deliveredWetMassKg"],
+            path: ["lines", 0, "deliveredWetMassKg"],
             message: MASS_MAX_KG_MESSAGE,
           }),
         ]),
@@ -43,38 +34,20 @@ describe("mass input caps", () => {
   });
 
   it("accepts a delivery mass exactly at the cap", () => {
-    const result = deliveryFormSchema.safeParse({
-      vehicleId: UUID,
-      orderId: UUID,
-      storageLocationId: UUID,
-      idempotencyKey: "delivery-request",
-      basisFingerprint: "delivery-preview",
-      deliveryDate: new Date("2026-07-01"),
-      deliveredWetMassKg: MASS_INPUT_MAX_KG,
-      moistureContentPercent: 10,
-    });
+    const result = deliveryFormSchema.safeParse({ vehicleId: UUID, idempotencyKey: "delivery-request", basisFingerprint: "delivery-preview", deliveryDate: new Date("2026-07-01"), customerLocationId: UUID, lines: [{ orderId: UUID, storageLocationId: UUID, deliveredWetMassKg: MASS_INPUT_MAX_KG, moisturePercent: 10 }] });
 
     expect(result.success).toBe(true);
   });
 
   it("rejects negative delivery wet mass before the DB check", () => {
-    const result = deliveryFormSchema.safeParse({
-      vehicleId: UUID,
-      orderId: UUID,
-      storageLocationId: UUID,
-      idempotencyKey: "delivery-request",
-      basisFingerprint: "delivery-preview",
-      deliveryDate: new Date("2026-07-01"),
-      deliveredWetMassKg: -1,
-      moistureContentPercent: 10,
-    });
+    const result = deliveryFormSchema.safeParse({ vehicleId: UUID, idempotencyKey: "delivery-request", basisFingerprint: "delivery-preview", deliveryDate: new Date("2026-07-01"), customerLocationId: UUID, lines: [{ orderId: UUID, storageLocationId: UUID, deliveredWetMassKg: -1, moisturePercent: 10 }] });
 
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            path: ["deliveredWetMassKg"],
+            path: ["lines", 0, "deliveredWetMassKg"],
             message: "Wet mass must be at least 0.001 kg",
           }),
         ]),

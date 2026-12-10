@@ -561,18 +561,18 @@ export async function cleanupChainData(data: SeededChainData): Promise<void> {
         .where(eq(schema.productionProcesses.facilityId, data.facility.id));
 
       // Find and delete applications linked to facility-scoped deliveries
-      const facilityDeliveries = await tx
-        .select({ id: schema.deliveries.id })
-        .from(schema.deliveries)
+      const facilityLines = await tx
+        .select({ id: schema.deliveryLines.id })
+        .from(schema.deliveries).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.deliveryId, schema.deliveries.id))
         .where(eq(schema.deliveries.facilityId, data.facility.id));
-      if (facilityDeliveries.length > 0) {
+      if (facilityLines.length > 0) {
         const facilityApplications = await tx
           .select({ id: schema.applications.id })
           .from(schema.applications)
           .where(
             inArray(
-              schema.applications.deliveryId,
-              facilityDeliveries.map((delivery) => delivery.id)
+              schema.applications.deliveryLineId,
+              facilityLines.map((delivery) => delivery.id)
             )
           );
         if (facilityApplications.length > 0) {
@@ -592,8 +592,8 @@ export async function cleanupChainData(data: SeededChainData): Promise<void> {
             );
         }
         await deleteOutputApplicationFixtures(tx, inArray(
-              schema.applications.deliveryId,
-              facilityDeliveries.map((delivery) => delivery.id)
+              schema.applications.deliveryLineId,
+              facilityLines.map((delivery) => delivery.id)
             ));
         await deleteOutputDeliveryFixtures(tx, eq(schema.deliveries.facilityId, data.facility.id));
       }

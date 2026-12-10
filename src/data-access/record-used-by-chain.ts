@@ -36,14 +36,14 @@ export async function getRecordUsedByChain(ctx: OrgContext, kind: RecordUsedByKi
       ids.push(node.id);
       byKind.set(node.kind, ids);
     }
-    const expanded = (await Promise.all([...byKind].map(([nodeKind, ids]) => readUsedByDownstreamEdges(ctx, nodeKind, ids)))).flat();
+    const expanded = (await Promise.all([...byKind].map(([nodeKind, ids]) => readUsedByDownstreamEdges(ctx, nodeKind, ids, kind === "order" ? self.id : undefined)))).flat();
     const next = await readEdgeNodes(ctx, expanded, known);
     edges.push(...expanded);
     for (const node of next) known.set(usedByNodeKey(node.kind, node.id), node);
     downstream.push(...next);
     // Discovered orders supply delivery context only. An order requested as
     // self expands normally on the first iteration. Every other node expands once.
-    frontier = next.filter(node => node.kind !== "order");
+    frontier = next.filter(node => node.kind !== "order" && (node.kind !== "delivery" || kind === "order"));
   }
   const upstreamEdges = await readUsedByUpstreamEdges(ctx, kind, self.id);
   const upstream = await readEdgeNodes(ctx, upstreamEdges, new Map([[selfKey, self]]));

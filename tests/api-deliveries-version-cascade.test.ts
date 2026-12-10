@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { archiveFacility, restoreFacility } from "@/data-access/facilities";
 import { updatePostedDelivery } from "@/lib/operations/deliveries";
 import { runOperationInProcess } from "@/lib/operations/runner";
+import { deliveryInput } from "./helpers/api-delivery-write-fixture";
 import { DELIVERY_REPRESENTATION_REVISION } from "@/config/api-rest";
 import {
   createApiDeliveryWriteFixture, removeApiDeliveryWriteFixture, postDelivery, readDelivery,
@@ -32,17 +33,17 @@ function expectNewVersion(before: Awaited<ReturnType<typeof readDelivery>>, afte
 describe("delivery version cascades", { timeout: DELIVERY_TEST_TIMEOUT_MS }, () => {
   it.each([
     { deliveredWetMassKg: CORRECTED_WET_KG },
-    { moistureContentPercent: CORRECTED_MOISTURE },
+    { moisturePercent: CORRECTED_MOISTURE },
   ])("UI stock correction invalidates the ETag: %j", async changes => {
     const { f, before } = await fixture();
     await runOperationInProcess(updatePostedDelivery, f.ctx, {
-      vehicleId: f.vehicle.id, deliveryId: before.data.id, expectedVersion: before.data.version, ...changes,
+      vehicleId: f.vehicle.id, deliveryId: before.data.id, expectedVersion: before.data.version, lines: [{ ...deliveryInput(f).lines[0], id: before.data.lines[0].id, ...changes }],
     });
     const after = await readDelivery(f, before.data.id);
     expectNewVersion(before, after);
-    expect(after.data).toMatchObject("deliveredWetMassKg" in changes
+    expect(after.data.lines[0]).toMatchObject("deliveredWetMassKg" in changes
       ? { deliveredWetMassKg: CORRECTED_WET_KG } : { moisturePercent: CORRECTED_MOISTURE });
-    expect(after.data.dryBiocharKg).not.toBe(before.data.dryBiocharKg);
+    expect(after.data.lines[0].massDryKg).not.toBe(before.data.lines[0].massDryKg);
   });
 
   it("facility archive and restore each invalidate the ETag", async () => {

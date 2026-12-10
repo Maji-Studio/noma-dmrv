@@ -28,6 +28,7 @@ export type PreviewedRecordKind = Exclude<RecordCreditBatchKind, "feedstock">;
 export type RecordCreditBatchLineView =
   /** Unsaved, and nothing that decides the batch is chosen yet. */
   | { state: "new" }
+  | { state: "incompleteSharedBin" }
   | { state: "pending" }
   | { state: "error" }
   /** A mix-bin application, held out of credit batches (ADR 0030). */
@@ -57,14 +58,14 @@ const HELD_OUT_INFO = "This application's biochar was drawn from a mix bin, so i
 
 /** The field that decides the batch, as the form labels it. */
 const SOURCE: Record<PreviewedRecordKind, string> = {
-  delivery: "an actual source bin",
+  delivery: "a source bin",
   application: "a delivery",
   "biochar-product": "a biochar bin",
 };
 
 /** The chosen source, opening a sentence. */
 const THE_SOURCE: Record<PreviewedRecordKind, string> = {
-  delivery: "The actual source bin holds",
+  delivery: "The source bin holds",
   application: "This delivery has",
   "biochar-product": "The biochar bin holds",
 };
@@ -77,13 +78,13 @@ const RECORD: Record<PreviewedRecordKind, string> = {
 
 /** What the operator still enters before the draw is planned, in the form's own labels. */
 const STILL_TO_ENTER: Record<PreviewedRecordKind, string> = {
-  delivery: "Enter the biochar product wet mass and moisture",
+  delivery: "Enter the wet mass and moisture",
   application: "Enter the biochar product applied",
   "biochar-product": "Enter the biochar wet mass and moisture",
 };
 
 const EMPTY_SOURCE_INFO: Record<PreviewedRecordKind, string> = {
-  delivery: "The actual source bin holds no biochar at this time, so there is no credit batch to join.",
+  delivery: "The source bin holds no biochar at this time, so there is no credit batch to join.",
   application: "This delivery has no biochar left to apply, so there is no credit batch to join.",
   "biochar-product": "The biochar bin holds no biochar at this time, so there is no credit batch to join.",
 };
@@ -166,11 +167,15 @@ function previewCopy(kind: PreviewedRecordKind, preview: RecordCreditBatchPrevie
 export function describeRecordCreditBatchLine(
   kind: RecordCreditBatchKind,
   view: RecordCreditBatchLineView,
+  /** What the form still waits for, when it is not the record's usual source (an order on a delivery of several). */
+  awaiting?: string,
 ): CreditBatchLineCopy {
   switch (view.state) {
+    case "incompleteSharedBin":
+      return unknownLineCopy("Complete each order on the shared bin.", RULE_INFO.delivery);
     case "new":
       if (kind === "feedstock") return { ...CREDIT_BATCH_LINE_BASE, lead: FEEDSTOCK_NEW_LEAD };
-      return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };
+      return { ...CREDIT_BATCH_LINE_BASE, lead: `Choose ${awaiting ?? SOURCE[kind]} to see the credit batch.`, info: RULE_INFO[kind] };
     case "heldOut":
       return missingLineCopy(MISSING_VALUE.notApplicable, HELD_OUT_INFO);
     case "pending":

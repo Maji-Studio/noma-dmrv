@@ -81,7 +81,7 @@ it.each([
   template.groups.find((group) => group.key === groupKey)!.components = [];
   const result = await buildRemovalContext(ctx, scope, facts(template));
   expect(result.submissionWarnings).toContainEqual(expect.stringContaining(`${label} is recorded`));
-  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"] });
+  expect(loadBiocharDeliveryTransportLegs).toHaveBeenCalledWith(ctx, { deliveryIds: ["delivery-1"], removalId: scope.removalId, includeExcluded: true });
   if (groupKey === "biochar-transport") {
     expect(result.transportLegs.biochar).toEqual([]);
     expect(result.transportCoverage.biochar.count).toBe(0);
@@ -98,22 +98,14 @@ it("accepts a recorded delivery leg for readiness when a manual entry supplies t
   observation.enrichment[componentId] = { mass_distance: { unit: "tonne * km" } };
   const value = { magnitude: "6", unit: "km * tonne" };
   const batch = { ...scope.memberBatches[0], startDate: "2026-09-01" };
-  const emissionFacts = { batchFacts: { [batch.id]: {
-    productionReservationSubmissionId: "claimed", previousObservations: new Map(), automaticFigures: {},
+  vi.mocked(loadBatchEmissionContext).mockResolvedValueOnce({ batchFacts: { [batch.id]: {
+    previousObservations: new Map(), automaticFigures: {},
     entries: [{ id: "manual-entry", creditBatchId: batch.id, componentId, observationId: observation.id,
       heldForRemovalId: scope.removalId, occurredOn: batch.startDate, contentRevision: 1, kind: "value",
       lineRule: "additive", counts: true, hasEvidence: true, evidenceDocumentIds: ["document"],
       values: [{ inputKey: "mass_distance", ...value }], total: value } as never],
-  } } };
-  vi.mocked(loadBatchEmissionContext).mockResolvedValueOnce(emissionFacts).mockResolvedValueOnce(emissionFacts);
-  const draft = { id: "claimed", status: "draft", payloadSnapshot: { frozenEntrySet: [] } } as never;
-  vi.mocked(getLatestSubmission).mockResolvedValueOnce(draft).mockResolvedValueOnce(draft);
-  vi.mocked(resolveScopeForRemoval).mockResolvedValue({ ...scope, memberBatches: [batch] });
-  vi.mocked(loadFacilityCertifierFacts).mockResolvedValue(facility);
-  const options = { claimedSubmissionId: "claimed" };
-  const frozen = await loadRemovalSubmissionContext(ctx, "removal-1", options);
-  expect(frozen.removalEntryContext?.contributions.entrySet).toEqual([]);
-  const result = await loadRemovalSubmissionContext(ctx, "removal-1", { ...options, liveEntrySelection: true });
+  } } });
+  const result = await buildRemovalContext(ctx, { ...scope, memberBatches: [batch] }, facility);
   expect(result.removalEntryContext?.contributions.inputs).toContainEqual({ componentId, inputKey: "mass_distance", value });
   const readiness = toRemovalReadinessFacts(result);
   expect(readiness.requiredTransport).toContainEqual(expect.objectContaining({ category: "biochar", count: 1 }));
@@ -167,7 +159,6 @@ it.each([new Date(0), new Date()])("loads context, Empty lines and overview afte
     previousObservations: new Map(), automaticFigures: {} } } } as never);
   await expect(loadRemovalSubmissionContext(ctx, "removal-1")).resolves.toMatchObject({
     latestSubmission: { id: "crashed" },
-    observedMemberEntries: [{ entryId: "entry", contentRevision: 2, version: 3, heldForRemovalId: null }],
   });
   await expect(loadRemovalEmptyLines(ctx, "removal-1")).resolves.toMatchObject({ editable: true, batches: expect.any(Array) });
   await expect(loadCertificationOverview(scope.facilityId)).resolves.toMatchObject({ success: true, data: { removals: [{ removalId: scope.removalId }] } });

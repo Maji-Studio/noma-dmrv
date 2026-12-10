@@ -1,6 +1,6 @@
 import { and, desc, eq, getTableColumns, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, deliveries } from "@/db/schema";
+import { applications, deliveries, deliveryLines } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import type { ApplicationRepresentationInput } from "@/lib/representations/applications";
@@ -19,7 +19,7 @@ export interface ApiApplicationFilters {
 function applicationQuery(ctx: OrgContext, executor: Executor) {
   requireOrgScope(ctx);
   // Frozen shares and their owning version must come from one statement snapshot.
-  return executor.select({ ...getTableColumns(applications), cursorCreatedAt: lookupCursorCreatedAt(applications.createdAt),
+  return executor.select({ ...getTableColumns(applications), deliveryId: deliveryLines.deliveryId, cursorCreatedAt: lookupCursorCreatedAt(applications.createdAt),
     allocations: sql<ApplicationRepresentationInput["allocations"]>`(
       select coalesce(json_agg(json_build_object(
         'biocharProductId', share.biochar_product_id, 'productionRunId', share.production_run_id,
@@ -28,7 +28,9 @@ function applicationQuery(ctx: OrgContext, executor: Executor) {
       from application_output_allocations share
       where share.organization_id = ${ctx.organizationId} and share.application_id = "applications"."id"
     )`,
-  }).from(applications).innerJoin(deliveries, and(eq(deliveries.id, applications.deliveryId), eq(deliveries.organizationId, ctx.organizationId)));
+  }).from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .innerJoin(deliveries, and(eq(deliveries.id, deliveryLines.deliveryId), eq(deliveries.organizationId, ctx.organizationId)));
 }
 
 /** Direct reads retain applications whose delivery is archived. */
@@ -50,8 +52,8 @@ export async function listApiApplications(ctx: OrgContext, filters: ApiApplicati
   if (filters.creditBatchId) await findApiCreditBatch(ctx, { id: filters.creditBatchId });
   return applicationQuery(ctx, db).where(and(eq(applications.organizationId, ctx.organizationId), isNull(deliveries.archivedAt),
     filters.facilityId === undefined ? undefined : eq(deliveries.facilityId, filters.facilityId),
-    filters.deliveryId === undefined ? undefined : eq(applications.deliveryId, filters.deliveryId),
-    filters.orderId === undefined ? undefined : eq(deliveries.orderId, filters.orderId),
+    filters.deliveryId === undefined ? undefined : eq(deliveryLines.deliveryId, filters.deliveryId),
+    filters.orderId === undefined ? undefined : eq(deliveryLines.orderId, filters.orderId),
     filters.creditBatchId === undefined ? undefined : inApplicationCreditBatchLineage(ctx, filters.creditBatchId, applications.id),
     filters.evidenceMethod === undefined ? undefined : eq(applications.evidenceMethod, filters.evidenceMethod),
     filters.code === undefined ? undefined : eq(applications.code, filters.code),

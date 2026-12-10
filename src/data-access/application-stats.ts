@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { sumNumeric } from "@/db/aggregate";
-import { applications, deliveries } from "@/db/schema";
+import { applications, deliveryLines, deliveries } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { requireOrgScope } from "./utils";
@@ -36,8 +36,9 @@ export async function getApplicationStats(
     totalBiocharAppliedDryTons: sumNumeric(applications.biocharAppliedDryTons, appliedOnly),
   })
     .from(applications)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(deliveries, and(
-      eq(applications.deliveryId, deliveries.id),
+      eq(deliveryLines.deliveryId, deliveries.id),
       eq(deliveries.organizationId, ctx.organizationId),
     ))
     .where(and(eq(applications.organizationId, ctx.organizationId), ...conditions));

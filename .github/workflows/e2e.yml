@@ -169,6 +169,10 @@ jobs:
       # @live specs (real Isometric sandbox) are excluded here and covered by
       # the nightly e2e-live.yml workflow.
       - name: Run Playwright suite
+        # The web server runs `next build`, whose type check uses about 4.2 GB
+        # on a full run; the default heap ends just under that.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm test:e2e --shard=${{ matrix.shard_id }}/4 --grep-invert "@live"
 
       - name: Save Next.js build cache

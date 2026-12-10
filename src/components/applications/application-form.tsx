@@ -20,14 +20,14 @@ import { useFacilityClock, useFacilityContext } from "@/hooks/use-facility-conte
 import { toDateInputValue, UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { isCertifyFormField } from "@/lib/certification/certify-field-registry";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useController, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { PackageIcon, MapPinIcon, FileIcon, MapTrifoldIcon, ThermometerIcon } from "@phosphor-icons/react/dist/ssr";
 import { RecordCreditBatchLine } from "@/components/credit-batches/record-credit-batch-line";
 import { applicationCreditBatchPreview } from "@/components/credit-batches/record-credit-batch-preview-input";
-import { EntitySelect, FormField, FormInput, FormSelect, FormSection, FormSpine, FormActions, makeCertFieldStatus } from "@/components/forms";
+import { FormField, FormInput, FormSelect, FormSection, FormSpine, FormActions, makeCertFieldStatus } from "@/components/forms";
 import { ResolvedErrorRevalidator } from "@/components/forms";
 import { ProductCompositionPreview } from "@/components/ui/product-composition-preview";
 import {
@@ -49,6 +49,7 @@ import { APPLICATION_REFUSAL_ALIASES } from "@/lib/application-operation-input";
 import { useOrganizationDefaultValues } from "@/hooks/use-organization-settings";
 import type { DurabilityOption } from "@/schemas/credit-batches";
 import { useFacilityDateDefaults } from "@/hooks/use-facility-date-defaults";
+import { ApplicationDeliveryPick, deliveryPickOptions } from "./application-delivery-pick";
 import { ApplicationEvidencePanel } from "./application-evidence-panel";
 import { ApplicationSupportingEvidencePanel } from "./application-supporting-evidence-panel";
 import { resolveApplicationDateDefault, resolveApplicationEvidenceMethodDefault } from "./application-form-defaults";
@@ -60,7 +61,7 @@ import type { FieldPositionMode } from "./field-position-field";
 import {
   applicationTonsToKg,
   applicationStockCues,
-  formatApplicationDeliveryOptionLabel,
+  lineRemainingWetKg,
   resolveApplicationPositionDefault,
   resolveApplicationSoilTemperatureDefault,
   type ApplicationDeliveryOption,
@@ -68,9 +69,12 @@ import {
 import {
   formatStockLimitKg,
   isStockOverdraw,
+  pickerShowsRemainingStock,
   wholeStockDrawKg,
 } from "@/lib/stock-overdraw";
 import { allocateTrackedDryBiocharKg } from "@/lib/biochar-mass-accounting";
+
+type ApplicationFormValues = z.input<typeof applicationFormSchema> & { deliveryPick?: string };
 import { numberInputConstraintsFor } from "@/lib/number-input-constraints";
 
 /** Native min, max and step for each number input, read from the schema. */
@@ -172,7 +176,7 @@ export function ApplicationForm({
   const latched = useLatchedSubmit();
   const formId = useId();
   const { facilityId } = useFacilityContext();
-  const initialDelivery = deliveries.find(delivery => delivery.id === application?.deliveryId);
+  const initialDelivery = deliveries.find(delivery => delivery.id === application?.deliveryLineId);
   const { timeZone } = useFacilityClock(facilityId);
   const today = resolveApplicationDateDefault(initialDelivery?.facilityTimezone ?? (application ? UNKNOWN_FACILITY_TIMEZONE : timeZone));
   const isEditMode = !!application;
@@ -188,7 +192,7 @@ export function ApplicationForm({
     applicationDate: record?.applicationDate
       ? toDateInputValue(record.applicationDate, today)
       : today,
-    deliveryId: record?.deliveryId ?? "",
+    deliveryLineId: record?.deliveryLineId ?? "",
     biocharAppliedKg: applicationTonsToKg(record?.biocharAppliedTons) ?? undefined,
     fieldSizeHa: record?.fieldSizeHa ?? "",
     fieldIdentifier: record?.fieldIdentifier ?? "",
@@ -206,7 +210,12 @@ export function ApplicationForm({
     soilTemperatureSource: (record?.soilTemperatureSource as SoilTemperatureSource) ?? "",
     soilTemperatureC: record?.soilTemperatureC ?? null,
   });
-  const defaultValues = valuesForRecord(application);
+  // `deliveryPick` is form-only: it makes picking a trip of several orders an edit, so Cancel asks before
+  // dropping it. The schema strips it, so the operation still gets only the line.
+  // Its baseline is the saved delivery, so picking that delivery again is no change.
+  const withDeliveryPick = (record: Application | undefined) => ({ ...valuesForRecord(record),
+    deliveryPick: deliveries.find((delivery) => delivery.id === record?.deliveryLineId)?.deliveryId ?? "" });
+  const defaultValues = withDeliveryPick(application);
 
   const {
     register,
@@ -218,9 +227,10 @@ export function ApplicationForm({
     resetField,
     reset,
     getFieldState,
+    getValues,
     clearErrors,
     formState: { errors },
-  } = useForm<z.input<typeof applicationFormSchema>, unknown, ApplicationFormData>({
+  } = useForm<ApplicationFormValues, unknown, ApplicationFormData>({
     resolver: zodResolver(applicationFormSchema),
     // onTouched so spine markers can flag errors on blur, not only on submit.
     mode: "onTouched",
@@ -231,14 +241,14 @@ export function ApplicationForm({
   const certStatus = makeCertFieldStatus(isEditMode ? defaultValues : undefined);
 
   const defaultSubmitLabel = isEditMode ? "Update application" : "Create application";
-  const selectedDeliveryId = useWatch({ control, name: "deliveryId" });
-  const { field: deliveryField } = useController({ control, name: "deliveryId" });
+  const selectedDeliveryLineId = useWatch({ control, name: "deliveryLineId" });
+  const { field: deliveryField } = useController({ control, name: "deliveryLineId" });
   const watchedAppliedKg = useWatch({ control, name: "biocharAppliedKg" });
   // A saved application reads its saved shares until another delivery is chosen.
-  const creditBatchPreview = isEditMode && selectedDeliveryId === application?.deliveryId ? undefined
-    : applicationCreditBatchPreview(selectedDeliveryId, watchedAppliedKg, application?.id ?? null);
+  const creditBatchPreview = isEditMode && selectedDeliveryLineId === application?.deliveryLineId ? undefined
+    : applicationCreditBatchPreview(selectedDeliveryLineId, watchedAppliedKg, application?.id ?? null);
   // A refused over-draw named the old delivery's remaining mass; another delivery voids it.
-  useClearOnDependencyChange(selectedDeliveryId, () => {
+  useClearOnDependencyChange(selectedDeliveryLineId, () => {
     if (getFieldState("biocharAppliedKg").error?.type === SERVER_ERROR_TYPE) clearErrors("biocharAppliedKg");
   });
   const evidenceMethod = useWatch({ control, name: "evidenceMethod" }) as ApplicationEvidenceMethod;
@@ -248,16 +258,13 @@ export function ApplicationForm({
 
   // Only delivered deliveries accept applications (issue #284) — undelivered
   // ones stay visible but disabled so operators see why they can't pick them.
-  const deliveryOptions = deliveries.map((d) => ({
-    id: d.id,
-    code: d.code,
-    name:
-      d.status === "delivered"
-        ? formatApplicationDeliveryOptionLabel(d)
-        : `${formatApplicationDeliveryOptionLabel(d)} · not yet delivered`,
-    disabled: d.status !== "delivered",
-  }));
-  const selectedDelivery = deliveries.find((delivery) => delivery.id === selectedDeliveryId);
+  const selectedDelivery = deliveries.find((delivery) => delivery.id === selectedDeliveryLineId);
+  // The delivery is picked first; it is held apart from the line because a delivery with several
+  // orders has no line until the operator picks one.
+  const [pickedDeliveryId, setPickedDeliveryId] = useState(initialDelivery?.deliveryId ?? "");
+  const deliveryId = selectedDelivery?.deliveryId ?? pickedDeliveryId;
+  // The operator typed the applied mass: picking another order never writes over it, even with the value it last wrote.
+  const massTyped = useRef(false);
   // A new application's date follows the selected delivery's facility clock,
   // else the active facility's; it re-defaults while the date is untouched.
   const markDateEdited = useFacilityDateDefaults({
@@ -276,7 +283,7 @@ export function ApplicationForm({
   // picked a different delivery, and it stays unresolved (so it defaults to
   // derive) until the deliveries query settles rather than latching to manual.
   const savedDelivery = application
-    ? deliveries.find((delivery) => delivery.id === application.deliveryId)
+    ? deliveries.find((delivery) => delivery.id === application.deliveryLineId)
     : undefined;
   const savedDerivedPosition = savedDelivery
     ? resolveApplicationPositionDefault({ delivery: savedDelivery })
@@ -349,6 +356,34 @@ export function ApplicationForm({
     setValue,
   ]);
 
+  const deliveryHasSeveralOrders = deliveries.filter((line) => line.deliveryId === deliveryId).length > 1;
+  // An edited application credits its own saved mass back to the order it was saved on.
+  const savedPick = isEditMode && application?.deliveryLineId
+    ? { lineId: application.deliveryLineId, appliedKg: applicationTonsToKg(application.biocharAppliedTons) ?? 0 }
+    : undefined;
+  const deliveryOptions = deliveryPickOptions(deliveries, savedPick);
+  // Picking an order line fills in what is still left to apply on it, unless the operator typed an applied mass.
+  const pickLine = (lineId: string) => {
+    deliveryField.onChange(lineId);
+    const picked = deliveries.find((line) => line.id === lineId);
+    if (!isEditMode && !getFieldState("applicationDate").isDirty) {
+      setValue("applicationDate", resolveApplicationDateDefault(picked?.facilityTimezone ?? timeZone));
+    }
+    if (isEditMode) return;
+    if (massTyped.current && getValues("biocharAppliedKg") != null) return;
+    const left = picked ? lineRemainingWetKg(picked) ?? 0 : 0;
+    const kg = left > 0 ? wholeStockDrawKg(left) : null;
+    if (kg == null) resetField("biocharAppliedKg", { defaultValue: undefined });
+    else setValue("biocharAppliedKg", kg, { shouldDirty: true });
+    massTyped.current = false;
+  };
+
+  const appliedRegistration = register("biocharAppliedKg", { setValueAs: numericValue });
+  const markAppliedTyped: typeof appliedRegistration.onChange = (event) => {
+    massTyped.current = true;
+    return appliedRegistration.onChange(event);
+  };
+
   const moisturePercent = selectedDelivery?.moistureContentPercent ?? null;
   const appliedKgNum = typeof watchedAppliedKg === "string" ? parseFloat(watchedAppliedKg) : watchedAppliedKg;
   const appliedKgValid = appliedKgNum != null && !isNaN(appliedKgNum) && appliedKgNum > 0 ? appliedKgNum : null;
@@ -356,7 +391,7 @@ export function ApplicationForm({
   // Remaining capacity for the selected delivery
   const deliveryCapacityKg = selectedDelivery?.deliveredWetMassKg ?? null;
   const alreadyApplied = selectedDelivery?.alreadyAppliedWetKg ?? 0;
-  const isSameDelivery = isEditMode && application?.deliveryId === selectedDeliveryId;
+  const isSameDelivery = isEditMode && application?.deliveryLineId === selectedDeliveryLineId;
   const currentApplicationKg = isSameDelivery
     ? (applicationTonsToKg(application?.biocharAppliedTons) ?? 0)
     : 0;
@@ -364,10 +399,10 @@ export function ApplicationForm({
     ? (applicationTonsToKg(application?.biocharAppliedDryTons) ?? 0)
     : 0;
   const alreadyAppliedDryKg = selectedDelivery?.alreadyAppliedDryKg ?? 0;
-  const availableKg =
-    deliveryCapacityKg !== null
-      ? deliveryCapacityKg - alreadyApplied + currentApplicationKg
-      : null;
+  // One rule with the order radios: the saved application's own mass comes back before the floor at zero.
+  const availableKg = selectedDelivery ? lineRemainingWetKg(selectedDelivery, isSameDelivery ? savedPick : undefined) : null;
+  // On a delivery of several orders the figures are the picked order's.
+  const remainderOrderCode = deliveryHasSeveralOrders ? selectedDelivery?.orderCode ?? null : null;
   const appliedDryBiocharKg = allocateTrackedDryBiocharKg({
     totalWetKg: deliveryCapacityKg,
     totalDryBiocharKg: selectedDelivery?.massDryKg ?? null,
@@ -382,7 +417,7 @@ export function ApplicationForm({
     availableKg !== null &&
     appliedKgValid !== null &&
     isStockOverdraw(appliedKgValid, availableKg)
-      ? `Only ${formatStockLimitKg(availableKg)} remains in this delivery. Reduce the applied mass.`
+      ? `Only ${formatStockLimitKg(availableKg)} remains ${remainderOrderCode ? `on ${remainderOrderCode}` : "in this delivery"}. Reduce the applied mass.`
       : undefined;
   const biocharAppliedError =
     errors.biocharAppliedKg?.message ??
@@ -395,6 +430,7 @@ export function ApplicationForm({
     isEditMode,
     massError: biocharAppliedError,
     overdrawError: applicationStockError,
+    orderCode: remainderOrderCode,
   });
 
   register("gpsLatitude");
@@ -418,7 +454,7 @@ export function ApplicationForm({
     await onSubmit({
       ...data,
       gisBoundary: data.evidenceMethod === "boundary" ? data.gisBoundary : null,
-    }, refuseSave, (record) => reset(valuesForRecord(record), { keepValues: true, keepSubmitCount: true, keepIsSubmitted: true, keepDirty: true }));
+    }, refuseSave, (record) => reset(withDeliveryPick(record), { keepValues: true, keepSubmitCount: true, keepIsSubmitted: true, keepDirty: true }));
   }));
 
   return (
@@ -429,7 +465,7 @@ export function ApplicationForm({
       <FormSection
         title="Application details"
         icon={<PackageIcon size={14} weight="bold" />}
-        fields={["applicationDate", "deliveryId", "biocharAppliedKg"]}
+        fields={["applicationDate", "deliveryLineId", "biocharAppliedKg"]}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
           <FormField id="applicationDate" label="Application date" error={errors.applicationDate?.message} required>
@@ -444,33 +480,30 @@ export function ApplicationForm({
         </div>
 
         <div className="grid grid-cols-1 gap-y-20">
-          <FormField
-            id="deliveryId"
-            label="Delivery"
-            error={errors.deliveryId?.message}
-            required
-            cue={stockCues.deliveryCue}
-            helperText="Choose a delivery by order, formulation, and kg."
-          >
-            <EntitySelect
-              id="deliveryId"
-              optionLabel="delivery"
-              placeholder="Select delivery..."
-              disabled={isSubmitting || locked("deliveryId")}
-              error={!!errors.deliveryId}
-              options={deliveryOptions}
-              value={deliveryField.value}
-              onChange={(id) => {
-                deliveryField.onChange(id);
-                if (!isEditMode && !getFieldState("applicationDate").isDirty) {
-                  setValue("applicationDate", resolveApplicationDateDefault(
-                    deliveries.find(delivery => delivery.id === id)?.facilityTimezone ?? timeZone,
-                  ));
-                }
-              }}
-              onBlur={deliveryField.onBlur}
-            />
-          </FormField>
+          <ApplicationDeliveryPick
+            deliveries={deliveries}
+            options={deliveryOptions}
+            deliveryId={deliveryId}
+            lineId={selectedDeliveryLineId}
+            saved={savedPick}
+            disabled={isSubmitting || locked("deliveryLineId")}
+            deliveryError={errors.deliveryLineId?.message && !deliveryHasSeveralOrders ? errors.deliveryLineId.message : undefined}
+            // An empty pick asks for the order; a refusal of a picked order keeps the server's reason.
+            lineError={deliveryHasSeveralOrders && errors.deliveryLineId
+              ? selectedDeliveryLineId ? errors.deliveryLineId.message : "Select the order this field received."
+              : undefined}
+            deliveryCue={stockCues.deliveryCue}
+            massCueHidden={pickerShowsRemainingStock({ availableKg, massError: biocharAppliedError, overdrawError: applicationStockError })}
+            onDeliveryChange={(id) => {
+              setPickedDeliveryId(id);
+              setValue("deliveryPick", id, { shouldDirty: true });
+              const lines = deliveries.filter((line) => line.deliveryId === id);
+              // A delivery with one order needs no choice: that order is the product.
+              pickLine(lines.length === 1 ? lines[0].id : "");
+            }}
+            onLineChange={pickLine}
+            onBlur={deliveryField.onBlur}
+          />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-20">
@@ -507,9 +540,8 @@ export function ApplicationForm({
               placeholder="e.g., 5000"
               disabled={isSubmitting || locked("appliedWetMassKg")}
               error={!!biocharAppliedError}
-              {...register("biocharAppliedKg", {
-                setValueAs: numericValue,
-              })}
+              {...appliedRegistration}
+              onChange={markAppliedTyped}
             />
           </FormField>
 
@@ -709,7 +741,9 @@ export function ApplicationForm({
         errorMessage={errorMessage}
         submitLabel={submitLabel}
         defaultSubmitLabel={defaultSubmitLabel}
-        preview={<RecordCreditBatchLine kind="application" id={application?.id} preview={creditBatchPreview} />}
+        preview={<RecordCreditBatchLine kind="application" id={application?.id} preview={creditBatchPreview}
+          // A delivery of several orders is picked; the order is what is still missing.
+          awaiting={deliveryHasSeveralOrders && !selectedDeliveryLineId ? "an order" : undefined} />}
       />
     </form>
   );

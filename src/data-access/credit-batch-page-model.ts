@@ -4,7 +4,7 @@ import { db, type DbTransaction } from "@/db";
 import {
   applications,
   deliveries,
-  orders,
+  deliveryLines,
   customerLocations,
   creditBatchApplications,
   certifierRemovals,
@@ -79,16 +79,13 @@ async function loadCreditBatchPageModel(ctx: OrgContext, creditBatchId: string, 
       eq(applications.id, creditBatchApplications.applicationId),
       eq(applications.organizationId, ctx.organizationId),
     ))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
     .innerJoin(deliveries, and(
-      eq(deliveries.id, applications.deliveryId),
+      eq(deliveries.id, deliveryLines.deliveryId),
       eq(deliveries.organizationId, ctx.organizationId),
     ))
-    .leftJoin(orders, and(
-      eq(orders.id, deliveries.orderId),
-      eq(orders.organizationId, ctx.organizationId),
-    ))
     .leftJoin(customerLocations, and(
-      eq(customerLocations.id, orders.customerLocationId),
+      eq(customerLocations.id, deliveries.customerLocationId),
       eq(customerLocations.organizationId, ctx.organizationId),
     ))
     .where(and(

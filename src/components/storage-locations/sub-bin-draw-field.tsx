@@ -31,6 +31,8 @@ interface Props {
   disabled?: boolean;
   /** Set once the operator tries to save, so empty readings then say so. */
   showErrors?: boolean;
+  /** False while Save does not need the readings (a saved draw left as it is): no marker, no missing-reading error. */
+  readingsRequired?: boolean;
   /** The surface's re-estimate notice already says what to do about a wetter reading, so the rows drop their own advisory. */
   hideDeviationWarning?: boolean;
 }
@@ -49,7 +51,7 @@ function readingError(raw: string | undefined, showErrors: boolean): string | un
   return undefined;
 }
 
-export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors = false, hideDeviationWarning = false }: Props) {
+export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors = false, readingsRequired = true, hideDeviationWarning = false }: Props) {
   const [changing, setChanging] = useState(false);
   const byId = new Map(draw.subBins.map(subBin => [subBin.layerId, subBin]));
   const defaultOrderLabel = OUTPUT_DRAW_ORDER_LABELS[draw.query.data?.drawOrder ?? "oldest_first"];
@@ -60,7 +62,7 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
         <span className="body-small font-medium text-[var(--color-text-secondary)]">Load from</span>
         <span className="body-small">{summary}</span>
-        {draw.subBins.length > 1 && (
+        {(draw.subBins.length > 1 || draw.ticksEmptied) && (
           <Button type="button" size="small" variant="noOutline" disabled={disabled} onClick={() => setChanging(true)} aria-label="Change the sub-bins in this load">
             Change
           </Button>
@@ -70,6 +72,11 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
       {draw.untickCode && (
         <Notice tone="error">
           This load is used up before it reaches {draw.untickCode}. Untick it under Change.
+        </Notice>
+      )}
+      {draw.ticksEmptied && (
+        <Notice tone="error">
+          The orders above use up every sub-bin ticked for this load. Choose sub-bins under Change.
         </Notice>
       )}
       {draw.needsTick && (
@@ -91,7 +98,8 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
               onChange={(raw) => draw.setReading(row.layerId, raw)}
               timeZone={timeZone}
               disabled={disabled}
-              showErrors={showErrors}
+              showErrors={showErrors && readingsRequired}
+              required={readingsRequired}
               hideDeviationWarning={hideDeviationWarning}
             />
           ) : null;
@@ -111,7 +119,7 @@ export function SubBinDrawField({ draw, timeZone, idPrefix, disabled, showErrors
 }
 
 /** One sub-bin's reading: required, never prefilled, with its own estimate as the hint. */
-function ReadingRow({ id, subBin, aside, raw, onChange, timeZone, disabled, showErrors, hideDeviationWarning }: {
+function ReadingRow({ id, subBin, aside, raw, onChange, timeZone, disabled, showErrors, required, hideDeviationWarning }: {
   id: string;
   subBin: OutputSubBin;
   aside?: string;
@@ -120,6 +128,7 @@ function ReadingRow({ id, subBin, aside, raw, onChange, timeZone, disabled, show
   timeZone: string;
   disabled?: boolean;
   showErrors: boolean;
+  required: boolean;
   hideDeviationWarning: boolean;
 }) {
   const estimate = outputMoistureFieldEstimate({ moisturePercent: subBin.moisturePercent, wetKg: subBin.wetEstimateKg, basis: subBin.basis }, timeZone);
@@ -130,7 +139,7 @@ function ReadingRow({ id, subBin, aside, raw, onChange, timeZone, disabled, show
       <FormField
         id={id}
         label={`${subBin.code} moisture (%)`}
-        required
+        required={required}
         error={error}
         warning={hideDeviationWarning ? undefined : guidance.warning}
         cue={guidance.cue}

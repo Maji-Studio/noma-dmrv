@@ -32,6 +32,7 @@ import { eq, ilike, inArray, or } from "drizzle-orm";
 import * as schema from "../../src/db/schema";
 import { fillStockMoisture } from "./helpers/stock-moisture";
 import { chooseRunStatus } from "./helpers/run-status";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 // ============================================
 // Full Chain Smoke Test
@@ -104,15 +105,15 @@ test.describe("Full Chain UI Smoke Test", () => {
           const appsByField = await tx
             .select({
               id: schema.applications.id,
-              deliveryId: schema.applications.deliveryId,
+              deliveryId: schema.deliveryLines.deliveryId,
             })
-            .from(schema.applications)
+            .from(schema.applications).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.id, schema.applications.deliveryLineId))
             .where(ilike(schema.applications.fieldIdentifier, `${fieldIdentifierPrefix}%`));
 
           const deliveriesByFacility = facilityIds.length
             ? await tx
-                .select({ id: schema.deliveries.id, orderId: schema.deliveries.orderId })
-                .from(schema.deliveries)
+                .select({ id: schema.deliveries.id, orderId: schema.deliveryLines.orderId })
+                .from(schema.deliveries).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.deliveryId, schema.deliveries.id))
                 .where(inArray(schema.deliveries.facilityId, facilityIds))
             : [];
           const deliveryIdsFromFieldApps = uniq(
@@ -120,8 +121,8 @@ test.describe("Full Chain UI Smoke Test", () => {
           );
           const deliveriesByFieldApps = deliveryIdsFromFieldApps.length
             ? await tx
-                .select({ id: schema.deliveries.id, orderId: schema.deliveries.orderId })
-                .from(schema.deliveries)
+                .select({ id: schema.deliveries.id, orderId: schema.deliveryLines.orderId })
+                .from(schema.deliveries).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.deliveryId, schema.deliveries.id))
                 .where(inArray(schema.deliveries.id, deliveryIdsFromFieldApps))
             : [];
 
@@ -135,9 +136,9 @@ test.describe("Full Chain UI Smoke Test", () => {
 
           const deliveriesByOrder = orderIds.length
             ? await tx
-                .select({ id: schema.deliveries.id, orderId: schema.deliveries.orderId })
-                .from(schema.deliveries)
-                .where(inArray(schema.deliveries.orderId, orderIds))
+                .select({ id: schema.deliveries.id, orderId: schema.deliveryLines.orderId })
+                .from(schema.deliveries).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.deliveryId, schema.deliveries.id))
+                .where(inArray(schema.deliveryLines.orderId, orderIds))
             : [];
 
           const deliveriesById = new Map<string, { id: string; orderId: string }>();
@@ -150,15 +151,15 @@ test.describe("Full Chain UI Smoke Test", () => {
           }
           const relatedOrderIds = uniq([
             ...orderIds,
-            ...Array.from(deliveriesById.values())
+            ...[...deliveriesByFacility, ...deliveriesByFieldApps, ...deliveriesByOrder]
               .map((delivery) => delivery.orderId)
               .filter((id): id is string => Boolean(id)),
           ]);
           const deliveriesByRelatedOrders = relatedOrderIds.length
             ? await tx
-                .select({ id: schema.deliveries.id, orderId: schema.deliveries.orderId })
-                .from(schema.deliveries)
-                .where(inArray(schema.deliveries.orderId, relatedOrderIds))
+                .select({ id: schema.deliveries.id, orderId: schema.deliveryLines.orderId })
+                .from(schema.deliveries).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.deliveryId, schema.deliveries.id))
+                .where(inArray(schema.deliveryLines.orderId, relatedOrderIds))
             : [];
           for (const delivery of deliveriesByRelatedOrders) {
             deliveriesById.set(delivery.id, delivery);
@@ -168,8 +169,8 @@ test.describe("Full Chain UI Smoke Test", () => {
           const appsByDelivery = allDeliveryIds.length
             ? await tx
                 .select({ id: schema.applications.id })
-                .from(schema.applications)
-                .where(inArray(schema.applications.deliveryId, allDeliveryIds))
+                .from(schema.applications).innerJoin(schema.deliveryLines, eq(schema.deliveryLines.id, schema.applications.deliveryLineId))
+                .where(inArray(schema.deliveryLines.deliveryId, allDeliveryIds))
             : [];
           const applicationIds = uniq([
             ...appsByField.map((a) => a.id),
@@ -566,11 +567,10 @@ test.describe("Full Chain UI Smoke Test", () => {
       // Applications require a delivered delivery (issue #284)
 
       // Select the first available order (FormEntitySelect, not a native <select>)
-      await selectFirstEntity(page, "Order");
-      await selectEntityById(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+      await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
       await selectEntityById(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
 
-      await page.fill('input[name="deliveredWetMassKg"]', "95");
+      await page.fill('input[name="lines.0.deliveredWetMassKg"]', "95");
       await fillStockMoisture(page, "delivery", "10");
 
       await page.locator('[role="dialog"]').locator('button:has-text("Create delivery")').click();

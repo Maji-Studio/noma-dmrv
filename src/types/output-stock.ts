@@ -1,9 +1,11 @@
 import type { z } from 'zod';
 import type { MoistureBasis } from '@/lib/output-stock/moisture-estimate';
+import type { StoredRational } from '@/lib/output-stock/exact';
 import type { OutputDrawOrder, OutputStockMode } from '@/lib/output-stock/stock-mode';
+import type { deliveryLinesInput } from '@/schemas/delivery-input';
 import type { orderedSourceSchema } from '@/schemas/output-stock';
 import type { SubBinIngredient } from '@/lib/output-stock/sub-bin-ingredients';
-/** Serializable operator read models; exact fractions remain inside the ledger. */
+/** Serializable operator read models. OutputSubBin.exactSolidsKg carries the StoredRational snapshot the client walk needs to match the planner. */
 export interface OutputStockAllocationView {
   layerId: string;
   code: string;
@@ -75,6 +77,8 @@ export interface OutputStockPreview {
   afterAllocations?: OutputStockAllocationView[];
   /** Validation failure, such as insufficient solids, leaves the full form visible. */
   blockingMessage: string | null;
+  /** Position of the refused order in a grouped delivery preview. */
+  refusedPosition?: number;
   blockers?: { entity: string; id: string; code: string }[];
 }
 
@@ -122,6 +126,7 @@ export interface OutputStockHistoryEntry {
   afterDryKg: number;
   correctsMovementId: string | null;
   deliveryId: string | null;
+  deliveryLineId: string | null;
   /** The form this movement came from, when it has one. */
   source?: { entity: 'productionRun' | 'biocharProduct' | 'delivery' | 'application'; id: string };
   /** Wet change in the current balance model; intakes keep recorded wet. Null means unknown. */
@@ -138,8 +143,13 @@ export interface OutputStockHistoryEntry {
   /** Product bins: the ingredient solids this entry moved, by material, signed like the stock change. */
   ingredientSolidsDeltas?: SubBinIngredient[];
   allocations: OutputStockAllocationView[];
-  /** Split draws: the sub-bins and readings the entry was posted with. */
+  /**
+   * Split draws: the sub-bins and readings of the entry. Posted readings when
+   * `sourcesPosted`; otherwise rebuilt from a default draw's allocations.
+   */
   sources?: { layerId: string; moisturePercent: number }[];
+  /** True when the entry was posted with its own sub-bin readings (not one moisture). */
+  sourcesPosted?: boolean;
   /** "Moisture updated" entries: the count whose readings reset the estimate, and the change. */
   measuredByMovementId?: string;
   moistureReset?: OutputMoistureReset;
@@ -157,6 +167,8 @@ export interface SubBinMovement {
 
 /** A batch or run still held in a split bin, as the picker and the bin's cards show it. */
 export interface OutputSubBin {
+  /** The sub-bin's solids as the ledger stores them, so the client walk matches the server's exact arithmetic. */
+  exactSolidsKg?: StoredRational;
   layerId: string;
   code: string;
   /** ISO 8601 UTC instant the batch or run entered the bin. */
@@ -236,4 +248,12 @@ export interface LinkedOutputBinInventory {
       basis: MoistureBasis | null;
     };
   };
+}
+
+/** The delivery's draft lines a preview plans with, and the line it previews. */
+export interface OutputDrawGroup {
+  lines: z.input<typeof deliveryLinesInput>;
+  position: number;
+  /** On a bin the save posts again: the saved draw its preview restores the bin's draws from. */
+  restoreMovementId?: string;
 }

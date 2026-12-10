@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { binMovements, deliveries, outputStockAllocations, storageLocations } from "@/db/schema";
+import { binMovements, deliveryLines, outputStockAllocations, storageLocations } from "@/db/schema";
 
 import { getDeliveryAllocationProvenance } from "@/data-access/delivery-allocation-provenance";
 import { createDelivery } from "./helpers/create-delivery";
@@ -51,7 +51,7 @@ describe("split bin draws in PostgreSQL", () => {
     const f = await splitBin();
     await updateStorageLocation(f.ctx, f.bin.id, { drawOrder: "newest_first", expectedVersion: f.bin.version });
     const delivery = await createDelivery(f.ctx, await deliveryInput(f, 100));
-    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
+    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
     expect(rows).toMatchObject([{ biocharProductId: f.p2.id, basisSnapshot: { policy: "lifo", defaultDrawOrder: "newest_first" } }]);
   });
 
@@ -72,12 +72,11 @@ describe("split bin draws in PostgreSQL", () => {
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
     expect(preview.blockingMessage).toBeNull();
     expect(preview.removedDryKg).toBe(393.75);
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
-      deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 500, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
-    const [saved] = await db.select().from(deliveries).where(eq(deliveries.id, delivery.id));
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-D-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 500, sources }] });
+    const [saved] = await db.select().from(deliveryLines).where(eq(deliveryLines.id, delivery.lines[0].id));
     // Overall moisture is 1 − solids ÷ wet = 1 − 393.75 ÷ 500.
     expect(saved).toMatchObject({ massDryKg: 393.75, moistureContentPercent: 21.25 });
-    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
+    const rows = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
     const byLayer = new Map(rows.map(row => [row.biocharProductId, row]));
     expect(byLayer.get(f.p2.id)).toMatchObject({ dryMassKg: "300.000", wetMassKg: "375.000" });
     expect(byLayer.get(f.p1.id)).toMatchObject({ dryMassKg: "93.750", wetMassKg: "125.000" });
@@ -125,22 +124,21 @@ describe("split bin draws in PostgreSQL", () => {
     const f = await splitBin();
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 25 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 500, sources });
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
-      deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 500, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-A-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 500, sources }] });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(393.75, 6);
-    await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 100, fieldSizeHa: 1, evidenceMethod: "location" });
-    const [allocation] = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id));
+    await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 100, fieldSizeHa: 1, evidenceMethod: "location" });
+    const [allocation] = await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id));
     const blocked = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 400,
       correctsMovementId: allocation.movementId, sources });
     expect(blocked.blockingMessage).toMatch(/^Held by application E2E-SPLIT-AP-/);
     // The history locks the applied delivery up front, so its form can still save other fields.
     const history = await getOutputStockHistory(f.ctx, f.bin.id);
     expect(history.find(entry => entry.deliveryId === delivery.id)).toMatchObject({ editLockedReason: `Locked because application E2E-SPLIT-AP-${f.tag} uses this delivery. Correct or remove the application first.` });
-    const [current] = await db.select().from(deliveries).where(eq(deliveries.id, delivery.id));
+    const [current] = await db.select().from(deliveryLines).where(eq(deliveryLines.id, delivery.lines[0].id));
     const saved = await updateDelivery(f.ctx, delivery.id, { vehicleId: f.vehicle.id, expectedVersion: current.version, distanceNote: "Route note" });
-    expect(saved).toMatchObject({ distanceNote: "Route note", deliveredWetMassKg: 500, savedProducts: [] });
-    const second = await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-SECOND-${f.tag}`, deliveryId: delivery.id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 200, fieldSizeHa: 1, evidenceMethod: "location" });
+    expect(saved).toMatchObject({ distanceNote: "Route note", lines: [{ deliveredWetMassKg: 500 }], savedProducts: [] });
+    const second = await createTestApplication(f.ctx, { code: `E2E-SPLIT-AP-SECOND-${f.tag}`, deliveryLineId: delivery.lines[0].id, applicationDate: new Date(STOCK_DATE), appliedWetMassKg: 200, fieldSizeHa: 1, evidenceMethod: "location" });
     expect(second.biocharAppliedTons).toBe(0.2);
     expect(second.biocharAppliedDryTons).toBe(0.1575);
 
@@ -152,12 +150,11 @@ describe("split bin draws in PostgreSQL", () => {
     const sources = [{ layerId: f.p2.id, moisturePercent: 20 }, { layerId: f.p1.id, moisturePercent: 60 }];
     const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, occurredAt: STOCK_TIME, kind: "delivery", wetMassKg: 375.001, sources });
     expect(preview.blockingMessage).toBeNull();
-    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, orderId: f.order.id, storageLocationId: f.bin.id,
-      deliveryDate: new Date(STOCK_TIME), deliveredWetMassKg: 375.001, sources, idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint });
+    const delivery = await createDelivery(f.ctx, { vehicleId: f.vehicle.id, code: `E2E-SPLIT-T-${f.tag}`, facilityId: f.facility.id, deliveryDate: new Date(STOCK_TIME), idempotencyKey: randomUUID(), basisFingerprint: preview.basisFingerprint, customerLocationId: f.order.customerLocationId, lines: [{ orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 375.001, sources }] });
     const shares = await getDeliveryAllocationProvenance(f.ctx, [delivery.id]);
     expect(shares.reduce((sum, share) => sum + share.dryMassKg, 0)).toBeCloseTo(300, 6);
     // P1's solids round to zero grams, but its wet gram and reading are still saved and traced.
-    const p1Rows = (await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryId, delivery.id)))
+    const p1Rows = (await db.select().from(outputStockAllocations).where(eq(outputStockAllocations.deliveryLineId, delivery.lines[0].id)))
       .filter(row => row.biocharProductId === f.p1.id);
     expect(p1Rows).toHaveLength(1);
     expect(Number(p1Rows[0].wetMassKg)).toBeCloseTo(0.001, 6);

@@ -14,6 +14,7 @@ import { formatUtcDate } from "@/lib/date-utils";
 import { db } from "@/db";
 import {
   applications,
+  deliveryLines,
   creditBatches,
   creditBatchProductionRuns,
   facilities,
@@ -180,7 +181,7 @@ describe.sequential("energy read", () => {
         organizationId: fixture.ctx.organizationId,
         code: `E2E-ENERGY-AP-${fixture.tag}`,
         applicationDate: new Date("2026-09-15"),
-        deliveryId: delivery.id,
+        deliveryLineId: (await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, delivery.id)))[0].id,
         biocharAppliedTons: 0.1,
         biocharAppliedDryTons: 0.05,
       })

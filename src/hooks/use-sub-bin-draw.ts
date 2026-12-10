@@ -1,6 +1,6 @@
 "use client";
 
-import { orderSubBins, planSubBinRows, subBinSources } from "@/lib/output-stock/sub-bin-draw";
+import { afterEarlierDraws, orderSubBins, planSubBinRows, subBinSources, type SubBinTake } from "@/lib/output-stock/sub-bin-draw";
 import type { OutputStockPreviewInput, OutputSubBin } from "@/types/output-stock";
 import { useState } from "react";
 import { useOutputSubBins } from "./use-output-stock";
@@ -10,7 +10,18 @@ interface SubBinDrawOptions {
   occurredAt: string | null | undefined;
   wetKg: number | null | undefined;
   /** A correction reads the sub-bins as they were before the entry, and starts from its saved order and readings. */
-  correction?: { movementId: string; kind: OutputStockPreviewInput["kind"]; sources?: { layerId: string; moisturePercent: number }[] };
+  /** `sourcesPosted`: the saved readings were chosen when posting, not rebuilt from a default draw's allocations. */
+  correction?: { movementId: string; kind: OutputStockPreviewInput["kind"]; sources?: { layerId: string; moisturePercent: number }[]; sourcesPosted?: boolean };
+  /**
+   * What earlier loads of the same save take from each sub-bin, in list order
+   * (the orders above this one on a delivery). The rows start from what they leave.
+   */
+  drawsBefore?: readonly Readonly<Record<string, SubBinTake>>[];
+  /**
+   * A new load on a bin the save posts again: the saved draw to read the sub-bins back from, as they
+   * were before this delivery. Only the lookup uses it; the load keeps its own choices.
+   */
+  restoreFrom?: string;
 }
 
 /** The operator's choices, kept per bin so another bin starts from its default. */
@@ -37,12 +48,13 @@ function parseReading(raw: string | undefined): number | null {
  * a draw the form does not split, and the form then keeps its single moisture
  * field. `pending` covers the first load, so neither field flashes.
  */
-export function useSubBinDraw({ bin, occurredAt, wetKg, correction }: SubBinDrawOptions) {
+export function useSubBinDraw({ bin, occurredAt, wetKg, correction, drawsBefore, restoreFrom }: SubBinDrawOptions) {
   const validTime = typeof occurredAt === "string" && !Number.isNaN(Date.parse(occurredAt)) ? new Date(occurredAt).toISOString() : null;
   const enabled = bin !== null && validTime !== null;
   const query = useOutputSubBins(bin && validTime ? {
     ...bin, occurredAt: validTime,
-    ...(correction ? { correctsMovementId: correction.movementId, kind: correction.kind } : {}),
+    ...(correction ? { correctsMovementId: correction.movementId, kind: correction.kind }
+      : restoreFrom ? { correctsMovementId: restoreFrom, kind: "delivery" as const } : {}),
   } : null);
   const saved = correction?.sources?.length ? correction.sources : null;
   const binId = bin?.storageLocationId ?? null;
@@ -55,18 +67,27 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction }: SubBinDraw
   const savedReadings = Object.fromEntries((saved ?? []).map(s => [s.layerId, String(s.moisturePercent)]));
   const changed = JSON.stringify(choices.order) !== JSON.stringify(saved ? saved.map(s => s.layerId) : null) ||
     Object.entries(choices.readings).some(([id, raw]) => raw !== savedReadings[id]);
-  const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? query.data.subBins : [];
+  const subBins: OutputSubBin[] = query.data?.stockMode === "split" ? afterEarlierDraws(query.data.subBins, drawsBefore) : [];
   const active = subBins.length > 0;
-  const ordered = orderSubBins(subBins, choices.order);
+  // An earlier order on the same save can empty a ticked sub-bin: the ticks keep the ones still holding
+  // stock. With none left the reading rows follow the bin's default order, but nothing is sent until the
+  // operator chooses again: the load must never move to a sub-bin they left out.
+  const liveTicks = active ? choices.order?.filter(id => subBins.some(s => s.layerId === id)) ?? null : choices.order;
+  const order = liveTicks?.length ? liveTicks : null;
+  // A choice the operator made, now or when posting. An untouched default draw (readings rebuilt from
+  // its allocations) keeps the save's own default order.
+  const ticksEmptied = active && (changed || !!correction?.sourcesPosted) && !!choices.order?.length && !liveTicks?.length;
+  const ordered = orderSubBins(subBins, order);
   const readings = Object.fromEntries(Object.entries(choices.readings).map(([id, raw]) => [id, parseReading(raw)]));
-  const plan = planSubBinRows(ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, estimatedMoisturePercent: s.moisturePercent })), readings, wetKg);
+  const capacities = ordered.map(s => ({ layerId: s.layerId, solidsKg: s.solidsKg, exactSolidsKg: s.exactSolidsKg, estimatedMoisturePercent: s.moisturePercent }));
+  const plan = planSubBinRows(capacities, readings, wetKg);
   // Only an order the operator chose can name a sub-bin the load never
   // reaches; the default order simply stops where the load does.
-  const untickCode = choices.order && plan.complete ? ordered.find(s => s.layerId === plan.unreached[0])?.code ?? null : null;
+  const untickCode = order && plan.complete ? ordered.find(s => s.layerId === plan.unreached[0])?.code ?? null : null;
   // A chosen order the load outgrows while other sub-bins sit unticked needs
   // another tick, not a count: the bin holds more than the ticks do.
-  const needsTick = Boolean(choices.order && plan.complete && plan.shortfallWetKg > 0 && subBins.some(s => !choices.order!.includes(s.layerId)));
-  const sources = active && !untickCode && !needsTick ? subBinSources(plan, readings) : null;
+  const needsTick = Boolean(order && plan.complete && plan.shortfallWetKg > 0 && subBins.some(s => !order.includes(s.layerId)));
+  const sources = active && !untickCode && !needsTick && !ticksEmptied ? subBinSources(plan, readings) : null;
   const pending = enabled && query.data === undefined && !query.error;
   return {
     query,
@@ -82,13 +103,17 @@ export function useSubBinDraw({ bin, occurredAt, wetKg, correction }: SubBinDraw
     subBins,
     ordered,
     plan,
-    order: choices.order,
+    order,
     readings: choices.readings,
     /** Raw choices differ from the opened draw, even while its readings or order are invalid. */
     changed,
     sources,
+    /** What this load takes from each sub-bin, for the loads after it; null until the walk completes. */
+    takes: plan.takes ?? null,
     untickCode,
     needsTick,
+    /** Every sub-bin the operator ticked is emptied by the orders above; they choose again under Change. */
+    ticksEmptied,
     restoreSaved: () => setStored({
       binId, correctionId: correction?.movementId,
       order: saved ? saved.map(source => source.layerId) : null,

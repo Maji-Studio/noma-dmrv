@@ -63,12 +63,10 @@ function FigureCell({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A lone figure whose label already names its wet basis ("Wet drawn into runs") needs no "Wet" cell label. */
-const NAMES_WET = /\bwet\b/i;
-
 /** The record's lead figure: wet, then dry, as the KPI cards show a pair. */
 export function KeyFigureBlock({ figure }: { figure: KeyFigure }) {
-  if (figure.dry == null && NAMES_WET.test(figure.label)) {
+  if (figure.wetCaption) {
+    // A lone figure whose label already names its wet basis ("Wet drawn into runs") needs no "Wet" cell label.
     return (
       <div className="flex flex-col gap-8">
         <p className="body-small text-[var(--color-text-secondary)]">{figure.label}</p>
@@ -177,7 +175,7 @@ export function LinkRows({
           const mass = quiet?.has(link.nodeId) ? null : linkFigure(recordKind, link, direction);
           const figure = mixed && link.inferred ? [INFERRED_ROW_MARK, mass].filter(Boolean).join(" · ") : mass;
           return (
-            <li key={link.nodeId} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
+            <li key={link.edgeId ?? link.nodeId} className="border-t border-[var(--clr-dark-purple-10)] first:border-t-0">
               <button
                 type="button"
                 onClick={() => onOpenNode(link.nodeId)}
@@ -190,7 +188,7 @@ export function LinkRows({
                   <KindTile data={link.data} />
                 </span>
                 <span className="flex min-w-0 items-baseline gap-8">
-                  <span className="body-small truncate font-medium text-[var(--color-text-primary)]">{link.data.shortCode}</span>
+                  <span className="body-small truncate font-medium text-[var(--color-text-primary)]">{[link.data.shortCode, link.orderCode].filter(Boolean).join(" · ")}</span>
                   <span className="body-caption shrink-0 text-[var(--color-text-tertiary)]">{LINEAGE_NODE_STYLES[link.data.kind].label}</span>
                 </span>
                 <CaretRightIcon size={CARET_SIZE} className="row-span-2 text-[var(--color-text-tertiary)]" aria-hidden />

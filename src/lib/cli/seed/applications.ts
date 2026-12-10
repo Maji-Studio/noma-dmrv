@@ -8,13 +8,13 @@ import { APPLICATION, CUSTOMER } from "./constants";
 
 export async function seedApplications(facilityId: string, deliveryId: string, counts: SeedCounts) {
   const options = await unwrap("load application delivery options", getApplicationDeliveryOptionsFn(facilityId));
-  const delivery = options.find((option) => option.id === deliveryId && option.status === "delivered");
+  const delivery = options.find((option) => option.deliveryId === deliveryId && option.status === "delivered");
   if (!delivery || delivery.deliveredWetMassKg == null) {
     throw new SeedError("create coffee farm application: the seeded delivery has no delivered wet mass available");
   }
   const form = applicationFormSchema.parse({
     applicationDate: APPLICATION.date,
-    deliveryId,
+    deliveryLineId: delivery.id,
     biocharAppliedKg: roundKg(delivery.deliveredWetMassKg - delivery.alreadyAppliedWetKg),
     fieldSizeHa: APPLICATION.fieldSizeHa,
     fieldIdentifier: APPLICATION.fieldIdentifier,

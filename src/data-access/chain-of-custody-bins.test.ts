@@ -13,6 +13,7 @@ import {
   PLACED,
   PRODUCT_BIN,
   RECORDED,
+  binDeliveryLine,
   binLineage,
   binRollForward,
 } from "@/lib/chain-of-custody/bin-test-fixtures";
@@ -29,9 +30,9 @@ const facts: LineageBinFacts = {
     "product-1": { binId: PRODUCT_BIN, wetMassKg: PLACED.wet, dryBiocharKg: PLACED.dry },
     "product-3": { binId: PRODUCT_BIN, wetMassKg: PLACED.wet, dryBiocharKg: PLACED.dry },
   },
-  deliveryBinIds: { "delivery-1": PRODUCT_BIN },
+  deliveryLines: { "delivery-1": [binDeliveryLine(1)] },
   productRunDraws: { "product-1:run-1": { ...RECORDED.draw }, "product-3:run-1": { wetKg: 100, dryKg: 90 } },
-  deliveryRunShipments: { "delivery-1:product-1:run-1": { ...RECORDED.shipment } },
+  deliveryRunShipments: { "line-1:product-1:run-1": { ...RECORDED.shipment } },
 };
 
 /** Bins compare as a set: the applier lists them by id. */
@@ -65,7 +66,7 @@ describe("applying bin facts to a lineage", () => {
   });
 
   it("lists only the bins a link reaches", () => {
-    const onlyDelivery = { ...EMPTY_LINEAGE_BIN_FACTS, bins: facts.bins, deliveryBinIds: facts.deliveryBinIds };
+    const onlyDelivery = { ...EMPTY_LINEAGE_BIN_FACTS, bins: facts.bins, deliveryLines: facts.deliveryLines };
     expect(applyBinFactsToChain(bare(), onlyDelivery).bins?.map((bin) => bin.id)).toEqual([PRODUCT_BIN]);
   });
 });

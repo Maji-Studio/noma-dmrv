@@ -7,6 +7,7 @@ import {
   waitForFacilityHydration,
 } from "./fixtures/page-helpers";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const COLD_COMPILE_TIMEOUT_MS = 30_000;
 const FIRST_BOUNDARY_FILE = "e2e-upload-boundary.geojson";
@@ -87,10 +88,9 @@ test("adds, reads and replaces a GIS boundary, and keeps it when removal would l
   await waitForFacilityHydration(page, seededData.facility.name);
   await page.getByRole("button", { name: "New delivery" }).click();
   await waitForSideSheet(page);
-  await selectFirstEntity(page, "Order");
-  await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
   await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-  await page.locator("#deliveredWetMassKg").fill("100");
+  await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("100");
   await fillStockMoisture(page, "delivery", "10");
   await page
     .locator('[role="dialog"]')

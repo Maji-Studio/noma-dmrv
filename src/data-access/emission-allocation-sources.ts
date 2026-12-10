@@ -7,17 +7,17 @@ import type { AllocationDeliveryFact, AllocationManualFact } from "@/lib/certifi
 import { buildAllocationManualFacts } from "@/lib/certification/emission-allocation-manual";
 import { emissionDeliveryShares } from "@/lib/certification/emission-delivery-shares";
 import { formatFacilityDate } from "@/lib/date-utils";
-import { loadBiocharDeliveryTransportLegs } from "./biochar-delivery-transport";
+import { loadRecordedDeliveryLegs } from "./biochar-delivery-transport";
 import { listEmissionEntriesForBatches } from "./emission-entries";
 import { getLatestTemplateObservations, getTemplateObservationsByIds } from "./removal-template-observations";
 import { removalEntryOwner, isLiveEntryReservation } from "@/lib/certification/removal-emission-contributions";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { listEmissionEntryDraftContenders, loadEmissionEntryReservations } from "./emission-entry-contenders";
-import { requireOrgScope, type Executor } from "./utils";
+import { requireOrgScope } from "./utils";
 
 /** `sliceDeliveryIds` adds deliveries a Removal's application slices reach outside batch lineage. */
 export async function loadAllocationDeliveries(ctx: OrgContext,
-  batches: { id: string; code: string; lineageFacts: CreditBatchLineageFacts }[], reader: Executor,
+  batches: { id: string; code: string; lineageFacts: CreditBatchLineageFacts }[], reader: typeof db | DbTransaction,
   timezone: string, sliceDeliveryIds: readonly string[] = [],
 ) {
   requireOrgScope(ctx);
@@ -31,12 +31,12 @@ export async function loadAllocationDeliveries(ctx: OrgContext,
   }
   const ids = [...new Set([...loads.keys(), ...sliceDeliveryIds])];
   const rows = await loadDeliveryClaims(ctx, ids, reader);
-  const legs = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: rows.map(({ row }) => row.id) }, reader);
+  const legs = await loadRecordedDeliveryLegs(ctx, rows, reader);
   const byId = new Map(legs.map(leg => [leg.id, leg]));
-  return rows.map(({ row, ...claim }) => ({ ...claim,
+  return rows.map(({ row, loadMassKg, claimedBy, reservedBy, hasReservation }) => ({ claimedBy, reservedBy, hasReservation,
     id: row.id, code: row.code, date: formatFacilityDate(row.deliveryDate, timezone),
     vehicleType: byId.get(row.id)?.vehicleType ?? null,
-    wetKg: row.deliveredWetMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
+    wetKg: loadMassKg, oneWayKm: (byId.get(row.id)?.distanceKm ?? 0) > 0 ? byId.get(row.id)!.distanceKm : null,
     loads: loads.get(row.id) ?? [] }));
 }
 

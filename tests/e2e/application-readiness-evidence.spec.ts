@@ -20,6 +20,7 @@ import * as schema from "../../src/db/schema";
 import { DEC_ORG_ID } from "../../src/db/org-defaults";
 import { APPLICATION_VISUAL_EVIDENCE_ROLES } from "@/lib/certification/application-evidence";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 /**
  * Create order → delivered delivery → application (all certify-relevant form
@@ -56,10 +57,9 @@ async function seedFormCompleteApplication(
   await waitForFacilityHydration(page, seededData.facility.name);
   await page.click('button:has-text("New delivery")');
   await waitForSideSheet(page);
-  await selectFirstEntity(page, "Order");
-  await selectEntity(page, "Actual source bin", seededData.productStorageLocation.id, seededData.productStorageLocation.name);
+  await pickDeliveryOrder(page, { location: seededData.customerLocation, bin: seededData.productStorageLocation });
   await selectEntity(page, "Vehicle", seededData.vehicle.id, seededData.vehicle.name);
-  await page.fill('input[name="deliveredWetMassKg"]', "10000");
+  await page.fill('input[name="lines.0.deliveredWetMassKg"]', "10000");
   await fillStockMoisture(page, "delivery", "10");
   await page.locator('[role="dialog"]').locator('button:has-text("Create delivery")').click();
   await waitForSideSheetClose(page);

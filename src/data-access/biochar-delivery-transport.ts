@@ -1,52 +1,21 @@
+import { deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
 import { loadSentDeliveryComponents } from "./sent-delivery-components";
-import { deliveryTripCountsForRemoval } from "@/lib/certification/delivery-vehicle-types";
-import { db } from "@/db";
-import { customerLocations, deliveries, facilities, orders, vehicles } from "@/db/schema";
+import { loadDeliveryClaims, loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
+import { db, type DbTransaction } from "@/db";
 import type { OrgContext } from "@/lib/auth/server";
 import { deriveTransportLeg, resolveDeliveryTransportRoute } from "@/lib/calculations/transport-leg";
 import { SafeError } from "@/lib/errors";
-import { and, eq, inArray } from "drizzle-orm";
-import type { TransportLegWithEvidence } from "./transport-legs";
-import { transportEvidenceDocumentCount } from "./transport-evidence-projections";
-import { requireOrgScope, type Executor } from "./utils";
+import { requireOrgScope } from "./utils";
 
-/**
- * Project recorded whole loads onto delivery distances, optionally filtering by Removal claim. These rows are
- * read-model legs, identified by delivery, not persisted product transport legs.
- */
-export async function loadBiocharDeliveryTransportLegs(
-  ctx: OrgContext,
-  scope: { deliveryIds: readonly string[]; removalId?: string | null } | { removalByDelivery: ReadonlyMap<string, string | null | undefined> },
-  executor: Executor = db,
-): Promise<(TransportLegWithEvidence & { countedComponentId?: string; transportClaimedByRemovalId?: string })[]> {
+/** Project whole recorded loads and their sent component identities in one batch. */
+export async function loadRecordedDeliveryLegs(
+  ctx: OrgContext, claims: Awaited<ReturnType<typeof loadDeliveryClaims>>, executor: typeof db | DbTransaction,
+) {
   requireOrgScope(ctx);
-  const ids = [...new Set("deliveryIds" in scope ? scope.deliveryIds : scope.removalByDelivery.keys())].sort();
-  if (!ids.length) return [];
-  const rows = await executor.select({ delivery: deliveries, facility: {
-      name: facilities.name,
-      gpsLatitude: facilities.gpsLatitude,
-      gpsLongitude: facilities.gpsLongitude,
-    }, vehicleType: vehicles.vehicleType, location: customerLocations,
-    transportEvidenceDocumentCount: transportEvidenceDocumentCount(ctx.organizationId, "delivery", "deliveryId"),
-  })
-    .from(deliveries)
-    .innerJoin(facilities, and(eq(facilities.id, deliveries.facilityId), eq(facilities.organizationId, ctx.organizationId)))
-    .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
-    .leftJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
-    .leftJoin(customerLocations, and(eq(customerLocations.id, orders.customerLocationId), eq(customerLocations.organizationId, ctx.organizationId)))
-    .where(and(inArray(deliveries.id, ids), eq(deliveries.organizationId, ctx.organizationId)));
-  if (rows.length !== ids.length) throw new SafeError("A Removal delivery could not be loaded.");
-  const counted = rows.filter(({ delivery }) => {
-    const removalId = "deliveryIds" in scope ? scope.removalId : scope.removalByDelivery.get(delivery.id);
-    return removalId === undefined || deliveryTripCountsForRemoval(delivery.transportClaimedByRemovalId, removalId);
-  });
-  const removalIds = "removalByDelivery" in scope
-    ? [...scope.removalByDelivery.values()].filter((id): id is string => !!id)
-    : [];
-  const sentTrips = await loadSentDeliveryComponents(ctx, [...new Set([
-    ...removalIds, ...counted.flatMap(({ delivery }) => delivery.transportClaimedByRemovalId ?? []),
-  ])], executor);
-  return counted.sort((a, b) => a.delivery.id.localeCompare(b.delivery.id)).map(({ delivery, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
+  if (claims.some(({ row }) => row.organizationId !== ctx.organizationId)) throw new SafeError("A Removal delivery could not be loaded.");
+  const removalIds = [...new Set(claims.flatMap(({ claimedBy }) => claimedBy ?? []))];
+  const sentTrips = await loadSentDeliveryComponents(ctx, removalIds, executor);
+  return claims.map(({ row: delivery, loadMassKg, facility, vehicleType, location, transportEvidenceDocumentCount }) => {
     const route = resolveDeliveryTransportRoute({ ...delivery, location: location ? { ...location, distanceKm: delivery.recordedDistanceKm, distanceSource: delivery.recordedDistanceSource } : null });
     const derived = deriveTransportLeg({
       origin: facility, destination: {
@@ -54,7 +23,7 @@ export async function loadBiocharDeliveryTransportLegs(
         gpsLatitude: route.locationGpsLatitude,
         gpsLongitude: route.locationGpsLongitude,
       }, vehicle: { vehicleType },
-      loadMassKg: delivery.deliveredWetMassKg,
+      loadMassKg,
       storedDistanceKm: route.distanceKm,
       storedDistanceSource: route.distanceSource,
     });
@@ -81,5 +50,30 @@ export async function loadBiocharDeliveryTransportLegs(
       createdAt: delivery.createdAt, updatedAt: delivery.updatedAt,
       transportEvidenceDocumentCount,
     };
+  });
+}
+
+/** An omitted perspective requests the raw delivery records for physical accounting. */
+export async function loadBiocharDeliveryTransportLegs(
+  ctx: OrgContext,
+  scope: { deliveryIds: readonly string[]; removalId?: string | null; includeExcluded?: boolean },
+  executor: typeof db | DbTransaction = db,
+) {
+  requireOrgScope(ctx);
+  const ids = [...new Set(scope.deliveryIds)].sort();
+  if (!ids.length) return [];
+  const claims = await loadDeliveryClaims(ctx, ids, executor);
+  const [legs, ownership] = await Promise.all([
+    loadRecordedDeliveryLegs(ctx, claims, executor),
+    !scope.removalId ? undefined : loadDeliveryRemovalOwnership(ctx, [...new Set(claims.map(({ row }) => row.facilityId))], executor),
+  ]);
+  return legs.flatMap((leg, index) => {
+    const { row, claimedBy, reservedBy, hasReservation, vehicleType } = claims[index];
+    const claim = { id: row.id, code: row.code, facilityId: row.facilityId, claimedBy, reservedBy, hasReservation, vehicleType };
+    const decision = ownership?.ownerFor(claim, scope.removalId) ??
+      deliveryOwnership(claim, [], new Set(), scope.removalId);
+    if (decision.excludedFromRemoval && !scope.includeExcluded) return [];
+    return [{ ...leg, excludedFromRemoval: decision.excludedFromRemoval, sentEarlier: decision.sentEarlier,
+      unallocated: decision.unallocated, knownZero: decision.knownZero }];
   });
 }

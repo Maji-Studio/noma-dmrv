@@ -1,5 +1,3 @@
-import { DomainError } from "@/lib/domain-errors";
-import { EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { productionSourceManifestsEqual, readProductionSourceManifest } from "@/lib/certification/production-source-manifest";
 import type { CertificationSubmissionRow } from "@/data-access/certification";
 import type { OrgContext } from "@/lib/auth/server";
@@ -11,7 +9,6 @@ import { loadRemovalSubmissionContext } from "@/lib/certification/certify-contex
 import { retireClaimedRemovalDraftForDrift } from "./production-claim-gate";
 import { buildRemovalSubmissionBuild } from "@/lib/certification/removal-submission-build";
 import { prepareRemovalSubmission } from "@/lib/certification/removal-submission-prepare";
-import { readRemovalEntrySnapshot, removalEntrySetsMatch, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 
 // These blockers do not prove the Removal's data or settings changed. Read
 // failures can make other blockers reflect an unread template, and build
@@ -44,14 +41,12 @@ export function assertRemovalPreflightBlockers(
   throw new SafeError(blockers[0].message);
 }
 
-/** Returns the observed member entry fingerprints for callers to pass to the reservation. */
 export async function assertClaimedRemovalPayloadFresh(args: {
   orgCtx: OrgContext;
   removalId: string;
   row: CertificationSubmissionRow;
   preserveForReconciliation: boolean;
-  liveEntrySelection?: boolean;
-}): Promise<ObservedEntryRevision[]> {
+}): Promise<void> {
   const { orgCtx, removalId, row } = args;
   const retireForDrift = (reason: string, changed: boolean) =>
     retireClaimedRemovalDraftForDrift({
@@ -62,16 +57,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
       preserveForReconciliation: args.preserveForReconciliation,
       changed,
     });
-  const freshCtx = await loadRemovalSubmissionContext(orgCtx, removalId, { refreshEnrichment: true, claimedSubmissionId: row.id, liveEntrySelection: args.liveEntrySelection });
-  // An unread entry context is a recheck failure, handled by the blocker path below.
-  const liveEntrySet = freshCtx.removalEntryContext?.contributions.entrySet;
-  if (args.liveEntrySelection && liveEntrySet && !removalEntrySetsMatch(
-    readRemovalEntrySnapshot(row).frozenEntrySet,
-    liveEntrySet,
-  )) {
-    await retireForDrift("emissions entry selection changed after reservation", true);
-    throw new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
-  }
+  const freshCtx = await loadRemovalSubmissionContext(orgCtx, removalId, { refreshEnrichment: true, claimedSubmissionId: row.id });
   const { prepared, blockers } = prepareRemovalSubmission(freshCtx);
   if (blockers.length > 0 || !prepared) {
     const durabilityOnly = blockers.length > 0 && blockers.every(
@@ -110,7 +96,7 @@ export async function assertClaimedRemovalPayloadFresh(args: {
     readProductionSourceManifest(row.payloadSnapshot),
     readProductionSourceManifest(freshBuild.semanticPayload),
   );
-  if (freshHash === row.payloadHash && sourcesMatch) return freshCtx.observedMemberEntries ?? [];
+  if (freshHash === row.payloadHash && sourcesMatch) return;
 
   await retireForDrift(
     `semantic payload drift: snapshot ${String(row.payloadHash)} != current ${freshHash}`,

@@ -15,7 +15,7 @@ import { numericAggregate } from "@/db/aggregate";
 import {
   customerLocations,
   customers,
-  deliveries,
+  deliveryLines, deliveries,
   facilities,
   formulations,
   orders,
@@ -67,7 +67,7 @@ import { lockFormulationReference } from "./formulation-reference-guards";
 import { lockActiveFacilityReference } from "./facility-reference-guards";
 import { CODE_CONFLICT_MESSAGES, withUniqueCodeGuard } from "./code-generator";
 import { assertCanMutateCertifiedLineage } from "./certification-lineage-guards";
-import { assertOrderQuantityCoversAllocations } from "./delivery-order-balance";
+import { assertOrderQuantityCoversAllocations, deliveredWetKgByOrder } from "./delivery-order-balance";
 import { retireDocumentsForEntities } from "./documents";
 import {
   lockBiocharTransportRouteTopology
@@ -87,18 +87,19 @@ function orderRowsQuery(ctx: OrgContext) {
   requireOrgScope(ctx);
   const deliveryAgg = db
     .select({
-      orderId: deliveries.orderId,
+      orderId: deliveryLines.orderId,
       total: count().as("delivery_total"),
-      deliveredWetKg: sql<number>`coalesce(sum(${deliveries.deliveredWetMassKg}) filter (where ${deliveries.status} = 'delivered'), 0)`.as(
+      deliveredWetKg: sql<number>`coalesce(sum(${deliveryLines.deliveredWetMassKg}) filter (where ${deliveries.status} = 'delivered'), 0)`.as(
         "delivery_delivered_wet_kg",
       ),
     })
     .from(deliveries)
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
     .where(and(
       isNull(deliveries.archivedAt),
       eq(deliveries.organizationId, ctx.organizationId),
     ))
-    .groupBy(deliveries.orderId)
+    .groupBy(deliveryLines.orderId)
     .as("delivery_agg");
 
   const fulfillmentExpr = orderFulfillmentExpression(orders.quantityKg, deliveryAgg.total, deliveryAgg.deliveredWetKg);
@@ -261,7 +262,9 @@ export async function getOrderWithRelationsById(ctx: OrgContext, id: string): Pr
  */
 export async function getOrdersForSelect(
   ctx: OrgContext,
-  facilityId?: string
+  facilityId?: string,
+  /** A delivery being edited: its own lines are not counted as delivered, so its orders show what they had open before it. */
+  options: { excludeDeliveryId?: string } = {},
 ): Promise<
   Array<{
     id: string;
@@ -271,6 +274,9 @@ export async function getOrdersForSelect(
     formulationName: string | null;
     formulationId: string;
     quantityKg: number;
+    /** Wet mass already delivered on this order, from the other deliveries. */
+    totalDeliveredKg: number;
+    customerLocationId: string;
     /** Destination (order's customer location) name and GPS. */
     destinationName: string | null;
     destinationGpsLatitude: number | null;
@@ -291,6 +297,8 @@ export async function getOrdersForSelect(
   }
 
   const whereClause = and(...conditions);
+  // The save's own order-balance rule, so the open mass shown is the one it enforces.
+  const delivered = deliveredWetKgByOrder(ctx, { excludeDeliveryId: options.excludeDeliveryId });
 
   return db
     .select({
@@ -301,6 +309,8 @@ export async function getOrdersForSelect(
       formulationName: formulations.name,
       formulationId: orders.formulationId,
       quantityKg: orders.quantityKg,
+      totalDeliveredKg: numericAggregate(sql<number>`coalesce(${delivered.allocatedWetKg}, 0)`),
+      customerLocationId: orders.customerLocationId,
       destinationName: customerLocations.name,
       destinationGpsLatitude: customerLocations.gpsLatitude,
       destinationGpsLongitude: customerLocations.gpsLongitude,
@@ -311,6 +321,7 @@ export async function getOrdersForSelect(
     .leftJoin(customers, and(eq(orders.customerId, customers.id), eq(customers.organizationId, ctx.organizationId)))
     .leftJoin(formulations, and(eq(orders.formulationId, formulations.id), eq(formulations.organizationId, ctx.organizationId)))
     .leftJoin(customerLocations, and(eq(orders.customerLocationId, customerLocations.id), eq(customerLocations.organizationId, ctx.organizationId)))
+    .leftJoin(delivered, eq(delivered.orderId, orders.id))
     .leftJoin(customerLocationFacilityDistances, and(
       eq(customerLocationFacilityDistances.organizationId, ctx.organizationId),
       eq(customerLocationFacilityDistances.locationId, customerLocations.id),
@@ -390,7 +401,8 @@ export async function updateOrderInTransaction(ctx: OrgContext, tx: DbTransactio
   const locationCustomerId = await validateOrderReferences(ctx, tx, merged,
     merged.customerId === existing.customerId && merged.customerLocationId === existing.customerLocationId);
   const [delivery] = await tx.select({ code: deliveries.code }).from(deliveries)
-    .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.orderId, orderId)));
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveryLines.orderId, orderId)));
   if (delivery) {
     for (const field of RELATIONSHIP_FIELDS) {
       if (data[field] !== undefined && data[field] !== existing[field]) throw orderRelationshipFrozen(field, delivery.code);
@@ -425,11 +437,13 @@ export async function deleteOrderInTransaction(ctx: OrgContext, tx: DbTransactio
   assertRowVersion({ entity: "order", id: orderId, expectedVersion, actualVersion: existing.version });
   await withFeedstockErrors(() => assertCanMutateCertifiedLineage(ctx, tx, { entityType: "order", entityId: orderId }, "delete"), "certification_locked", ["orderId"]);
   const blockingDeliveries = await tx.select({ id: deliveries.id, code: deliveries.code }).from(deliveries)
-    .where(and(eq(deliveries.orderId, orderId), eq(deliveries.organizationId, ctx.organizationId)))
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+    .where(and(eq(deliveryLines.orderId, orderId), eq(deliveries.organizationId, ctx.organizationId)))
     .orderBy(asc(deliveries.code)).limit(ORDER_DELIVERY_NAME_CAP);
   if (blockingDeliveries.length > 0) {
     const [{ total }] = await tx.select({ total: count() }).from(deliveries)
-      .where(and(eq(deliveries.orderId, orderId), eq(deliveries.organizationId, ctx.organizationId)));
+    .innerJoin(deliveryLines, and(eq(deliveryLines.deliveryId, deliveries.id), eq(deliveryLines.organizationId, ctx.organizationId)))
+      .where(and(eq(deliveryLines.orderId, orderId), eq(deliveries.organizationId, ctx.organizationId)));
     throw orderHasDeliveries(blockingDeliveries, existing.code, total);
   }
   await tx.delete(orders).where(and(eq(orders.id, orderId), eq(orders.organizationId, ctx.organizationId)));

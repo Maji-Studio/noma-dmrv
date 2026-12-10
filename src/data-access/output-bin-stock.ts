@@ -33,10 +33,8 @@ export type OutputBinStockTarget = Pick<StorageLocation, 'id' | 'code' | 'facili
 export interface OutputBinStockReadOptions {
   /** Count archived layers: an archived bin's own layers are archived with it. */
   includeArchived: boolean;
-  /** Leave out the readings of the entry a correction replaces. */
-  ignoreMovementId?: string;
   /** Rewrites the resolved layers before projection, as a correction restores what it replaces. Reads only through the same reader. */
-  adjustLayers?: (layers: OutputStockLayer[]) => Promise<OutputStockLayer[]>;
+  adjustLayers?: (layers: OutputStockLayer[]) => Promise<{ layers: OutputStockLayer[]; restoredMovementIds?: string[] }>;
 }
 
 export interface OutputBinStockRead {
@@ -72,7 +70,8 @@ export async function readOutputBinStockAt(ctx: OrgContext, bin: OutputBinStockT
   const facts = stockFacts(bin);
   const resolved = resolveStockLayers(() => projectOutputBinLayers(ref, rows), at);
   if (resolved.status === 'unresolved') return { stock: unresolvedOutputBinStock(facts, stockMode, resolved.error.reason), unresolved: resolved.error };
-  const layers = options.adjustLayers ? await options.adjustLayers(resolved.layers) : resolved.layers;
-  const bases = projectOutputBinMoistureBases(ref, layers, rows, options.ignoreMovementId);
+  const adjusted = await options.adjustLayers?.(resolved.layers);
+  const layers = adjusted?.layers ?? resolved.layers;
+  const bases = projectOutputBinMoistureBases(ref, layers, rows, adjusted?.restoredMovementIds);
   return { stock: projectOutputBinStock({ bin: facts, stockMode, at, layers, bases, codes }), unresolved: null };
 }

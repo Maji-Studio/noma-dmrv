@@ -6,6 +6,7 @@
  */
 import type {
   ChainOfCustodyData,
+  ChainDeliveryLine,
   ChainSourceLineage,
   ChainStorageBinLineage,
 } from "@/data-access/chain-of-custody";
@@ -68,12 +69,18 @@ export function binSource(runId: "run-1" | "run-2", allocated: { wet: number; dr
   };
 }
 
+export function binDeliveryLine(n: number) {
+  return { id: `line-${n}`, binId: PRODUCT_BIN, wetKg: 400, dryKg: 380,
+    order: { id: `order-${n}`, code: `OR-${n}`, orderDate: new Date("2026-05-18"), quantityKg: 400, href: "/orders" } };
+}
+
 /** Application n drew `applied` from product n, made from run n, shipped on delivery n. */
 export function binLineage(
   n: 1 | 2,
   applied: { wet: number; dry: number } = { wet: 120, dry: 90 },
-  options: { applicationId?: string; bins?: ChainStorageBinLineage[]; recorded?: boolean } = {},
+  options: { applicationId?: string; bins?: ChainStorageBinLineage[]; recorded?: boolean; additionalLines?: ChainDeliveryLine[] } = {},
 ): ChainOfCustodyData {
+  const lines = [binDeliveryLine(n), ...(options.additionalLines ?? [])];
   const runId = n === 1 ? "run-1" : "run-2";
   // `recorded`: the product's recorded draw and the run's shipped share, as the
   // application loader stamps them (the same figures run 1's roll-forward carries).
@@ -91,10 +98,11 @@ export function binLineage(
     },
     delivery: {
       id: `delivery-${n}`, code: `DL-${n}`, status: "delivered", proofOfDeliveryCount: 0,
-      deliveryDate: new Date("2026-05-19T00:00:00Z"), deliveredWetMassKg: 400, massDryKg: 380,
-      sourceBinId: PRODUCT_BIN, href: "/deliveries",
+      deliveryDate: new Date("2026-05-19T00:00:00Z"), deliveredWetMassKg: lines.reduce((total, line) => total + line.wetKg, 0),
+      massDryKg: lines.every(line => line.dryKg !== null) ? lines.reduce((total, line) => total + (line.dryKg ?? 0), 0) : null,
+      lines, sourceBinId: PRODUCT_BIN, href: "/deliveries",
     },
-    order: null,
+    order: binDeliveryLine(n).order,
     biocharProduct: {
       id: `product-${n}`, code: `BP-${n}`, status: "ready", productionDate: "2026-05-18",
       massKg: PLACED.wet, moistureContentPercent: 10, formulationName: null, linkedProductionRunId: runId,
@@ -122,7 +130,7 @@ export function binRollForward(): ChainRunRollForward {
     products: [
       { product: product(1), drawnWetMassKg: 300, drawnDryMassKg: 270, sourceBinId: BIOCHAR_BIN, deliveries: [{
         delivery: { id: "delivery-1", code: "DL-1", status: "delivered", deliveryDate: new Date("2026-05-19T00:00:00Z"),
-          deliveredWetMassKg: 400, massDryKg: 380, sourceBinId: PRODUCT_BIN, href: "/deliveries" },
+          deliveredWetMassKg: 400, massDryKg: 380, lines: [binDeliveryLine(1)], sourceBinId: PRODUCT_BIN, href: "/deliveries" },
         wetMassKg: 200, dryMassKg: 180,
       }] },
       { product: product(3), drawnWetMassKg: 100, drawnDryMassKg: 90, sourceBinId: BIOCHAR_BIN, deliveries: [] },

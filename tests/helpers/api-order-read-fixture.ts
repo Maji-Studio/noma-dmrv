@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { deliveries, members, orders } from "@/db/schema";
+import { deliveries, deliveryLines, members, orders } from "@/db/schema";
 import { API_KEY_DEFAULT_EXPIRY_SECONDS } from "@/config/api-keys";
 import { createApiKey } from "@/data-access/api-keys";
 import type { ApiScope } from "@/lib/auth/api-scopes";
@@ -32,12 +32,16 @@ export async function insertReadOrder(f: OrderFixture, code: string, values: Omi
   return row;
 }
 
-export async function insertReadDelivery(f: OrderFixture, orderId: string, massKg: number, archived = false) {
+export async function insertReadDelivery(f: OrderFixture, orderId: string, massKg: number, archived = false, additionalLines: Pick<typeof deliveryLines.$inferInsert, "orderId" | "storageLocationId" | "deliveredWetMassKg" | "massDryKg">[] = []) {
+  const [order] = await db.select().from(orders).where(and(eq(orders.organizationId, f.ctx.organizationId), eq(orders.id, orderId)));
   const [row] = await db.insert(deliveries).values({ organizationId: f.ctx.organizationId, facilityId: f.facility.id,
-    orderId, vehicleId: f.vehicle.id, code: `E2E-READ-D-${randomUUID()}`, storageLocationId: f.bin.id,
-    deliveryDate: new Date("2026-09-14T12:00:00Z"), deliveredWetMassKg: massKg, massDryKg: massKg,
+    customerLocationId: order.customerLocationId, vehicleId: f.vehicle.id, code: `E2E-READ-D-${randomUUID()}`,
+    deliveryDate: new Date("2026-09-14T12:00:00Z"),
     archivedAt: archived ? READ_ARCHIVE_AT : null }).returning();
-  return row;
+  const inputs = [{ orderId, storageLocationId: f.bin.id, deliveredWetMassKg: massKg, massDryKg: massKg }, ...additionalLines];
+  const lines = await db.insert(deliveryLines).values(inputs.map((line, position) => ({ ...line, position,
+    organizationId: f.ctx.organizationId, deliveryId: row.id, customerLocationId: row.customerLocationId }))).returning();
+  return { ...row, lines };
 }
 
 export async function archiveReadOrder(f: OrderFixture, orderId: string) {

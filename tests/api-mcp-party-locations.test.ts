@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { toolText } from "@/lib/mcp/results";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -401,7 +402,9 @@ describe("customer destination refusals", () => {
     expect(result.isError).toBeUndefined();
     expect(result.structuredContent.warnings).toEqual([expect.stringContaining("default location")]);
     expect(await db.select().from(orders).where(eq(orders.id, order.id))).toEqual([order]);
-    expect(await db.select().from(deliveries).where(eq(deliveries.id, delivery.id))).toEqual([delivery]);
+    const { lines, ...trip } = delivery;
+    expect(await db.select().from(deliveries).where(eq(deliveries.id, delivery.id))).toEqual([trip]);
+    expect(await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, trip.id)).orderBy(deliveryLines.position)).toEqual(lines);
     expect(await db.select().from(certifierStorageLocations).where(eq(certifierStorageLocations.id, mapping.id))).toEqual([mapping]);
     const listing = await rpcBody(await MCP(rpc(a.partyKey, "tools/call", { name: "find_customer_locations", arguments: { idOrCode: t.parentId, archived: true } })));
     expect(listing.result.structuredContent.data).toContainEqual(expect.objectContaining({ id: t.locationId }));

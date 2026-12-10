@@ -1,6 +1,6 @@
 import { EXACT_ID_FILTER_MAX } from "@/lib/exact-id-filter";
 import { offsetInstantSchema } from "./event-instant";
-import { DELIVERY_CODE_MAX_LENGTH, DELIVERY_CODE_PATTERN, DELIVERY_DISTANCE_MESSAGE, DELIVERY_DISTANCE_NOTE_MAX_LENGTH, recordDeliveryInput } from "./delivery-input";
+import { DELIVERY_CODE_MAX_LENGTH, DELIVERY_CODE_PATTERN, DELIVERY_DISTANCE_MESSAGE, DELIVERY_DISTANCE_NOTE_MAX_LENGTH, deliveryLinesInput, recordDeliveryInput } from "./delivery-input";
 import { dateOrStringSchema, expectedVersionSchema } from "./helpers";
 /**
  * Deliveries Validation Schemas
@@ -8,14 +8,8 @@ import { dateOrStringSchema, expectedVersionSchema } from "./helpers";
  * Delivery dry biochar is derived server-side from the linked product.
  */
 
-import {
-  DELIVERED_WET_MASS_RANGE_MESSAGE,
-  DELIVERED_WET_MASS_MIN_KG,
-  DELIVERED_WET_MASS_REQUIRED_MESSAGE,
-  hasStorableDeliveredWetMass,
-} from "@/lib/delivery-wet-mass";
+import type { FieldPath } from "react-hook-form";
 import { z } from "zod";
-import { orderedSourcesSchema } from "./output-stock";
 import {
   DISTANCE_NOTE_MAX_MESSAGE,
   optionalDistanceSource,
@@ -25,9 +19,6 @@ import {
 import {
   clearableNumber,
   emptyToNull,
-  positiveMassKgSchema,
-  requiredNumber,
-  storedPercentSchema,
   uuidSchema,
 } from "./helpers";
 import { deliveryDryMassSchema } from "./isometric";
@@ -73,19 +64,6 @@ const deliveryInstantSchema = dateOrStringSchema(
     .pipe(offsetInstantSchema(DELIVERY_DATE_OFFSET_MESSAGE))
     .transform(value => new Date(value)),
 );
-const optionalWetMassKg = positiveMassKgSchema(
-  DELIVERED_WET_MASS_RANGE_MESSAGE,
-).min(DELIVERED_WET_MASS_MIN_KG, DELIVERED_WET_MASS_RANGE_MESSAGE)
-  .optional()
-  .nullable();
-const requiredProductMoisturePercent = requiredNumber(
-  "Biochar product moisture is required",
-  "Enter a valid biochar product moisture percentage",
-).pipe(
-  storedPercentSchema()
-    .min(0, "Moisture content must be 0% or more")
-    .lt(100, "Moisture must be below 100%"),
-);
 const optionalNote = z.string().max(DELIVERY_DISTANCE_NOTE_MAX_LENGTH, DISTANCE_NOTE_MAX_MESSAGE).optional().nullable().or(z.literal(""));
 
 function validateDistanceOverride(
@@ -101,22 +79,6 @@ function validateDistanceOverride(
   }
 }
 
-function validateDeliveredWetMass(
-  value: { status?: DeliveryStatus; deliveredWetMassKg?: number | null },
-  ctx: z.RefinementCtx,
-) {
-  if (
-    value.status === "delivered" &&
-    !hasStorableDeliveredWetMass(value.deliveredWetMassKg)
-  ) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["deliveredWetMassKg"],
-      message: DELIVERED_WET_MASS_REQUIRED_MESSAGE,
-    });
-  }
-}
-
 // ============================================
 // Delivery Form Schema (Client-side validation)
 // ============================================
@@ -125,112 +87,41 @@ function validateDeliveredWetMass(
  * Base delivery schema without cross-field validation
  */
 const deliveryFormBaseSchema = z.object({
-  correctsMovementId: uuidSchema().optional(),
-  // Required fields
-  orderId: z.string().min(1, "Select an order.").uuid("Choose a valid order."),
-  deliveryDate: deliveryInstantSchema,
-
-  // Optional fields
-  storageLocationId: z.uuid(),
-  idempotencyKey: z.string().min(1),
-  basisFingerprint: z.string().min(1),
-  driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: uuidSchema("Select a vehicle."),
-  status: z.enum(deliveryStatuses).default("delivered"),
-  deliveredWetMassKg: optionalWetMassKg,
-  // A split-bin load carries a reading per sub-bin instead of one moisture.
-  moistureContentPercent: requiredProductMoisturePercent.optional(),
-  sources: orderedSourcesSchema.optional(),
-  // Per-delivery road-distance override (km) + reason for the distribution leg.
-  distanceKmOverride: optionalNumber,
-  distanceSource: optionalDistanceSource,
-  distanceNote: optionalNote,
-});
-
-/**
- * Schema for delivery form with cross-field validation
- * Validates delivery-entered fields. Dry biochar is not a form input.
- */
-export const deliveryFormSchema = deliveryFormBaseSchema.superRefine((value, ctx) => {
-  validateDistanceOverride(value, ctx);
-  validateDeliveredWetMass(value, ctx);
-  if (!value.sources && value.moistureContentPercent == null) {
-    ctx.addIssue({ code: "custom", path: ["moistureContentPercent"], message: "Biochar product moisture is required" });
-  }
-});
-
-// ============================================
-// Server Action Schemas
-// ============================================
-
-/**
- * Schema for creating a delivery (server action)
- * Same as form schema with additional server-side fields
- */
-export const createDeliverySchema = z.object({
-  code: z
-    .string()
-    .min(1, "Delivery code is required")
-    .max(DELIVERY_CODE_MAX_LENGTH)
-    .regex(DELIVERY_CODE_PATTERN).or(z.literal("")).default(""),
-  orderId: z.string().min(1, "Select an order.").uuid("Choose a valid order."),
-  facilityId: z.string().min(1, "Select a facility.").uuid("Choose a valid facility."),
-  deliveryDate: deliveryInstantSchema,
-  storageLocationId: z.uuid(),
-  idempotencyKey: z.string().min(1),
-  basisFingerprint: z.string().min(1),
-  driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: uuidSchema("Select a vehicle."),
-  status: z.enum(deliveryStatuses).default("delivered"),
-  deliveredWetMassKg: optionalWetMassKg,
-  // A split-bin load carries a reading per sub-bin; its overall moisture is derived.
-  moistureContentPercent: requiredProductMoisturePercent.optional(),
-  sources: orderedSourcesSchema.optional(),
-  distanceKmOverride: optionalNumber,
-  distanceSource: optionalDistanceSource,
-  distanceNote: optionalNote,
-}).superRefine((value, ctx) => {
-  validateDistanceOverride(value, ctx);
-  validateDeliveredWetMass(value, ctx);
-  if (!value.sources && value.moistureContentPercent == null) {
-    ctx.addIssue({ code: "custom", path: ["moistureContentPercent"], message: "Biochar product moisture is required" });
-  }
-});
-
-/**
- * Schema for updating a delivery (server action)
- * All fields optional except deliveryId
- */
-export const updateDeliverySchema = z.object({
-  expectedVersion: expectedVersionSchema,
-  sources: orderedSourcesSchema.optional(),
-  correctsMovementId: uuidSchema().optional(),
-  idempotencyKey: z.string().min(1).optional(),
+  customerLocationId: uuidSchema("Select a customer location."),
+  lines: deliveryLinesInput,
   basisFingerprint: z.string().min(1).optional(),
-  deliveryId: z.string().uuid("Choose a valid delivery."),
-  code: z
-    .string()
-    .min(1)
-    .max(DELIVERY_CODE_MAX_LENGTH)
-    .regex(DELIVERY_CODE_PATTERN)
-    .optional(),
-  orderId: z.string().uuid().optional(),
-  facilityId: z.string().uuid().optional(),
-  deliveryDate: deliveryInstantSchema.optional(),
-  storageLocationId: z.uuid().optional(),
-  driverId: emptyToNull.or(z.string().uuid()).nullable().optional(),
-  vehicleId: uuidSchema("Select a vehicle.").optional(),
-  status: z.enum(deliveryStatuses).optional(),
-  deliveredWetMassKg: optionalWetMassKg,
-  moistureContentPercent: requiredProductMoisturePercent.optional(),
-  distanceKmOverride: clearableNumber.optional(),
+  deliveryDate: deliveryInstantSchema,
+  idempotencyKey: z.string().min(1),
+  driverId: emptyToNull.or(uuidSchema()).nullable().optional(),
+  vehicleId: uuidSchema("Select a vehicle."),
+  status: z.enum(deliveryStatuses).default("delivered"),
+  distanceKmOverride: optionalNumber,
   distanceSource: optionalDistanceSource,
   distanceNote: optionalNote,
-}).superRefine((value, ctx) => {
-  // Delivered/mass validity depends on the saved row, so updateDelivery checks
-  // it after merging the partial patch under the delivery stock lock.
-  validateDistanceOverride(value, ctx);
 });
+
+const deliveryCode = z.string().min(1).max(DELIVERY_CODE_MAX_LENGTH).regex(DELIVERY_CODE_PATTERN);
+function validateCreate(value: z.output<typeof deliveryFormBaseSchema>, ctx: z.RefinementCtx) {
+  validateDistanceOverride(value, ctx);
+  if (!value.basisFingerprint) {
+    for (const [position, line] of value.lines.entries()) {
+      if (!line.basisFingerprint) ctx.addIssue({ code: "custom", path: ["lines", position, "basisFingerprint"], message: "Refresh the stock preview." });
+    }
+  }
+}
+export const deliveryFormSchema = deliveryFormBaseSchema.superRefine(validateCreate);
+export const createDeliverySchema = deliveryFormBaseSchema.extend({
+  code: deliveryCode.or(z.literal("")).default(""),
+  facilityId: uuidSchema("Select a facility."),
+}).superRefine(validateCreate);
+export const updateDeliverySchema = deliveryFormBaseSchema.omit({ basisFingerprint: true }).partial().extend({
+  status: z.enum(deliveryStatuses).optional(),
+  expectedVersion: expectedVersionSchema,
+  deliveryId: uuidSchema(),
+  code: deliveryCode.optional(),
+  facilityId: uuidSchema().optional(),
+  distanceKmOverride: clearableNumber.optional(),
+}).superRefine(validateDistanceOverride);
 
 /**
  * Schema for deleting a delivery
@@ -310,20 +201,23 @@ export type DeleteDeliveryData = z.infer<typeof deleteDeliverySchema>;
  * `occurredAt` and `wetMassKg` are the stock posting's names for the delivery
  * date and load mass on an edit.
  */
+type DeliveryFormPath = FieldPath<z.output<typeof createDeliverySchema>>;
+
 export const DELIVERY_REFUSAL_ALIASES = {
   deliveredAt: "deliveryDate",
   occurredAt: "deliveryDate",
-  wetMassKg: "deliveredWetMassKg",
-  moisturePercent: "moistureContentPercent",
-  sources: "deliveredWetMassKg",
-} as const satisfies Readonly<Record<string, keyof z.output<typeof createDeliverySchema>>>;
+  wetMassKg: "lines.0.deliveredWetMassKg",
+  deliveredWetMassKg: "lines.0.deliveredWetMassKg",
+  // `*` is the order's position: every order's sources refusal shows at its own wet mass.
+  "lines.*.sources": "lines.*.deliveredWetMassKg",
+  "lines.*.sources.*.moisturePercent": "lines.*.deliveredWetMassKg",
+} as const satisfies Readonly<Record<string, DeliveryFormPath | `lines.*.${FieldPath<z.output<typeof deliveryLinesInput>[number]>}`>>;
 
 /** The form's facility mirror is ignored; the order supplies the authoritative facility. */
 export function deliveryOperationInput(data: z.output<typeof createDeliverySchema>): z.input<typeof recordDeliveryInput> & { code?: string; idempotencyKey: string } {
   return {
-    code: data.code || undefined, idempotencyKey: data.idempotencyKey, orderId: data.orderId, storageLocationId: data.storageLocationId,
-    deliveredAt: data.deliveryDate, deliveredWetMassKg: data.deliveredWetMassKg!, moisturePercent: data.moistureContentPercent,
-    sources: data.sources, basisFingerprint: data.basisFingerprint, driverId: data.driverId, vehicleId: data.vehicleId,
+    code: data.code || undefined, idempotencyKey: data.idempotencyKey, customerLocationId: data.customerLocationId, lines: data.lines, basisFingerprint: data.basisFingerprint,
+    deliveredAt: data.deliveryDate, driverId: data.driverId, vehicleId: data.vehicleId,
     distanceKmOverride: data.distanceKmOverride, distanceSource: data.distanceSource, distanceNote: data.distanceNote,
   };
 }

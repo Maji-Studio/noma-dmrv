@@ -16,7 +16,6 @@ import {
   litKmRange,
   recordLegs,
   restingLighting,
-  splitWetDry,
   stageLighting,
   uniqueLegKm,
 } from "./trace-model";
@@ -152,9 +151,3 @@ describe("lighting", () => {
   });
 });
 
-describe("splitWetDry", () => {
-  it("reads a wet and dry pair, wet first", () => {
-    expect(splitWetDry("Wet: 350 kg · Dry: 315 kg")).toEqual({ wet: "350 kg", dry: "315 kg" });
-    expect(splitWetDry("350 kg")).toBeNull();
-  });
-});

@@ -21,6 +21,46 @@ type SentDraw = FeedstockTransportDraw & CountedOnBatch;
 type ManifestByRemoval = { removalId: string; manifest: ProductionSourceManifest };
 type Reader = typeof db | DbTransaction;
 
+function readSubmittedRemovals(ctx: OrgContext, removalIds: string[], reader: Reader) {
+  requireOrgScope(ctx);
+  return getLatestSubmissionsForEntities(ctx, {
+    provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
+    localEntityIds: removalIds,
+  }, undefined, reader, { submitted: "ledger" });
+}
+
+/** Drop fallback owners whose archived Removal snapshot omitted the trip. */
+export async function pruneArchivedFeedstockTransportOwners(
+  ctx: OrgContext, ownerBatches: Map<string, CountedOnBatch[]>,
+  replayedOwners: ReadonlyMap<string, CountedOnBatch>, reader: Reader,
+) {
+  requireOrgScope(ctx);
+  const fallbackOwners = [...ownerBatches].filter(([id]) => !replayedOwners.has(id));
+  const batchIds = [...new Set(fallbackOwners.flatMap(([, owners]) => owners.map(owner => owner.creditBatchId)))];
+  if (!batchIds.length) return;
+  const claims = await reader.select({ id: creditBatches.id, removalId: creditBatches.productionEmissionsClaimedByRemovalId })
+    .from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.id, batchIds),
+      isNotNull(creditBatches.archivedAt), isNotNull(creditBatches.productionEmissionsClaimedByRemovalId)));
+  const removalIds = [...new Set(claims.flatMap(({ removalId }) => removalId ? [removalId] : []))];
+  if (!removalIds.length) return;
+  const submissions = await readSubmittedRemovals(ctx, removalIds, reader);
+  const sentIntakes = new Map<string, ReadonlySet<string>>();
+  for (const [removalId, submission] of submissions) {
+    const ids = readTransportFeedstockIds(submission.payloadSnapshot);
+    if (ids !== undefined) sentIntakes.set(removalId, new Set(ids));
+  }
+  const removalsByBatch = new Map(claims.map(({ id, removalId }) => [id, removalId]));
+  for (const [id, owners] of fallbackOwners) {
+    const kept = owners.filter(({ creditBatchId }) => {
+      const removalId = removalsByBatch.get(creditBatchId);
+      const sentIds = removalId ? sentIntakes.get(removalId) : undefined;
+      return sentIds?.has(id) ?? true;
+    });
+    if (kept.length) ownerBatches.set(id, kept);
+    else ownerBatches.delete(id);
+  }
+}
+
 /** Find sent carriers outside the batch view using the same ledger version as replay. */
 async function listArchivedBatchClaims(ctx: OrgContext, facilityIds: string[], intakeIds: string[], reader: Reader) {
   requireOrgScope(ctx);
@@ -112,12 +152,8 @@ export async function replayArchivedBatchContributors(
   const legacyFailedOwners = new Map<string, string>();
   const liveRuns = live.filter(run => !run.creditBatchId || !claims.has(run.creditBatchId));
   const ownerBatches = new Map<string, { creditBatchId: string; code: string }>();
-  const readSubmissions = (removalIds: string[]) => getLatestSubmissionsForEntities(ctx, {
-    provider: ISOMETRIC_PROVIDER, submissionType: REMOVAL_SUBMISSION_TYPE, localEntityType: REMOVAL_ENTITY_TYPE,
-    localEntityIds: removalIds,
-  }, undefined, reader, { submitted: "ledger" });
   const sentIntakesByRemoval = new Map<string, ReadonlySet<string>>();
-  const readSentSources = (submissions: Awaited<ReturnType<typeof readSubmissions>>) =>
+  const readSentSources = (submissions: Awaited<ReturnType<typeof readSubmittedRemovals>>) =>
     [...submissions].flatMap(([removalId, submission]) => {
       const ids = readTransportFeedstockIds(submission.payloadSnapshot);
       if (ids !== undefined) sentIntakesByRemoval.set(removalId, new Set(ids));
@@ -125,8 +161,8 @@ export async function replayArchivedBatchContributors(
       return manifest ? [{ removalId, manifest }] : [];
     });
   const requestedRemovals = new Set(requestedClaims.values());
-  const submissions: Awaited<ReturnType<typeof readSubmissions>> = requestedRemovals.size
-    ? await readSubmissions([...requestedRemovals]) : new Map();
+  const submissions: Awaited<ReturnType<typeof readSubmittedRemovals>> = requestedRemovals.size
+    ? await readSubmittedRemovals(ctx, [...requestedRemovals], reader) : new Map();
   const manifests = readSentSources(submissions);
   const runs = manifests.flatMap(({ removalId, manifest }) =>
     manifest.failedContributors.filter(run => requestedClaims.get(run.creditBatchId) === removalId));
@@ -139,7 +175,7 @@ export async function replayArchivedBatchContributors(
       if (sibling.productionEmissionsClaimedByRemovalId) claims.set(sibling.id, sibling.productionEmissionsClaimedByRemovalId);
     }
     const siblingRemovals = [...new Set(claims.values())].filter(id => !requestedRemovals.has(id));
-    const siblingManifests = siblingRemovals.length ? readSentSources(await readSubmissions(siblingRemovals)) : [];
+    const siblingManifests = siblingRemovals.length ? readSentSources(await readSubmittedRemovals(ctx, siblingRemovals, reader)) : [];
     for (const { removalId, manifest } of siblingManifests) {
       if (sentIntakesByRemoval.has(removalId)) {
         manifests.push({ removalId, manifest });

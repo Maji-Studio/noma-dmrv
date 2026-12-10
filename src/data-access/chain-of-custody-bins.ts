@@ -11,7 +11,7 @@
  * - biochar bin → product: `biochar_product_source_allocations.source_storage_location_id`
  *   (per product and run, with the drawn wet and dry kg)
  * - product → product bin: `biochar_products.storage_location_id`
- * - product bin → delivery: `deliveries.storage_location_id`, the bin the
+ * - product bin → delivery: `delivery_lines.storage_location_id`, the bin the
  *   output ledger (`output_stock_allocations`) drew the shipment from
  *
  * Which intakes a run's draw took from a feedstock bin is the one derived link
@@ -23,12 +23,12 @@
  * snapshot. The appliers are pure: they stamp the bin ids onto an already
  * resolved chain and attach the bins it references.
  */
+import { CHAIN_HREFS } from "@/config/chain-hrefs";
 import { PURE_BIOCHAR_LABEL } from "@/config/product-labels";
 import { db, type DbTransaction } from "@/db";
 import {
   biocharProductSourceAllocations,
   biocharProducts,
-  deliveries,
   feedstockTypes,
   feedstocks,
   formulations,
@@ -47,6 +47,7 @@ import {
 } from "./biochar-product-source-mass";
 import type {
   ChainBiocharProductLineage,
+  ChainDeliveryLine,
   ChainDeliveryLineage,
   ChainOfCustodyData,
   ChainRecordedMass,
@@ -54,6 +55,7 @@ import type {
 } from "./chain-of-custody";
 import type { ChainRunRollForward } from "./chain-of-custody-roll-forward";
 import type { CreditBatchLineageFacts } from "./credit-batch-lineage-types";
+import { readDeliveryTraceLines } from "./delivery-trace-lines";
 import { getDeliveryAllocationProvenance } from "./delivery-allocation-provenance";
 import { deriveLaneStock } from "./lane-stock-derivation";
 import { getOutputBinStocks, type OutputBinStock } from "./output-stock";
@@ -125,15 +127,15 @@ export interface LineageBinFacts {
   productSourceBinIds: Record<string, string>;
   /** Product id → its own bin and what it put there. */
   productPlacements: Record<string, ChainProductPlacement>;
-  /** Delivery id → the product bin it was drawn from. */
-  deliveryBinIds: Record<string, string>;
+  /** The orders and source bins on each trip, in display order. */
+  deliveryLines: Record<string, ChainDeliveryLine[]>;
   /**
    * `${productId}:${runId}` → what the product recorded drawing from the run
    * (`biochar_product_source_allocations`), as a roll-forward reads it.
    */
   productRunDraws: Record<string, ChainRecordedMass>;
   /**
-   * `${deliveryId}:${productId}:${runId}` → the run's net share of the
+   * `${lineId}:${productId}:${runId}` → the run's net share of the
    * delivery's product (saved delivery provenance), as a roll-forward reads
    * it. Empty when the provenance cannot be read.
    */
@@ -154,7 +156,7 @@ export const EMPTY_LINEAGE_BIN_FACTS: LineageBinFacts = {
   runOutputBinIds: {},
   productSourceBinIds: {},
   productPlacements: {},
-  deliveryBinIds: {},
+  deliveryLines: {},
   productRunDraws: {},
   deliveryRunShipments: {},
 };
@@ -166,7 +168,7 @@ const UNSET_FEEDSTOCK_LABEL = "No feedstock yet";
 
 const uniqueSorted = (values: Iterable<string>) => [...new Set(values)].sort();
 const sourceBinKey = (productId: string, runId: string) => `${productId}:${runId}`;
-const shipmentKey = (deliveryId: string, productId: string, runId: string) => `${deliveryId}:${productId}:${runId}`;
+const shipmentKey = (lineId: string, productId: string, runId: string) => `${lineId}:${productId}:${runId}`;
 
 function holdsLabel(bin: {
   type: ChainStorageBinType;
@@ -294,12 +296,7 @@ export async function loadLineageBinFactsWithExecutor(
           .from(biocharProducts)
           .where(and(inArray(biocharProducts.id, productIds), eq(biocharProducts.organizationId, ctx.organizationId)))
       : [],
-    deliveryIds.length
-      ? executor
-          .select({ id: deliveries.id, binId: deliveries.storageLocationId })
-          .from(deliveries)
-          .where(and(inArray(deliveries.id, deliveryIds), eq(deliveries.organizationId, ctx.organizationId)))
-      : [],
+    readDeliveryTraceLines(ctx, deliveryIds, executor),
   ]);
 
   const binIds = uniqueSorted([
@@ -379,6 +376,10 @@ export async function loadLineageBinFactsWithExecutor(
   const pick = <T extends { binId: string | null }>(rows: T[], key: (row: T) => string) =>
     Object.fromEntries(rows.flatMap((row) => (row.binId && known.has(row.binId) ? [[key(row), row.binId]] : [])));
 
+  const linesByTrip: Record<string, ChainDeliveryLine[]> = {};
+  for (const { deliveryId, order, ...line } of deliveryRows) {
+    (linesByTrip[deliveryId] ??= []).push({ ...line, order: { ...order, href: CHAIN_HREFS.order } });
+  }
   return {
     bins,
     feedstockBinIds: pick(feedstockRows, (row) => row.id),
@@ -388,7 +389,7 @@ export async function loadLineageBinFactsWithExecutor(
     productPlacements: Object.fromEntries(productRows.flatMap((row) => known.has(row.binId)
       ? [[row.id, { binId: row.binId, wetMassKg: numberOrNull(row.wetMassKg), dryBiocharKg: numberOrNull(row.dryBiocharKg) }]]
       : [])),
-    deliveryBinIds: pick(deliveryRows, (row) => row.id),
+    deliveryLines: linesByTrip,
     productRunDraws: Object.fromEntries(sourceRows.map((row) => [
       sourceBinKey(row.productId, row.runId),
       { wetKg: numberOrNull(row.wetMassKg), dryKg: numberOrNull(row.dryMassKg) },
@@ -397,7 +398,7 @@ export async function loadLineageBinFactsWithExecutor(
       // A roll-forward keeps only shares that moved mass; so does this.
       .filter((share) => share.dryMassKg > 0 || share.wetMassKg > 0)
       .map((share) => [
-        shipmentKey(share.deliveryId, share.biocharProductId, share.productionRunId),
+        shipmentKey(share.deliveryLineId, share.biocharProductId, share.productionRunId),
         { wetKg: share.wetMassKg, dryKg: share.dryMassKg },
       ])),
   };
@@ -482,8 +483,10 @@ function withProductBin(product: ChainBiocharProductLineage, facts: LineageBinFa
   };
 }
 
-function withDeliveryBin<T extends Pick<ChainDeliveryLineage, "id">>(delivery: T, facts: LineageBinFacts): T & { sourceBinId: string | null } {
-  return { ...delivery, sourceBinId: facts.deliveryBinIds[delivery.id] ?? null };
+function withDeliveryBin<T extends Pick<ChainDeliveryLineage, "id">>(delivery: T, facts: LineageBinFacts, matches: (line: ChainDeliveryLine) => boolean) {
+  const lines = facts.deliveryLines[delivery.id] ?? [];
+  const sourceBinId = lines.find(matches)?.binId ?? null;
+  return { ...delivery, lines, sourceBinId };
 }
 
 /** A run block with its feedstock bins, draws, output bin and (for a product slice) source bin. */
@@ -491,14 +494,14 @@ export function applyBinFactsToSource(
   source: ChainSourceLineage,
   facts: LineageBinFacts,
   productId: string | null,
-  deliveryId: string | null = null,
+  lineId: string | null = null,
 ): ChainSourceLineage {
   const runId = source.productionRun.id;
   const recorded = productId
     ? {
         recordedDraw: facts.productRunDraws[sourceBinKey(productId, runId)] ?? null,
-        recordedShipment: deliveryId
-          ? (facts.deliveryRunShipments[shipmentKey(deliveryId, productId, runId)] ?? null)
+        recordedShipment: lineId
+          ? (facts.deliveryRunShipments[shipmentKey(lineId, productId, runId)] ?? null)
           : null,
       }
     : {};
@@ -531,17 +534,18 @@ function sourceBinIds(source: ChainSourceLineage): Array<string | null | undefin
 
 /** One application's chain with its bins (rollback; single and batch paths). */
 export function applyBinFactsToChain(chain: ChainOfCustodyData, facts: LineageBinFacts): ChainOfCustodyData {
+  const lineId = facts.deliveryLines[chain.delivery.id]?.find(line => line.order.id === chain.order?.id)?.id ?? null;
   const products = chain.products?.map((entry) => ({
     ...entry,
     product: withProductBin(entry.product, facts),
-    sources: entry.sources.map((source) => applyBinFactsToSource(source, facts, entry.product.id, chain.delivery.id)),
+    sources: entry.sources.map((source) => applyBinFactsToSource(source, facts, entry.product.id, lineId)),
   }));
   const sources = products
     ? products.flatMap((entry) => entry.sources)
-    : chain.sources?.map((source) => applyBinFactsToSource(source, facts, chain.biocharProduct?.id ?? null, chain.delivery.id));
+    : chain.sources?.map((source) => applyBinFactsToSource(source, facts, chain.biocharProduct?.id ?? null, lineId));
   const biocharProduct = chain.biocharProduct ? withProductBin(chain.biocharProduct, facts) : null;
   const single = sources?.length === 1 ? sources[0] : null;
-  const delivery = withDeliveryBin(chain.delivery, facts);
+  const delivery = withDeliveryBin(chain.delivery, facts, line => line.order.id === chain.order?.id);
   const allProducts = products?.map((entry) => entry.product) ?? (biocharProduct ? [biocharProduct] : []);
   return {
     ...chain,
@@ -557,7 +561,7 @@ export function applyBinFactsToChain(chain: ChainOfCustodyData, facts: LineageBi
     bins: referencedBins([
       ...(sources ?? []).flatMap(sourceBinIds),
       ...allProducts.map((product) => product.storageBinId),
-      delivery.sourceBinId,
+      ...delivery.lines.map(line => line.binId),
     ], facts),
   };
 }
@@ -570,7 +574,12 @@ export function applyBinFactsToRollForward(rollForward: ChainRunRollForward, fac
     ...entry,
     product: withProductBin(entry.product, facts),
     sourceBinId: facts.productSourceBinIds[sourceBinKey(entry.product.id, runId)] ?? null,
-    deliveries: entry.deliveries.map((shipped) => ({ ...shipped, delivery: withDeliveryBin(shipped.delivery, facts) })),
+    deliveries: entry.deliveries.map(shipped => ({
+      ...shipped,
+      delivery: withDeliveryBin(shipped.delivery, facts, line =>
+        shipped.lineShares?.some(share => share.lineId === line.id) ??
+        Boolean(facts.deliveryRunShipments[shipmentKey(line.id, entry.product.id, runId)])),
+    })),
   }));
   return {
     ...rollForward,
@@ -581,7 +590,7 @@ export function applyBinFactsToRollForward(rollForward: ChainRunRollForward, fac
       ...products.flatMap((entry) => [
         entry.sourceBinId,
         entry.product.storageBinId,
-        ...entry.deliveries.map((shipped) => shipped.delivery.sourceBinId),
+        ...entry.deliveries.flatMap(shipped => shipped.delivery.lines.map(line => line.binId)),
       ]),
     ], facts),
   };

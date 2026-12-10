@@ -255,6 +255,25 @@ export function clampFactor(value: number | null | undefined): number {
   return Math.min(1, Math.max(0, value));
 }
 
+export type ProductionRunsBlocker =
+  | { reason: "no-runs" }
+  | { reason: "open-run"; run: Pick<ProductionRunForCertification, "id" | "code"> }
+  | { reason: "no-complete-run" };
+
+/**
+ * Why a production lineage cannot be aggregated, or null when it can: it needs
+ * at least one run, every run closed, and one run that is not Failed.
+ * `aggregateProductionRuns` refuses on exactly these.
+ */
+export function productionRunsBlocker(
+  runs: readonly Pick<ProductionRunForCertification, "id" | "code" | "endTime" | "status">[],
+): ProductionRunsBlocker | null {
+  if (runs.length === 0) return { reason: "no-runs" };
+  const open = runs.find(run => run.endTime == null);
+  if (open) return { reason: "open-run", run: open };
+  return runs.some(run => run.status !== FAILED_PRODUCTION_RUN_STATUS) ? null : { reason: "no-complete-run" };
+}
+
 // `attributionByRunId` carries the applied-biochar fraction for each run —
 // appliedDryKgFromThisRemoval / runTotalBiocharOutput. It scopes ONLY the
 // stored-bucket biochar mass (see SOURCE_BUCKETS):
@@ -274,6 +293,19 @@ export function aggregateProductionRuns(
   const warnings: string[] = [];
   const failed = (options?.failedContributors ?? []).filter(run => run.status === FAILED_PRODUCTION_RUN_STATUS);
   const uniqueRuns = [...new Map([...runs, ...failed].map(run => [run.id, run])).values()];
+  const blocker = productionRunsBlocker(uniqueRuns);
+  if (blocker?.reason === "open-run") {
+    // A run reaching aggregation must be closed: its window feeds emission
+    // accounting. Name the run rather than substitute a time (#259).
+    throw new SafeError(
+      `Production run ${blocker.run.code} has no end time. Complete the run before certification.`,
+    );
+  }
+  if (blocker) {
+    throw new SafeError(
+      "No complete production runs are available. Complete a production run before certification.",
+    );
+  }
   const sourceProductionRunIds = uniqueRuns.map(run => run.id);
 
   let totalBiocharDryMassKg = 0;
@@ -282,19 +314,13 @@ export function aggregateProductionRuns(
   let totalGensetDieselLitres = 0;
   let totalElectricityKwh = 0;
   let earliestStartTime = runs[0].startTime;
-  // Narrowed to a concrete Date by the open-run guard in the loop below.
+  // Set by the first run that is not Failed; productionRunsBlocker guarantees one.
   let latestEndTime: Date | null = null;
 
   for (const run of uniqueRuns) {
     const emissionsOnly = run.status === FAILED_PRODUCTION_RUN_STATUS;
-    // A run reaching aggregation must be closed — its window feeds emission
-    // accounting. An open run (NULL end) is a data error
-    // here; fail loudly naming the run rather than substitute a time (#259).
-    if (run.endTime == null) {
-      throw new SafeError(
-        `Production run ${run.code} has no end time. Complete the run before certification.`,
-      );
-    }
+    // productionRunsBlocker refused open runs above; this narrows the type.
+    if (run.endTime == null) continue;
     const runEndTime = run.endTime;
     const factor = clampFactor(attributionByRunId?.get(run.id));
     const includeProduction =
@@ -361,6 +387,9 @@ export interface TransportLegsByCategory {
   /** Linked feedstock exists, but none of its trips belong to this production scope. */
   feedstockTransportOwnedElsewhere?: boolean;
   biocharTransportOwnedElsewhere?: boolean;
+  /** Recorded trips without an eligible Removal still need vehicle and template diagnostics. */
+  biocharUnallocated?: TransportLegsByCategory["biochar"];
+  biocharTransportSentEarlier?: boolean;
   biocharEarlierComponentIds?: string[];
   /** Whole loads of the deliveries counted by this Removal. */
   biochar: (TransportLeg & { countedComponentId?: string })[];
@@ -373,12 +402,19 @@ export interface TransportLegsByCategory {
 // `agg.warnings`, which the submission pipeline short-circuits on.
 //
 // The Removal counts each eligible delivery once.
+/** The feedstock and biochar transport figures, each with its ownership rule applied. */
+export function transportMassDistanceByCategory(legs: TransportLegsByCategory) {
+  return {
+    feedstock: aggregateTransportMassDistance(legs.feedstock, "Feedstock", legs.feedstockTransportOwnedElsewhere),
+    biochar: aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere),
+  };
+}
+
 export function enrichWithTransportLegs<T extends AggregatedProductionRunData>(
   agg: T,
   legs: TransportLegsByCategory,
 ): Omit<T, keyof AggregatedProductionRunData> & AggregatedProductionRunData {
-  const feedstock = aggregateTransportMassDistance(legs.feedstock, "Feedstock", legs.feedstockTransportOwnedElsewhere);
-  const biochar = aggregateBiocharTransportMassDistance(legs.biochar, legs.biocharTransportOwnedElsewhere);
+  const { feedstock, biochar } = transportMassDistanceByCategory(legs);
   const newWarnings = [
     feedstock.warning,
     biochar.warning,

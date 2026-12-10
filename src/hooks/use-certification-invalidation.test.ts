@@ -2,7 +2,7 @@ import { activityKeys } from "./activity-query-keys";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { onboardingKeys } from "./use-onboarding";
+import { onboardingKeys } from "./onboarding-query-keys";
 import { SubmissionStreamStalledError } from "@/lib/certification/submission-progress-client";
 
 const reactQueryMocks = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
 
 import { getRemovalCertifyRefetchInterval, getRemovalPreflightRefetchInterval, getRemovalsHubRefetchInterval, useFacilityCertifierSummary, useRemovalPreflightSummaries, useRemovalsForFacility, useSaveFacilityCertifierMapping, useSubmitGhgStatementToVerifier, useCreateRemovalWithBatches, useDeleteRemoval, useSubmitRemoval } from "./use-certification";
 import { certificationKeys } from "./certification-query-keys";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
 
 describe("certificationKeys", () => {
   it("keys removal enrichment by selected facility and removal id", () => {
@@ -59,42 +59,14 @@ describe("useSaveFacilityCertifierMapping", () => {
 
     useSaveFacilityCertifierMapping();
 
-    const [{ onSuccess, onSettled }] = reactQueryMocks.useMutation.mock.calls[0] as [{
+    const [{ onSuccess }] = reactQueryMocks.useMutation.mock.calls[0] as [{
       onSuccess: (data: unknown, variables: { facilityId: string }) => void;
-      onSettled: () => Promise<unknown>;
     }];
     await onSuccess({}, { facilityId });
-    await onSettled();
 
     for (const key of affectedKeys) {
       expect(queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
     }
-    queryClient.clear();
-  });
-
-  it("invalidates GHG Statements and activity when a mapping save is refused", async () => {
-    const queryClient = new QueryClient();
-    reactQueryMocks.useQueryClient.mockReturnValue(queryClient);
-    reactQueryMocks.useMutation.mockClear();
-    const affectedKeys = [
-      certificationKeys.ghgStatementsForFacility("facility-1"),
-      certificationKeys.ghgStatementState("statement-1"),
-      activityKeys.creditBatchSummary("batch-1"),
-    ];
-    const batchKey = creditBatchKeys.detail("batch-1");
-    for (const key of [...affectedKeys, batchKey]) queryClient.setQueryData(key, {});
-
-    useSaveFacilityCertifierMapping();
-
-    const [{ onSettled }] = reactQueryMocks.useMutation.mock.calls[0] as [{
-      onSettled: (data: undefined, error: Error) => Promise<unknown>;
-    }];
-    await onSettled(undefined, new Error("Mapping save refused"));
-
-    for (const key of affectedKeys) {
-      expect(queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
-    }
-    expect(queryClient.getQueryState(batchKey)?.isInvalidated).toBe(false);
     queryClient.clear();
   });
 });

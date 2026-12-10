@@ -1,3 +1,5 @@
+import { deliveryLines } from "@/db/schema";
+import { savedLineInput } from "./helpers/delivery-line-input";
 import { archiveStorageLocation } from '@/data-access/storage-locations';
 import { loadRunForwardFactsWithExecutor } from '@/data-access/credit-batch-run-forward-facts';
 import { feedstockFixtureValues } from './helpers/feedstock-fixture';
@@ -106,6 +108,7 @@ it.each(['none', 'removal'] as const)('free fields use the same In use and Sent 
   await withLineageFixture(async f => {
     const ctx = makeTestOrgContext();
     const [delivery] = await db.select().from(deliveries).where(eq(deliveries.id, f.deliveryId));
+    const [line] = await db.select().from(deliveryLines).where(eq(deliveryLines.deliveryId, delivery.id));
     const [order] = await db.select().from(orders).where(eq(orders.id, f.orderId));
     if (blocking === 'none') {
       await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, code: `${delivery.code}-EDIT`, distanceNote: 'Reference corrected' })).resolves.toMatchObject({ distanceNote: 'Reference corrected' });
@@ -114,7 +117,7 @@ it.each(['none', 'removal'] as const)('free fields use the same In use and Sent 
       await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: delivery.version, distanceNote: 'Reference corrected' })).rejects.toMatchObject({ code: 'certification_locked' });
       await expect(runOperationInProcess(updateOrder, ctx, { orderId: order.id, expectedVersion: order.version, code: `${order.code}-EDIT` })).rejects.toMatchObject({ code: 'certification_locked' });
     }
-    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, deliveredWetMassKg: 1 })).rejects.toMatchObject({ code: 'certification_locked' });
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId: f.vehicleId, expectedVersion: blocking === 'none' ? delivery.version + 1 : delivery.version, lines: [{ ...savedLineInput(line), deliveredWetMassKg: 1 }] })).rejects.toMatchObject({ code: 'certification_locked' });
   }, blocking);
 });
 
@@ -206,7 +209,7 @@ it.each(['delivery', 'product'] as const)('restores every frozen FIFO allocation
   const moistureBefore = await getLayerMoistureBases(f.ctx, bin, before.layers);
   const record = kind === 'delivery' ? await postDelivery(f, 900, 25) : await postProduct(f, { massKg: 1000 });
   const allocations = await db.select().from(outputStockAllocations).where(and(eq(outputStockAllocations.organizationId, f.ctx.organizationId),
-    kind === 'delivery' ? eq(outputStockAllocations.deliveryId, record.id) : eq(outputStockAllocations.targetBiocharProductId, record.id)));
+    'lines' in record ? eq(outputStockAllocations.deliveryLineId, record.lines[0].id) : eq(outputStockAllocations.targetBiocharProductId, record.id)));
   expect(allocations).toHaveLength(2);
   // Legacy departures could carry readings; reversal must leave this evidence but ignore its basis.
   for (const allocation of allocations) await db.insert(outputStockMoistureReadings).values({ organizationId: f.ctx.organizationId, storageLocationId: binId,

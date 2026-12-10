@@ -38,7 +38,7 @@ function findElements(sections: DetailPanelSection[], type: unknown): ReactEleme
 }
 
 const FEEDSTOCK = { id: "fs-1", code: "FS-1", distanceKmOverride: null, supplierName: "Supplier" } as unknown as FeedstockWithRelations;
-const DELIVERY = { id: "dl-1", code: "DL-1", facilityId: "f1", deliveryDate: new Date("2026-10-29"), status: "delivered" } as unknown as DeliverySheetRecord;
+const DELIVERY = { id: "dl-1", code: "DL-1", facilityId: "f1", deliveryDate: new Date("2026-10-29"), status: "delivered", lines: [] } as unknown as DeliverySheetRecord;
 const APPLICATION = { id: "ap-1", code: "AP-1", applicationDate: new Date("2026-10-29"), evidenceMethod: "location", allocationShares: [] } as unknown as ApplicationListItem;
 const LOCK = { data: false, isPending: false, error: null, isFetching: false, refetch: vi.fn() };
 

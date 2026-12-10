@@ -32,6 +32,7 @@ export type EdgeMassFooting = "dry" | "wet";
  * bin's draw order decides which intakes a run drew).
  */
 export interface ChainEdgeBuildData {
+  orderCode?: string;
   variant: "flow" | "equipment";
   inferred: boolean;
   mass: number | null;
@@ -82,8 +83,14 @@ function movedSide(kg: number | null | undefined): string {
 }
 
 /** "Wet: 0.04 kg · Dry: 0.03 kg": `formatWetDryMass`'s pair, each side kept visible. */
-export function formatMovedMass({ wetKg, dryKg }: { wetKg: number | null | undefined; dryKg: number | null | undefined }): string {
-  return `Wet: ${movedSide(wetKg)} · Dry: ${movedSide(dryKg)}`;
+export function formatMovedMass(mass: { wetKg: number | null | undefined; dryKg: number | null | undefined }): string {
+  const sides = movedSides(mass);
+  return `Wet: ${sides.wet} · Dry: ${sides.dry}`;
+}
+
+/** The two sides of a moved pair, each as `formatMovedMass` shows it. */
+export function movedSides({ wetKg, dryKg }: { wetKg: number | null | undefined; dryKg: number | null | undefined }): { wet: string; dry: string } {
+  return { wet: movedSide(wetKg), dry: movedSide(dryKg) };
 }
 
 /** "Dry: 90 kg": a dry-only figure names its basis, as the wet and dry pair does. */

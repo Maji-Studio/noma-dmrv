@@ -31,7 +31,7 @@ const BIN_ID = "00000000-0000-4000-8000-000000000001";
 const FACILITY_ID = "00000000-0000-4000-8000-000000000002";
 function entry(values: Partial<OutputStockHistoryEntry>): OutputStockHistoryEntry {
   return { id: "loss", kind: "loss", occurredAt: INSTANT, recordedAt: INSTANT, actorName: null, reason: "Spilled", wetMassKg: 10,
-    moisturePercent: 20, dryMassKg: 8, beforeDryKg: 80, afterDryKg: 72, correctsMovementId: null, deliveryId: null, allocations: [], ...values };
+    moisturePercent: 20, dryMassKg: 8, beforeDryKg: 80, afterDryKg: 72, correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: [], ...values };
 }
 function text(node: ReactTestInstance | string): string { return typeof node === "string" ? node : node.children.map(text).join(" "); }
 beforeAll(() => Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }));

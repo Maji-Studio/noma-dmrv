@@ -2,23 +2,34 @@ import { buildLedgerModel } from "@/lib/certification/evidence-ledger/build-mode
 import { deliveryComponentTrips, deliveryComponentFigures } from "@/lib/certification/delivery-component-figures";
 import { buildSubmissionLineageBlockers } from "@/lib/certification/certify-lineage-blockers";
 import { certificationSubmissions } from "@/db/schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeTestOrgContext } from "../../tests/helpers/test-org";
 import { aggregateBiocharTransportMassDistance } from "@/lib/isometric/utils/aggregation";
 import { loadBiocharDeliveryTransportLegs } from "./biochar-delivery-transport";
-import type { Executor } from "./utils";
+import type { db } from "@/db";
+import { loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
+import { deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
+
+vi.mock("./delivery-removal-ownership", async importOriginal => ({
+  ...await importOriginal<typeof import("./delivery-removal-ownership")>(),
+  loadDeliveryRemovalOwnership: vi.fn(async () => ({
+    ownerFor: (claim: Parameters<typeof deliveryOwnership>[0], removalId: string | null) => {
+      return deliveryOwnership(claim, ["A", "B"], new Set(["A", "B"]), removalId);
+    },
+  })),
+}));
 
 const DELIVERY_ID = "shared-delivery";
 const FULL_LOAD_KG = 6000;
 const ONE_WAY_KM = 40;
 
 function reader(owner: string | null, mass: number | null = FULL_LOAD_KG, distance: number | null = ONE_WAY_KM, trips: unknown = [], vehicleType = "trike") {
-  const rows = [{ delivery: { id: DELIVERY_ID, code: "DL-1", deliveredWetMassKg: mass,
+  const rows = [{ loadMassKg: mass, delivery: { organizationId: makeTestOrgContext().organizationId, id: DELIVERY_ID, code: "DL-1",
     transportClaimedByRemovalId: owner, distanceKmOverride: distance },
     vehicleType, facility: { name: "Origin" }, orderLocationId: null, transportEvidenceDocumentCount: 0 }];
-  const query = { from: () => query, innerJoin: () => query, leftJoin: () => query, where: async () => rows };
+  const query = { from: () => query, innerJoin: () => query, leftJoin: () => query, where: () => ({ orderBy: async () => rows }) };
   return { select: () => ({ from: (table: unknown) => table === certificationSubmissions
-    ? { where: () => ({ orderBy: async () => [{ trips }] }) } : query }) } as unknown as Executor;
+    ? { where: () => ({ orderBy: async () => [{ trips }] }) } : query }) } as unknown as typeof db;
 }
 
 describe("whole delivery transport", () => {
@@ -34,6 +45,15 @@ describe("whole delivery transport", () => {
     }, reader(owner));
     expect(legs).toHaveLength(expected ? 1 : 0);
     expect(aggregateBiocharTransportMassDistance(legs, !legs.length).massDistanceTonneKm).toBe(expected);
+  });
+
+  it("previews an unassigned trip without loading facility membership", async () => {
+    vi.mocked(loadDeliveryRemovalOwnership).mockClear();
+    const legs = await loadBiocharDeliveryTransportLegs(makeTestOrgContext(), {
+      removalId: null, deliveryIds: [DELIVERY_ID],
+    }, reader(null));
+    expect(legs.map(leg => leg.id)).toEqual([DELIVERY_ID]);
+    expect(loadDeliveryRemovalOwnership).not.toHaveBeenCalled();
   });
 
   it.each([[null, ONE_WAY_KM], [FULL_LOAD_KG, null]])("blocks an incomplete trip", async (mass, distance) => {

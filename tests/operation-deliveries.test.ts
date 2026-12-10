@@ -19,7 +19,7 @@ vi.hoisted(() => { process.env.DB_POOL_MAX = "1"; });
 const SUITE_TIMEOUT_MS = 60_000;
 const PREVIEW_DEADLINE_MS = 10_000;
 const NO_SELF_WAIT_MS = 5_000;
-const FIRST_VERSION = 2;
+const FIRST_VERSION = 1;
 const WET_KG = 40;
 const MOISTURE_PERCENT = 20;
 const SOLIDS_KG = 32;
@@ -41,7 +41,7 @@ afterEach(async () => {
 });
 function input(f: Fixture, changes: Record<string, unknown> = {}) {
   const facts: Partial<typeof f.input> = { ...f.input }; delete facts.idempotencyKey;
-  return { ...facts, deliveredWetMassKg: WET_KG, ...changes };
+  return { ...facts, lines: [{ ...f.input.lines[0], deliveredWetMassKg: WET_KG }], ...changes };
 }
 const rows = (f: Fixture) => db.select().from(deliveries).where(eq(deliveries.organizationId, f.ctx.organizationId));
 const movements = (f: Fixture) => db.select().from(binMovements).where(and(eq(binMovements.organizationId, f.ctx.organizationId), eq(binMovements.outputKind, "delivery")));
@@ -58,15 +58,15 @@ describe("delivery record on the runner with one connection", { timeout: SUITE_T
     const started = Date.now();
     const result = await record(f);
     expect(Date.now() - started).toBeLessThan(NO_SELF_WAIT_MS);
-    expect(result.data.delivery).toMatchObject({ version: FIRST_VERSION, deliveredWetMassKg: WET_KG,
-      massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT, deliveryDate: f.input.deliveredAt });
+    expect(result.data.delivery).toMatchObject({ version: FIRST_VERSION, lines: [{ deliveredWetMassKg: WET_KG,
+      massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT }], deliveryDate: f.input.deliveredAt });
     expect(result.data.delivery.code).toMatch(/^DL-\d{2}-\d{3,}$/);
     expect(result.data.delivery).not.toHaveProperty("savedProducts");
     expect(() => JSON.stringify(result)).not.toThrow();
     expect(result.data.allocations).toMatchObject([{ layerId: f.product.id, code: f.product.code,
       solidsKg: SOLIDS_KG, dryBiocharKg: DRY_BIOCHAR_KG, wetKg: WET_KG, moisturePercent: MOISTURE_PERCENT, policy: "pro_rata" }]);
     expect(result.effect).toEqual({ outcome: "created", entityType: "delivery", entityIds: [result.data.delivery.id],
-      versionBefore: null, versionAfter: FIRST_VERSION, changedFields: ["allocations", "code", "deliveredWetMassKg", "deliveryDate", "facilityId", "massDryKg", "moistureContentPercent", "orderId", "status", "storageLocationId", "vehicleId"] });
+      versionBefore: null, versionAfter: FIRST_VERSION, changedFields: ["allocations", "code", "customerLocationId", "deliveryDate", "facilityId", "lines", "status", "vehicleId"] });
     const [movement] = await movements(f);
     expect(movement.idempotencyKey).toMatch(new RegExp(`^${GENERATED_MOVEMENT_KEY_PREFIX}`));
     expect(movement.basisFingerprint).toBe(result.data.basisFingerprint);
@@ -108,7 +108,8 @@ describe("delivery record on the runner with one connection", { timeout: SUITE_T
     const committedInput = input(f, { basisFingerprint: dry.data.basisFingerprint });
     const written = await runOperation(recordDelivery, f.ctx, committedInput, options);
     expect(written.data.basisFingerprint).toBe(dry.data.basisFingerprint);
-    expect(written.data.allocations).toEqual(dry.data.allocations);
+    expect(dry.data.allocations.every(row => row.deliveryLineId === dry.data.delivery.lines[0].id)).toBe(true);
+    expect(written.data.allocations).toEqual(dry.data.allocations.map(row => ({ ...row, deliveryLineId: written.data.delivery.lines[0].id })));
     expect(await stock(f)).toBe(dry.stockEffects![0].after.dryKg);
     expect(written.effect?.changedFields).not.toContain("basisFingerprint");
     await expect(runOperation(recordDelivery, f.ctx, committedInput, { ...options, dryRun: true })).rejects.toMatchObject({ code: "key_already_used" });
@@ -126,7 +127,7 @@ describe("delivery record on the runner with one connection", { timeout: SUITE_T
     expect(await rows(f)).toHaveLength(1);
     expect(await movements(f)).toHaveLength(1);
     expect(await db.select().from(activityEvents).where(apiActivityWhere(f.ctx.organizationId))).toHaveLength(1);
-    await expect(runOperation(recordDelivery, f.ctx, { ...facts, deliveredWetMassKg: WET_KG + 1 }, options))
+    await expect(runOperation(recordDelivery, f.ctx, { ...facts, lines: [{ ...facts.lines[0], deliveredWetMassKg: WET_KG + 1 }] }, options))
       .rejects.toMatchObject({ code: "idempotency_key_reused" });
   });
 
@@ -154,8 +155,8 @@ describe("delivery metadata PATCH on the runner", { timeout: SUITE_TIMEOUT_MS },
     const saved = await runOperation(updateDeliveryOperation, f.ctx, { deliveryId: created.id, expectedVersion: created.version, code: "DL-PATCH", distanceNote: "Bill of lading" });
     expect(saved.data.vehicleId).toBe(f.vehicle.id);
     expect(saved.data).toMatchObject({ code: "DL-PATCH", distanceNote: "Bill of lading", version: created.version + 1,
-      deliveryDate: created.deliveryDate, orderId: created.orderId, storageLocationId: created.storageLocationId,
-      deliveredWetMassKg: WET_KG, massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT });
+      deliveryDate: created.deliveryDate, lines: [{ orderId: created.lines[0].orderId, storageLocationId: created.lines[0].storageLocationId,
+      deliveredWetMassKg: WET_KG, massDryKg: DRY_BIOCHAR_KG, moistureContentPercent: MOISTURE_PERCENT }] });
     expect(saved.effect).toEqual({ outcome: "updated", entityType: "delivery", entityIds: [created.id],
       versionBefore: created.version, versionAfter: created.version + 1, changedFields: ["code", "distanceNote"] });
     expect(saved.data).not.toHaveProperty("savedProducts");

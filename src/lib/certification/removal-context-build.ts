@@ -1,4 +1,3 @@
-import { collectObservedMemberEntries } from "@/lib/certification/removal-entry-snapshot";
 import { getLatestObservedComponentNames } from "@/data-access/removal-template-observations";
 import { loadProductionClaimFeedstockScope } from "@/data-access/production-source-manifest";
 import type { CoveredContenders } from "@/lib/certification/covered-contenders";
@@ -66,7 +65,6 @@ import { resolveRemovalTemplate } from "./resolve-removal-template";
 export interface BuildRemovalContextOptions {
   /** The attempt whose own reservations are eligible during a rebuild. */
   claimedSubmissionId?: string;
-  liveEntrySelection?: boolean;
   /** Include this Removal's claimed draft in submission eligibility. */
   submissionRead?: boolean;
   /** Suppress advisory recursion and storage summaries for DB-only comparison. */
@@ -84,7 +82,7 @@ export async function buildRemovalContext(
   orgCtx: OrgContext,
   scope: RemovalScope,
   facilityFacts: FacilityCertifierFacts,
-  { claimedSubmissionId, liveEntrySelection, submissionRead = false, correctionRead = false, carryReads, loadCorrection, coveredContenders }: BuildRemovalContextOptions = {},
+  { claimedSubmissionId, submissionRead = false, correctionRead = false, carryReads, loadCorrection, coveredContenders }: BuildRemovalContextOptions = {},
 ): Promise<RemovalSubmissionContext> {
   // Load removal-owned facts up-front so every short-circuit carries them.
   const [latestSubmission, hasFinalized, linkedGhgStatement] =
@@ -114,7 +112,7 @@ export async function buildRemovalContext(
   // must still retain the operator files frozen when that draft was claimed.
   const correctionWindowOpen = latestSubmission?.status !== "draft" && Object.values(batchEmissionFacts).some(batch => batch.contenders?.some(
     contender => contender.removalId === scope.removalId && contender.contenderKind === "correction"));
-  const frozenEntrySet = frozenEntriesForAttempt(latestSubmission, emissionContext, liveEntrySelection);
+  const frozenEntrySet = frozenEntriesForAttempt(latestSubmission, emissionContext);
   const loadedRemovalEntries = await loadRemovalEntryContext(orgCtx, scope, emissionContext, facilityFacts, frozenEntrySet);
   const removalEntryContext = loadedRemovalEntries && { contributions: loadedRemovalEntries.contributions, lineFileEvidence: loadedRemovalEntries.lineFileEvidence,
     observationId: loadedRemovalEntries.observationId, semanticFingerprint: loadedRemovalEntries.semanticFingerprint };
@@ -254,7 +252,6 @@ export async function buildRemovalContext(
       mapping: facilityFacts.mapping,
       project: facilityFacts.project,
       ...templateFacts,
-      observedMemberEntries: collectObservedMemberEntries(batchEmissionFacts),
       removalEntryContext,
       correctionWindowOpen,
       memberBatches: memberBatchesWithSubmissionGates,
@@ -344,7 +341,9 @@ export async function buildRemovalContext(
     ...recordedTransportLegs,
     biochar: requiredTransportCategories.includes("biochar") ? recordedTransportLegs.biochar : [],
   };
-  const transportCoverage = buildTransportCoverage(transportLegs, entityIds);
+  const legsWithUnallocated = { ...recordedTransportLegs, biochar: [...recordedTransportLegs.biochar, ...(recordedTransportLegs.biocharUnallocated ?? [])] };
+  const readinessLegs = requiredTransportCategories.includes("biochar") ? legsWithUnallocated : transportLegs;
+  const transportCoverage = buildTransportCoverage(readinessLegs, entityIds);
   const components = templateFacts.removalTemplate ? deliveryRepairComponents(templateFacts.removalTemplate) : [];
   const currentIds = new Set(components.map(component => component.id));
   const absentIds = recordedTransportLegs.biochar.flatMap(leg =>
@@ -357,8 +356,8 @@ export async function buildRemovalContext(
     transportCoverage.feedstock.missingEntityIds ?? [],
     scope.feedstockCodes,
     requiredTransportCategories,
-    new Set(transportLegs.biochar.map(leg => leg.id)),
-    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: recordedTransportLegs.biochar },
+    new Set(legsWithUnallocated.biochar.map(leg => leg.id)),
+    { components, previousNames, facilityId: scope.facilityId, templateId: templateFacts.removalTemplate?.id, sources: templateFacts.lineSources, legs: legsWithUnallocated.biochar },
   );
   const distanceFixLinks = await getTransportDistanceFixLinks(orgCtx,
     submissionLineageBlockers.filter(blocker => blocker.fixTarget === "feedstocks").map(blocker => blocker.record.id),
@@ -373,7 +372,7 @@ export async function buildRemovalContext(
     runs,
     failedEmissionRuns,
     batchesWithSamples,
-    transportLegs,
+    transportLegs: readinessLegs,
     requiredTransportCategories,
   });
   // One mass-accounting walk: the per-run attribution the submit pipeline
@@ -385,13 +384,13 @@ export async function buildRemovalContext(
 
   const submissionAdvisories = buildSubmissionAdvisories({
     removalTemplate: templateFacts.removalTemplate, lineSources: templateFacts.lineSources,
-    transportLegs: recordedTransportLegs, runs, failedRuns: failedEmissionRuns, lineages,
+    transportLegs: legsWithUnallocated, runs, failedRuns: failedEmissionRuns, lineages,
   });
   const submissionWarnings = [
     ...buildSubmissionWarnings({
       removalTemplate: templateFacts.removalTemplate,
       lineSources: templateFacts.lineSources,
-      transportLegs: recordedTransportLegs,
+      transportLegs: legsWithUnallocated,
       runs,
       failedRuns: failedEmissionRuns,
       lineages,
@@ -412,7 +411,6 @@ export async function buildRemovalContext(
     mapping: facilityFacts.mapping,
     project: facilityFacts.project,
     ...templateFacts,
-    observedMemberEntries: collectObservedMemberEntries(batchEmissionFacts),
     removalEntryContext,
     correctionWindowOpen,
     entryCorrectionsByBatchId: Object.fromEntries(Object.entries(batchEmissionFacts).map(([id, batch]) => [id, batch.corrections ?? []])),

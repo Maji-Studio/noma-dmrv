@@ -3,6 +3,8 @@ import type { Node } from "@xyflow/react";
 import { UNKNOWN_FACILITY_TIMEZONE } from "@/lib/date-utils";
 import { BIN_NODE, binLineage, binRollForward } from "@/lib/chain-of-custody/bin-test-fixtures";
 import type { ChainNodeData } from "./chain-node";
+import { detailText } from "./lineage-detail";
+import { shownDetails } from "./lineage-detail-test-fixtures";
 import { binFlowRows, detailRows, keyFigure, linkFigure, linkMassText, recordLinks, recordSheetHref, restatedLinkIds } from "./chain-record-links";
 import { useBatchChainGraph, useChainGraph } from "./use-chain-graph";
 
@@ -30,7 +32,7 @@ describe("the record sheet's Came from and Went to", () => {
       from: ["PR-1: 1,000 kg wet · 900 kg dry"],
       to: ["BP-1: Applied 90 kg dry, drawn 300 kg wet · 270 kg dry", "BP-3: Drawn 100 kg wet · 90 kg dry"],
     });
-    expect(binFlowRows(dataOf(merged.nodes, BIN_NODE.biochar))).toEqual([
+    expect(shownDetails(binFlowRows(dataOf(merged.nodes, BIN_NODE.biochar)))).toEqual([
       { label: "Run output put in", value: "Wet: 1,000 kg · Dry: 900 kg" },
       { label: "Applied from this bin", value: "Dry: 90 kg" },
       { label: "Drawn into products", value: "Wet: 400 kg · Dry: 360 kg" },
@@ -40,7 +42,7 @@ describe("the record sheet's Came from and Went to", () => {
   it("names the not yet applied draws apart when some link out has no recorded draw", () => {
     // Run 2 is rolled back only, so product 2's link carries its applied share alone.
     const mixed = useBatchChainGraph([binLineage(1), binLineage(2, { wet: 80, dry: 60 })], [binRollForward()], options);
-    expect(binFlowRows(dataOf(mixed.nodes, BIN_NODE.biochar))).toEqual([
+    expect(shownDetails(binFlowRows(dataOf(mixed.nodes, BIN_NODE.biochar)))).toEqual([
       { label: "Run output put in", value: "Wet: 1,800 kg · Dry: 1,600 kg" },
       { label: "Applied from this bin", value: "Dry: 150 kg" },
       { label: "Drawn, not applied yet", value: "Wet: 100 kg · Dry: 90 kg" },
@@ -94,14 +96,14 @@ describe("the record sheet's key figure and details", () => {
   it("leaves a bin's code, stock and flow rows to their own places", () => {
     const bin = dataOf(merged.nodes, BIN_NODE.biochar);
     // A biochar bin's contents are its kind, said in the header: no Holds row.
-    expect(detailRows(bin, null)).toEqual([{ label: "Stock mode", value: "Mix: one blended pile" }]);
+    expect(shownDetails(detailRows(bin, null))).toEqual([{ label: "Stock mode", value: "Mix: one blended pile" }]);
   });
 
   it("states a run's feedstock basis, wet drawn first, and says each fact once", () => {
     const run = dataOf(merged.nodes, RUN_1);
     const links = recordLinks(RUN_1, merged.nodes, merged.edges);
     expect(run.details.map((row) => row.label)).toEqual(["Biochar out", "Feedstock in", "Applied from this run"]);
-    expect(run.details[1]!.value).toMatch(/^Wet: 3,000 kg · Dry: /);
+    expect(detailText(run.details[1]!)).toMatch(/^Wet: 3,000 kg · Dry: /);
     expect(detailRows(run, keyFigure(run), links).map((row) => row.label)).toEqual(["Feedstock in", "Applied from this run"]);
 
     // Without bins the applied share is what "Went to" already totals: it goes.
@@ -172,7 +174,13 @@ describe("the record sheet says each figure once, and in full", () => {
     const links = recordLinks(RUN_1, single.nodes, single.edges);
     // The run's applied share and its recorded output into the bin are different facts.
     expect(detailRows(run, keyFigure(run), links).map((row) => row.label)).toContain("Applied from this run");
-    const relabelled = { ...run, masses: { ...run.masses, "Applied from this run": { ...run.masses!["Applied from this run"]!, basis: "recorded" as const } } };
+    const relabelled = {
+      ...run,
+      details: run.details.map((row) =>
+        row.label === "Applied from this run" && "comparison" in row
+          ? { ...row, comparison: { ...row.comparison!, basis: "recorded" as const } }
+          : row),
+    };
     expect(detailRows(relabelled, keyFigure(relabelled), links).map((row) => row.label)).toContain("Applied from this run");
   });
 

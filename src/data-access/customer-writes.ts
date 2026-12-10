@@ -127,14 +127,14 @@ export async function deleteCustomerInTransaction(ctx: OrgContext, tx: DbTransac
   const lockedOrders = await tx.select().from(orders)
     .where(and(eq(orders.organizationId, ctx.organizationId), eq(orders.customerId, customerId)))
     .orderBy(asc(orders.id)).for("update");
-  const orderIds = tx.select({ id: orders.id }).from(orders)
-    .where(and(eq(orders.organizationId, ctx.organizationId), eq(orders.customerId, customerId)));
+  const locations = tx.select({ id: customerLocations.id }).from(customerLocations)
+    .where(and(eq(customerLocations.organizationId, ctx.organizationId), eq(customerLocations.customerId, customerId)));
   const uses = await tx.select({ id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId }).from(deliveries)
-    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.orderId, orderIds)))
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.customerLocationId, locations)))
     .orderBy(asc(deliveries.code)).limit(BLOCKER_LIMIT);
   if (uses.length) {
     const [{ total }] = await tx.select({ total: count() }).from(deliveries)
-      .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.orderId, orderIds)));
+      .where(and(eq(deliveries.organizationId, ctx.organizationId), inArray(deliveries.customerLocationId, locations)));
     throw customerHasDeliveries(uses, total);
   }
   const children = await tx.select().from(customerLocations).where(and(eq(customerLocations.organizationId, ctx.organizationId), eq(customerLocations.customerId, customerId)))

@@ -67,7 +67,7 @@ it("refuses order creation without a delivery site before reaching the operation
 it("returns only the saved application row from create and update actions", async () => {
   const application = { id: ID, version: 2 };
   mocks.write.mockResolvedValue({ application, allocations: [], deliveryBalance: {}, warnings: ["Advisory"] });
-  expect(await createApplicationFn({ deliveryId: ID, applicationDate: "2026-01-02", appliedWetMassKg: 1, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }))
+  expect(await createApplicationFn({ deliveryLineId: ID, applicationDate: "2026-01-02", appliedWetMassKg: 1, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }))
     .toEqual({ success: true, data: application });
   expect(await updateApplicationFn({ applicationId: ID, expectedVersion: 1 })).toEqual({ success: true, data: application });
 });

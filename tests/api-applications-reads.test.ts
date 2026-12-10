@@ -1,10 +1,12 @@
+import { APPLICATION_REPRESENTATION_REVISION } from "@/config/api-rest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET } from "@/app/api/v1/applications/[idOrCode]/route";
 import { GET as LIST } from "@/app/api/v1/applications/route";
 import { GET as BOUNDARY } from "@/app/api/v1/applications/[idOrCode]/boundary/route";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { applicationOutputAllocations, biocharProducts, binMovements, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, feedstocks, outputStockAllocations, productionProcesses } from "@/db/schema";
+import { applicationOutputAllocations, biocharProducts, binMovements, creditBatchApplications, creditBatchProductionRuns, creditBatches, deliveries, deliveryLines, feedstocks, outputStockAllocations, productionProcesses } from "@/db/schema";
+import { getApplications } from "@/data-access/applications";
 import { getMixBinHeldApplicationIds } from "@/data-access/mix-bin-credit-hold";
 import { PRO_RATA_POLICY } from "@/lib/output-stock";
 import { updateApplication } from "@/lib/operations/applications";
@@ -36,7 +38,7 @@ describe("application REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     for (const id of [row.id, row.code, row.id.toUpperCase()]) {
       const response = await GET(readRequest(`/applications/${id}`, a.applicationKey), readParams(id));
       expect(response.status).toBe(200);
-      expect(response.headers.get("etag")).toBe('"1.1"');
+      expect(response.headers.get("etag")).toBe(`"1.${APPLICATION_REPRESENTATION_REVISION}"`);
       const { data } = await response.json();
       expect(applicationRepresentationSchema.parse(data)).toEqual(data);
       expect(data).toMatchObject({ id: row.id, applicationDate: "2026-09-15", appliedWetMassKg: 25, dryBiocharKg: 20, allocations: [] });
@@ -72,7 +74,7 @@ describe("application REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     const otherOrder = await insertReadOrder(a, `OR-OTHER-${a.tag}`, { facilityId: a.otherFacility.id });
     const otherDelivery = await insertReadDelivery(a, otherOrder.id, 50);
     await db.update(deliveries).set({ facilityId: a.otherFacility.id }).where(eq(deliveries.id, otherDelivery.id));
-    const other = await insertReadApplication(a, { deliveryId: otherDelivery.id, applicationDate: new Date("2026-09-14T00:00:00Z") });
+    const other = await insertReadApplication(a, { deliveryLineId: otherDelivery.lines[0].id, applicationDate: new Date("2026-09-14T00:00:00Z") });
     for (const [field, id] of [["facilityId", a.facility.id], ["deliveryId", a.delivery.id], ["orderId", a.order.id]]) {
       expect((await ids(await list(`?${field}=${id.toUpperCase()}`))).sort()).toEqual([first.id, next.id].sort());
     }
@@ -91,7 +93,10 @@ describe("application REST reads", { timeout: READ_TIMEOUT_MS }, () => {
   it("matches credited and mix-bin held-out applications by their own shares, not other applications on the truck", async () => {
     const credited = await insertReadApplication(a);
     const heldOut = await insertReadApplication(a);
-    const unrelated = await insertReadApplication(a);
+    const otherOrder = await insertReadOrder(a, `OR-SIBLING-${a.tag}`);
+    const [sibling] = await db.insert(deliveryLines).values({ ...a.delivery.lines[0], id: undefined,
+      orderId: otherOrder.id, position: 1 }).returning();
+    const unrelated = await insertReadApplication(a, { deliveryLineId: sibling.id });
     const [intake] = await db.select().from(feedstocks).where(eq(feedstocks.organizationId, a.ctx.organizationId));
     const [process] = await db.insert(productionProcesses).values({ organizationId: a.ctx.organizationId, facilityId: a.facility.id, feedstockTypeId: intake.feedstockTypeId }).returning();
     const [batch] = await db.insert(creditBatches).values({ organizationId: a.ctx.organizationId, facilityId: a.facility.id,
@@ -111,10 +116,13 @@ describe("application REST reads", { timeout: READ_TIMEOUT_MS }, () => {
       sourceStorageLocationId: a.source.id, productionRunId: a.runs[0].id, targetBiocharProductId: mixProduct.id,
       wetMassKg: "100.000", dryMassKg: "80.000", basisSnapshot: { policy: PRO_RATA_POLICY } });
     await db.insert(applicationOutputAllocations).values([
-      { organizationId: a.ctx.organizationId, applicationId: credited.id, deliveryId: a.delivery.id, biocharProductId: product.id, productionRunId: a.runs[0].id, wetMassKg: "25.000", dryMassKg: "20.000" },
-      { organizationId: a.ctx.organizationId, applicationId: heldOut.id, deliveryId: a.delivery.id, biocharProductId: mixProduct.id, productionRunId: a.runs[0].id, wetMassKg: "25.000", dryMassKg: "20.000" },
-      { organizationId: a.ctx.organizationId, applicationId: unrelated.id, deliveryId: a.delivery.id, biocharProductId: product.id, productionRunId: a.runs[1].id, wetMassKg: "25.000", dryMassKg: "20.000" },
+      { organizationId: a.ctx.organizationId, applicationId: credited.id, deliveryLineId: a.delivery.lines[0].id, biocharProductId: product.id, productionRunId: a.runs[0].id, wetMassKg: "25.000", dryMassKg: "20.000" },
+      { organizationId: a.ctx.organizationId, applicationId: heldOut.id, deliveryLineId: a.delivery.lines[0].id, biocharProductId: mixProduct.id, productionRunId: a.runs[0].id, wetMassKg: "25.000", dryMassKg: "20.000" },
+      { organizationId: a.ctx.organizationId, applicationId: unrelated.id, deliveryLineId: sibling.id, biocharProductId: product.id, productionRunId: a.runs[1].id, wetMassKg: "25.000", dryMassKg: "20.000" },
     ]);
+    const page = await getApplications(a.ctx, { creditBatchId: batch.id });
+    expect(page.total).toBe(2);
+    expect(page.items.map(item => item.id).sort()).toEqual([credited.id, heldOut.id].sort());
     expect(await getMixBinHeldApplicationIds(a.ctx, db, [credited.id, heldOut.id, unrelated.id])).toEqual(new Set([heldOut.id]));
     expect((await ids(await list(`?creditBatchId=${batch.id.toUpperCase()}`))).sort()).toEqual([credited.id, heldOut.id].sort());
     expect((await (await get(heldOut.id)).json()).data.allocations).toEqual([{ biocharProductId: mixProduct.id, productionRunId: a.runs[0].id, wetMassKg: 25, dryBiocharKg: 20 }]);
@@ -172,7 +180,7 @@ describe("application REST reads", { timeout: READ_TIMEOUT_MS }, () => {
     await runOperationInProcess(updateApplication, a.ctx, { applicationId: row.id, expectedVersion: row.version, fieldIdentifier: "Changed" });
     const updated = await get(row.id, a.applicationKey, tag);
     expect(updated.status).toBe(200);
-    expect(updated.headers.get("etag")).toBe('"2.1"');
+    expect(updated.headers.get("etag")).toBe(`"2.${APPLICATION_REPRESENTATION_REVISION}"`);
     expect((await boundary(row.id, a.applicationKey, tag)).status).toBe(200);
     const absent = await insertReadApplication(a);
     await lookupProblem(await boundary(absent.id), 404, "not_found");

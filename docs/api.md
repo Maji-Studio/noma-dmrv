@@ -451,6 +451,9 @@ Stock-lane refusals return `insufficient_stock` with the bin and blockers plus
 `unit: "kg"`. For post-write integrity, available mass is the proposed intake
 supply plus positive net movements; requested mass is existing consumption plus
 negative net movements. The operator message remains unchanged. The short issue message names the bin and shortfall; its path is `massWetKg` for an intake edit in the same bin, otherwise `storageLocationId` (including deletes and loss corrections).
+An intake PATCH that races a new production run drawing on the same intake can
+receive a retryable 409 `conflict`. A retry runs the PATCH's normal checks
+against the committed draw.
 
 ### Intake lookup REST adapters
 
@@ -569,8 +572,10 @@ MCP writes require `requestKey` except on dry runs; update takes the UUID and
 PATCH requires the UUID and strong `If-Match`. Send `vehicleId` on create. On update, omit it to keep the saved vehicle. Sending `null` is refused.
 
 Create records one finished-product delivery, distinct from feedstock intake.
-The order supplies the facility and time zone. The source must be a product bin
-in that facility with the order's formulation. See
+Send one destination `customerLocationId` and one line per distinct order. Each
+line supplies `orderId`, `storageLocationId`, `deliveredWetMassKg` and measured moisture
+or source readings. All orders share the facility and destination. Each line
+draws from a product bin holding its order's formulation. See
 [Customers and orders](#customers-and-orders-on-rest-and-mcp) for lock ordering
 and order-version behavior. The submitted-order lineage guard answers
 `certification_locked`.
@@ -583,15 +588,15 @@ Driver and vehicle references check existence and organization; neither has an
 archive state.
 
 Create returns `data`, `allocations` and `warnings`. Dry runs also expose
-`basisFingerprint` and bin-level `stockEffects`. The internal operation retains
+`basisFingerprint`, a `binBasisFingerprints` map keyed by source bin UUID, and bin-level `stockEffects`. Send the combined fingerprint at the top level or the matching bin fingerprint as each line's `basisFingerprint`. The internal operation retains
 the fingerprint from the plan actually posted; committed API responses expose
 the allocations without the fingerprint or stock effects. A stale optional fingerprint
 returns 409 `stock_basis_changed` with a fresh dry-run `preview` containing
 `basisFingerprint`, `stockEffects` and `allocations` when that preview succeeds.
-Each allocation has `layerId`, product `code`, `dryBiocharKg`, `solidsKg`,
+Committed allocations identify the saved line by `deliveryLineId`. Dry-run and stale-basis preview allocations identify the requested line by zero-based `position` and `orderId`. Each allocation has `layerId`, product `code`, `dryBiocharKg`, `solidsKg`,
 `wetKg`, `moisturePercent` and `policy`, in draw order. Stored dry and wet
 allocation masses have 3 decimal places, moisture up to 6, and exact rational
-solids truncate to 12. Sums can differ from the delivery's 3 decimal place dry
+solids truncate to 12. Sums can differ from the line's 3 decimal place dry
 mass in trailing digits; the adapter does not round the allocations again.
 REST dry runs return 200 without Location or ETag, committed creates 201 with
 both, and PATCH 200.
@@ -602,25 +607,21 @@ no such warning because the form uploads evidence immediately after create.
 
 `deliveredAt` accepts an offset instant or facility-local `{ date, time }`;
 future instants are refused in the app and API. `moisturePercent` is the recorded
-reading without `sources`. With split-bin `sources`, the top-level moisture is
+reading without `sources`. With split-bin `sources`, the line moisture is
 accepted but ignored: each source carries its reading and the stored overall
 moisture is 100 times (1 minus solids divided by wet mass), including ingredient
 solids. The mode at the delivery instant governs source eligibility. Every
 output-stock command refuses `sources` on a bin that is mix at that instant
-with 422 at `/sources`. Never infer a new reading from historical bin estimates.
+with a validation error on the sources field. Never infer a new reading from historical bin estimates.
 
-PATCH changes only code, driver, vehicle and distance metadata. Other omitted values
-stay unchanged; null clears a distance override and its source. The documentary
-provenance exception remains. Overrides are one-way distances in km and must be above zero.
-Correct mass, moisture, sources, time, order and bin in the app.
+PATCH accepts code, driver, vehicle and distance metadata. The app can edit every delivery line. Metadata PATCH supports dry runs. Null clears a distance override and its source
+unless documentary provenance is explicitly supplied. Overrides are positive one-way km.
 
-The representation uses stored delivery fields plus the order destination in
-`destinationCustomerLocationId`: masses have 3 decimal places, moisture 6, and
-distance retains the column's 32-bit real precision. Revision 2 sources
-`destinationCustomerLocationId` from the order. The destination is read-only
-and cannot be overridden on a delivery. Order relationships freeze once a
-delivery exists, so unrelated order edits leave the delivery response and ETag
-unchanged.
+Delivery representation revision 3 returns `customerLocationId` and its existing
+`destinationCustomerLocationId` alias from the delivery. Each entry in `lines`
+contains `id`, `position`, `orderId`, `storageLocationId`, `deliveredWetMassKg`,
+`moisturePercent` and `massDryKg`. Lists support `customerLocationId`. Filtering
+by order or source bin selects entire deliveries that contain a matching line.
 Lists use `(createdAt desc, id desc)` keysets, shipping-facility filters and
 explicit-offset `deliveredFrom` inclusive / `deliveredBefore` exclusive bounds.
 Drawn products are available through stock movements under `biochar-products:read`.
@@ -634,7 +635,9 @@ shares the runner's retries, deadline and statement timeout.
 
 ### Applications on REST and MCP
 
-Applications record spreading from one delivered load. They consume its wet mass
+Applications record spreading from one delivery line. POST and PATCH take
+`deliveryLineId`. The representation includes that id and a derived read-only
+`deliveryId`. Applications consume the selected line’s wet mass
 without moving bin stock. Read scope `applications:read` is on by default;
 `applications:write` is opt-in and `applications:delete` is off by default.
 
@@ -646,7 +649,7 @@ without moving bin stock. Read scope `applications:read` is on by default;
 | POST `/applications` | `applications:write` | One application; required `Idempotency-Key`, including dry runs |
 | PATCH `/applications/{id}` | `applications:write` | UUID and strong `If-Match` required |
 | DELETE `/applications/{id}` | `applications:delete` | UUID and strong `If-Match` required; optional empty JSON body |
-| GET `/deliveries/{idOrCode}/application-balance` | `deliveries:read` | Delivered, applied and remaining wet kg, earliest date and site defaults |
+| GET `/deliveries/{idOrCode}/application-balance` | `deliveries:read` | Delivery totals, per-line wet and dry balances, earliest date and site defaults |
 
 List filters include `facilityId`, `deliveryId`, `orderId`, `creditBatchId`,
 `evidenceMethod`, `q`, `code`, `appliedFrom` inclusive and `appliedBefore`
@@ -656,7 +659,7 @@ applications held out of credit batches. The app page still uses delivery
 lineage; its alignment is tracked in `app/application-batch-lineage-filter`.
 
 Send `appliedWetMassKg` in 0.001 kg steps and positive `fieldSizeHa` in hectares.
-`dryBiocharKg` is derived from the delivery's saved provenance and cannot be
+`dryBiocharKg` is derived from the delivery line's saved provenance and cannot be
 supplied. Capacity is rechecked under the delivery lock; no stock fingerprint
 is needed and committed allocations are authoritative. `applicationDate` is
 `YYYY-MM-DD` on the delivery facility's clock, stored as a UTC-midnight calendar
@@ -664,7 +667,7 @@ date. It cannot precede the delivery's facility-local day or be in the future.
 Never invent field size or GPS. `visual` cannot be selected; legacy rows remain
 readable until that method is changed.
 
-On create only (Q78), omitted GPS coordinates for `location` copy the order
+On create only (Q78), omitted GPS coordinates for `location` copy the delivery
 customer location's pair, with a warning naming the location. An explicit null
 stays null; a `location` record without a complete GPS pair after defaulting
 is refused. Soil temperature
@@ -686,7 +689,7 @@ merging PATCH. Removing that boundary without changing the method answers 422
 at `/gisBoundary` in both the app and API.
 
 POST returns 201 with Location and ETag; PATCH returns 200. Both return `data`,
-`allocations`, target `deliveryBalance` before/after and optional `warnings`.
+`allocations`, selected line’s `deliveryBalance` before/after and optional `warnings`.
 Repointing rebuilds shares and reports the target delivery's balance only.
 A missing If-Match on PATCH or DELETE answers 428; a stale tag answers 412 with
 `current`, the current application representation. Optional mutation keys replay

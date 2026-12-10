@@ -5,7 +5,7 @@ import { db, type DbTransaction } from '@/db';
 import { binMovements, biocharProducts, formulations, productionRuns, storageLocations } from '@/db/schema';
 import type { OrgContext } from '@/lib/auth/server';
 import { ActionConflictError, SafeError } from '@/lib/errors';
-import { add, classifyPlannerFailure, compare, decimal, divide, grams, kilograms, multiply, operatorStockMessage, planOutputStock, rational, readRational, rationalToNumber, SubBinOverdrawError, subtract, UntickSubBinError, type OutputStockBlocking, type OutputStockLayer, type OutputStockRequest } from '@/lib/output-stock';
+import { add, classifyPlannerFailure, compare, decimal, divide, grams, kilograms, multiply, operatorStockMessage, postedWetShares, planOutputStock, rational, readRational, rationalToNumber, SubBinOverdrawError, subtract, UntickSubBinError, type OutputStockBlocking, type OutputStockLayer, type OutputStockRequest } from '@/lib/output-stock';
 import { mixPileName, outputStockEventLabel } from '@/lib/output-stock/labels';
 import { resolveDrawPolicy, stockModeAt, type OutputStockMode, type StockModeChange } from '@/lib/output-stock/stock-mode';
 import { estimateStock, movementReestimatedLayers, planReadings, planWetRemovals, withMovement, type LayerMoistureBasis, type PlannedReading } from '@/lib/output-stock/moisture-estimate';
@@ -30,9 +30,12 @@ export const rationalNumber = rationalToNumber;
 /** Output-lane alias of the shared request digest. */
 export { requestFingerprint as stockFingerprint };
 
+type CorrectionLine = { id?: string; correctsMovementId?: string; deliveredWetMassKg: number; moisturePercent?: number; sources?: OutputStockPreviewInput['sources'] };
+
 /** One read/plan seam shared by previews and locked writes. */
-export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPreviewInput, reader: Reader = db) {
+export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPreviewInput, reader: Reader = db, correctionMode: 'preview' | 'standalone' | 'group-preflight' = 'preview', requestedLines?: readonly CorrectionLine[], targetPosition?: number, restoreMovementId?: string) {
   requireOrgScope(ctx);
+  const siblingDrawsBlock = correctionMode === 'standalone';
   const input = outputStockPreviewSchema.parse(raw);
   const [bin] = await reader.select().from(storageLocations).where(and(
     eq(storageLocations.organizationId, ctx.organizationId), eq(storageLocations.id, input.storageLocationId),
@@ -43,10 +46,11 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   if (input.kind === 'production_draw' && lane !== 'biochar') throw new SafeError('Choose a biochar bin for product creation.');
   if (input.kind === 'production_draw') assertCarbonizedProductSource(bin.uncarbonized);
   const state = lane === 'biochar' ? await getBiocharOutputStockLayers(ctx, input, reader) : await getProductOutputStockLayers(ctx, input, reader);
-  const correction = input.correctsMovementId ? await prepareOutputCorrection(ctx, input, state.layers, reader) : null;
-  const layers = correction?.layers ?? state.layers;
-  // A correction may name its own sub-bins and readings; otherwise it replays the original's.
-  const sources = input.sources ?? (correction ? savedSources(correction.original.inputSnapshot) : undefined);
+  const anchor = input.correctsMovementId ?? restoreMovementId ?? (correctionMode === 'preview' ? requestedLines?.find(line => line.correctsMovementId)?.correctsMovementId : undefined);
+  const correctionInput = anchor ? { ...input, correctsMovementId: anchor } : input;
+  const correction = anchor ? await prepareOutputCorrection(ctx, correctionInput, state.layers, reader, [], siblingDrawsBlock) : null;
+  let layers = correction?.layers ?? state.layers;
+  const sources = input.sources ?? (input.correctsMovementId && correction ? savedSources(correction.original.inputSnapshot) : undefined);
   // A merged bin stays split before its merge, so an entry timed before it is planned as split.
   const modeChanges = await getStockModeChanges(ctx, bin.id, reader);
   const stockMode = stockModeAt(bin.stockMode, modeChanges, input.occurredAt);
@@ -74,7 +78,9 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   // Layer queries have no row-order contract; metadata updates may reorder them.
   // Hash the same stock identically without changing the planner's layer input.
   const fingerprintLayers = [...layers].sort((a, b) => a.id.localeCompare(b.id));
-  const basisFingerprint = requestFingerprint({ layers: fingerprintLayers, events: events.map(e => ({ id: e.id, sequence: e.sequence })), formulationId: bin.formulationId, stockMode, drawOrder: stockMode === 'split' ? bin.drawOrder : null, occurredAt: input.occurredAt, correctsMovementId: input.correctsMovementId });
+  const binFingerprint = requestFingerprint({ layers: fingerprintLayers, events: events.map(e => ({ id: e.id, sequence: e.sequence })), formulationId: bin.formulationId, stockMode, drawOrder: stockMode === 'split' ? bin.drawOrder : null, occurredAt: input.occurredAt, correctsMovementId: input.correctsMovementId });
+  let basisFingerprint = binFingerprint;
+  let standaloneAllocationDigest: string | undefined;
   const productCodes = lane === 'product'
     ? await reader.select({ id: biocharProducts.id, version: biocharProducts.version, code: biocharProducts.code }).from(biocharProducts).where(and(eq(biocharProducts.organizationId, ctx.organizationId), eq(biocharProducts.storageLocationId, bin.id)))
     : [];
@@ -83,27 +89,79 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const codeMap = new Map(codes.map(row => [row.id, row.code]));
   const runCodes = await reader.select({ id: productionRuns.id, code: productionRuns.code }).from(productionRuns).where(and(eq(productionRuns.organizationId, ctx.organizationId), eq(productionRuns.facilityId, input.facilityId)));
   const runMap = new Map(runCodes.map(row => [row.id, row.code]));
-  const before = planOutputStock(layers, input.occurredAt, { kind: 'count', wetKg: 0 });
   let plan: ReturnType<typeof planOutputStock> | null = null;
   blockingMessage ??= correction && input.kind === 'delivery'
-    ? await deliveryTimeCrossingMessage(ctx, input, correction.original, events, reader) : null;
+    ? await deliveryTimeCrossingMessage(ctx, input, correction.original, events, reader, correction.siblingMovementIds) : null;
+  const correctionBlockingMessage = blockingMessage;
   // Typed twin of blockingMessage for API callers: a shortage, or a request to change.
   let blocking: OutputStockBlocking | null = blockingMessage ? { kind: 'invalid_request' } : null;
   const request: OutputStockRequest = input.kind === 'count'
     ? { kind: 'count', wetKg: input.wetMassKg, moisturePercent: input.moisturePercent ?? undefined }
     : sources ? { kind: 'ordered', wetKg: input.wetMassKg, sources }
       : { kind: 'wet', wetKg: input.wetMassKg, moisturePercent: input.moisturePercent! };
+  const siblingReplacements = new Map<string, string[]>();
+  const preceding: { request: OutputStockRequest; plan: ReturnType<typeof planOutputStock> }[] = [];
+  let refusedPosition: number | undefined;
   try {
-    if (!blockingMessage) plan = planOutputStock(planningLayers, input.occurredAt, request, policy);
+    const savedDraws = correction?.siblings?.map(line => ({ id: line.id,
+      deliveredWetMassKg: line.deliveredWetMassKg, moisturePercent: line.moistureContentPercent ?? undefined }));
+    // The standalone writer has the same single target as the position-aware preview.
+    const ordered: readonly CorrectionLine[] | undefined = requestedLines ?? (savedDraws?.length ? savedDraws :
+      correction?.deliveryLineId ? [{ id: correction.deliveryLineId, deliveredWetMassKg: input.wetMassKg }] : undefined);
+    if (!blockingMessage && input.kind === 'delivery' && ordered && (ordered.length > 1 || correction)) {
+      const index = targetPosition ?? (correction ? ordered.findIndex(line => line.id === correction.deliveryLineId) : -1);
+      if (!ordered[index]) throw new SafeError('Select the order to preview its draw.');
+      const draws = ordered.map((line, position) => ({ line, position })).filter(({ line }) => correction || !line.id);
+      const target = draws.findIndex(draw => draw.position === index);
+      if (target < 0) throw new SafeError('Select a changed order to preview its draw.');
+      const requests = draws.map(({ line }, drawIndex) => {
+        if (drawIndex === target) return request;
+        const original = line.id ? correction?.liveByLine.get(line.id) : undefined;
+        const readings = line.sources ?? savedSources(original?.inputSnapshot ?? null);
+        const wetKg = line.deliveredWetMassKg;
+        if (readings) return { kind: 'ordered', wetKg, sources: readings } as const;
+        const moisturePercent = line.moisturePercent ?? correction?.siblings?.find(saved => saved.id === line.id)?.moistureContentPercent
+          ?? (typeof original?.inputSnapshot?.moisturePercent === 'number' ? original.inputSnapshot.moisturePercent : undefined);
+        if (moisturePercent == null) throw new SafeError('Enter the measured moisture.');
+        return { kind: 'wet', wetKg, moisturePercent } as const;
+      });
+      if (requests.length > 1 || correction) basisFingerprint = requestFingerprint({ basisFingerprint: binFingerprint, requests, target, lineIds: draws.map(({ line }) => line.id ?? null) });
+      if (!correction && target > 0 && correctionMode === 'group-preflight') {
+        try {
+          standaloneAllocationDigest = requestFingerprint(planOutputStock(planningLayers, input.occurredAt, request, policy).allocations);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+        }
+      }
+      let remaining = planningLayers;
+      for (const [index, draw] of requests.entries()) {
+        refusedPosition = draws[index].position;
+        const next = planOutputStock(remaining, input.occurredAt, draw, policy);
+        refusedPosition = undefined;
+        const lineId = draws[index].line.id;
+        if (lineId) siblingReplacements.set(lineId, next.allocations.map(a => a.layerId));
+        if (index === target) {
+          layers = remaining;
+          plan = next;
+        } else if (!plan) preceding.push({ request: draw, plan: next });
+        remaining = next.remainingLayers;
+        if (index === target && (!correction || correctionMode === 'group-preflight')) break;
+      }
+    } else if (!blockingMessage) {
+      plan = planOutputStock(planningLayers, input.occurredAt, request, policy);
+    }
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
+    plan = null;
     // A draw through every sub-bin the bin holds is short of the bin, not of its last sub-bin.
     const held = planningLayers.filter(l => l.placedAt <= input.occurredAt && l.remainingSolidsKg && l.remainingSolidsKg.numerator > BigInt(0));
     const drawsWholeBin = Boolean(sources) && held.every(l => sources!.some(s => s.layerId === l.id));
     blockingMessage = (drawsWholeBin && error instanceof SubBinOverdrawError ? null : subBinMessage(error, codeMap)) ?? operatorStockMessage(error instanceof SubBinOverdrawError ? 'Insufficient exact dry solids' : error.message);
     blocking = classifyPlannerFailure(error, { storageLocationId: bin.id, lane, drawsWholeBin });
   }
-  if (correction && plan) await prepareOutputCorrection(ctx, input, state.layers, reader, plan.allocations.map(a => a.layerId));
+  // A grouped replacement is checked with its final layers after restoring all sibling draws.
+  if (correction && plan && correctionMode !== 'group-preflight') await prepareOutputCorrection(ctx, correctionInput, state.layers, reader, siblingReplacements.get(correction.deliveryLineId ?? "") ?? plan.allocations.map(a => a.layerId), siblingDrawsBlock, siblingReplacements);
+  const before = planOutputStock(layers, input.occurredAt, { kind: 'count', wetKg: 0 });
   const beforeDryKg = Number(kilograms(layers.filter(l => l.placedAt <= input.occurredAt).reduce((sum, l) => sum + grams(l.remainingDryBiocharKg), BigInt(0))));
   const beforeSolidsKg = rationalNumber(before.expectedSolidsKg);
   const removedSolids = plan?.allocations.reduce((sum, a) => add(sum, a.solidsKg), rational(BigInt(0))) ?? rational(BigInt(0));
@@ -112,12 +170,18 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const moisture = sources ? (plan ? (1 - rationalNumber(removedSolids) / input.wetMassKg) * PERCENT_SCALE : null) : input.moisturePercent ?? null;
   // A removal takes its wet mass from the wet stock and leaves the bin's
   // moisture as it was, unless wet would fall below solids and needs re-estimating.
-  const bases = await getLayerMoistureBases(ctx, bin, layers, reader, { ignoreMovementId: input.correctsMovementId });
+  const ignoreMovementIds = correction?.restoredMovementIds;
+  let bases = await getLayerMoistureBases(ctx, bin, correction?.layers ?? state.layers, reader, { ignoreMovementIds });
+  let nextSequence = (events.at(-1)?.sequence ?? BigInt(0)) + BigInt(1);
+  for (const prior of preceding) {
+    bases = bases.map(b => ({ ...b, remainingSolidsKg: prior.plan.remainingLayers.find(l => l.id === b.layerId)?.remainingSolidsKg ?? b.remainingSolidsKg }));
+    bases = withMovement(bases, { readings: planReadings(prior.request, prior.plan, input.occurredAt), removals: planWetRemovals(prior.plan) },
+      input.occurredAt, nextSequence++, input.kind, stockMode);
+  }
   // Every layer after the draw, not only the planning subset a reduced loss restores: a count describes them all.
   const afterLayers = layers.map(l => plan?.remainingLayers.find(a => a.id === l.id) ?? l);
   const readings = plan ? planReadings(request, { remainingLayers: afterLayers }, input.occurredAt) : [];
   const drawnBases = plan ? bases.map(basis => ({ ...basis, remainingSolidsKg: plan!.remainingLayers.find(l => l.id === basis.layerId)?.remainingSolidsKg ?? basis.remainingSolidsKg })) : bases;
-  const nextSequence = (events.at(-1)?.sequence ?? BigInt(0)) + BigInt(1);
   const afterBases = withMovement(drawnBases, { readings, removals: plan ? planWetRemovals(plan) : [] }, input.occurredAt, nextSequence, input.kind, stockMode);
   const estimateBefore = estimateStock(bases, input.occurredAt);
   const estimateAfter = estimateStock(afterBases, input.occurredAt);
@@ -140,7 +204,9 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
   const reestimatedLayers = plan ? movementReestimatedLayers(afterBases, input.occurredAt, nextSequence)
     .map(layer => ({ ...layer, name: codeMap.get(layer.layerId) ?? layer.layerId })) : [];
   const reestimatedMoisture = reestimatedLayers[0]?.moisturePercent;
+  const wetShares = postedWetShares(plan?.allocations ?? [], input.wetMassKg);
   const preview: OutputStockPreview = {
+    ...(correctionMode === 'preview' && targetPosition !== undefined && refusedPosition !== undefined ? { refusedPosition } : {}),
     expectedProductVersions: Object.fromEntries(productCodes.map(row => [row.id, row.version])),
     basisFingerprint, storageLocationId: bin.id, binName: bin.name, binCode: bin.code, formulationName: formulation?.name ?? null, lane, beforeDryKg,
     beforeAllocations: layerViews(layers, bases), afterAllocations: layerViews(afterLayers, afterBases),
@@ -156,11 +222,14 @@ export async function prepareOutputStock(ctx: OrgContext, raw: OutputStockPrevie
     moistureReset, stockMode,
     calculatedWithout: await calculatedWithout(),
     discrepancySolidsKg: plan ? rationalNumber(plan.discrepancySolidsKg) : 0,
-    allocations: plan?.allocations.map(a => ({ layerId: a.layerId, code: codeMap.get(a.layerId) ?? a.layerId,
-      dryMassKg: Number(a.dryKg), wetMassKg: a.wetShareKg ? rationalNumber(a.wetShareKg) : null,
+    allocations: plan?.allocations.map((a, i) => ({ layerId: a.layerId, code: codeMap.get(a.layerId) ?? a.layerId,
+      dryMassKg: Number(a.dryKg), wetMassKg: wetShares[i] === null ? null : Number(wetShares[i]),
       runs: a.runs.map(r => ({ productionRunId: r.productionRunId, code: runMap.get(r.productionRunId) ?? r.productionRunId, dryMassKg: Number(r.dryKg) })) })) ?? [], blockingMessage,
   };
-  return { input, bin, lane, layers, plan, preview, blocking, correction, sources, readings, policy };
+  // A single-draw preview can still authorize the same exact allocations under the original bin basis.
+  const matchingBinFingerprint = !correction && plan && (!preceding.length || standaloneAllocationDigest === requestFingerprint(plan.allocations))
+    ? binFingerprint : undefined;
+  return { input, bin, lane, layers, plan, matchingBinFingerprint, preview, blocking, correctionBlockingMessage, correction, sources, readings, policy };
 }
 
 const REMOVAL_KINDS: ReadonlySet<string> = new Set(['delivery', 'loss', 'count', 'production_draw', 'product_draw', 'replacement']);
@@ -170,7 +239,7 @@ const CODED_REASON_KINDS: ReadonlySet<string> = new Set(['delivery', 'production
 async function deliveryTimeCrossingMessage(ctx: OrgContext, input: OutputStockPreviewInput,
   original: typeof binMovements.$inferSelect,
   events: readonly { id: string; kind: string | null; sequence: bigint; occurredAt: Date | null; reason: string; correctsMovementId: string | null }[],
-  reader: Reader): Promise<string | null> {
+  reader: Reader, siblingMovementIds?: Set<string>): Promise<string | null> {
   requireOrgScope(ctx);
   const movements = events.map(event => ({ ...event, outputKind: event.kind }));
   const isLive = liveOutputMovementPredicate(movements);
@@ -179,7 +248,7 @@ async function deliveryTimeCrossingMessage(ctx: OrgContext, input: OutputStockPr
   // A correction that keeps the time (mass or moisture only) moves nothing; real dependencies are refused elsewhere.
   if (replacementTime === originalTime) return null;
   const crossed = movements.find(event => {
-    if (event.id === original.id || !event.kind || !REMOVAL_KINDS.has(event.kind) || !event.occurredAt || !isLive(event)) return false;
+    if (event.id === original.id || siblingMovementIds?.has(event.id) || !event.kind || !REMOVAL_KINDS.has(event.kind) || !event.occurredAt || !isLive(event)) return false;
     const time = event.occurredAt.getTime();
     const beforeOriginal = time < originalTime || (time === originalTime && event.sequence < original.postingSequence);
     // The new posting sequence sorts after every existing entry at this instant.
@@ -246,7 +315,7 @@ export function postedMoisturePercent(prepared: { sources?: unknown; input: { mo
 }
 
 /** The order and readings an ordered draw was posted with, or undefined for a FIFO draw. */
-function savedSources(inputSnapshot: Record<string, unknown> | null) {
+export function savedSources(inputSnapshot: Record<string, unknown> | null) {
   const parsed = orderedSourcesSchema.safeParse(inputSnapshot?.sources);
   return parsed.success ? parsed.data : undefined;
 }
@@ -263,11 +332,11 @@ function subBinMessage(error: RangeError, codes: Map<string, string>): string | 
   }
   return null;
 }
-export async function previewOutputStock(ctx: OrgContext, input: OutputStockPreviewInput): Promise<OutputStockPreview> {
+export async function previewOutputStock(ctx: OrgContext, input: OutputStockPreviewInput, requestedLines?: readonly CorrectionLine[], targetPosition?: number, restoreMovementId?: string): Promise<OutputStockPreview> {
   requireOrgScope(ctx);
   try {
     return await db.transaction(async tx => {
-      const prepared = await prepareOutputStock(ctx, input, tx);
+      const prepared = await prepareOutputStock(ctx, input, tx, 'preview', requestedLines, targetPosition, restoreMovementId);
       if (prepared.correction && prepared.plan) {
         // The same layers the posting guards (decision 51), readings included.
         const targets = (await changedOutputLayerIds(ctx, tx, prepared)).map(layerId => outputLayerTarget(prepared.lane, layerId));
@@ -280,7 +349,7 @@ export async function previewOutputStock(ctx: OrgContext, input: OutputStockPrev
         if (blockers.length) return { ...prepared.preview, blockingMessage: 'Correction blocked by certification. Open the linked artifact to review its dependencies.', blockers: [...new Map(blockers.map(b => [b.id, b])).values()] };
       }
       return prepared.preview;
-    });
+    }, { isolationLevel: "repeatable read" });
   } catch (error) {
     if (!(error instanceof ActionConflictError) && !(error instanceof DomainError && error.code === "certification_locked")) throw error;
     // Only the current balance is shown. A correction that replays saved

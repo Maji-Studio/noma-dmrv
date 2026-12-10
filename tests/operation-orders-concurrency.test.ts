@@ -1,5 +1,6 @@
+import { deliveryLines } from "@/db/schema";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { inArray, and, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 import { db } from "@/db";
 import { orders, facilities, deliveries, formulations } from "@/db/schema";
@@ -115,11 +116,11 @@ describe("order writer races", { timeout: SUITE_TIMEOUT_MS }, () => {
         expect(second.error).toBeInstanceOf(SafeError);
         expect(second.error).toMatchObject({ message: new SafeError("Order not found").message });
       } else {
-        expect(second.error).toMatchObject({ code: "certification_locked", issues: orderHasDeliveries(await db.select().from(deliveries).where(eq(deliveries.orderId, f.order.id)), f.order.code).issues });
+        expect(second.error).toMatchObject({ code: "certification_locked", issues: orderHasDeliveries(await db.select().from(deliveries).where(inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines).where(eq(deliveryLines.orderId, f.order.id)))), f.order.code).issues });
       }
     }
     expect(await db.select().from(orders).where(eq(orders.id, f.order.id))).toHaveLength(deleteFirst ? 0 : 1);
-    expect(await db.select().from(deliveries).where(eq(deliveries.orderId, f.order.id))).toHaveLength(deleteFirst ? 0 : 1);
+    expect(await db.select().from(deliveries).where(inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines).where(eq(deliveryLines.orderId, f.order.id))))).toHaveLength(deleteFirst ? 0 : 1);
   });
 
   it.each([true, false])("UI update versus operation update, UI first: %s", async (uiFirst) => {
@@ -159,7 +160,7 @@ describe("order writer races", { timeout: SUITE_TIMEOUT_MS }, () => {
     expect(second.ok).toBe(false);
     if (!patchFirst) expect(second).toMatchObject({ error: { code: "validation_failed", issues: [expect.objectContaining({ meta: { allocatedWetKg: DELIVERY_KG, unit: "kg" } })] } });
     const [saved] = await db.select().from(orders).where(eq(orders.id, f.order.id));
-    const allocated = await db.select().from(deliveries).where(eq(deliveries.orderId, f.order.id));
+    const allocated = await db.select().from(deliveryLines).where(eq(deliveryLines.orderId, f.order.id));
     expect(saved.quantityKg).toBe(patchFirst ? PATCH_KG : REQUESTED_KG);
     expect(allocated).toHaveLength(patchFirst ? 0 : 1);
     expect(allocated.reduce((total, row) => total + (row.deliveredWetMassKg ?? 0), 0)).toBeLessThanOrEqual(saved.quantityKg);

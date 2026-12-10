@@ -89,6 +89,8 @@ import { ProductionSampleForm } from "@/components/production-runs/production-sa
 import { BiocharProductForm } from "@/components/biochar-products/biochar-product-form";
 import { FormulationForm } from "@/components/formulations/formulation-form";
 import { OrderForm } from "@/components/orders/order-form";
+// The order rows animate with Base UI Collapsible, which asks the renderer for animation frames.
+globalThis.requestAnimationFrame ??= (callback) => setTimeout(() => callback(Date.now()), 0) as unknown as number;
 import { DeliveryForm } from "@/components/deliveries/delivery-form";
 import { ApplicationForm } from "@/components/applications/application-form";
 import { CreditBatchForm } from "@/components/credit-batches/credit-batch-form";
@@ -147,7 +149,7 @@ const CREATE_CASES: FormCase[] = [
   { file: "components/biochar-products/biochar-product-form.tsx", name: "biochar product", element: <BiocharProductForm onSubmit={noop} /> },
   { file: "components/formulations/formulation-form.tsx", name: "formulation", element: <FormulationForm onSubmit={noop} /> },
   { file: "components/orders/order-form.tsx", name: "order", element: <OrderForm onSubmit={noop} /> },
-  { file: "components/deliveries/delivery-form.tsx", name: "delivery", element: <DeliveryForm onSubmit={noop} />, shows: "Preview bin" },
+  { file: "components/deliveries/delivery-form.tsx", name: "delivery", element: <DeliveryForm onSubmit={noop} /> },
   { file: "components/applications/application-form.tsx", name: "application", element: <ApplicationForm onSubmit={noop} /> },
   { file: "components/credit-batches/credit-batch-form.tsx", name: "credit batch", element: <CreditBatchForm onSubmit={noop} /> },
   { file: "components/samples/sample-form.tsx", name: "sample", element: <SampleForm onSubmit={noop} /> },
@@ -182,7 +184,7 @@ const EDIT_CASES: FormCase[] = [
     id: "order", facilityId: "facility", customerId: "customer", customerLocationId: "location", formulationId: "formulation", orderDate: DAY, quantityKg: 2000, packaging: "loose",
   })} /> },
   { file: "components/deliveries/delivery-form.tsx", name: "delivery (edit)", element: <DeliveryForm onSubmit={noop} delivery={as({
-    id: "delivery", facilityId: "facility", orderId: "order", storageLocationId: "bin", deliveryDate: DAY, deliveredWetMassKg: 100, moistureContentPercent: 20, status: "delivered",
+    id: "delivery", facilityId: "facility", customerLocationId: "location", lines: [{ id: "line", orderId: "order", storageLocationId: "bin", deliveredWetMassKg: 100, moistureContentPercent: 20 }], deliveryDate: DAY, status: "delivered",
   })} /> },
   { file: "components/applications/application-form.tsx", name: "application (edit)", element: <ApplicationForm onSubmit={noop} application={as({
     id: "application", deliveryId: "delivery", applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location",
@@ -327,11 +329,11 @@ const NOW_ISO = "2026-09-01T10:00:00.000Z";
 const UUID_A = "11111111-1111-4111-8111-111111111111";
 const UUID_B = "22222222-2222-4222-8222-222222222222";
 type Case = { name: string; target: Parameters<typeof conditionalRequired>[1]; element: ReactElement; empty?: Parameters<typeof conditionalRequired>[2] };
-const application = (overrides: object) => as<NonNullable<ComponentProps<typeof ApplicationForm>["application"]>>({ id: "application", deliveryId: UUID_A, applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location", ...overrides });
-const delivery = (overrides: object) => as<NonNullable<ComponentProps<typeof DeliveryForm>["delivery"]>>({ id: "delivery", facilityId: "facility", orderId: UUID_A, vehicleId: UUID_A, storageLocationId: UUID_B, deliveryDate: DAY, deliveredWetMassKg: 100, moistureContentPercent: 20, status: "delivered", ...overrides });
+const application = (overrides: object) => as<NonNullable<ComponentProps<typeof ApplicationForm>["application"]>>({ id: "application", deliveryLineId: UUID_A, applicationDate: DAY, biocharAppliedTons: 5, fieldSizeHa: 1.5, evidenceMethod: "location", ...overrides });
+const delivery = (overrides: object) => as<NonNullable<ComponentProps<typeof DeliveryForm>["delivery"]>>({ id: "delivery", facilityId: "facility", customerLocationId: UUID_A, vehicleId: UUID_A, lines: [{ id: UUID_A, orderId: UUID_A, storageLocationId: UUID_B, deliveredWetMassKg: 100, moistureContentPercent: 20, ...overrides }], deliveryDate: DAY, status: "delivered" });
 const CONDITIONAL_CASES: Case[] = [
   { name: "cancellation reason", target: "cancellationReason", element: <ProductionRunForm onSubmit={noop} productionRun={as<ProductionRunWithRelations>({ id: "run", facilityId: "facility", reactorId: "reactor", status: "cancelled", startTime: DAY, endTime: null, cancellationReason: null, feedstockDraws: [], feedstocks: [], totalFeedstockWetMassKg: 0 })} /> },
-  { name: "delivery wet mass", target: "deliveredWetMassKg", element: <DeliveryForm onSubmit={noop} delivery={delivery({ deliveredWetMassKg: null })} /> },
+  { name: "delivery wet mass", target: "lines.0.deliveredWetMassKg", element: <DeliveryForm onSubmit={noop} delivery={delivery({ deliveredWetMassKg: null })} /> },
   { name: "nutrient share", target: "phosphorusPercent", element: <SampleForm onSubmit={noop} sample={as({ id: "sample", creditBatchId: UUID_A, samplingTime: DAY, analysisDate: DAY, labName: "Lab", totalCarbonPercent: 80, organicCarbonPercent: 75, durabilityOption: "200_year", nutrientClaimEnabled: true })} /> },
   { name: "override distance", target: "distanceKmOverride", element: <DeliveryForm onSubmit={noop} delivery={delivery({})} />,
     empty: async root => { await change(() => root.findAllByType(DistanceOverrideField)[0]!.props.onOverride()); } },

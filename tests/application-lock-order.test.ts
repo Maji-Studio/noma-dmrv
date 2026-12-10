@@ -50,7 +50,7 @@ function holdAfterWrite<I extends z.ZodType, O>(operation: Operation<I, O>, read
     const result = await operation.execute(scope, input); state.pid = await pid(scope.tx); ready.release(); await resume.promise; return result;
   } };
 }
-function appInput(deliveryId: string, appliedWetMassKg: number) { return { deliveryId, appliedWetMassKg, applicationDate: STOCK_DATE, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }; }
+function appInput(deliveryLineId: string, appliedWetMassKg: number) { return { deliveryLineId, appliedWetMassKg, applicationDate: STOCK_DATE, fieldSizeHa: 1, gpsLatitude: 0, gpsLongitude: 0 }; }
 
 it.each(["update", "delete"] as const)("document upload against application %s in both artifact-lock interleavings", async mutation => {
   for (const first of ["document", "application"]) {
@@ -78,11 +78,11 @@ it.each(["update", "delete"] as const)("document upload against application %s i
 it.each(["document", "delete"] as const)("deletable application versus upload, %s first", async firstKind => {
   const f = await postedStockFixture();
   const delivery = await postDelivery(f, 100);
-  const app = (await runOperationInProcess(recordApplication, f.ctx, appInput(delivery.id, 10), options)).application;
+  const app = (await runOperationInProcess(recordApplication, f.ctx, appInput(delivery.lines[0].id, 10), options)).application;
   const docs: string[] = [];
   const barrier = await openOperationBarrier(pool);
   // No Removal exists here. Hold a real parent row before either writer starts.
-  await barrier.tx.select().from(schema.deliveries).where(eq(schema.deliveries.id, delivery.id)).for("update");
+  await barrier.tx.select().from(schema.deliveryLines).where(eq(schema.deliveryLines.id, delivery.lines[0].id)).for("update");
   const document = () => runOperationInProcess(requestDocumentUploadApp, f.ctx, {
     entityType: "application", entityId: app.id, documentType: "photo",
     fileName: "evidence.jpg", contentType: "image/jpeg", sizeBytes: 8,
@@ -119,29 +119,29 @@ it.each(["document", "delete"] as const)("deletable application versus upload, %
 it("serializes two creates without exceeding delivery wet mass", async () => {
   const f = await postedStockFixture(); const delivery = await postDelivery(f, 100);
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
-  const first = outcome(runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.id, 60), options));
+  const first = outcome(runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.lines[0].id, 60), options));
   await ready.promise;
-  const second = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(delivery.id, 60), options));
+  const second = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(delivery.lines[0].id, 60), options));
   try { await waitForBlockedOperations(pool, state.pid, 1); } finally { resume.release(); }
   try {
     expect((await first).ok).toBe(true);
     expect(await second).toMatchObject({ ok: false, error: { code: "conflict" } });
-    const rows = await db.select().from(schema.applications).where(eq(schema.applications.deliveryId, delivery.id));
+    const rows = await db.select().from(schema.applications).where(eq(schema.applications.deliveryLineId, delivery.lines[0].id));
     expect(rows.map(row => row.biocharAppliedTons)).toEqual([0.06]);
   } finally { await cleanupPostedStock(f); }
 }, TEST_TIMEOUT_MS);
 
 it.each(["create", "correction"] as const)("create versus delivery stock correction, %s first", async firstKind => {
   const f = await postedStockFixture(); const delivery = await postDelivery(f, 100);
-  const [allocation] = await db.select().from(schema.outputStockAllocations).where(eq(schema.outputStockAllocations.deliveryId, delivery.id));
+  const [allocation] = await db.select().from(schema.outputStockAllocations).where(eq(schema.outputStockAllocations.deliveryLineId, delivery.lines[0].id));
   const preview = await previewOutputStock(f.ctx, { facilityId: f.facility.id, storageLocationId: f.bin.id, kind: "delivery", wetMassKg: 90, moisturePercent: 0, occurredAt: STOCK_TIME, correctsMovementId: allocation.movementId });
-  const correctionInput = { vehicleId: f.vehicle.id, deliveryId: delivery.id, expectedVersion: delivery.version, deliveredWetMassKg: 90, moistureContentPercent: 0, expectedProductVersions: preview.expectedProductVersions, basisFingerprint: preview.basisFingerprint };
+  const correctionInput = { vehicleId: f.vehicle.id, deliveryId: delivery.id, expectedVersion: delivery.version, lines: [{ id: delivery.lines[0].id, orderId: f.order.id, storageLocationId: f.bin.id, deliveredWetMassKg: 90, moisturePercent: 0, basisFingerprint: preview.basisFingerprint }] };
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
   const first = outcome(firstKind === "create"
-    ? runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.id, 95), options)
+    ? runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.lines[0].id, 95), options)
     : runOperationInProcess(holdAfterWrite(updatePostedDelivery, ready, resume, state), f.ctx, correctionInput, options));
   await ready.promise;
-  const second = outcome(firstKind === "create" ? runOperationInProcess(updatePostedDelivery, f.ctx, correctionInput, options) : runOperationInProcess(recordApplication, f.ctx, appInput(delivery.id, 95), options));
+  const second = outcome(firstKind === "create" ? runOperationInProcess(updatePostedDelivery, f.ctx, correctionInput, options) : runOperationInProcess(recordApplication, f.ctx, appInput(delivery.lines[0].id, 95), options));
   try { await waitForBlockedOperations(pool, state.pid, 1); } finally { resume.release(); }
   try {
     expect((await first).ok).toBe(true); const rejected = await second; expect(rejected.ok).toBe(false);
@@ -154,7 +154,7 @@ it.each(["create", "archive"] as const)("create versus facility archive, %s firs
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
   let first; let second;
   if (firstKind === "create") {
-    first = outcome(runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.id, 10), options));
+    first = outcome(runOperationInProcess(holdAfterWrite(recordApplication, ready, resume, state), f.ctx, appInput(delivery.lines[0].id, 10), options));
     await ready.promise; second = outcome(archiveFacility(f.ctx, f.facility.id, f.facility.version));
     try { await waitForBlockedOperations(pool, state.pid, 1); } finally { resume.release(); }
   } else {
@@ -162,7 +162,7 @@ it.each(["create", "archive"] as const)("create versus facility archive, %s firs
     await barrier.tx.select().from(schema.facilities).where(eq(schema.facilities.id, f.facility.id)).for("update");
     first = outcome(archiveFacility(f.ctx, f.facility.id, f.facility.version));
     await waitForBlockedOperations(pool, barrier.pid, 1);
-    second = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(delivery.id, 10), options));
+    second = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(delivery.lines[0].id, 10), options));
     try { await waitForBlockedOperations(pool, barrier.pid, 2); } finally { await barrier.commit(); }
   }
   try { expect((await first).ok).toBe(true); const result = await second;
@@ -172,11 +172,11 @@ it.each(["create", "archive"] as const)("create versus facility archive, %s firs
 
 it("repoint locks both deliveries before a target create checks capacity", async () => {
   const f = await postedStockFixture(); const source = await postDelivery(f, 100); const target = await postDelivery(f, 100);
-  const app = (await runOperationInProcess(recordApplication, f.ctx, appInput(source.id, 60), options)).application;
+  const app = (await runOperationInProcess(recordApplication, f.ctx, appInput(source.lines[0].id, 60), options)).application;
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
-  const move = outcome(runOperationInProcess(holdAfterWrite(updateApplication, ready, resume, state), f.ctx, { applicationId: app.id, expectedVersion: 1, deliveryId: target.id }, options));
+  const move = outcome(runOperationInProcess(holdAfterWrite(updateApplication, ready, resume, state), f.ctx, { applicationId: app.id, expectedVersion: 1, deliveryLineId: target.lines[0].id }, options));
   await ready.promise;
-  const create = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(target.id, 60), options));
+  const create = outcome(runOperationInProcess(recordApplication, f.ctx, appInput(target.lines[0].id, 60), options));
   try { await waitForBlockedOperations(pool, state.pid, 1); } finally { resume.release(); }
   try { expect((await move).ok).toBe(true); expect(await create).toMatchObject({ ok: false, error: { code: "conflict" } }); }
   finally { await cleanupPostedStock(f); }
@@ -186,7 +186,7 @@ it.each(["application", "removal"] as const)("create versus Removal create seria
   const f = await createLineageFixture("none"); let removalId: string | undefined;
   await db.update(schema.creditBatchApplications).set({ removalId: null }).where(eq(schema.creditBatchApplications.applicationId, f.applicationId));
   const [delivery] = await db.select().from(schema.deliveries).where(eq(schema.deliveries.id, f.deliveryId));
-  const command = { ...appInput(f.deliveryId, 1), applicationDate: "2026-06-16" };
+  const command = { ...appInput(f.deliveryLineId, 1), applicationDate: "2026-06-16" };
   const ready = gate(); const resume = gate(); const state = { pid: 0 };
   const createRemoval = () => createRemovalWithCreditBatches(ctx, f.facilityId, [f.batchId]).then(id => { removalId = id; return id; });
   let first; let second;
@@ -204,7 +204,7 @@ it.each(["application", "removal"] as const)("create versus Removal create seria
   try { expect((await first).ok).toBe(true); const result = await second;
     // A newly discovered Removal answers retryable conflict rather than acquiring its artifact late.
     if (!result.ok) expect(result.error).toMatchObject({ code: "conflict", retryable: true });
-    const apps = await db.select().from(schema.applications).where(eq(schema.applications.deliveryId, f.deliveryId));
+    const apps = await db.select().from(schema.applications).where(eq(schema.applications.deliveryLineId, f.deliveryLineId));
     expect(apps).toHaveLength(firstKind === "application" || result.ok ? 2 : 1);
     for (const app of apps) {
       const shares = await db.select().from(schema.applicationOutputAllocations).where(eq(schema.applicationOutputAllocations.applicationId, app.id));
@@ -219,7 +219,7 @@ it.each(["application", "removal"] as const)("create versus Removal create seria
       await db.update(schema.creditBatchApplications).set({ removalId: null }).where(eq(schema.creditBatchApplications.removalId, removalId));
       await db.delete(schema.certifierRemovals).where(eq(schema.certifierRemovals.id, removalId));
     }
-    const extraApps = await db.select().from(schema.applications).where(and(eq(schema.applications.deliveryId, f.deliveryId), sql`${schema.applications.id} <> ${f.applicationId}`));
+    const extraApps = await db.select().from(schema.applications).where(and(eq(schema.applications.deliveryLineId, f.deliveryLineId), sql`${schema.applications.id} <> ${f.applicationId}`));
     for (const app of extraApps) await database.transaction(async tx => {
       await tx.delete(schema.creditBatchApplications).where(eq(schema.creditBatchApplications.applicationId, app.id));
       await tx.delete(schema.applicationOutputAllocations).where(eq(schema.applicationOutputAllocations.applicationId, app.id));

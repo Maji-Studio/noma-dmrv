@@ -184,3 +184,66 @@ it('names only the affected sub-bin and reports its draw reading in the preview'
   expect(preview.reestimate).toEqual({ moisturePercent: 50, stayWetKg: 310, staySolidsKg: 135, stayDryKg: 135,
     layers: [{ layerId: ids.a, name: 'A', moisturePercent: 50, stayWetKg: 110, staySolidsKg: 55 }] });
 });
+
+it("plans the selected delivery order after every earlier requested sibling", async () => {
+  const at = "2026-09-14T12:00:00.000Z";
+  const id = "00000000-0000-4000-8000-000000000001";
+  const ctx = { userId: "operator", organizationId: "org", orgRole: "admin" as const, isPlatformAdmin: false };
+  const layers = [100, 50].map((kg, i) => ({
+    id: String(i), placedAt: at, postingSequence: BigInt(i + 1), establishedDryBiocharKg: String(kg), ingredientDrySolidsKg: "0",
+    remainingDryBiocharKg: String(kg), remainingSolidsKg: rational(BigInt(kg)),
+    runs: [{ productionRunId: String(i), establishedDryKg: String(kg), remainingDryKg: String(kg) }],
+  }));
+  const first = { id: "first", deliveredWetMassKg: 40, moisturePercent: 0 };
+  const second = { ...first, id: "second" };
+  const original = { id, inputSnapshot: {}, occurredAt: new Date(at) };
+  const preview = async (order: typeof first[]) => {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    mocks.state.mockResolvedValue({ layers });
+    mocks.correction.mockResolvedValue({ original, layers, allocations: [], deliveryId: "delivery", deliveryLineId: first.id,
+      siblings: [first, second], liveByLine: new Map([[first.id, original], [second.id, { ...original, id: "sibling" }]]) });
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id, correctsMovementId: id,
+      occurredAt: at, wetMassKg: 80, moisturePercent: 0 }, undefined, "preview", order);
+    expect(result.preview.blockingMessage).toBeNull();
+    return result.preview;
+  };
+  const isolated = async (mode: "preview" | "standalone", wetMassKg: number) => {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    mocks.state.mockResolvedValue({ layers });
+    mocks.correction.mockResolvedValue({ original, layers, allocations: [], deliveryId: "delivery", deliveryLineId: first.id,
+      siblings: [], liveByLine: new Map([[first.id, original]]), restoredMovementIds: [original.id] });
+    const requested = mode === "preview" ? [{ ...first, deliveredWetMassKg: wetMassKg }] : undefined;
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id, correctsMovementId: id,
+      occurredAt: at, wetMassKg, moisturePercent: 0 }, undefined, mode, requested, requested ? 0 : undefined);
+    expect(result.preview.blockingMessage).toBeNull();
+    return result.preview.basisFingerprint;
+  };
+  const isolatedBasis = await isolated("preview", 25);
+  expect(await isolated("standalone", 25)).toBe(isolatedBasis);
+  expect(await isolated("standalone", 26)).not.toBe(isolatedBasis);
+
+  const firstDraw = await preview([first, second]);
+  const lastDraw = await preview([second, first]);
+  expect(firstDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 80]]);
+  expect(lastDraw.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 60], ["1", 20]]);
+  expect(lastDraw.basisFingerprint).not.toBe(firstDraw.basisFingerprint);
+
+  // The first draw fits, but leaves too little stock for the second saved order.
+  for (const target of [0, 1]) {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    const requests = [{ ...first, deliveredWetMassKg: 120 }, second];
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id,
+      occurredAt: at, wetMassKg: requests[target].deliveredWetMassKg, moisturePercent: 0 }, undefined, "preview", requests, target, id);
+    expect(result.preview.blockingMessage).toBeTruthy();
+    expect(result.preview.refusedPosition).toBe(1);
+  }
+
+  for (const correcting of [false, true]) {
+    mocks.reads = [[{ id, type: "product_bin", stockMode: "split", formulationId: null }], [], [], [], []];
+    const preceding = { deliveredWetMassKg: 80, moisturePercent: 0, ...(correcting ? { id: first.id, correctsMovementId: id } : {}) };
+    const added = { deliveredWetMassKg: 60, moisturePercent: 0 };
+    const result = await prepareOutputStock(ctx, { kind: "delivery", storageLocationId: id, facilityId: id,
+      occurredAt: at, wetMassKg: added.deliveredWetMassKg, moisturePercent: 0 }, undefined, "preview", [preceding, added], 1);
+    expect(result.preview.allocations.map(a => [a.layerId, a.wetMassKg])).toEqual([["0", 20], ["1", 40]]);
+  }
+});

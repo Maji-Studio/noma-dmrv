@@ -349,6 +349,10 @@ output stays readable and must get output on its next save.
   All other values pass through unchanged, including representable denormals and values that overflow float4.
 - Over-precision now fails loudly with a Postgres `numeric field overflow` rather than rounding silently.
 
+## Delivery trips and lines
+
+`delivery_lines` stores `order_id`, `storage_location_id`, `delivered_wet_mass_kg`, `moisture_content_percent` and `mass_dry_kg`. Composite foreign keys bind the line to its trip and order in the same organization and customer location. Migration 0181 creates one line for each existing trip and moves application and allocation references to that line.
+
 ## Schema Shape
 
 Facilities and supplier/customer locations store required GPS coordinates and
@@ -405,9 +409,11 @@ keys under the environment's storage prefix.
 
 Credentials: the `noma-dmrv backups` item in the `Environment Variables` vault
 (`DO_BACKUP_SPACE_KEY`, `DO_BACKUP_SPACE_SECRET`, `DO_BACKUP_SPACE_NAME`,
-`DO_BACKUP_SPACE_REGION`). It points at the `maji` Space with its own key,
-separate from the app's `noma` and `noma-staging` Spaces, so one bad bulk delete in an app Space
-cannot reach the backups. The key is the former staging app key: revoking it
+`DO_BACKUP_SPACE_REGION`). It points at the dedicated backup Space with a key
+limited to that Space (names in the
+[Space table](./storage.md#bucket-and-prefix-convention)). No noma app key
+reaches it, so one bad bulk delete in an app Space cannot touch the backups.
+Revoking the backups key
 breaks the nightly run and blocks resets, so replace it in this item first.
 Moving backups to another Space is an edit of this item after copying
 `noma-dmrv/` across, since `latest:` and retention only see the current Space.
@@ -582,7 +588,7 @@ the stamps. `NULL` = active.
 
 - **The cascade is org-scoped as well as facility-scoped** — every `UPDATE` filters `eq(table.organizationId, ctx.organizationId)` alongside `facilityId`. A new stamped table must carry both predicates.
 - **Storage bins may also be archived individually.** This is the safe retirement path for a bin whose operational history prevents hard deletion. Facility archive stamps only rows where `archived_at IS NULL`; facility restore clears only child stamps equal to that facility's archive timestamp, so an individually archived bin stays archived.
-- **Every list / picker / options / stats query filters `isNull(table.archivedAt)`.** Detail-by-id reads do **not** — existing references to archived rows must still hydrate. Seed a new read query's conditions array with the `isNull` filter.
+- **Every list / picker / options / stats query filters `isNull(table.archivedAt)`.** Detail-by-id reads do **not** — existing references to archived rows must still hydrate. Seed a new read query's conditions array with the `isNull` filter. One exception: the production runs list narrowed to exact `ids` returns runs archived with their facility (same `archived_at` stamp), never independently archived ones.
 - **Grandchildren have no own column** (samples, readings, applications, transport legs, …) — they hide transitively through their archived parent (applications filter via `deliveries.archived_at` in joins).
 - **Certifier mirror tables are unstamped for `archived_at`** (`certifier_projects`, `certifier_ghg_statements`, `certifier_removals`) — they mirror registry state and hide transitively. They are **not** unscoped: each carries `organizationId NOT NULL` plus the composite FK to `facilities`, and still requires the org filter. Archiving a facility with registry submissions is allowed with a warning (`getFacilityArchiveImpact.hasRegistrySubmissions`), never blocked.
 - **Writes reject archived parents**: child creates/moves check the facility with `isNull(facilities.archivedAt)` and fail with "Facility not found or archived".

@@ -1,19 +1,21 @@
+import { applicationKeys } from "./application-query-keys";
 import { useExactIdChunkedList } from "./exact-id-chunked-list";
 import { invalidateRecordedTransport } from "./transport-distance-query-keys";
 import { RECORD_LOCK_TOUCHES, recordLockMeta } from "./record-lock-query-keys";
 import { StaleVersionError, throwActionError } from "@/lib/stale-version";
 import { patchListCachesWithSavedRow } from "./list-cache-utils";
-import { invalidateAfterFailedStockSave, outputStockKeys } from "./use-output-stock";
+import { invalidateAfterFailedStockSave } from "./use-output-stock";
+import { outputStockKeys } from "./output-stock-query-keys";
 /**
  * Deliveries React Query Hooks
  * Client-side state management for delivery operations
  */
 
 import type {
-  DeliveryWithRelations,
+  DeliveryLineWithNames,
   PaginatedDeliveries,
 } from "@/data-access/deliveries";
-import type { Delivery } from "@/db/schema";
+import type { Delivery, DeliveryWithLines } from "@/db/schema";
 import {
   createDeliveryFn,
   deleteDeliveryFn,
@@ -28,47 +30,40 @@ import type {
   UpdateDeliveryData,
   DeleteDeliveryData,
 } from "@/schemas/deliveries";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { MAX_DELIVERY_LIST_SIZE as EXACT_ID_CHUNK_SIZE } from "@/schemas/deliveries";
 
 import { invalidateStockEntityQueries } from "./entity-query-keys";
-import { biocharProductKeys } from "./use-biochar-products";
+import { biocharProductKeys } from "./biochar-product-query-keys";
 import { creditBatchKeys } from "./credit-batch-query-keys";
-import { chainOfCustodyKeys } from "./use-chain-of-custody";
-import { orderKeys } from "./use-orders";
-import { storageLocationKeys } from "./use-storage-locations";
+import { chainOfCustodyKeys } from "./chain-of-custody-query-keys";
+import { orderKeys } from "./order-query-keys";
+import { storageLocationKeys } from "./storage-location-query-keys";
 import { unwrap, type MutationCallbacks } from "./types";
 import { invalidateCertificationReadiness } from "./stale-reads";
-import { dashboardOverviewKeys } from "./use-dashboard-overview";
+import { dashboardOverviewKeys } from "./dashboard-overview-query-keys";
+import { deliveryKeys } from "./delivery-query-keys";
 
-// ============================================
-// Query Keys
-// ============================================
+/**
+ * Merges a saved delivery into a cached one. A write returns bare lines, while the cached ones carry the
+ * order, product and bin names the Orders sheet reads: each saved line keeps the names its cached line had.
+ * An added order has none to keep until the refetch the write also starts.
+ */
+function withLineNames<T extends object>(old: T, saved: DeliveryWithLines): T {
+  const named = new Map(((old as { lines?: DeliveryLineWithNames[] }).lines ?? []).map((line) => [line.id, line]));
+  if (!saved.lines) return { ...old, ...saved };
+  return { ...old, ...saved, lines: saved.lines.map((line) => ({ ...named.get(line.id), ...line })) };
+}
 
-export const deliveryKeys = {
-  all: ["deliveries"] as const,
-  lists: () => [...deliveryKeys.all, "list"] as const,
-  list: (filters?: Partial<DeliveryFilterData>) =>
-    [...deliveryKeys.lists(), filters] as const,
-  details: () => [...deliveryKeys.all, "detail"] as const,
-  detail: (id: string) => [...deliveryKeys.details(), id] as const,
-  detailWithRelations: (id: string) =>
-    [...deliveryKeys.details(), id, "relations"] as const,
-  select: (orderId?: string) =>
-    [...deliveryKeys.all, "select", orderId] as const,
-  stats: (filters?: {
-    facilityId?: string;
-    creditBatchId?: string;
-    fromDate?: Date;
-    toDate?: Date;
-  }) =>
-    [...deliveryKeys.all, "stats", filters] as const,
-  // Prefix that matches every stats variant regardless of filters — use for
-  // invalidation so a filtered stats query (e.g. {facilityId}) is refetched.
-  statsPrefix: () => [...deliveryKeys.all, "stats"] as const,
-  codeCheck: (code: string, excludeId?: string) =>
-    [...deliveryKeys.all, "codeCheck", code, excludeId] as const,
-};
+/** Patches every cached list row and detail read of a saved delivery, keeping its line names. */
+export function patchDeliveryCachesWithSavedRow(queryClient: QueryClient, saved: DeliveryWithLines): void {
+  queryClient.setQueriesData<PaginatedDeliveries>({ queryKey: deliveryKeys.lists() }, (old) => old && {
+    ...old,
+    items: old.items.map((item) => item.id === saved.id ? withLineNames(item, saved) : item),
+  });
+  // The detail prefix covers the plain detail and the relations read.
+  queryClient.setQueriesData<object>({ queryKey: deliveryKeys.detail(saved.id) }, (old) => old && withLineNames(old, saved));
+}
 
 // ============================================
 // Query Hooks
@@ -222,53 +217,42 @@ export function useUpdateDelivery(
       });
 
       // Snapshot previous values for rollback
-      const previousDelivery = queryClient.getQueryData<Delivery>(
+      const previousDelivery = queryClient.getQueryData<DeliveryWithLines>(
         deliveryKeys.detail(variables.deliveryId)
       );
       const previousLists = queryClient.getQueriesData<PaginatedDeliveries>({
         queryKey: deliveryKeys.lists(),
       });
 
-      // Optimistically update the delivery detail cache
-      if (previousDelivery) {
-        queryClient.setQueryData<Delivery>(
-          deliveryKeys.detail(variables.deliveryId),
-          (old) =>
-            old
-              ? {
-                  ...old,
-                  ...variables,
-                  deliveredWetMassKg: variables.deliveredWetMassKg ?? old.deliveredWetMassKg,
-                  updatedAt: new Date(),
-                }
-              : old
-        );
-      }
-
-      // Optimistically update delivery in all list caches
-      previousLists.forEach(([queryKey]) => {
-        queryClient.setQueryData<PaginatedDeliveries>(queryKey, (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            items: old.items.map((item) =>
-              item.id === variables.deliveryId
-                ? ({
-                    ...item,
-                    ...variables,
-                    updatedAt: new Date(),
-                  } as DeliveryWithRelations)
-                : item
-            ),
-          };
-        });
+      // Keep saved line IDs, stock-derived dry mass and relation labels until the write returns.
+      const { lines: requested, ...trip } = variables;
+      const optimisticRow = <T extends DeliveryWithLines>(saved: T): T => ({
+        ...saved,
+        ...trip,
+        lines: saved.lines.map(line => {
+          const change = requested?.find(input => input.id === line.id);
+          return change ? { ...line, deliveredWetMassKg: change.deliveredWetMassKg, moistureContentPercent: change.moisturePercent ?? line.moistureContentPercent } : line;
+        }),
+        updatedAt: new Date(),
       });
-
+      if (previousDelivery) {
+        queryClient.setQueryData(deliveryKeys.detail(variables.deliveryId), optimisticRow(previousDelivery));
+      }
+      previousLists.forEach(([queryKey]) => {
+        queryClient.setQueryData<PaginatedDeliveries>(queryKey, old => old && ({
+          ...old,
+          items: old.items.map(item => item.id === variables.deliveryId ? optimisticRow(item) : item),
+        }));
+      });
       await callbacks?.onMutate?.(variables);
 
       return { previousDelivery, previousLists };
     },
     onSuccess: async ({ savedProducts, ...data }, variables) => {
+      if (variables.lines) {
+        await Promise.all([applicationKeys.deliveryOptions(data.facilityId), applicationKeys.deliveryOptions()]
+          .map(queryKey => queryClient.invalidateQueries({ queryKey })));
+      }
       // A mass or moisture edit re-posted stock: merge the products' new versions, then refresh what reads stock.
       for (const row of savedProducts) {
         patchListCachesWithSavedRow(queryClient, biocharProductKeys.lists(), row);
@@ -280,10 +264,8 @@ export function useUpdateDelivery(
         }
       }
       void queryClient.invalidateQueries({ queryKey: creditBatchKeys.all });
-      patchListCachesWithSavedRow(queryClient, deliveryKeys.lists(), data);
-      // Update cache with actual server data
-      queryClient.setQueryData(deliveryKeys.detail(data.id), data);
-      queryClient.setQueryData(deliveryKeys.detailWithRelations(data.id), (old: DeliveryWithRelations | undefined) => old ? { ...old, ...data } : old);
+      // Update cache with actual server data, keeping the names each cached line is read by.
+      patchDeliveryCachesWithSavedRow(queryClient, data);
 
       // Invalidate to ensure consistency
       queryClient.invalidateQueries({

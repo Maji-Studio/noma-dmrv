@@ -21,9 +21,9 @@ vi.mock("@/lib/read-models/api-delivery-application-balance", () => ({ readApiDe
 const ID = "df2795a4-886b-4a89-bbdd-532c6b1b8e45";
 const DEADLINE_MS = 10_000;
 const MCP_INSTRUCTIONS_MAX_CHARS = 2000;
-const create = { deliveryId: ID, applicationDate: "2025-07-08", appliedWetMassKg: 100, fieldSizeHa: 3 };
+const create = { deliveryLineId: ID, applicationDate: "2025-07-08", appliedWetMassKg: 100, fieldSizeHa: 3 };
 const target = { applicationId: ID, expectedVersion: 1 };
-const row = { id: ID, code: "AP-1", version: 1, deliveryId: ID, applicationDate: create.applicationDate, appliedWetMassKg: 100,
+const row = { id: ID, code: "AP-1", version: 1, deliveryLineId: ID, deliveryId: ID, applicationDate: create.applicationDate, appliedWetMassKg: 100,
   dryBiocharKg: 80, fieldSizeHa: 3, fieldIdentifier: null, cropType: null, applicationMethod: null, evidenceMethod: "location",
   gpsLatitude: 1, gpsLongitude: 2, gisBoundary: null, soilTemperatureSource: null, soilTemperatureC: null, allocations: [],
   createdAt: "2025-07-08T00:00:00Z", updatedAt: "2025-07-08T00:00:00Z" };

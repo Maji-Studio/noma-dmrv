@@ -37,7 +37,6 @@
  */
 import type { IsometricRequestOptions } from "@/lib/isometric/client";
 import type { GhgStatementStatus } from "@/lib/isometric/ghg-statements";
-import type { IsometricProject } from "@/lib/isometric/projects";
 
 type ClientModule = typeof import("@/lib/isometric/client");
 type ApiErrorCtor = ClientModule["IsometricApiError"];
@@ -99,7 +98,6 @@ interface Page<T> {
 }
 
 export class FakeIsometricRegistry {
-  readonly projects: IsometricProject[] = [];
   readonly datapoints: FakeRegistryRecord[] = [];
   readonly measurementSamples: FakeRegistryRecord[] = [];
   readonly productionBatches: FakeRegistryRecord[] = [];
@@ -110,7 +108,6 @@ export class FakeIsometricRegistry {
   readonly ghgStatements: FakeGhgStatementRecord[] = [];
   readonly requests: LoggedRequest[] = [];
 
-  private readonly hiddenProjectIds = new Set<string>();
   private readonly listedGhgStatementOverrides = new Map<
     string,
     Partial<FakeGhgStatementRecord>
@@ -206,16 +203,6 @@ export class FakeIsometricRegistry {
     status?: GhgStatementStatus;
     ghgEntryIds?: string[];
   }): FakeGhgStatementRecord {
-    if (!this.projects.some(({ id }) => id === args.projectId)) {
-      this.projects.push({
-        id: args.projectId,
-        name: args.projectId,
-        country_code: "GBR",
-        description: null,
-        risk_of_reversal: null,
-        short_description: null,
-      });
-    }
     const statement: FakeGhgStatementRecord = {
       id: this.nextId("ggs"),
       project_id: args.projectId,
@@ -234,11 +221,6 @@ export class FakeIsometricRegistry {
     };
     this.ghgStatements.push(statement);
     return statement;
-  }
-
-  /** Model credentials that cannot see this project or read its GHG Statements. */
-  hideProject(id: string): void {
-    this.hiddenProjectIds.add(id);
   }
 
   /**
@@ -538,19 +520,14 @@ export class FakeIsometricRegistry {
         ApiError,
       );
     }
-    if (method === "GET" && path === "/projects") {
-      return paginateSlice(this.projects.filter(({ id }) => !this.hiddenProjectIds.has(id)), query);
-    }
     if (method === "GET" && path === "/ghg_statements") {
-      // The account-wide list has no project query filter. The client filters
-      // by project after paging through the visible statements.
+      // No server-side filter: findDraftGhgStatementsByPeriod filters
+      // client-side over the paged list.
       return paginateSlice(
-        this.ghgStatements
-          .filter(({ project_id }) => !this.hiddenProjectIds.has(project_id))
-          .map((statement) => ({
-            ...statement,
-            ...this.listedGhgStatementOverrides.get(statement.id),
-          })),
+        this.ghgStatements.map((statement) => ({
+          ...statement,
+          ...this.listedGhgStatementOverrides.get(statement.id),
+        })),
         query,
       );
     }
@@ -579,7 +556,7 @@ export class FakeIsometricRegistry {
     const statementById = path.match(/^\/ghg_statements\/([^/]+)$/);
     if (method === "GET" && statementById) {
       const statement = this.ghgStatements.find(
-        (s) => s.id === statementById[1] && !this.hiddenProjectIds.has(s.project_id),
+        (s) => s.id === statementById[1],
       );
       if (!statement) {
         throw new ApiError(

@@ -48,7 +48,7 @@ const FIRST_CODE_QUERIES: Record<string, string> = {
   order: "select code from orders where organization_id = $1 and facility_id = $2 and archived_at is null order by code desc limit 1",
   delivery: "select code from deliveries where organization_id = $1 and facility_id = $2 and archived_at is null order by code desc limit 1",
   application:
-    "select a.code from applications a join deliveries d on d.id = a.delivery_id and d.organization_id = a.organization_id where a.organization_id = $1 and d.facility_id = $2 order by a.code desc limit 1",
+    "select a.code from applications a join delivery_lines l on l.id = a.delivery_line_id and l.organization_id = a.organization_id join deliveries d on d.id = l.delivery_id and d.organization_id = a.organization_id where a.organization_id = $1 and d.facility_id = $2 order by a.code desc limit 1",
   creditBatch: "select code from credit_batches where organization_id = $1 and facility_id = $2 order by code desc limit 1",
   // The samples list matches a sample through its run's or its batch's facility.
   sample:

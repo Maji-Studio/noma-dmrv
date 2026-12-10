@@ -295,7 +295,7 @@ async function seedFixture(): Promise<Fixture> {
         massDryKg: DELIVERED_DRY_KG,
         moistureContentPercent: DELIVERY_MOISTURE_PERCENT,
       },
-      (row) => ({ id: row.id }),
+      (row) => ({ id: row.id, lineId: row.lines[0].id }),
     );
 
     return {
@@ -307,7 +307,7 @@ async function seedFixture(): Promise<Fixture> {
       supplierId: supplier.id,
       supplierLocationId: supplierLocation.id,
       productionRunId: productionRun.id,
-      vehicleId: vehicle.id, deliveryId: delivery.id,
+      vehicleId: vehicle.id, deliveryId: delivery.id, deliveryLineId: delivery.lineId,
       orderId: order.id,
       feedstockTypeId: feedstockType.id,
     };
@@ -317,7 +317,7 @@ async function seedFixture(): Promise<Fixture> {
   // re-validates; a raw insert would fail that check.
   const application = await createTestApplication(ctx, {
     code: `E2E-EXVB-AP-${tag}`,
-    deliveryId: seeded.deliveryId,
+    deliveryLineId: seeded.deliveryLineId,
     applicationDate: APPLICATION_DATE,
     appliedWetMassKg: (APPLIED_TONS) * 1000,
     fieldSizeHa: FIELD_SIZE_HA,

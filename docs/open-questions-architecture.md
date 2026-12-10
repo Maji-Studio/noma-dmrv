@@ -6,6 +6,13 @@ these areas; the entry rules and invariants live in
 
 ## Architecture
 
+### Delivery trip ownership reads (decided 2026-12-09)
+
+The reservation lifecycle pass (architecture review card 4) built nothing. Two refactors wait for a change that needs them:
+
+- **`architecture/delivery-trip-reader`:** `src/data-access/biochar-delivery-transport.ts:loadBiocharDeliveryTransportLegs` and `src/data-access/batch-delivery-transport-facts.ts:loadBatchDeliveryTransportFacts` each load claims and recorded legs, then decide ownership with `ownerFor` (the legs loader only when it has a Removal ID). `src/data-access/production-claim-reservations.ts:reserveProductionEmissionsClaims` loads ownership for whole facilities inside its transaction. Fold these into one reader with the next change to the delivery owner rule in `src/data-access/delivery-removal-ownership.ts:loadDeliveryRemovalOwnership`. Keep three things: each member Removal's full batch list (template pins); the reserve's stricter check for a draft with a registry ID or a possible registry write, which rechecks only its counted trips against actual claims and protected reservations, with no frozen owner; and claims built from the reserve's locked rows with its injected `now`. `src/data-access/emission-allocation.ts:getEmissionAllocation` starts from a facility and finds deliveries through memberships as well as batch lineage, so it has no delivery IDs to pass up front.
+- **`architecture/claimed-removal-steps`:** the steps after the draft claim in `src/fn/certification/submit-removal.ts:submitRemovalCore` (snapshot revision check on resume, gate, payload check, reserve, payload check) can move into one function. It builds the reserve arguments from the submission context's batch and used-delivery IDs and the claimed row's frozen inputs. It has one caller and changes no behaviour, so do it when `submit-removal.ts` needs room under the 1000-line limit.
+
 ### OAuth connection follow-ups
 
 - **`api/activity-client-name`:** `src/lib/operations/runner.ts:runOperation`

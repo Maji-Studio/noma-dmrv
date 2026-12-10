@@ -12,7 +12,7 @@ export function toOrderEntityOption(row: { id: string; code: string; customerNam
 export async function getOrdersEntity(ctx: OrgContext, params: { search?: string; facilityId?: string; limit: number; id?: string }): Promise<EntityOption[]> {
   requireOrgScope(ctx);
   const rows = await db.select({ id: orders.id, code: orders.code, customerName: customers.name, formulationName: formulations.name, quantityKg: orders.quantityKg,
-    totalDeliveredKg: sql<number>`coalesce((select sum(d.delivered_wet_mass_kg) from deliveries d where d.organization_id = ${ctx.organizationId} and d.order_id = ${orders.id} and d.archived_at is null), 0)`.mapWith(Number) })
+    totalDeliveredKg: sql<number>`coalesce((select sum(line.delivered_wet_mass_kg) from delivery_lines line join deliveries d on d.id = line.delivery_id where line.organization_id = ${ctx.organizationId} and d.status = 'delivered' and d.organization_id = ${ctx.organizationId} and line.order_id = orders.id and d.archived_at is null), 0)`.mapWith(Number) })
     .from(orders).leftJoin(customers, and(eq(customers.organizationId, ctx.organizationId), eq(customers.id, orders.customerId)))
     .leftJoin(formulations, and(eq(formulations.organizationId, ctx.organizationId), eq(formulations.id, orders.formulationId)))
     .where(and(eq(orders.organizationId, ctx.organizationId), params.id ? eq(orders.id, params.id) : isNull(orders.archivedAt), params.facilityId ? eq(orders.facilityId, params.facilityId) : undefined,

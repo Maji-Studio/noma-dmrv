@@ -28,7 +28,7 @@ export interface EntryTemplateContext {
 }
 
 export type BatchEmissionContext = Record<string,
-  Pick<BatchEmissionLineFacts, "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & {
+  Pick<BatchEmissionLineFacts, "heldDeliveryTrips" | "deliveryComponentById" | "automaticRecordCounts" | "unownedDeliveryCounts" | "deliveryComponentFigures" | "automaticFigures" | "omittedAutomaticSources" | "lineFiles" | "recordsFileLocked"> & Awaited<ReturnType<typeof loadBatchEmissionEntryFacts>> & {
     corrections?: EntryCorrectionState[];
     productionReservationSubmissionId?: string | null;
     contenders?: EntryContender[];
@@ -125,6 +125,8 @@ export async function loadBatchEmissionContext(
     const entries = mergeEntryCarryFacts(deriveEmissionEntryFacts(stored, observation, previousObservations), carryContext.entries);
     result[id] = { lineFiles: groupEmissionLineFiles(lineFiles.filter(row => row.anchor.creditBatchId === id)),
       recordsFileLocked: batchComponentFileLocked({ ...rollups[id].batch, id }, fileReservations, fileContenders ?? contenders), productionReservationSubmissionId: rollups[id].batch.productionEmissionsClaimReservedBySubmissionId, entries, previousObservations, unownedDeliveryCounts: automatic[id].unownedDeliveryCounts, deliveryComponentFigures: automatic[id].deliveryComponentFigures, automaticFigures: automatic[id].automaticFigures, contenders,
+      heldDeliveryTrips: automatic[id].heldDeliveryTrips, deliveryComponentById: automatic[id].deliveryComponentById,
+      automaticRecordCounts: { "delivery-transport": automatic[id].automaticRecordCounts?.["delivery-transport"] },
       entriesWithoutRemoval: entriesWithoutRemoval(entries, contenders, liveReservationIds, availableApplications) };
   }
   for (const contender of contenders.filter((item) => loadCorrection && item.contenderKind === "correction")) {

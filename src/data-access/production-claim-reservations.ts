@@ -1,3 +1,5 @@
+import { loadDeliveryRemovalOwnership } from "./delivery-removal-ownership";
+import { deliveryClaim, deliveryOwnership } from "@/lib/certification/delivery-transport-ownership";
 import { updateDeliveryTransportClaims } from "./delivery-transport-claims";
 import { lockFacilityReferences } from "./facility-reference-guards";
 import { assertProductionSourceManifestFresh } from "./production-source-manifest";
@@ -6,12 +8,9 @@ import { assertComponentFileClaimFresh } from "./component-file-claim";
 import { isCarriedToRemoval } from "@/lib/certification/emission-entry-carry";
 import { loadFacilityEmissionEntryCarry } from "./emission-entry-carry";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
-import { loadMemberEntryFingerprints } from "./emission-entries";
 import { releaseSubmissionReservations } from "./submission-reservation-release";
 import { DELIVERY_TRANSPORT_CHANGED, EMISSION_ENTRIES_CHANGED } from "@/lib/certification/emission-entry-messages";
 import { emissionEntryCanBeReserved } from "@/lib/certification/emission-entry-reservation";
-import { ownsFrozenEntryReservation } from "@/lib/certification/frozen-removal-entries";
-import { memberEntryFingerprintsMatch, type ObservedEntryRevision } from "@/lib/certification/removal-entry-snapshot";
 import { DomainError } from "@/lib/domain-errors";
 import { recordActivityChange } from "./activity-events";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
@@ -21,6 +20,7 @@ import { db } from "@/db";
 import {
   certificationSubmissions,
   deliveries,
+  vehicles,
   creditBatches,
   emissionEntries,
   creditBatchApplications,
@@ -58,8 +58,7 @@ function deliveryCodes(rows: { code: string }[]): string {
  * Atomically reserves every unclaimed batch before the first registry write.
  * The exact submission may resume its own reservation. A different submission
  * can take over only when the prior ledger attempt is definitively mutation-
- * free and no longer protected by the shared submission-lock TTL. Returns true
- * when submission must recheck live eligibility after this transaction commits.
+ * free and no longer protected by the shared submission-lock TTL.
  */
 export async function reserveProductionEmissionsClaims(
   ctx: OrgContext,
@@ -75,10 +74,9 @@ export async function reserveProductionEmissionsClaims(
     entryClaim?: {
       memberBatchIds: string[];
       frozenEntrySet: { entryId: string; contentRevision: number }[];
-      observedMemberEntries?: ObservedEntryRevision[];
     };
   },
-): Promise<boolean> {
+): Promise<void> {
   requireOrgScope(ctx);
   const entryClaim = args.entryClaim;
   const productionIds = [...new Set(args.creditBatchIds)].sort();
@@ -87,7 +85,7 @@ export async function reserveProductionEmissionsClaims(
   const usedDeliveryIds = args.countedDeliveryIds ? [...new Set(args.usedDeliveryIds ?? countedDeliveryIds)].sort() : [];
   const deliveryIds = [...new Set([...usedDeliveryIds, ...countedDeliveryIds])];
 
-  return db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const frozenIds = entryClaim?.frozenEntrySet.map(entry => entry.entryId) ?? [];
     const origins = frozenIds.length ? await tx.select({ creditBatchId: emissionEntries.creditBatchId }).from(emissionEntries)
       .where(and(eq(emissionEntries.organizationId, ctx.organizationId), inArray(emissionEntries.id, frozenIds))) : [];
@@ -131,10 +129,13 @@ export async function reserveProductionEmissionsClaims(
       ? await loadFacilityEmissionEntryCarry(ctx, facilityId, tx, { removalId: args.removalId, submissionId: args.submissionId }, { entryIds: originEntries.map(entry => entry.id) }) : null;
     const entryChanged = () => new DomainError("conflict", EMISSION_ENTRIES_CHANGED, { retryable: true });
     if (new Set(entryIds).size !== entryIds.length || entries.length !== frozen.length || entries.some(entry => !ids.includes(entry.creditBatchId))) throw entryChanged();
-    const deliveryRows = await tx.select().from(deliveries)
+    const deliveryRows = await tx.select({ id: deliveries.id, code: deliveries.code, facilityId: deliveries.facilityId,
+      transportClaimedByRemovalId: deliveries.transportClaimedByRemovalId, transportReservedBySubmissionId: deliveries.transportReservedBySubmissionId,
+      vehicleType: vehicles.vehicleType }).from(deliveries)
+      .leftJoin(vehicles, and(eq(vehicles.id, deliveries.vehicleId), eq(vehicles.organizationId, ctx.organizationId)))
       .where(and(eq(deliveries.organizationId, ctx.organizationId), or(
         inArray(deliveries.id, deliveryIds), eq(deliveries.transportClaimedByRemovalId, args.removalId),
-      ))).orderBy(deliveries.id).for("update");
+      ))).orderBy(deliveries.id).for("update", { of: deliveries });
     const dropped = deliveryRows.filter(row => row.transportClaimedByRemovalId === args.removalId && !countedDeliveryIds.has(row.id));
     if (dropped.length) {
       throw new DomainError("conflict", `This Removal already sent the transport for ${deliveryCodes(dropped)}. Keep delivery transport in its template, then refresh the Removal review.`);
@@ -217,32 +218,34 @@ export async function reserveProductionEmissionsClaims(
       })) throw entryChanged();
     }
     const resumeFrozen = Boolean(current.externalId) || hasPossibleExternalMutation(current);
-    const ownsProductionReservation = batches.some(batch => (entryClaim ? memberIds : productionIds).includes(batch.id) &&
-      batch.productionEmissionsClaimReservedBySubmissionId === current.id);
-    const ownsReservation = ownsFrozenEntryReservation(current.id, ownsProductionReservation, frozen, entries);
-    // Taking ownership bumps row versions. A retry still checks live eligibility
-    // after commit, but cannot compare against the pre-reservation fingerprint.
-    if (entryClaim?.observedMemberEntries && !resumeFrozen && !ownsReservation) {
-      // collectObservedMemberEntries builds the matching fingerprints before reservation.
-      const liveFingerprints = await loadMemberEntryFingerprints(ctx, memberIds, tx);
-      if (!memberEntryFingerprintsMatch(entryClaim.observedMemberEntries, liveFingerprints)) throw entryChanged();
-    }
     const expectedIds = resumeFrozen ? countedDeliveryIds : new Set(usedDeliveryIds);
     const checkedRows = deliveryRows.filter(row => expectedIds.has(row.id));
-    const available = checkedRows.filter(row => !row.transportClaimedByRemovalId || row.transportClaimedByRemovalId === args.removalId);
+    const ownership = checkedRows.length && !resumeFrozen
+      ? await loadDeliveryRemovalOwnership(ctx, [...new Set(checkedRows.map(row => row.facilityId))], tx)
+      : undefined;
+    const frozenMember = new Set([args.removalId]);
+    const available = [];
+    const disputed = [];
+    for (const row of checkedRows) {
+      const reservationId = row.transportReservedBySubmissionId;
+      const reservation = reservationId ? ownerById.get(reservationId) : undefined;
+      const claim = deliveryClaim(row, reservation, nowMs);
+      const owner = ownership
+        ? ownership.ownerFor({ ...row, ...claim }, args.removalId)
+        : deliveryOwnership(claim, [args.removalId], frozenMember, args.removalId);
+      if (owner.ownerId === args.removalId) available.push(row);
+      // Even two versions of the same Removal cannot take each other's protected reservation.
+      if (countedDeliveryIds.has(row.id) && (owner.reason === "reserved" || owner.ownerId === args.removalId) &&
+        claim.hasReservation && reservationId !== args.submissionId && !isReviewedEvidencePredecessor(reservation)) disputed.push(row);
+    }
+    if (disputed.length) {
+      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
+    }
     const availableIds = new Set(available.map(row => row.id));
     const changed = deliveryRows.filter(row => countedDeliveryIds.has(row.id) !== availableIds.has(row.id));
     if (checkedRows.length !== expectedIds.size || availableIds.size !== countedDeliveryIds.size || changed.length) {
       const detail = changed.length ? ` Check ${deliveryCodes(changed)}.` : "";
       throw new DomainError("conflict", `${DELIVERY_TRANSPORT_CHANGED}${detail}`);
-    }
-    const disputed = available.filter(delivery => {
-      const owner = delivery.transportReservedBySubmissionId;
-      return owner != null && owner !== args.submissionId && !canTransferProductionReservation(ownerById.get(owner), nowMs) &&
-        !isReviewedEvidencePredecessor(ownerById.get(owner));
-    });
-    if (disputed.length) {
-      throw new DomainError("conflict", `Another Removal is claiming ${pluralize(disputed.length, "delivery", "deliveries")} ${deliveryCodes(disputed)}. Refresh the Removal review before submitting.`);
     }
     const toReserve = available.filter(row => row.transportReservedBySubmissionId !== args.submissionId).map(row => row.id);
     if (toReserve.length) await updateDeliveryTransportClaims(ctx, tx, inArray(deliveries.id, toReserve), {
@@ -278,7 +281,7 @@ export async function reserveProductionEmissionsClaims(
     for (const entry of reservedEntries) await recordActivityChange(ctx, tx, {
       entityType: "emission_entry", entityId: entry.id, creditBatchId: entry.creditBatchId, action: "updated", source: "form",
     }, entries.find((before) => before.id === entry.id)!, entry, { skipEmpty: true });
-    if (!productionIds.length) return !resumeFrozen;
+    if (!productionIds.length) return;
     const reserved = await tx
       .update(creditBatches)
       .set({ version: nextVersion(creditBatches.version),
@@ -301,7 +304,6 @@ export async function reserveProductionEmissionsClaims(
       entityType: toActivityEntityType("credit_batch"), entityId: batch.id, creditBatchId: batch.id,
       action: "updated", source: "form",
     }, batches.find(row => row.id === batch.id)!, batch, { skipEmpty: true });
-    return !resumeFrozen;
   });
 }
 

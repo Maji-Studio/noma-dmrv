@@ -1,3 +1,4 @@
+import { savedLineInput } from "./helpers/delivery-line-input";
 import { customerLocationFacilityDistances, supplierLocationFacilityDistances } from "@/db/schema";
 import { createTestApplication } from "./helpers/application-writers";
 import { cleanupFeedstockFixtureParents } from "./helpers/feedstock-fixture";
@@ -449,13 +450,7 @@ describe("derived transport-leg transaction boundaries", () => {
       kind: "delivery", facilityId: facility.id, storageLocationId: source.storageLocationId,
       occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0,
     });
-    const delivery = await createDelivery(ctx, { vehicleId,
-      code: `DL-RET-${tag}`, orderId: order.id, facilityId: facility.id,
-      storageLocationId: source.storageLocationId, deliveryDate: new Date("2026-07-19T12:00:00Z"),
-      deliveredWetMassKg: DELIVERY_WET_MASS_KG, moistureContentPercent: 0,
-      distanceKmOverride: DELIVERY_DISTANCE_KM, distanceSource: "document",
-      basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(),
-    });
+    const delivery = await createDelivery(ctx, { vehicleId, code: `DL-RET-${tag}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00Z"), distanceKmOverride: DELIVERY_DISTANCE_KM, distanceSource: "document", basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: location.id, lines: [{ orderId: order.id, storageLocationId: source.storageLocationId, deliveredWetMassKg: DELIVERY_WET_MASS_KG, moisturePercent: 0 }] });
     created.deliveryIds.push(delivery.id);
     const [leg] = await db.select({ id: transportLegs.id }).from(transportLegs).where(and(
       eq(transportLegs.organizationId, ctx.organizationId),
@@ -567,17 +562,17 @@ describe("derived transport-leg transaction boundaries", () => {
     const sources = await Promise.all([firstProduct, secondProduct].map(product => preparePureOutputProductFixture(db, product.id)));
     async function postDelivery(index: number, orderId: string) {
       const preview = await previewOutputStock(ctx, { kind: "delivery", facilityId: facility.id, storageLocationId: sources[index].storageLocationId, occurredAt: "2026-07-19T12:00:00.000Z", wetMassKg: 100, moisturePercent: 0 });
-      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, orderId, facilityId: facility.id, storageLocationId: sources[index].storageLocationId, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), deliveredWetMassKg: 100, moistureContentPercent: 0, basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID() });
+      const delivery = await createDelivery(ctx, { vehicleId, code: `DL-DIST-${index}-${crypto.randomUUID().toUpperCase()}`, facilityId: facility.id, deliveryDate: new Date("2026-07-19T12:00:00.000Z"), basisFingerprint: preview.basisFingerprint, idempotencyKey: crypto.randomUUID(), customerLocationId: [firstLocation, secondLocation][index].id, lines: [{ orderId, storageLocationId: sources[index].storageLocationId, deliveredWetMassKg: 100, moisturePercent: 0 }] });
       created.deliveryIds.push(delivery.id);
       return delivery;
     }
     const delivery = await postDelivery(0, firstOrder.id);
     const secondDelivery = await postDelivery(1, secondOrder.id);
     const selectedApplicationIds: string[] = [];
-    for (const deliveryId of [delivery.id, secondDelivery.id]) {
+    for (const deliveryLineId of [delivery.lines[0].id, secondDelivery.lines[0].id]) {
       const application = await createTestApplication(ctx, {
         code: `AP-DIST-${crypto.randomUUID().toUpperCase()}`,
-        deliveryId, applicationDate: new Date("2026-07-20T12:00:00.000Z"),
+        deliveryLineId, applicationDate: new Date("2026-07-20T12:00:00.000Z"),
         appliedWetMassKg: 25, fieldSizeHa: 1,
       });
       created.applicationIds.push(application.id);
@@ -588,8 +583,10 @@ describe("derived transport-leg transaction boundaries", () => {
       // Live application lineages exercise route edits here. Frozen Removal
       // ownership and masses are covered in biochar-removal-transport.test.ts.
       const lineages = await Promise.all(selectedApplicationIds.map(id => getChainOfCustodyData(ctx, id)));
-      const legs = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"], null);
-      return aggregateBiocharTransportMassDistance(legs.biochar).massDistanceTonneKm;
+      const recorded = await loadBiocharDeliveryTransportLegs(ctx, { deliveryIds: lineages.map(lineage => lineage.delivery.id) });
+      const preview = await loadTransportLegsByCategory(ctx, { feedstockIds: [], biocharProductIds: [firstProduct.id, secondProduct.id], sampleIds: [] }, lineages, ["biochar"], null);
+      expect(preview.biochar.map(leg => leg.id)).toEqual(recorded.map(leg => leg.id));
+      return aggregateBiocharTransportMassDistance(preview.biochar).massDistanceTonneKm;
     };
     expect(await removalTransport()).toBe(8);
 
@@ -606,7 +603,7 @@ describe("derived transport-leg transaction boundaries", () => {
       isDerived: false,
     });
 
-    await expect(updateDelivery(ctx, delivery.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), orderId: secondOrder.id })).rejects.toThrow(/source bin of a posted delivery/);
+    await expect(updateDelivery(ctx, delivery.id, { vehicleId, expectedVersion: await labLogisticsVersion(ctx, "deliveries", delivery.id), lines: [{ ...savedLineInput(delivery.lines[0]), orderId: secondOrder.id }] })).rejects.toThrow("The order and source bin are fixed once saved. Remove the order and add it again.");
 
     const legsAfterReassignment = await db
       .select({

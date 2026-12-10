@@ -44,6 +44,7 @@ export interface DomainIssue {
 
 /** A fresh dry run answering `stock_basis_changed`: write again against this basis. */
 export interface StockPreview {
+  binBasisFingerprints?: Record<string, string>;
   basisFingerprint: string;
   stockEffects: StockEffect[];
   allocations?: unknown[];

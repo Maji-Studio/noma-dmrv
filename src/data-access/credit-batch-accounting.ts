@@ -1,3 +1,4 @@
+import { deliveryTripLoad } from "./delivery-trip-load";
 import { getFeedstockTransportOwners } from "./feedstock-transport-ownership";
 import { getDeliveryProofCounts } from "./delivery-proof";
 import { db, type DbTransaction } from "@/db";
@@ -9,6 +10,7 @@ import {
   creditBatchProductionRuns,
   creditBatches,
   deliveries,
+  deliveryLines,
   customerLocations,
   facilities,
   feedstockTypes,
@@ -92,6 +94,17 @@ export type {
 
 type Executor = DbTransaction | typeof db;
 
+type CreditBatchRollupOptions = {
+  removalId?: string;
+  unassignedOnly?: boolean;
+  /** Also load each member run's product layers and shipments (roll-forwards). */
+  includeRunForwards?: boolean;
+  /** Also load the storage bins the lineage passed through (traceability). */
+  includeStorageBins?: boolean;
+  /** Keep completed transport owners for archived feedstock records in archived views. */
+  keepArchivedFeedstockOwners?: boolean;
+};
+
 export interface CreditBatchChemistry extends WeightedBatchChemistry {
   blueprint1000YearReplicates: Blueprint1000YearReplicate[];
   blueprint1000YearInputsComplete: boolean;
@@ -122,6 +135,7 @@ async function loadLineageWithExecutor(
   executor: Executor,
   removalId?: string,
   unassignedOnly = false,
+  keepArchivedFeedstockOwners = false,
 ): Promise<Record<string, CreditBatchLineageFacts>> {
   requireOrgScope(ctx);
   const ids = uniqueSorted(batchIds);
@@ -200,8 +214,8 @@ async function loadLineageWithExecutor(
           recordedDistanceKm: deliveries.recordedDistanceKm,
           customerLocationId: customerLocations.id,
           deliveryDate: deliveries.deliveryDate,
-          deliveryWetMassKg: deliveries.deliveredWetMassKg,
-          deliveryMassDryKg: deliveries.massDryKg,
+          deliveryWetMassKg: deliveryTripLoad(ctx).deliveredWetMassKg,
+          deliveryMassDryKg: deliveryTripLoad(ctx).massDryKg,
           orderId: orders.id,
           orderCode: orders.code,
           orderDate: orders.orderDate,
@@ -233,24 +247,25 @@ async function loadLineageWithExecutor(
             ),
           ),
         )
+        .innerJoin(deliveryLines, and(eq(deliveryLines.id, applications.deliveryLineId), eq(deliveryLines.organizationId, ctx.organizationId)))
         .innerJoin(
           deliveries,
           and(
-            eq(applications.deliveryId, deliveries.id),
+            eq(deliveryLines.deliveryId, deliveries.id),
             eq(deliveries.organizationId, ctx.organizationId),
           ),
         )
         .leftJoin(
           orders,
           and(
-            eq(deliveries.orderId, orders.id),
+            eq(deliveryLines.orderId, orders.id),
             eq(orders.organizationId, ctx.organizationId),
           ),
         )
         .leftJoin(customerLocations, and(
           eq(
             customerLocations.id,
-            orders.customerLocationId,
+            deliveries.customerLocationId,
           ),
           eq(customerLocations.organizationId, ctx.organizationId),
         ))
@@ -319,7 +334,9 @@ async function loadLineageWithExecutor(
         .where(and(inArray(productionRunFeedstocks.productionRunId, runIds), eq(productionRunFeedstocks.organizationId, ctx.organizationId)))
     : [];
 
-  const transportOwners = await getFeedstockTransportOwners(ctx, feedstockRows.map((row) => row.id), executor);
+  const transportOwners = await getFeedstockTransportOwners(ctx, feedstockRows.map((row) => row.id), executor, {
+    keepArchivedFeedstockOwners,
+  });
 
   const feedstocksByRun = new Map<string, BatchLineageFeedstockFact[]>();
   for (const row of feedstockRows) {
@@ -665,12 +682,16 @@ async function loadCreditBatchRollupsWithExecutor(
   ctx: OrgContext,
   batchIds: string[],
   executor: Executor,
-  removalId?: string,
-  unassignedOnly = false,
-  includeRunForwards = false,
-  includeStorageBins = false,
+  options: CreditBatchRollupOptions = {},
 ): Promise<CreditBatchRollupsByBatch> {
   requireOrgScope(ctx);
+  const {
+    removalId,
+    unassignedOnly = false,
+    includeRunForwards = false,
+    includeStorageBins = false,
+    keepArchivedFeedstockOwners = false,
+  } = options;
   const ids = uniqueSorted(batchIds);
   if (ids.length === 0) return {};
 
@@ -718,6 +739,7 @@ async function loadCreditBatchRollupsWithExecutor(
     executor,
     removalId,
     unassignedOnly,
+    keepArchivedFeedstockOwners,
   );
   const runForwards = includeRunForwards
     ? await loadRunForwardFactsWithExecutor(
@@ -770,35 +792,17 @@ async function loadCreditBatchRollupsWithExecutor(
 export async function loadCreditBatchRollups(
   ctx: OrgContext,
   batchIds: string[],
-  options?: {
-    removalId?: string;
-    unassignedOnly?: boolean;
-    /** Also load each member run's product layers and shipments (roll-forwards). */
-    includeRunForwards?: boolean;
-    /** Also load the storage bins the lineage passed through (traceability). */
-    includeStorageBins?: boolean;
-  },
+  options?: CreditBatchRollupOptions,
   executor: Executor = db,
 ): Promise<CreditBatchRollupsByBatch> {
   requireOrgScope(ctx);
   const ids = uniqueSorted(batchIds);
   if (ids.length === 0) return {};
   if (executor !== db) {
-    return loadCreditBatchRollupsWithExecutor(
-      ctx, ids, executor, options?.removalId, options?.unassignedOnly, options?.includeRunForwards,
-      options?.includeStorageBins,
-    );
+    return loadCreditBatchRollupsWithExecutor(ctx, ids, executor, options);
   }
   return db.transaction((tx) =>
-    loadCreditBatchRollupsWithExecutor(
-      ctx,
-      ids,
-      tx,
-      options?.removalId,
-      options?.unassignedOnly,
-      options?.includeRunForwards,
-      options?.includeStorageBins,
-    ),
+    loadCreditBatchRollupsWithExecutor(ctx, ids, tx, options),
     {
       isolationLevel: "repeatable read",
       accessMode: "read only",
@@ -852,14 +856,11 @@ export async function loadCreditBatchAccounting(
 
   return db.transaction(
     async (tx) => {
-      const rollupsByBatch = await loadCreditBatchRollupsWithExecutor(
-        ctx,
-        ids,
-        tx,
-        options?.removalId,
-        options?.unassignedOnly,
-        options?.includeRunForwards,
-      );
+      const rollupsByBatch = await loadCreditBatchRollupsWithExecutor(ctx, ids, tx, {
+        removalId: options?.removalId,
+        unassignedOnly: options?.unassignedOnly,
+        includeRunForwards: options?.includeRunForwards,
+      });
       const rollups = ids.flatMap((id) => {
         const rollup = rollupsByBatch[id];
         return rollup ? [rollup] : [];

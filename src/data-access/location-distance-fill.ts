@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { deliveries, feedstocks, orders, supplierLocations, transportLegs, type Delivery } from "@/db/schema";
+import { deliveries, feedstocks, supplierLocations, transportLegs, type Delivery } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { FacilityDistance } from "@/schemas/facility-distances";
 import { getCertifiedLineage, lockCertifiedLineageArtifacts, assertLockedLineagesAllowMutation, isSubmittedLineageRow } from "./certification-lineage-guards";
@@ -35,9 +35,8 @@ async function fillDeliveryDistances(ctx: OrgContext, tx: DbTransaction, locatio
   requireOrgScope(ctx);
   const byFacility = new Map(pairs.map(pair => [pair.facilityId, pair]));
   const candidates = await tx.select({ id: deliveries.id, facilityId: deliveries.facilityId }).from(deliveries)
-    .innerJoin(orders, and(eq(orders.id, deliveries.orderId), eq(orders.organizationId, ctx.organizationId)))
-    .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(orders.customerLocationId, locationId),
-      isNull(deliveries.archivedAt), isNull(orders.archivedAt),
+    .where(and(eq(deliveries.organizationId, ctx.organizationId), eq(deliveries.customerLocationId, locationId),
+      isNull(deliveries.archivedAt),
       inArray(deliveries.facilityId, [...byFacility.keys()]), isNull(deliveries.recordedDistanceKm)))
     .orderBy(asc(deliveries.id));
   // Delivery writers acquire the complete artifact union before delivery rows.

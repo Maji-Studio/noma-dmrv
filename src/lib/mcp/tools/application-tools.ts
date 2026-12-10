@@ -42,7 +42,7 @@ export const applicationReadTools: ReadTool[] = [
   {
     kind: "read", name: "get_delivery_application_balance", scope: "deliveries:read", requiredScopes: () => ["deliveries:read"], input: deliveryIdentifier,
     output: itemEnvelopeSchema(deliveryApplicationBalanceRepresentationSchema),
-    description: `Read delivered, applied and remaining wet kg, earliest application date and site defaults from one snapshot. Call find_deliveries first for the delivery idOrCode. Call this before record_application. Requires deliveries:read. Application writes change this balance without changing the delivery version; it is not a reservation. ${UNTRUSTED_TEXT}`,
+    description: `Read delivered, applied and remaining wet and dry kg for the delivery and each deliveryLineId, earliest application date and site defaults from one snapshot. Call find_deliveries first for the delivery idOrCode. Call this before record_application. Requires deliveries:read. Application writes change this balance without changing the delivery version; it is not a reservation. ${UNTRUSTED_TEXT}`,
     execute(ctx, raw) { const { idOrCode } = parseQueryInput(raw, deliveryIdentifier); return readApiDeliveryApplicationBalance(ctx, lookupIdentifier(idOrCode)); },
     summarize: body => `Delivery application balance: ${(body.data as z.infer<typeof deliveryApplicationBalanceRepresentationSchema>).remainingWetMassKg} kg wet mass remaining.`,
   },
@@ -76,7 +76,7 @@ export const applicationWriteTools: WriteTool[] = [
   {
     kind: "write", name: "update_application", scope: "applications:write", requiredScopes: () => ["applications:write"], input: updateInput, output: applicationWriteEnvelopeSchema,
     annotations: { ...annotations, destructiveHint: true },
-    description: `Update an application by UUID. Send only changed fields; omission preserves values and null clears clearable fields. Updates never copy site defaults. Repointing to another delivery rebuilds allocations. Supply raw GeoJSON for boundaries. ${versionGuidance} ${guidance}`,
+    description: `Update an application by UUID. Send only changed fields; omission preserves values and null clears clearable fields. Updates never copy site defaults. Repointing to another delivery line rebuilds allocations. Supply raw GeoJSON for boundaries. ${versionGuidance} ${guidance}`,
     execute: (context, raw) => mutate(context, raw, "update"),
     summarize(body, dryRun) { const row = body.data as ApplicationRepresentation; return guidedText(dryRun ? `Dry run: would update application ${row.code} to version ${row.version}.` : `Updated application ${row.code} to version ${row.version}.`, body); },
   },

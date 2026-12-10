@@ -34,9 +34,13 @@ interface RecordCreditBatchLineProps {
   preview?: RecordCreditBatchPreviewInput | null;
   /** Opens batch links in this facility. */
   facilityId?: string | null;
+  /** What the form still waits for before it can preview, when not the usual source ("an order"). */
+  awaiting?: string;
+  /** The form has its source but cannot ask yet: it is still loading what the preview needs, or that failed. */
+  waiting?: { state: "incompleteSharedBin" } | { state: "pending" } | { state: "error"; retry: () => void };
 }
 
-export function RecordCreditBatchLine({ kind, id, preview, facilityId }: RecordCreditBatchLineProps) {
+export function RecordCreditBatchLine({ kind, id, preview, facilityId, awaiting, waiting }: RecordCreditBatchLineProps) {
   const previewing = preview !== undefined;
   const saved = useRecordCreditBatches(kind, previewing ? undefined : id);
   const { settled, settling } = useSettledInput(preview ?? null);
@@ -47,7 +51,7 @@ export function RecordCreditBatchLine({ kind, id, preview, facilityId }: RecordC
   // Error first: a failed refetch keeps old data, which must not stay claimed.
   const view: RecordCreditBatchLineView = previewing
     ? !preview
-      ? { state: "new" }
+      ? waiting ? { state: waiting.state } : { state: "new" }
       : answer.state === "ready"
         ? { state: "preview", preview: answer.data }
         : answer
@@ -63,10 +67,10 @@ export function RecordCreditBatchLine({ kind, id, preview, facilityId }: RecordC
 
   return (
     <CreditBatchLine
-      copy={describeRecordCreditBatchLine(kind, view)}
+      copy={describeRecordCreditBatchLine(kind, view, awaiting)}
       facilityId={facilityId}
       retrying={query.isFetching}
-      onRetry={() => void query.refetch()}
+      onRetry={() => (waiting?.state === "error" ? waiting.retry() : void query.refetch())}
     />
   );
 }

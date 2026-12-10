@@ -1,3 +1,4 @@
+import { deliveryLines } from "@/db/schema";
 import { outputProductFixtureValues, outputOrderFixtureValues, deleteOutputOrderFixtures, insertOutputDeliveryFixture, deleteOutputDeliveryFixtures, deleteOutputProductFixtures, deleteOutputFacilityFixtures } from "./helpers/output-contract-fixtures";
 import { TEST_SITE_POSITION, ensureTestOrg, makeTestOrgContext, TEST_ORG_ID } from "./helpers/test-org";
 /**
@@ -137,7 +138,7 @@ describe("getTransportLegsWithEvidenceForEntities — biochar delivery evidence"
     if (legId) {
       await cleanup(() => db.delete(transportLegs).where(eq(transportLegs.id, legId)));
     }
-    await cleanup(() => deleteOutputDeliveryFixtures(db, eq(deliveries.orderId, orderId)));
+    await cleanup(() => deleteOutputDeliveryFixtures(db, inArray(deliveries.id, db.select({ id: deliveryLines.deliveryId }).from(deliveryLines).where(eq(deliveryLines.orderId, orderId)))));
     if (orderId) {
       await cleanup(() => deleteOutputOrderFixtures(db, eq(orders.id, orderId)));
     }

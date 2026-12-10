@@ -6,13 +6,14 @@ import {
   formatApplicationDeliveryHelperText,
   formatApplicationDeliveryOptionLabel,
   getApplicationDeliveryMassLabel,
+  lineRemainingWetKg,
 } from "./mass-utils";
 
 function delivery(
   overrides: Partial<ApplicationDeliveryOption> = {},
 ): ApplicationDeliveryOption {
   return {
-    id: "delivery-id",
+    id: "line-id", deliveryId: "delivery-id",
     code: "DL-26-004",
     status: "delivered",
     deliveryDate: "2026-05-17",
@@ -156,4 +157,22 @@ describe("application delivery option day", () => {
 
 it("seeds exactly 4001 kg from the stored 4.001 tonnes", () => {
   expect(applicationTonsToKg(4.001)).toBe(4001);
+});
+
+describe("lineRemainingWetKg", () => {
+  const line = { id: "line", deliveredWetMassKg: 1000, alreadyAppliedWetKg: 1400 };
+  it("credits the saved application before the floor, so an over-applied line offers nothing more", () => {
+    // 1,000 delivered, 1,400 applied including this application's own 400: nothing is left to raise it to.
+    expect(lineRemainingWetKg(line, { lineId: "line", appliedKg: 400 })).toBe(0);
+  });
+
+  it("credits only the saved application of the same line", () => {
+    const open = { id: "line", deliveredWetMassKg: 1000, alreadyAppliedWetKg: 600 };
+    expect(lineRemainingWetKg(open, { lineId: "line", appliedKg: 400 })).toBe(800);
+    expect(lineRemainingWetKg(open, { lineId: "other", appliedKg: 400 })).toBe(400);
+  });
+
+  it("is unknown while the delivered mass is", () => {
+    expect(lineRemainingWetKg({ ...line, deliveredWetMassKg: null })).toBeNull();
+  });
 });

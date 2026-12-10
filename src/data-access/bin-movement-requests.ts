@@ -58,10 +58,16 @@ export async function findMovementRequest(ctx: OrgContext, tx: DbTransaction, lo
   const [existing] = await tx.select().from(binMovements)
     .where(and(eq(binMovements.organizationId, ctx.organizationId), eq(binMovements.idempotencyKey, lookup.idempotencyKey)));
   if (existing && existing.inputSnapshot?.payloadHash !== requestFingerprint(lookup.payload)) {
-    const [bin] = await tx.select({ code: storageLocations.code }).from(storageLocations)
-      .where(and(eq(storageLocations.organizationId, ctx.organizationId), eq(storageLocations.id, lookup.storageLocationId)));
-    if (!bin) throw new SafeError('Storage location not found');
-    throw new ActionConflictError(lookup.conflictMessage, { entity: STOCK_CONFLICT_ENTITY.storageLocation, id: lookup.storageLocationId, code: conflictCode(bin.code) });
+    await refuseMovementRequestConflict(ctx, tx, lookup);
   }
   return existing;
+}
+
+export async function refuseMovementRequestConflict(ctx: OrgContext, tx: DbTransaction,
+  lookup: Pick<MovementRequestLookup, 'storageLocationId' | 'conflictMessage'>): Promise<never> {
+  requireOrgScope(ctx);
+  const [bin] = await tx.select({ code: storageLocations.code }).from(storageLocations)
+    .where(and(eq(storageLocations.organizationId, ctx.organizationId), eq(storageLocations.id, lookup.storageLocationId)));
+  if (!bin) throw new SafeError('Storage location not found');
+  throw new ActionConflictError(lookup.conflictMessage, { entity: STOCK_CONFLICT_ENTITY.storageLocation, id: lookup.storageLocationId, code: conflictCode(bin.code) });
 }

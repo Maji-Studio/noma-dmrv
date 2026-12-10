@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmissionLinesBlockedError } from "@/lib/certification/emission-lines-blocked-error";
-import { buildCo2eBalance } from "@/components/emissions/co2e-balance-model";
 import { makeLine } from "@/components/emissions/emission-line-test-fixtures";
 import { removalTemplateBlocker, type RemovalTemplateBlockerCode } from "@/lib/certification/removal-template-blockers";
 
@@ -108,54 +107,6 @@ describe("Co2eSankey recovery", () => {
     mocks.lines = { ...mocks.lines, error: null, isError: false, isFetching: true };
     view.rerender(<Co2eSankey batchId="cb" facilityId="fac" applied={null} />);
     expect(screen.getByText("CO₂e could not be loaded")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
-  });
-});
-
-describe("Co2eSankey displaced trip warnings", () => {
-  const gap = (componentId: string) => ({
-    componentId, tripCount: 2, eligible: true, href: "/setup", fact: `2 delivery trips were sent on ${componentId}.`, instruction: `Fix ${componentId}.`,
-  });
-  const litres = { magnitude: "2.7", unit: "kgCO2e / liter", kgPerInputUnit: 2.7, inputUnit: "L", inputKind: "volume" as const };
-  const diesel = makeLine({ componentId: "diesel", groupKey: "pyrolysis", groupName: "Pyrolysis", co2eFactor: litres, total: { magnitude: "100", unit: "L" } } as never);
-  const withStored = (gaps: ReturnType<typeof gap>[], lines: unknown[]) => {
-    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: { co2eStoredTonnes: 4, missingInputs: [], heldCo2eStoredTonnes: 4, notInRemoval: { applicationIds: [], co2eStoredTonnes: 0 } } } };
-    mocks.lines = { ...mocks.lines, data: lines, displacedTripGaps: gaps } as typeof mocks.lines;
-    expect(buildCo2eBalance(lines as never, { tonnes: 4, gap: null }, gaps).displacedTripGaps).toHaveLength(gaps.length);
-  };
-
-  it("shows each warning once after the headline in the rows layout", () => {
-    mocks.width = 400;
-    withStored([gap("truck")], [diesel]);
-    renderSankey();
-    const notices = screen.getByTestId("displaced-trip-notices");
-    expect(screen.getAllByTestId("displaced-trip-notices")).toHaveLength(1);
-    expect(screen.getAllByText(/2 delivery trips were sent on truck/)).toHaveLength(1);
-    // Straight after the headline, straight before the rows.
-    expect(notices.nextElementSibling).toBe(screen.getByLabelText("CO₂e balance by template group"));
-    expect(notices.previousElementSibling?.textContent).toContain("net removal (preview)");
-  });
-
-  it("shows each warning once below the headline and chart grid in the chart layout", () => {
-    withStored([gap("truck")], [diesel]);
-    renderSankey();
-    const notices = screen.getByTestId("displaced-trip-notices");
-    expect(screen.getAllByText(/2 delivery trips were sent on truck/)).toHaveLength(1);
-    const grid = screen.getByTestId("co2e-sankey").querySelector(".grid");
-    expect(grid).not.toBeNull();
-    expect(grid!.contains(notices)).toBe(false);
-    // After the grid in document order, so below the chart row.
-    expect(grid!.compareDocumentPosition(notices) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("keeps every warning reachable in the no-preview panel, which scrolls instead of clipping", () => {
-    withStored([gap("truck"), gap("van"), gap("bus")], []);
-    const { container } = renderSankey();
-    expect(screen.getAllByTestId("displaced-trip-notices")).toHaveLength(1);
-    for (const name of ["truck", "van", "bus"]) expect(screen.getByText(new RegExp(`sent on ${name}`))).toBeTruthy();
-    const outer = container.firstChild as HTMLElement;
-    expect(outer.className).toContain("overflow-auto");
-    expect((outer.firstChild as HTMLElement).className).toContain("min-h-full");
     expect(screen.getByRole("link", { name: "Open Emissions" })).toBeTruthy();
   });
 });

@@ -388,15 +388,32 @@
     "facility_id": "fac_001",
     "delivery_date": "2025-06-15",
     "status": "completed",
-    "order_id": "ord_001",
-    "storage_location_id": "stl_001",
-    "moisture_content_percent": 3.8,
-    "delivered_wet_mass_kg": 520,
-    "mass_dry_kg": 500,
     "driver_id": "drv_001",
     "vehicle_id": "veh_001",
     "createdAt": "2025-06-15T07:00:00Z",
-    "updatedAt": "2025-06-15T12:00:00Z"
+    "updatedAt": "2025-06-15T12:00:00Z",
+    "customer_location_id": "csl_001"
+  },
+  "delivery_lines": {
+    "id": "del_line_001",
+    "organization_id": "org_001",
+    "delivery_id": "del_001",
+    "customer_location_id": "csl_001",
+    "position": 0,
+    "version": 1,
+    "order_id": "ord_001",
+    "storage_location_id": "stl_001",
+    "delivered_wet_mass_kg": 520,
+    "moisture_content_percent": 3.8,
+    "mass_dry_kg": 500,
+    "created_at": "2025-06-15T07:00:00Z",
+    "updated_at": "2025-06-15T12:00:00Z"
+  },
+  "output_stock_allocations": {
+    "delivery_line_id": "del_line_001"
+  },
+  "application_output_allocations": {
+    "delivery_line_id": "del_line_001"
   },
   "transport_legs": {
     "id": "tl_001",
@@ -429,7 +446,7 @@
     "facility_id": "fac_001",
     "application_date": "2025-06-16",
     "status": "completed",
-    "delivery_id": "del_001",
+    "delivery_line_id": "del_line_001",
     "biochar_applied_tons": 0.5,
     "biochar_applied_dry_tons": 0.48,
     "biochar_dry_matter_tons": 0.48,

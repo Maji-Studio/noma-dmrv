@@ -25,7 +25,7 @@ export function resolveApplicationDryMassTons(input: {
     requestedWetKg: input.requestedWetKg, allocatedWetKg: input.alreadyAppliedWetKg,
     allocatedDryBiocharKg: input.alreadyAppliedDryKg,
   });
-  if (trackedDryKg == null || input.deliveryWetKg == null || input.deliveryDryBiocharKg == null) throw applicationRefusal("conflict", "deliveryId", "Tracked dry biochar is not available. Save the delivery source allocations before recording an application.");
+  if (trackedDryKg == null || input.deliveryWetKg == null || input.deliveryDryBiocharKg == null) throw applicationRefusal("conflict", "deliveryLineId", "Tracked dry biochar is not available. Save the delivery source allocations before recording an application.");
   assertApplicationCapacity(input.deliveryWetKg, input.alreadyAppliedWetKg, input.requestedWetKg);
   const wet = massGrams(input.deliveryWetKg);
   const dry = massGrams(input.deliveryDryBiocharKg);

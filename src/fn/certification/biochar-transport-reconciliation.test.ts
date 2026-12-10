@@ -7,7 +7,7 @@ import { buildRemovalLedgerPreview } from "@/lib/certification/removal-ledger-pr
 const run = {
   id: "run-1", code: "PR-1", biocharDryMassKg: 100, feedstockMassDryKg: 200,
   dieselOperationLiters: 0, dieselGensetLiters: 0, preprocessingFuelLiters: 0, electricityKwh: 0,
-  startTime: new Date("2026-01-01"), endTime: new Date("2026-01-02"), samples: [],
+  startTime: new Date("2026-01-01"), endTime: new Date("2026-01-02"), status: "complete", samples: [],
 } as unknown as ProductionRunForCertification;
 const metadata = {
   organizationName: "Example Carbon",
@@ -30,7 +30,7 @@ describe("biochar transport reconciliation", () => {
     const submitted = enrichWithTransportLegs(aggregateProductionRuns([run], attributionByRunId), transportLegs);
     const preview = buildRemovalLedgerPreview({
       removalId: "removal-1", memberBatchClaims: [], runs: [run], lineages: [],
-      transportLegs, attributionByRunId,
+      transportLegs,
       requiredTransportCategories: ["biochar"],
     });
     const ledger = buildLedgerModel({ ...metadata, legsByCategory: transportLegs });

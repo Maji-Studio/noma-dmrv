@@ -4,7 +4,7 @@ import { subBinMovements } from './sub-bin-movements';
 
 function entry(id: string, kind: string, occurredAt: string, layers: string[], extra: Partial<OutputStockHistoryEntry> = {}): OutputStockHistoryEntry {
   return { id, kind, occurredAt, recordedAt: occurredAt, actorName: null, reason: '', wetMassKg: null, moisturePercent: null, dryMassKg: 0, beforeDryKg: 0, afterDryKg: 0,
-    correctsMovementId: null, deliveryId: null, allocations: layers.map(layerId => ({ layerId, code: layerId, wetMassKg: 100, dryMassKg: 60, runs: [] })), ...extra };
+    correctsMovementId: null, deliveryId: null, deliveryLineId: null, allocations: layers.map(layerId => ({ layerId, code: layerId, wetMassKg: 100, dryMassKg: 60, runs: [] })), ...extra };
 }
 
 describe('subBinMovements', () => {

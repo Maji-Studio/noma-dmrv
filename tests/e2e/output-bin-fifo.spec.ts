@@ -5,6 +5,7 @@ import {
   seedOutputStockBrowserFixture, readOutputStockBrowserFixture, seedPureBrowserSource,
 } from "./helpers/output-stock-browser-fixture";
 import { fillStockMoisture } from "./helpers/stock-moisture";
+import { pickDeliveryOrder } from "./helpers/delivery-order";
 
 const FLOW_TIMEOUT_MS = 180_000;
 const DRAW_ORDER_VIEWPORTS = [{ name: "desktop", width: 1280, height: 900 }, { name: "mobile", width: 390, height: 844 }] as const;
@@ -141,11 +142,10 @@ test.describe("Output-bin conserved FIFO", () => {
     await waitForFacilityHydration(page, f.facility.name);
     await page.getByRole("button", { name: "New delivery", exact: true }).click();
     await page.locator("#deliveryDate").fill(FIFO_BROWSER_TIME);
-    await selectEntity(page, "Order", f.order.id, f.order.code);
-    await selectEntity(page, "Actual source bin", f.bin.id, f.bin.name);
+    await pickDeliveryOrder(page, { location: f.location, bin: f.bin, orderText: f.order.code });
     await selectEntity(page, "Vehicle", f.vehicle.id, f.vehicle.name);
     await expect(page.getByRole("option", { name: /upcoming/i })).toHaveCount(0);
-    await page.locator("#deliveredWetMassKg").fill("2500");
+    await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("2500");
     await fillStockMoisture(page, "delivery", "15");
     const preview = page.getByRole("region", { name: "Stock preview", exact: true });
     await expect(page.getByRole("radio", { name: "Detailed", exact: true })).toHaveCount(0);
@@ -154,7 +154,7 @@ test.describe("Output-bin conserved FIFO", () => {
     await expect(page.getByRole("button", { name: "Create delivery", exact: true })).toBeDisabled();
     expect((await readOutputStockBrowserFixture(f)).deliveries).toHaveLength(0);
 
-    await page.locator("#deliveredWetMassKg").fill("2000");
+    await page.locator('[id="lines.0.deliveredWetMassKg"]').fill("2000");
     await fillStockMoisture(page, "delivery", "30");
     // The preview shows its headline, picture and dry before and after line
     // without a press; the figures and the batch draw wait behind its (i).
@@ -183,7 +183,7 @@ test.describe("Output-bin conserved FIFO", () => {
     const saved = await readOutputStockBrowserFixture(f);
     expect(saved.deliveries).toHaveLength(1);
     const delivery = saved.deliveries[0];
-    expect(delivery.massDryKg).toBe(1150);
+    expect(delivery.lines[0].massDryKg).toBe(1150);
     expect(saved.products.reduce((sum, product) => sum + Number(product.massKg), 0)).toBe(2500);
     expect(saved.balance.beforeDryKg).toBe(350);
 

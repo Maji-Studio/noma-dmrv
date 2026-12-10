@@ -57,7 +57,6 @@ export interface BatchLineageApplicationFact {
     deliveredWetMassKg?: number | null;
     distanceKmOverride?: number | null;
     recordedDistanceKm?: number | null;
-    /** Resolved from the delivery's order, not a delivery-owned field. */
     customerLocationId?: string | null;
     proofOfDeliveryCount: number;
     massDryKg: number | null;
@@ -83,6 +82,7 @@ export interface BatchLineageApplicationFact {
 
 /** A delivery's share of one run's biochar, shipped inside one product layer. */
 export interface BatchRunForwardDeliveryFact {
+  lineShares?: { lineId: string; wetKg: number; dryKg: number }[];
   id: string;
   code: string;
   status: string | null;

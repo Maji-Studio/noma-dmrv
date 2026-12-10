@@ -8,10 +8,12 @@ import {
   and,
   eq,
   exists,
+  is,
   sql,
   type SQL,
   type SQLWrapper,
 } from "drizzle-orm";
+import { PgColumn } from "drizzle-orm/pg-core";
 import { requireOrgScope } from "./utils";
 
 /**
@@ -86,31 +88,38 @@ export function inCreditBatchProductionRuns(
   );
 }
 
+/** Preserve the parent table name in a correlated subquery inside single-table projections. */
+function outerId(id: string | SQLWrapper) {
+  return is(id, PgColumn) ? sql`${id.table}.${sql.identifier(id.name)}` : id;
+}
+
 /** Source runs with positive net posted dry mass, netted separately per product/run. */
-export function deliverySourceRunIds(ctx: OrgContext, deliveryId: string | SQLWrapper): SQL {
+export function deliverySourceRunIds(ctx: OrgContext, deliveryId: string | SQLWrapper, lineId?: SQLWrapper): SQL {
   requireOrgScope(ctx);
   return sql`
     select osra.production_run_id from output_stock_allocations osa
     join output_stock_run_allocations osra on osra.allocation_id = osa.id and osra.organization_id = ${ctx.organizationId}
-    join deliveries source_delivery on source_delivery.id = osa.delivery_id and source_delivery.organization_id = ${ctx.organizationId}
-      and source_delivery.storage_location_id = osa.source_storage_location_id
+    join delivery_lines source_line on source_line.id = osa.delivery_line_id and source_line.organization_id = ${ctx.organizationId}
+      and source_line.storage_location_id = osa.source_storage_location_id
+    join deliveries source_delivery on source_delivery.id = source_line.delivery_id and source_delivery.organization_id = ${ctx.organizationId}
     join production_runs source_run on source_run.id = osra.production_run_id and source_run.organization_id = ${ctx.organizationId}
       and source_run.facility_id = source_delivery.facility_id
     join biochar_products source_product on source_product.id = osa.biochar_product_id and source_product.organization_id = ${ctx.organizationId}
       and source_product.facility_id = source_delivery.facility_id
-    where osa.organization_id = ${ctx.organizationId} and osa.delivery_id = ${deliveryId}
+    where osa.organization_id = ${ctx.organizationId} and source_line.delivery_id = ${outerId(deliveryId)}
+    ${lineId ? sql`and source_line.id = ${outerId(lineId)}` : sql.empty()}
     group by osa.biochar_product_id, osra.production_run_id
     having sum(osra.dry_mass_kg) > 0
   `;
 }
 
 /** Delivery membership comes exclusively from net posted source-run effects. */
-export function inDeliveryCreditBatchLineage(ctx: OrgContext, creditBatchId: string | SQLWrapper, deliveryId: string | SQLWrapper): SQL {
+export function inDeliveryCreditBatchLineage(ctx: OrgContext, creditBatchId: string | SQLWrapper, deliveryId: string | SQLWrapper, lineId?: SQLWrapper): SQL {
   requireOrgScope(ctx);
   return sql`exists (
     select 1 from credit_batch_production_runs cbpr
-    where cbpr.organization_id = ${ctx.organizationId} and cbpr.credit_batch_id = ${creditBatchId}
-      and cbpr.production_run_id in (${deliverySourceRunIds(ctx, deliveryId)})
+    where cbpr.organization_id = ${ctx.organizationId} and cbpr.credit_batch_id = ${outerId(creditBatchId)}
+      and cbpr.production_run_id in (${deliverySourceRunIds(ctx, deliveryId, lineId)})
   )`;
 }
 
@@ -119,12 +128,12 @@ export function applicationCreditBatchIds(ctx: OrgContext, applicationId: string
   requireOrgScope(ctx);
   return sql`
     select slice.credit_batch_id from credit_batch_applications slice
-    where slice.organization_id = ${ctx.organizationId} and slice.application_id = ${applicationId}
+    where slice.organization_id = ${ctx.organizationId} and slice.application_id = ${outerId(applicationId)}
     union
     select membership.credit_batch_id from application_output_allocations share
     join credit_batch_production_runs membership on membership.production_run_id = share.production_run_id
       and membership.organization_id = ${ctx.organizationId}
-    where share.organization_id = ${ctx.organizationId} and share.application_id = ${applicationId}
+    where share.organization_id = ${ctx.organizationId} and share.application_id = ${outerId(applicationId)}
       and (share.wet_mass_kg > 0 or share.dry_mass_kg > 0)
   `;
 }
@@ -132,5 +141,5 @@ export function applicationCreditBatchIds(ctx: OrgContext, applicationId: string
 /** Applications match their frozen slice or their own source-run shares, including held-out applications. */
 export function inApplicationCreditBatchLineage(ctx: OrgContext, creditBatchId: string | SQLWrapper, applicationId: string | SQLWrapper): SQL {
   requireOrgScope(ctx);
-  return sql`${creditBatchId} in (${applicationCreditBatchIds(ctx, applicationId)})`;
+  return sql`${outerId(creditBatchId)} in (${applicationCreditBatchIds(ctx, applicationId)})`;
 }

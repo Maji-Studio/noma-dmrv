@@ -48,7 +48,7 @@ const product = {
 const movement = {
   id: ID, storageLocationId: BIN, kind: "loss", occurredAt: CLOCK, wetMassKg: 25, moisturePercent: 10, dryDeltaKg: -22.5,
   balanceBeforeDryKg: 100, balanceAfterDryKg: 77.5, reason: "Spilled.", correctsMovementId: null, correctedByMovementId: null,
-  productionRunIds: [], biocharProductIds: [], targetBiocharProductId: null, deliveryId: null, createdAt: CLOCK,
+  productionRunIds: [], biocharProductIds: [], targetBiocharProductId: null, deliveryId: null, deliveryLineId: null, createdAt: CLOCK,
 };
 const context = {
   ctx: apiKeyContext({ userId: "user", credentialId: "credential", organizationId: "org", orgRole: "admin", scopes: ["biochar-products:write", "biochar-products:read", "formulations:read"] }),

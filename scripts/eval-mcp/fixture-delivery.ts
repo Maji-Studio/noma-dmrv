@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityEvents, binMovements, biocharProducts, biocharProductSourceAllocations, customerLocations, customers,
-  deliveries, facilities, formulationIngredients, formulations, members, orders, outputStockAllocations,
+  deliveryLines, deliveries, facilities, formulationIngredients, formulations, members, orders, outputStockAllocations,
   outputStockMoistureReadings, outputStockRunAllocations, productIngredientSnapshots, productionRuns, transportLegs, users, vehicles,
 } from "@/db/schema";
 import { createApiKey } from "@/data-access/api-keys";
@@ -101,7 +101,7 @@ export async function seedDeliveryFixture(caseId: DeliveryCaseId, now = new Date
     return { ...fixture, key: credential.key, customer: { id: customer.id, code: customer.code }, locationId: location.id,
       formulation: { id: formulation.id, code: formulation.code }, mixBin: { id: mixBin.id, code: mixBin.code }, splitBin,
       products: products.map(({ id, code }) => ({ id, code })),
-      target: { vehicleId: vehicle.id, facilityId: fixture.facilityId, timeZone, orderId: order.id, orderCode: order.code, binId: bin.id, binCode: bin.code },
+      target: { customerLocationId: location.id, vehicleId: vehicle.id, facilityId: fixture.facilityId, timeZone, orderId: order.id, orderCode: order.code, binId: bin.id, binCode: bin.code },
       seededMovementIds: (await db.select({ id: binMovements.id }).from(binMovements).where(eq(binMovements.organizationId, org))).map(({ id }) => id),
     };
   } catch (error) {
@@ -123,10 +123,10 @@ export function deliveryTarget(fixture: DeliveryEvalFixture, startedAt: Date, fi
 export async function readDeliverySnapshot(fixture: DeliveryEvalFixture): Promise<DeliveryDatabaseSnapshot> {
   const org = fixture.ctx.organizationId;
   const [rows, movements, audits] = await Promise.all([
-    db.select({ vehicleId: deliveries.vehicleId, facilityId: deliveries.facilityId, orderId: deliveries.orderId, storageLocationId: deliveries.storageLocationId,
-      deliveredAt: deliveries.deliveryDate, deliveredWetMassKg: deliveries.deliveredWetMassKg,
-      moisturePercent: deliveries.moistureContentPercent, distanceKmOverride: deliveries.distanceKmOverride })
-      .from(deliveries).where(eq(deliveries.organizationId, org)),
+    db.select({ vehicleId: deliveries.vehicleId, facilityId: deliveries.facilityId, orderId: deliveryLines.orderId, storageLocationId: deliveryLines.storageLocationId,
+      deliveredAt: deliveries.deliveryDate, deliveredWetMassKg: deliveryLines.deliveredWetMassKg,
+      moisturePercent: deliveryLines.moistureContentPercent, distanceKmOverride: deliveries.distanceKmOverride })
+      .from(deliveries).innerJoin(deliveryLines, eq(deliveryLines.deliveryId, deliveries.id)).where(eq(deliveries.organizationId, org)),
     db.select({ id: binMovements.id, binId: binMovements.storageLocationId, kind: binMovements.outputKind, input: binMovements.inputSnapshot })
       .from(binMovements).where(eq(binMovements.organizationId, org)),
     db.select(apiAuditColumns)

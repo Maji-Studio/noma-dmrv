@@ -29,7 +29,7 @@ await probe.end();
 if (!available && process.env.CI) throw new Error("Provenance tests require PostgreSQL in CI");
 const ctx: OrgContext = { organizationId: "provenance-org", userId: "provenance-user", orgRole: "admin", isPlatformAdmin: false };
 const other: OrgContext = { ...ctx, organizationId: "other-org" };
-const ids = Object.fromEntries(["formulation", "facility", "A", "B", "C", "runA", "runB", "delivery", "order", "app", "batchA", "batchB", "removal", "bin"].map(key => [key, randomUUID()]));
+const ids = Object.fromEntries(["formulation", "facility", "A", "B", "C", "runA", "runB", "delivery", "deliveryLine", "destination", "order", "app", "batchA", "batchB", "removal", "bin"].map(key => [key, randomUUID()]));
 const org = { organizationId: ctx.organizationId };
 let client: Client;
 let executor: typeof db;
@@ -65,16 +65,18 @@ describe.skipIf(!available)("saved provenance PostgreSQL consumer queries", () =
     await executor.insert(schema.formulations).values({ ...org, id: ids.formulation, code: "FORM", name: "Fixture pure", biocharRatio: 1 });
     await executor.insert(schema.biocharProducts).values(["A", "B", "C"].map(label => ({ ...org, id: ids[label], facilityId: ids.facility, code: label, formulationId: ids.formulation, placedAt: new Date("2026-01-01T12:00:00.000Z"), productionDate: "2026-01-01", massKg: 2500, moistureContentPercent: 0, waterAddedKg: 0, storageLocationId: ids.bin, sourceBiocharStorageLocationId: outputBin.id })));
     await executor.execute(sql`insert into orders (organization_id, id, facility_id, formulation_id, code, order_date, quantity_kg) values (${ctx.organizationId}, ${ids.order}, ${ids.facility}, ${ids.formulation}, 'O', '2026-01-02', 2000)`);
-    await executor.insert(schema.deliveries).values({ ...org, id: ids.delivery, facilityId: ids.facility, code: "D", orderId: ids.order, deliveryDate: new Date("2026-01-03"), status: "delivered", storageLocationId: ids.bin, deliveredWetMassKg: 2000, massDryKg: 1150 });
+    await executor.insert(schema.deliveries).values({ ...org, id: ids.delivery, facilityId: ids.facility, code: "D", customerLocationId: ids.destination, deliveryDate: new Date("2026-01-03"), status: "delivered", });
+    await executor.insert(schema.deliveryLines).values({ ...org, id: ids.deliveryLine, deliveryId: ids.delivery, customerLocationId: ids.destination,
+      orderId: ids.order, position: 0, storageLocationId: ids.bin, deliveredWetMassKg: 2000, massDryKg: 1150 });
     // Original + reversal + replacement. The unrelated product C nets to zero.
     for (const [product, run, dry, wet] of [["A", "runA", 900, 1571.429], ["A", "runA", -900, -1571.429], ["A", "runA", 900, 1571.429], ["B", "runB", 250, 428.571], ["C", "runA", 10, 20], ["C", "runA", -10, -20]] as const) {
       const allocationId = randomUUID();
-      await executor.insert(schema.outputStockAllocations).values({ ...org, id: allocationId, movementId: randomUUID(), sourceStorageLocationId: ids.bin, biocharProductId: ids[product], deliveryId: ids.delivery, dryMassKg: String(dry), wetMassKg: String(wet), basisSnapshot: {} });
+      await executor.insert(schema.outputStockAllocations).values({ ...org, id: allocationId, movementId: randomUUID(), sourceStorageLocationId: ids.bin, biocharProductId: ids[product], deliveryLineId: ids.deliveryLine, dryMassKg: String(dry), wetMassKg: String(wet), basisSnapshot: {} });
       await executor.insert(schema.outputStockRunAllocations).values({ ...org, id: randomUUID(), allocationId, productionRunId: ids[run], dryMassKg: String(dry) });
     }
     await executor.insert(schema.creditBatches).values(["A", "B"].map(label => ({ ...org, id: ids[`batch${label}`], facilityId: ids.facility, code: `CB${label}`, feedstockTypeId: randomUUID(), productionProcessId: randomUUID(), startDate: "2026-01-01", endDate: "2026-01-02" })));
     await executor.insert(schema.creditBatchProductionRuns).values(["A", "B"].map(label => ({ ...org, id: randomUUID(), creditBatchId: ids[`batch${label}`], productionRunId: ids[`run${label}`] })));
-    const [app] = await executor.insert(schema.applications).values({ ...org, id: ids.app, code: "AP", deliveryId: ids.delivery, applicationDate: new Date("2026-01-04"), biocharAppliedTons: 1, biocharAppliedDryTons: 0.575, fieldSizeHa: 1, evidenceMethod: "location" }).returning();
+    const [app] = await executor.insert(schema.applications).values({ ...org, id: ids.app, code: "AP", deliveryLineId: ids.deliveryLine, applicationDate: new Date("2026-01-04"), biocharAppliedTons: 1, biocharAppliedDryTons: 0.575, fieldSizeHa: 1, evidenceMethod: "location" }).returning();
     await saveApplicationOutputAllocations(ctx, tx, app);
     await reconcileUnassignedCreditBatchApplicationSlices(ctx, tx, { applicationIds: [ids.app] });
   });
@@ -148,7 +150,7 @@ describe.skipIf(!available)("saved provenance PostgreSQL consumer queries", () =
   it("persists repeated partial applications and closes every saved source gram", async () => {
     for (const [wet, dry] of [[0.333333, 0.191667], [0.333333, 0.191667], [0.333334, 0.191666]]) {
       const [app] = await executor.insert(schema.applications).values({
-        fieldSizeHa: 1,  ...org, id: randomUUID(), code: "PARTIAL", deliveryId: ids.delivery, applicationDate: new Date("2026-01-04"), biocharAppliedTons: wet, biocharAppliedDryTons: dry }).returning();
+        fieldSizeHa: 1,  ...org, id: randomUUID(), code: "PARTIAL", deliveryLineId: ids.deliveryLine, applicationDate: new Date("2026-01-04"), biocharAppliedTons: wet, biocharAppliedDryTons: dry }).returning();
       await saveApplicationOutputAllocations(ctx, tx, app);
       await reconcileUnassignedCreditBatchApplicationSlices(ctx, tx, { applicationIds: [app.id] });
     }

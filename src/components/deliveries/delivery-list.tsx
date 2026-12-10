@@ -33,7 +33,7 @@ import type {
   DeliveryDetail,
   DeliveryWithRelations,
 } from "@/data-access/deliveries";
-import type { Delivery } from "@/db/schema";
+import { deliveryLoad } from "@/lib/delivery-wet-mass";
 import { useCreateWithEvidence } from "@/hooks/use-create-with-evidence";
 import { useCreditBatches } from "@/hooks/use-credit-batches";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -92,7 +92,6 @@ function deliveryDetailToRelations(
   return {
     ...delivery,
     status: "delivered",
-    orderCode: delivery.order?.code ?? null,
     facilityName: delivery.facility?.name ?? null,
     customerName: delivery.customerName,
     driverName: delivery.driver?.name ?? null,
@@ -164,28 +163,31 @@ function createColumns(
     // would round allocation detail away in the table while the preview below
     // still showed it.
     {
-      accessorKey: "deliveredWetMassKg",
+      id: "deliveredWetMassKg",
+      accessorFn: delivery => deliveryLoad(delivery.lines).wetKg,
       header: qualifyMassLabel(MASS_MOISTURE_LABELS.wet, "Biochar product"),
-      cell: ({ row }) => (
-        <span className="font-mono text-right">{formatMassKg(row.original.deliveredWetMassKg)}</span>
+      cell: ({ getValue }) => (
+        <span className="font-mono text-right">{formatMassKg(getValue<number | null>())}</span>
       ),
     },
     {
-      accessorKey: "massDryKg",
+      id: "massDryKg",
+      accessorFn: delivery => deliveryLoad(delivery.lines).dryKg,
       header: "Dry biochar",
-      cell: ({ row }) => (
-        <span className="font-mono text-right">{formatMassKg(row.original.massDryKg)}</span>
+      cell: ({ getValue }) => (
+        <span className="font-mono text-right">{formatMassKg(getValue<number | null>())}</span>
       ),
     },
     {
-      accessorKey: "moistureContentPercent",
+      id: "moistureContentPercent",
+      accessorFn: delivery => deliveryLoad(delivery.lines).moisturePercent,
       header: qualifyMassLabel(
         MASS_MOISTURE_LABELS.moisture,
         "Biochar product",
       ),
-      cell: ({ row }) => (
+      cell: ({ getValue }) => (
         <span className="font-mono text-right">
-          {formatMoisturePercent(row.original.moistureContentPercent)}
+          {formatMoisturePercent(getValue<number | null>())}
         </span>
       ),
     },
@@ -225,7 +227,7 @@ function createColumns(
       header: () => <CertificationScopeHeader />,
       cell: ({ row }) => (
         <EntityCertifyReadinessBadge
-          readiness={deriveEntityCertifyReadiness("delivery", row.original)}
+          readiness={deriveEntityCertifyReadiness("delivery", { ...row.original, deliveredWetMassKg: deliveryLoad(row.original.lines).wetKg })}
           readyLabel="Fields complete"
           readinessNoun="delivery fields and proof"
         />
@@ -362,6 +364,8 @@ export function DeliveryList() {
       const created = await createDelivery.mutateAsync(createData);
       const createdDelivery: DeliverySheetRecord = {
         ...created,
+        // The names come with the next read; the form shows the orders it already holds.
+        lines: created.lines.map((line) => ({ ...line, orderCode: "", formulationName: null, binName: null })),
         status: "delivered",
         orderCode: null,
         facilityName: null,
@@ -582,7 +586,7 @@ export function DeliveryList() {
         // The version keys the form too, so a refresh from location reopens
         // it on the record it saved instead of a stale draft.
         key={sideSheetEntity ? `${sideSheetEntity.id}:${sideSheetEntity.version}` : "create"}
-        delivery={sideSheetEntity as Delivery | undefined}
+        delivery={sideSheetEntity ?? undefined}
         onSubmit={sideSheetMode === "create" ? handleCreate : handleUpdate}
         onCancel={attemptCloseSideSheet}
         isSubmitting={createDelivery.isPending || updateDelivery.isPending || isFlushing}
