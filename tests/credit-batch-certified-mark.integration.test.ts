@@ -9,9 +9,13 @@ import { requestDocumentUploadInTransaction } from "@/data-access/document-write
 import { getProductionRunCreditBatchPreview } from "@/data-access/production-run-credit-batch-preview";
 import { readCreditBatchMembershipSubmissionLock } from "@/data-access/credit-batch-certification-lock";
 import { getEntities, getEntityById } from "@/data-access/entities";
+import { getOutputBinStockView } from "@/data-access/output-stock";
+import { updateProductionRun } from "@/data-access/production-runs/mutations";
+import { loadRunEmissionContributors } from "@/data-access/credit-batch-emission-contributors";
 import { updateSample } from "@/data-access/samples";
 import { getRecordLocksForTargets } from "@/data-access/record-certification-lock";
 import { cleanupLineageFixture, createLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
+import { FAILED_END, withFailedRunLineage } from "./helpers/failed-run-lineage-fixture";
 import { ensureTestOrg, makeTestOrgContext } from "./helpers/test-org";
 
 const ctx = makeTestOrgContext();
@@ -139,4 +143,26 @@ it("locks a failed contributor and its document uploads under the same certified
     entityType: "production_run", entityId: productionRunId, documentType: "pdf", fileName: "report.pdf",
     contentType: "application/pdf", sizeBytes: 8, storageProvider: "local-fs", storageBucket: "local-fs",
   }))).rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(batch.code) });
+});
+
+it("posts a matching Failed outcome after the mark and leaves its emissions unassigned", async () => {
+  await withFailedRunLineage(async ({ batchId }, run) => {
+    await db.update(productionRuns).set({ status: "running", endTime: null, outputPostedAt: null })
+      .where(eq(productionRuns.id, run.id));
+    await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, batchId));
+    const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, batchId));
+    try {
+      const marked = await updateCreditBatch(ctx, batchId, { expectedVersion: batch.version, certified: true });
+      const saved = await updateProductionRun(ctx, run.id, { expectedVersion: run.version, status: "failed", endTime: FAILED_END });
+      expect(saved).toMatchObject({ status: "failed", biocharStorageLocationUncarbonized: true });
+      expect(await getOutputBinStockView(ctx, run.biocharStorageLocationId!)).toMatchObject({ dryMassKg: run.biocharDryMassKg });
+      const contributors = () => loadRunEmissionContributors(ctx, [run.id]);
+      expect(await contributors()).toMatchObject([{ kind: "failed", creditBatchId: null, unresolvedReason: "no-batch" }]);
+      expect(await db.select().from(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.productionRunId, run.id))).toEqual([]);
+      await updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, certified: false });
+      expect(await contributors()).toMatchObject([{ kind: "failed", creditBatchId: batchId }]);
+    } finally {
+      await db.delete(activityEvents).where(eq(activityEvents.creditBatchId, batchId));
+    }
+  }, "none");
 });

@@ -687,7 +687,7 @@ it("refuses Enter again for a different receiver pin, then keeps a compatible re
     const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, origin.batchId));
     await expect(updateCreditBatch(ctx, batch.id, { expectedVersion: batch.version, certified: true }))
       .rejects.toMatchObject({ code: "certification_locked",
-        message: expect.stringContaining(`Removal ${receiver.code}. Delete the listed Removal to release the entries.`) });
+        message: expect.stringContaining(`Removal ${receiver.code}. The mark is unavailable while that Removal holds them.`) });
     await db.update(creditBatchApplications).set({ removalId: origin.removalId }).where(originSlices);
     const contributions = await contributionsFor(receiving.removalId);
     expect(contributions.manifest.flatMap(input => input.entries.map(value => value.entryId))).toEqual([replacement.id]);
@@ -757,5 +757,5 @@ it("refuses the certified mark when a late entry is reserved by another Removal 
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, origin.batchId));
   await expect(updateCreditBatch(ctx, batch.id, { expectedVersion: batch.version, certified: true }))
     .rejects.toMatchObject({ code: "certification_locked",
-      message: expect.stringContaining(`Removal ${receiver.code}. Delete the listed Removal to release the entries.`) });
+      message: expect.stringContaining(`Removal ${receiver.code}. The mark is unavailable while that Removal holds them.`) });
 });

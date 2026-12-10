@@ -679,7 +679,7 @@ export async function updateCreditBatch(
     if (certified && !existingBatch.row.certifiedAt) {
       const holders = await readBatchEmissionRemovalHolders(ctx, tx, id);
       if (holders.length) throw new DomainError("certification_locked",
-        `This credit batch cannot be marked as already certified because its emissions entries belong to ${holders.map(row => `Removal ${row.code}`).join(", ")}. Delete the listed ${holders.length === 1 ? "Removal" : "Removals"} to release the entries.`);
+        `This credit batch cannot be marked as already certified because its emissions entries belong to ${holders.map(row => `Removal ${row.code}`).join(", ")}. The mark is unavailable while ${holders.length === 1 ? "that Removal holds" : "those Removals hold"} them.`);
     }
     if (certified !== undefined) attemptUpdateData.certifiedAt = certified ? existingBatch.row.certifiedAt ?? new Date() : null;
     await assertRemovalAllowsCreditBatchMutation(ctx, tx, id, "update", existingBatch.lockedRemovals);

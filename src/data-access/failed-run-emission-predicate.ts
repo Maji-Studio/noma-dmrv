@@ -1,5 +1,5 @@
 import { FAILED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
-import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { creditBatches, productionRuns } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import { productionRunMembershipDateExpr } from "./production-runs/date-expr";
@@ -21,6 +21,9 @@ export function failedRunEmissionBatchCondition(
     eq(productionRuns.organizationId, ctx.organizationId),
     prospective ? undefined : eq(creditBatches.organizationId, ctx.organizationId),
     eq(productionRuns.status, FAILED_PRODUCTION_RUN_STATUS),
+    // The writer stamps terminal outcomes when posted. Older Failed runs can lack that stamp.
+    prospective ? undefined : or(isNull(creditBatches.certifiedAt), isNull(productionRuns.outputPostedAt),
+      lte(productionRuns.outputPostedAt, sql`${creditBatches.certifiedAt} at time zone 'UTC'`)),
     eq(productionRuns.facilityId, batch.facilityId),
     gte(day, batch.startDate), lte(day, batch.endDate),
     // A scalar aggregate resolves repeated same-type draws but rejects both
