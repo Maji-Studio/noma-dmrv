@@ -157,7 +157,9 @@
       "description": "Code conventions, including which findings need an operator scenario and which rules are always guarded.",
       "scope": [
         "src/**",
-        "tests/**"
+        "tests/**",
+        "drizzle/**",
+        ".github/workflows/**"
       ]
     }
   ]
