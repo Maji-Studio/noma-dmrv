@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBinFormulationLocked, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
+import { isBinFormulationLocked, isCertifiedMarkLock, isHeldByCertifiedBatch, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
 
 const lock = (level: RecordLockView["level"]): RecordLockView => ({
   level, heldBy: [], usedBy: [], freeFields: level === "sent" ? [] : ["code", "quantityKg"], howToFree: null, returnedBy: [],
@@ -41,6 +41,18 @@ describe("record lock view helpers", () => {
     expect(recordLockSaveBlock(undefined, "error")).toEqual({ reason: "Couldn't check whether this record can change. Try again.", tone: "error", readOnly: false });
     expect(recordLockSaveBlock(lock("sent"), "ready")).toEqual({ reason: "This record was sent with its Removal, so it cannot be saved.", tone: "error", readOnly: true });
     expect(recordLockSaveBlock(lock("inUse"), "ready")).toBeNull();
+  });
+
+  it("names the marked credit batch and how to save again", () => {
+    const view: RecordLockView = {
+      ...lock("sent"),
+      heldBy: [{ kind: "creditBatch", id: "batch", label: "CB-1", facilityId: null }],
+      howToFree: "Untick Already certified on the credit batch first to make this change.",
+    };
+    expect(recordLockSaveBlock(view, "ready")).toEqual({
+      reason: "This record cannot be saved. Held by credit batch CB-1. Untick Already certified on the credit batch first to make this change.",
+      tone: "error", readOnly: true,
+    });
   });
 
   it("keeps the fields an In use record holds closed until the lock answers", () => {
@@ -108,5 +120,38 @@ describe("a Sent feedstock whose transport no sent Removal counted", () => {
       expect(isRecordFieldLocked(view, "vehicleId")).toBe(true);
       expect(recordLockSaveBlock(view, "ready")?.readOnly).toBe(true);
     }
+  });
+});
+
+describe("a credit batch locked by its own Already certified mark", () => {
+  const mark: RecordLockView = { ...lock("sent"), freeFields: ["name", "siteManagementNotes", "certified"], heldBy: [{ kind: "creditBatch", id: "b1", label: "CB-1", facilityId: null }] };
+  const heldByRemoval: RecordLockView = { ...lock("sent"), freeFields: ["code", "name", "siteManagementNotes"], heldBy: [{ kind: "removal", id: "r1", label: "RM-1", facilityId: null }] };
+
+  it("is Sent-level but editable, with only its free fields open", () => {
+    expect(isCertifiedMarkLock(mark)).toBe(true);
+    expect(isRecordEditable(mark)).toBe(true);
+    expect(recordLockSaveBlock(mark, "ready")).toBeNull();
+    expect(isRecordFieldLocked(mark, "name")).toBe(false);
+    expect(isRecordFieldLocked(mark, "certified")).toBe(false);
+    expect(isRecordFieldLocked(mark, "code")).toBe(true);
+    expect(isRecordFieldLocked(mark, "startDate")).toBe(true);
+    expect(isRecordDeletable(mark)).toBe(false);
+  });
+
+  it("is not confused with a batch a sent Removal holds", () => {
+    expect(isCertifiedMarkLock(heldByRemoval)).toBe(false);
+    expect(isRecordEditable(heldByRemoval)).toBe(false);
+    expect(isRecordFieldLocked(heldByRemoval, "name")).toBe(true);
+  });
+});
+
+describe("isHeldByCertifiedBatch", () => {
+  const held = (kinds: string[]): RecordLockView => ({ ...lock("sent"), heldBy: kinds.map((kind, index) => ({ kind, id: `${kind}-${index}`, label: null, facilityId: null })) });
+  it("is true only for Sent held solely by credit batches", () => {
+    expect(isHeldByCertifiedBatch(held(["creditBatch"]))).toBe(true);
+    expect(isHeldByCertifiedBatch(held(["removal"]))).toBe(false);
+    expect(isHeldByCertifiedBatch(held(["creditBatch", "removal"]))).toBe(false);
+    expect(isHeldByCertifiedBatch({ ...held(["creditBatch"]), level: "inUse" })).toBe(false);
+    expect(isHeldByCertifiedBatch(undefined)).toBe(false);
   });
 });

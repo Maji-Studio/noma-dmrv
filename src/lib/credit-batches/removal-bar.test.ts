@@ -34,6 +34,7 @@ function removal(id: string, phase: Removal["phase"], dryKg: number): Removal {
 function model(slices: Slice[], removals: Removal[], notAppliedDryKg: number | null = 0): CreditBatchPageModel {
   const sum = (rows: Slice[]) => rows.reduce((total, row) => total + row.dryKg, 0);
   return {
+    certifiedAt: null,
     creditBatchId: "batch",
     facilityId: "facility",
     slices,

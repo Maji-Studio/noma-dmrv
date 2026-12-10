@@ -1,5 +1,5 @@
 import { isActionError } from "@/lib/action-error";
-import type { RecordLockView } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, type RecordLockView } from "@/lib/record-lock-view";
 import type { CreditBatchFormData, UpdateCreditBatchData } from "@/schemas/credit-batches";
 
 import { creditBatchOnlyAddsRuns, unchangedDay, type CreditBatchMembershipDefinition } from "@/lib/credit-batch-membership-change";
@@ -29,8 +29,10 @@ function sameRuns(next: readonly string[] | undefined, saved: readonly string[] 
   return next.length === savedSet.size && next.every((id) => savedSet.has(id));
 }
 
+type CreditBatchEditData = Omit<CreditBatchFormData, "certified"> & Pick<UpdateCreditBatchData, "certified">;
+
 /** Whether the draft moves any membership field away from the saved batch. */
-export function creditBatchMembershipChanged(data: Omit<CreditBatchFormData, "sampling">, saved: CreditBatchMembershipDefinition): boolean {
+export function creditBatchMembershipChanged(data: Omit<CreditBatchEditData, "sampling">, saved: CreditBatchMembershipDefinition): boolean {
   return data.facilityId !== saved.facilityId ||
     (data.feedstockTypeId ?? "") !== (saved.feedstockTypeId ?? "") ||
     !unchangedDay(data.startDate, saved.startDate) ||
@@ -40,14 +42,14 @@ export function creditBatchMembershipChanged(data: Omit<CreditBatchFormData, "sa
 
 /** A held batch sends only added runs and non-membership fields. */
 export function creditBatchUpdatePatch(
-  data: Omit<CreditBatchFormData, "sampling">,
+  data: Omit<CreditBatchEditData, "sampling">,
   saved: CreditBatchMembershipDefinition,
   lock: RecordLockView | undefined,
-): Partial<Omit<CreditBatchFormData, "sampling">> | null {
+): Partial<Omit<CreditBatchEditData, "sampling">> | null {
   if (!isCreditBatchMembershipLocked(lock)) return data;
   const onlyAdds = canAddCreditBatchRuns(lock) && creditBatchOnlyAddsRuns(data, saved);
   if (creditBatchMembershipChanged(data, saved) && !onlyAdds) return null;
-  const patch: Partial<Omit<CreditBatchFormData, "sampling">> = { ...data };
+  const patch: Partial<Omit<CreditBatchEditData, "sampling">> = { ...data };
   for (const field of MEMBERSHIP_FIELDS) delete patch[field];
   if (onlyAdds) patch.productionRunIds = data.productionRunIds;
   return patch;
@@ -93,7 +95,7 @@ export async function saveCreditBatchEdit({
   lock,
   update,
 }: {
-  data: CreditBatchFormData;
+  data: CreditBatchEditData;
   saved: CreditBatchMembershipDefinition & { id: string; version: number };
   lock: RecordLockView | undefined;
   update: (input: Omit<UpdateCreditBatchData, "sampling"> & { savedFacilityId: string }) => Promise<SaveResult>;
@@ -101,7 +103,9 @@ export async function saveCreditBatchEdit({
   try {
     const { sampling, ...mutableData } = data;
     void sampling;
-    const patch = creditBatchUpdatePatch(mutableData, saved, lock);
+    // Unticking the mark frees the batch in the same save: the server allows the removal plus any other change.
+    const effectiveLock = isCertifiedMarkLock(lock) && mutableData.certified === false ? undefined : lock;
+    const patch = creditBatchUpdatePatch(mutableData, saved, effectiveLock);
     if (!patch) return { status: "error", message: CREDIT_BATCH_MEMBERSHIP_HELD_MESSAGE };
     const result = await update({ creditBatchId: saved.id, expectedVersion: saved.version, savedFacilityId: saved.facilityId, ...patch });
     if (!result.success) return { status: "error", message: result.error || NOT_SAVED_MESSAGE };

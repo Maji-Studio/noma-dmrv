@@ -161,7 +161,7 @@ export function timelineYears(batches: readonly DateWindow[], today: string): nu
   return filled;
 }
 
-export type TimelineState = "blocking" | "ready" | "interrupted" | "submitted" | "issued";
+export type TimelineState = "blocking" | "ready" | "interrupted" | "submitted" | "issued" | "certified";
 
 /**
  * The state a bar shows. An interrupted holding Removal wins over everything
@@ -176,10 +176,11 @@ export function deriveTimelineState(input: {
   removalInterrupted: boolean;
   currentStep: CreditBatchLifecycleStep;
   lifecycleFailed: boolean;
-  healthState: "ready" | "incomplete";
+  healthState: "ready" | "incomplete" | null;
   blockingCount: number;
 } | null): TimelineState | null {
   if (!input) return null;
+  if (input.currentStep === "certified") return "certified";
   if (input.removalInterrupted) return "interrupted";
   // A failed verification (a failed step after the Removal was submitted) is Open.
   if (input.lifecycleFailed && input.currentStep !== "open") return "blocking";

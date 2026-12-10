@@ -8,6 +8,7 @@ import { requireOrgScope } from "./utils";
 export interface CreditBatchCertificationLink {
   id: string;
   facilityId: string;
+  certifiedAt: Date | null;
   removalTemplateId: string | null;
   removalId: string | null;
   removalCode: string | null;
@@ -31,6 +32,7 @@ export async function listCreditBatchCertificationLinks(
     .selectDistinct({
       id: creditBatches.id,
       facilityId: creditBatches.facilityId,
+      certifiedAt: creditBatches.certifiedAt,
       removalTemplateId: creditBatches.removalTemplateId,
       removalId: creditBatchApplications.removalId,
       removalCode: certifierRemovals.code,
@@ -70,6 +72,7 @@ export async function listCreditBatchCertificationLinks(
   return rows.map((row) => ({
     id: row.id,
     facilityId: row.facilityId,
+    certifiedAt: row.certifiedAt,
     removalTemplateId: row.removalTemplateId,
     removalId: row.removalId,
     removalCode: row.removalCode,

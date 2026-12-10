@@ -265,6 +265,8 @@ export function CreditBatchDurabilityPanel({
   facilityId,
   focusedSampleId,
   canRecord = true,
+  showReadiness = true,
+  submitted = true,
 }: {
   creditBatchId: string;
   facilityId: string;
@@ -272,6 +274,10 @@ export function CreditBatchDurabilityPanel({
   focusedSampleId?: string | null;
   /** False on a read-only batch: no Record a Sample action. */
   canRecord?: boolean;
+  /** False on a batch marked as already certified: its Samples are history, not a submission to prepare. */
+  showReadiness?: boolean;
+  /** False for a hand-marked batch: noma submitted nothing, so the figures are not labelled as submitted. */
+  submitted?: boolean;
 }) {
   const { data: summary, isLoading, error } =
     useBatchDurabilitySummary(creditBatchId);
@@ -324,7 +330,7 @@ export function CreditBatchDurabilityPanel({
 
   return (
     <Section action={action}>
-      <DurabilityReadinessSignals summary={summary} />
+      {showReadiness && <DurabilityReadinessSignals summary={summary} />}
       <SampleSummaryRows summary={summary} facilityId={facilityId} focusedSampleId={focusedSampleId} />
 
       <details className="group border border-[var(--color-border-tertiary)]">
@@ -340,7 +346,7 @@ export function CreditBatchDurabilityPanel({
           {/* The batch-level figures the measurement-sample submission sends. */}
           <div className="flex flex-col gap-8">
             <span className="body-small font-medium text-[var(--color-text-secondary)]">
-              Submitted to registry (mean ± s.d.)
+              {submitted ? "Submitted to registry (mean ± s.d.)" : "Chemistry of the Samples (mean ± s.d.)"}
             </span>
             <div className="grid grid-cols-2 gap-8">
               <SubmittedStat

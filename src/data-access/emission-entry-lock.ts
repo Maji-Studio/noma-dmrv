@@ -1,3 +1,4 @@
+import { assertBatchMarkAllowsMutation } from "@/lib/credit-batches/certified-mark";
 import { entryHoldingRemovalId } from "@/lib/certification/removal-emission-contributions";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { lockEmissionCorrectionScope, revalidateEmissionCorrectionScope, emissionCorrectionWindow } from "./emission-entry-corrections";
@@ -43,6 +44,7 @@ export async function lockEmissionEntryBatch(ctx: OrgContext, tx: DbTransaction,
   requireOrgScope(ctx);
   await lockEmissionCorrectionScope(ctx, tx, creditBatchId);
   const result = await lockEmissionCommentBatch(ctx, tx, creditBatchId);
+  assertBatchMarkAllowsMutation(result.batch);
   await revalidateEmissionCorrectionScope(ctx, tx, creditBatchId);
   return result;
 }

@@ -13,11 +13,13 @@ export function componentFileLocked({ claimedByRemovalId, reservation, correctio
 /** Batch-level readers share the writer's reservation and correction rule. */
 export function batchComponentFileLocked(batch: {
   id: string;
+  certifiedAt?: Date | null;
   productionEmissionsClaimedByRemovalId?: string | null;
   productionEmissionsClaimReservedBySubmissionId?: string | null;
 }, reservations: readonly (ProductionReservation & { id: string })[], contenders: readonly {
   contenderKind: string; removalId: string; creditBatchIds: readonly string[];
 }[], now = Date.now()): boolean {
+  if (batch.certifiedAt) return true;
   return componentFileLocked({
     claimedByRemovalId: batch.productionEmissionsClaimedByRemovalId,
     reservation: batch.productionEmissionsClaimReservedBySubmissionId

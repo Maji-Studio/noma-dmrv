@@ -129,6 +129,19 @@ it("shows one setup item for an unpinned or unread template without failing othe
     lineCounts: { total: 1, open: 1, needsSetup: 1 } });
 });
 
+it.each([
+  { removalTemplateId: null, total: 0, recorded: 0 },
+  { removalTemplateId: "template", total: 6, recorded: 3 },
+])("keeps certified batches with template $removalTemplateId visible with history and no open work", async ({ removalTemplateId, total, recorded }) => {
+  vi.mocked(loadFacilityEmissionsOverviewScope).mockResolvedValue({ timezone: "America/Los_Angeles", batches: [
+    { ...batch, endDate: "2026-10-31", removalTemplateId, certifiedAt: new Date(), productionEmissionsClaimedByRemovalId: null,
+      productionEmissionsClaimReservedBySubmissionId: null },
+  ] });
+  const result = await loadFacilityEmissionsOverview(ctx, "facility");
+  expect(result.batches).toMatchObject([{ creditBatchId: batch.id, entriesThisMonth: 3, lastEntryOn: "2026-10-16",
+    lineCounts: { total, open: 0, fileMissing: 0, needsReview: 0, notRecorded: 0, needsSetup: 0, recorded } }]);
+});
+
 it("authorizes the facility even when there are no batches and avoids other reads", async () => {
   vi.mocked(loadFacilityEmissionsOverviewScope).mockResolvedValue({ timezone: "UTC", batches: [] });
   expect(await loadFacilityEmissionsOverview(ctx, "facility")).toEqual({ batches: [] });

@@ -25,7 +25,7 @@ import { formatFacilityDate } from "@/lib/date-utils";
 import { toSaveErrorMessage } from "@/lib/stale-version";
 import { useBatchLineQuery, useOpenedFromEmissionsList } from "./batch-emissions-query";
 import { BatchEmissionsPager } from "./batch-emissions-pager";
-import { BatchKpiStrip, LineToolbar, lineChipLabel, type BatchKpis } from "./batch-emissions-toolbar";
+import { BatchKpiStrip, LineToolbar, effectiveLineFilter, lineChipLabel, type BatchKpis } from "./batch-emissions-toolbar";
 import { EmissionEntryFormPanel } from "./emission-entry-form-panel";
 import type { EntryFormMode } from "./manual-entry-form";
 import { EmissionLineList, lineRowId } from "./emission-line-list";
@@ -75,6 +75,10 @@ interface BatchEmissionsProps {
   batch: EmissionBatch;
   /** The credit batch page is read only: entries and comments show, nothing can be added, edited or deleted. */
   readOnly?: boolean;
+  /** Entries are read-only but line comments stay writable (a batch marked as already certified). */
+  commentsOpen?: boolean;
+  /** Hides the open-work counts (a batch marked as already certified has none). */
+  hideOpenWork?: boolean;
   /** The batch's own facility zone when that facility is archived and outside the facility list. */
   timeZone?: string;
   /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
@@ -93,14 +97,16 @@ function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTr
   }, 0));
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
+export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOpen = false, hideOpenWork = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
   const today = formatFacilityDate(new Date(), timeZone);
   const fromEmissionsList = useOpenedFromEmissionsList();
   const linesQuery = useBatchEmissionLines(scope);
-  const { filter, sort, setFilter, setSort } = useBatchLineQuery();
+  const { filter: queryFilter, sort, setFilter, setSort } = useBatchLineQuery();
+  // A marked batch hides the Open and File missing chips, so a link to either reads as All.
+  const filter = hideOpenWork ? effectiveLineFilter(queryFilter) : queryFilter;
   const [form, setForm] = useState<{ componentId: string; mode: EntryFormMode } | null>(null);
   // `?line=` opens one line on arrival (the Traceability CO₂e records link here).
   const lineParam = useSearchParams()?.get("line") ?? null;
@@ -232,7 +238,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
           ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
-          <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
+          <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} hideOpenWork={hideOpenWork} />
           <div
             className="flex flex-col gap-12"
             ref={(element) => {
@@ -241,7 +247,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               scrollToRow(lineRowId(lineParam), "center");
             }}
           >
-            <LineToolbar counts={counts} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
+            <LineToolbar counts={counts} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} hideOpenWork={hideOpenWork} />
             {groupPick && (
               <GroupFilterLine label={lines.find((line) => line.groupKey === groupPick)?.groupName ?? ""} onClear={() => setSelection(null)} />
             )}
@@ -257,6 +263,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               previewInfo={!balance?.hasPreview}
               actions={{
                 readOnly,
+                commentsOpen,
                 toggle: toggleLine,
                 form: (line, mode) => setForm({ componentId: line.componentId, mode }),
                 comment: (line) => {

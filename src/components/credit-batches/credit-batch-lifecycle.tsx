@@ -1,3 +1,6 @@
+import { CheckIcon } from "@phosphor-icons/react/dist/ssr";
+import { cn } from "@/lib/utils";
+import { STATE_TONE } from "./credit-batch-timeline-parts";
 import type { CreditBatchHealthSummary } from "@/fn/certification";
 import {
   getStatusState,
@@ -67,6 +70,8 @@ export function CreditBatchLifecycleSteps({
   summary: CreditBatchHealthSummary;
 }) {
   const lifecycle = deriveCreditBatchLifecycle(summary);
+  // A hand-marked batch has the one Certified state, as on its page.
+  if (lifecycle.currentStep === "certified") return <CertifiedState />;
   const statusState = getStatusState(lifecycle.badgeStatus);
 
   return (
@@ -109,5 +114,23 @@ export function CreditBatchLifecycleSteps({
         );
       })}
     </ol>
+  );
+}
+
+export const CERTIFIED_MARK_LINE = "Marked as already certified by hand. noma does not send it to Isometric.";
+
+/** A hand-marked batch has one state: the four Isometric steps do not apply to it. */
+export function CertifiedState() {
+  return (
+    <div className="flex flex-col gap-8">
+      <span aria-hidden className={cn("h-4 w-full", STATE_TONE.certified.solid)} />
+      <span className="flex flex-col gap-2">
+        <span className="inline-flex items-center gap-6 body-small font-medium">
+          <CheckIcon size={16} weight="bold" className="shrink-0" aria-hidden />
+          {STATE_TONE.certified.title}
+        </span>
+        <span className={cn("body-caption", "text-[var(--color-text-secondary)]")}>{CERTIFIED_MARK_LINE}</span>
+      </span>
+    </div>
   );
 }

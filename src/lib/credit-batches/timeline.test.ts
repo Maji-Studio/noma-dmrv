@@ -162,6 +162,7 @@ describe("deriveTimelineState", () => {
       ghgStatementStatus: kind ? { kind, value: "pending" as const, label: kind, isActionable: false, isTerminal: false } : null,
     })));
     const summary: CreditBatchHealthSummary = {
+      certifiedAt: null,
       state: "ready", issueCount: 0, linesToDecide: 0, checkCount: 0,
       removalId: null, removalCode: null, removalStatus: null, productionEmissionsClaimedByRemovalCode: null,
       removalInterrupted: false, hasSubmittedRemoval: true,

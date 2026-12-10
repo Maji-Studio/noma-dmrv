@@ -140,7 +140,9 @@ Ratios and warnings come from the merged locked row
 Reads (`src/data-access/api-lab-samples.ts`, `api-credit-batches.ts`) hide
 samples on archived batches from lists and still serve them by id.
 
-Credit batch representation revision 2 has no `status` field and the list has no
+Credit batch reads (revision 3) include `certifiedAt`, the UTC instant an operator marked the batch as already certified, or null. REST and MCP provide read access only.
+
+The credit batch representation has no `status` field and the list has no
 `status` filter (#1046): the stored status never left `pending`. Where a batch
 stands with Isometric lives on its Removal and GHG Statement.
 

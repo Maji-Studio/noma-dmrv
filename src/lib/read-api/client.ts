@@ -215,6 +215,7 @@ const PRODUCTION_RUN_DATE_FIELDS = dateFields<ProductionRunWithRelations>()({
   updatedAt: true,
 });
 const CREDIT_BATCH_DATE_FIELDS = dateFields<CreditBatchWithRelations>()({
+  certifiedAt: true,
   archivedAt: true,
   createdAt: true,
   updatedAt: true,

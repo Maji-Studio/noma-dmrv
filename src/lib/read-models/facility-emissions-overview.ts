@@ -22,12 +22,15 @@ const STATE_COUNT_KEYS = {
   confirmedZero: "recorded", needsReview: "needsReview", needsSetup: "needsSetup",
 } as const;
 
-function lineCounts(lines: readonly Pick<BatchEmissionLine, "state">[]) {
+function lineCounts(lines: readonly Pick<BatchEmissionLine, "state">[], actionable: boolean) {
   const counts: FacilityEmissionsOverview["batches"][number]["lineCounts"] = {
     total: lines.length, open: 0, fileMissing: 0, needsReview: 0, notRecorded: 0,
     needsSetup: 0, recorded: 0,
   };
-  for (const line of lines) counts[STATE_COUNT_KEYS[line.state]]++;
+  for (const line of lines) {
+    const key = STATE_COUNT_KEYS[line.state];
+    if (actionable || key === "recorded") counts[key]++;
+  }
   counts.open = counts.notRecorded + counts.fileMissing + counts.needsReview + counts.needsSetup;
   return counts;
 }
@@ -45,13 +48,15 @@ export async function loadFacilityEmissionsOverview(
   return { batches: batches.map((batch) => {
     const display = displayByBatch.get(batch.id)!;
     const stored = display.storedEntries;
+    // One setup item represents an unread or unpinned template on an actionable batch.
+    const lines = display.status === "ready" ? withoutRegistryCalculatedLines(display.lines)
+      : batch.certifiedAt ? [] : [{ state: "needsSetup" as const }];
     return {
       creditBatchId: batch.id, code: batch.code, startDate: batch.startDate,
       endDate: batch.endDate,
       // Template observations retain component names, but no template-level name.
       templateName: null,
-      // One setup item represents an unread or unpinned template until its lines are known.
-      lineCounts: lineCounts(display.status === "ready" ? withoutRegistryCalculatedLines(display.lines) : [{ state: "needsSetup" }]),
+      lineCounts: lineCounts(lines, !batch.certifiedAt),
       entriesThisMonth: stored.filter((entry) =>
         entry.kind === "value" &&
         formatFacilityDate(entry.createdAt, timezone).slice(0, MONTH_PREFIX_LENGTH) === month,

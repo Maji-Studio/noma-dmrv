@@ -710,10 +710,10 @@ private-document state. It must not be copied into ordinary data access.
 
 A Removal retired after confirmed registry absence retains its submitted identity and keeps its records Sent while Send again prepares a new version.
 
-The converted certification-lineage and dependency guards use the record-lock policy in [ADR 0035](./adr/0035-record-locks-follow-dependencies-and-registry-lineage.md). `src/lib/record-lock.ts` contains the client-safe per-kind predicates returning `level`, `heldBy`, `freeFields` and `howToFree`. Open has no consumers; In use has numeric consumers; Sent takes precedence and has no free fields. Data-access resolves organization-scoped facts rather than trusting screen membership.
+The converted certification-lineage and dependency guards use the record-lock policy in [ADR 0035](./adr/0035-record-locks-follow-dependencies-and-registry-lineage.md). `src/lib/record-lock.ts` contains the client-safe per-kind predicates returning `level`, `heldBy`, `freeFields` and `howToFree`. Open has no consumers; In use has numeric consumers; Sent takes precedence. Data-access resolves organization-scoped facts rather than trusting screen membership.
 
 `freeFields` is typed against each record kind's update input and enforced on changed
-fields by the server. Sent refuses all changes. Existing broader acceptance remains:
+fields by the server. A Sent lock accepts changes only to fields it declares free. A credit batch held by its own Already certified mark is Sent and keeps its name, site management notes and mark free. A Removal-held Sent lock has no free fields. Existing broader acceptance remains:
 feedstock updates keep ADR 0027's guards; orders allow quantity, date and packaging;
 samples retain their update fields; products allow status and density; deliveries
 allow transport metadata; applications retain descriptive and location fields.

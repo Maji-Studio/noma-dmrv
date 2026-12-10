@@ -13,6 +13,8 @@ import { co2eStoredOf } from "@/components/emissions/co2e-balance-model";
 
 export function CreditBatchEmissionsTab() {
   const { batch, batchRefreshFailed, retryBatch, retryingBatch, canManage, readOnly, facilityTimeZone } = useCreditBatchPage();
+  // A marked batch is closed like a sent one: entries and files are read-only, comments stay open.
+  const certified = batch.certifiedAt != null;
   return (
     // No tab panel frame: the counts and the component table bring their own, as Activities does.
     <div data-testid="credit-batch-emissions-tab" className="min-w-0">
@@ -20,11 +22,13 @@ export function CreditBatchEmissionsTab() {
         <BatchEmissions
           key={batch.id}
           facilityId={batch.facilityId}
-          readOnly={!!readOnly}
+          readOnly={!!readOnly || certified}
+          commentsOpen={certified && !readOnly}
+          hideOpenWork={certified}
           timeZone={facilityTimeZone}
           batch={{ creditBatchId: batch.id, code: batch.code, startDate: batch.startDate, endDate: batch.endDate }}
           // No stored figure to build a net from while the batch failed to refresh: the chart and net stay hidden, as on Traceability.
-          co2eStored={batchRefreshFailed ? undefined : co2eStoredOf(batch, { readOnly: !!readOnly })}
+          co2eStored={batchRefreshFailed ? undefined : co2eStoredOf(batch, { readOnly: !!readOnly, certified })}
           batchRefreshError={batchRefreshFailed ? { retry: retryBatch, busy: retryingBatch } : undefined}
         />
       </TemplatePermissionProvider>

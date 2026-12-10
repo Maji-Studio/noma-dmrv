@@ -1,3 +1,5 @@
+import { readBatchEmissionRemovalHolders } from "./emission-entry-contenders";
+import { assertBatchMarkAllowsMutation } from "@/lib/credit-batches/certified-mark";
 import { getTransportFreezeFeedstockIds, prepareFeedstockTransportOwnershipFreeze } from "./feedstock-transport-ownership-freeze";
 import { creditBatchOnlyAddsRuns } from "@/lib/credit-batch-membership-change";
 import { assertAddedCreditBatchRunsFit } from "./credit-batch-held-additions";
@@ -5,7 +7,7 @@ import { recordEmissionEntryActivity } from "./emission-entry-activity";
 import type { ActivityEventInput } from "./activity-events";
 import { readRecordDependents } from './record-lock-dependents';
 import { assertRecordLockFields } from '@/lib/record-lock-fields';
-import { recordLocks } from '@/lib/record-lock';
+import { certifiedBatchHolder, recordLocks, withRecordLockGuidance } from '@/lib/record-lock';
 import { emissionEntries, emissionEntryValues } from "@/db/schema/emission-entries";
 import { toActivityEntityType } from "@/lib/activity-entity-type";
 import { recordActivityChange } from "./activity-events";
@@ -68,6 +70,7 @@ import {
   type CreditBatchRollup,
 } from "./credit-batch-accounting";
 import { formatUtcDate } from "@/lib/date-utils";
+import { DomainError } from "@/lib/domain-errors";
 import { ActionConflictError, SafeError } from "@/lib/errors";
 import { conflictCode } from "@/lib/conflict-ref";
 import { isBatchEligible } from "@/lib/certifier-policy";
@@ -383,7 +386,8 @@ export async function createCreditBatch(ctx: OrgContext, data: Parameters<typeof
 export async function createCreditBatchInTransaction(
   ctx: OrgContext,
   tx: DbTransaction,
-  data: Omit<CreateCreditBatchData, "sampling"> & {
+  data: Omit<CreateCreditBatchData, "sampling" | "certified"> & {
+    certified?: boolean;
     code: string;
     sampling?: CreditBatchSampling;
   },
@@ -466,6 +470,7 @@ export async function createCreditBatchInTransaction(
         organizationId: ctx.organizationId,
         code: batchData.code,
         name: batchData.name ?? null,
+        certifiedAt: batchData.certified ? new Date() : null,
         facilityId: batchData.facilityId,
         feedstockTypeId,
         productionProcessId: process.id,
@@ -594,14 +599,14 @@ export async function updateCreditBatch(
   data: Omit<UpdateCreditBatchData, "creditBatchId">
 ): Promise<SavedCreditBatch> {
   requireOrgScope(ctx);
-  const { productionRunIds, ...updateFields } = data;
+  const { productionRunIds, certified, ...updateFields } = data;
   const cohortDefinitionUpdated =
     updateFields.facilityId !== undefined ||
     updateFields.feedstockTypeId !== undefined ||
     updateFields.startDate !== undefined ||
     updateFields.endDate !== undefined;
-  const shouldRefreshMembership =
-    productionRunIds !== undefined || cohortDefinitionUpdated;
+  const requestsMembership =
+    productionRunIds !== undefined || cohortDefinitionUpdated || certified === true;
 
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
@@ -622,15 +627,16 @@ export async function updateCreditBatch(
   const committed = await retryTransaction(() => db.transaction(async (tx) => {
     // Preparation locks current/target facilities in id order before dates or artifacts.
     const attemptUpdateData = { ...updateData };
-    const prepared = await prepareCreditBatchMembershipWrite(ctx, tx, id, updateFields, shouldRefreshMembership);
+    const prepared = await prepareCreditBatchMembershipWrite(ctx, tx, id, updateFields, requestsMembership, certified === false);
     const { snapshot: declarationSnapshot, currentProductionRunIds } = prepared;
+    const shouldRefreshMembership = requestsMembership && (!declarationSnapshot.certifiedAt || certified === false);
     // The batch lock below revalidates this snapshot and current membership.
     const onlyAddsRuns = creditBatchOnlyAddsRuns(data, {
       ...declarationSnapshot, productionRunIds: currentProductionRunIds,
     });
     const heldAddOnly = onlyAddsRuns && prepared.lockedRemovals.length > 0;
 
-    let resolvedProductionRunIds = productionRunIds;
+    let resolvedProductionRunIds = shouldRefreshMembership ? productionRunIds : undefined;
     let lockedMembershipRuns = [] as Awaited<
       ReturnType<typeof lockCreditBatchDeclarationRuns>
     >["lockedRuns"];
@@ -664,15 +670,32 @@ export async function updateCreditBatch(
       feedstockTypeId: updateFields.feedstockTypeId,
     }, prepared);
 
+    if (certified && existingBatch.lockedRemovals.length) {
+      const holders = existingBatch.lockedRemovals.map(row => ({ kind: "removal", id: row.id, label: row.code }));
+      throw new DomainError("certification_locked", withRecordLockGuidance(
+        "Only a credit batch outside every Removal can be marked as already certified.",
+        recordLocks.creditBatch({ removals: [], dependents: holders })));
+    }
+    if (certified && !existingBatch.row.certifiedAt) {
+      const holders = await readBatchEmissionRemovalHolders(ctx, tx, id);
+      if (holders.length) throw new DomainError("certification_locked",
+        `This credit batch cannot be marked as already certified because its emissions entries belong to ${holders.map(row => `Removal ${row.code}`).join(", ")}. The mark is unavailable while ${holders.length === 1 ? "that Removal holds" : "those Removals hold"} them.`);
+    }
+    if (certified !== undefined) attemptUpdateData.certifiedAt = certified ? existingBatch.row.certifiedAt ?? new Date() : null;
     await assertRemovalAllowsCreditBatchMutation(ctx, tx, id, "update", existingBatch.lockedRemovals);
     if (shouldRefreshMembership && !onlyAddsRuns) {
       await assertCreditBatchSlicesAreUnassigned(ctx, tx, id);
     }
-    assertRecordLockFields(recordLocks.creditBatch({ removals: [], dependents: await readRecordDependents(ctx, tx, { entityType: 'creditBatch', entityId: id }) }),
+    const lock = recordLocks.creditBatch({
+      certifiedBatch: certified === false ? undefined : certifiedBatchHolder(existingBatch.row),
+      removals: [],
+      dependents: await readRecordDependents(ctx, tx, { entityType: "creditBatch", entityId: id }),
+    });
+    assertRecordLockFields(lock,
       { ...existingBatch, productionRunIds: currentProductionRunIds },
       { ...updateFields, startDate: updateData.startDate, endDate: updateData.endDate,
         // The strict add-only exception above authorizes this field alone.
-        productionRunIds: onlyAddsRuns ? undefined : productionRunIds });
+        productionRunIds: onlyAddsRuns && shouldRefreshMembership ? undefined : productionRunIds && [...productionRunIds].sort() });
 
     const targetFacilityId = updateFields.facilityId ?? existingBatch.facilityId;
     // Resolve the effective date window after update
@@ -814,6 +837,7 @@ export async function deleteCreditBatch(ctx: OrgContext, id: string, expectedVer
     const prepared = await prepareCreditBatchMembershipWrite(ctx, tx, id);
     const batch = await lockCreditBatchForUpdate(ctx, tx, id, { expectedVersion }, prepared);
 
+    assertBatchMarkAllowsMutation(batch.row);
     await assertRemovalAllowsCreditBatchMutation(ctx, tx, id, "delete", batch.lockedRemovals);
     await assertNoRemoteRemovalHoldsCreditBatch(ctx, tx, batch);
 

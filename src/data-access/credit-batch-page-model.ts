@@ -205,6 +205,7 @@ async function loadCreditBatchPageModel(ctx: OrgContext, creditBatchId: string, 
   return {
     creditBatchId,
     facilityId: rollup.batch.facilityId,
+    certifiedAt: rollup.batch.certifiedAt,
     slices,
     removals,
     mass: {

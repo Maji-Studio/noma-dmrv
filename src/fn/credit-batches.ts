@@ -122,7 +122,7 @@ export async function getNextCreditBatchCodeFn(): Promise<ActionResult<string>> 
  * Create a new credit batch
  */
 export async function createCreditBatchFn(
-  data: z.infer<typeof createCreditBatchSchema>,
+  data: z.input<typeof createCreditBatchSchema>,
   options?: CreateIntentOptions,
 ): Promise<ActionResult<SavedCreditBatch>> {
   const result = await withCreate(async (ctx, create) => {

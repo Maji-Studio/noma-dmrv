@@ -11,7 +11,7 @@ export const CREDIT_BATCH_LIFECYCLE_STEPS = [
   { key: "credits-issued", label: "Credits issued" },
 ] as const;
 
-export type CreditBatchLifecycleStep = typeof CREDIT_BATCH_LIFECYCLE_STEPS[number]["key"];
+export type CreditBatchLifecycleStep = typeof CREDIT_BATCH_LIFECYCLE_STEPS[number]["key"] | "certified";
 
 export type CreditBatchLifecycleStepState =
   | "active"
@@ -113,6 +113,7 @@ function removalLifecycle(
 export function deriveCreditBatchLifecycle(
   summary: CreditBatchHealthSummary,
 ): CreditBatchLifecycle {
+  if (summary.certifiedAt) return { badgeStatus: "complete", label: "Certified", currentStep: "certified", currentStepFailed: false, stepStates: [] };
   // The batch-level rule (`findInterruptedRemoval`): any interrupted holder wins, as on the list and timeline.
   if (summary.removalInterrupted) return interruptedLifecycle();
   const statement = statementLifecycle(summary);

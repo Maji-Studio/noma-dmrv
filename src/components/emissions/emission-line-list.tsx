@@ -72,6 +72,8 @@ const META_CELL = "max-md:flex max-md:min-h-28 max-md:items-center";
 export interface LineActions {
   /** A read-only batch: entries and comments show, nothing offers to add, edit or delete. */
   readOnly?: boolean;
+  /** Comments stay writable on a read-only batch. */
+  commentsOpen?: boolean;
   toggle: (line: EmissionLine) => void;
   form: (line: EmissionLine, mode: EntryFormMode) => void;
   /** Expands the row and opens its comment editor. */
@@ -269,6 +271,7 @@ function LineRow({ line, showGroup, scope, actions, expanded, editingComment, un
           scope={scope}
           editingComment={editingComment}
           readOnly={actions.readOnly}
+          commentsOpen={actions.commentsOpen}
           onEditingComment={(editing) => actions.editingComment(line, editing)}
           onForm={(mode) => actions.form(line, mode)}
           onDeleteEntry={actions.deleteEntry}
@@ -292,7 +295,7 @@ function RowMenu({ line, scope, actions }: { line: EmissionLine; scope: Emission
       {OPEN_REMOVAL_TEMPLATES_LINK_LABEL}
     </DropdownMenu.Item>
   ) : null;
-  const comment = !actions.readOnly && line.state !== "needsSetup" && !line.removedFromTemplate ? (
+  const comment = (!actions.readOnly || actions.commentsOpen) && line.state !== "needsSetup" && !line.removedFromTemplate ? (
     <DropdownMenu.Item key="comment" onClick={() => actions.comment(line)}>
       {line.comment ? "Edit comment" : "Add comment"}
     </DropdownMenu.Item>

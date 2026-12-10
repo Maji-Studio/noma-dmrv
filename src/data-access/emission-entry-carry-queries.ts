@@ -43,6 +43,7 @@ export async function listCarryCandidates(ctx: OrgContext, facilityId: string, e
     .innerJoin(creditBatches, and(eq(creditBatches.id, emissionEntries.creditBatchId), eq(creditBatches.organizationId, ctx.organizationId)))
     .innerJoin(facilities, and(eq(facilities.id, creditBatches.facilityId), eq(facilities.organizationId, ctx.organizationId)))
     .where(and(eq(emissionEntries.organizationId, ctx.organizationId), eq(creditBatches.facilityId, facilityId),
+      isNull(creditBatches.certifiedAt),
       scope.entryIds ? inArray(emissionEntries.id, scope.entryIds) : undefined,
       eq(emissionEntries.kind, "value"), eq(emissionEntries.lineRule, "additive"), isNull(emissionEntries.deletedAt),
       isNull(emissionEntries.sentByRemovalId),
@@ -101,6 +102,7 @@ export async function listUnsentBatchEntries(ctx: OrgContext, facilityId: string
     .innerJoin(creditBatches, and(eq(creditBatches.id, emissionEntries.creditBatchId), eq(creditBatches.organizationId, ctx.organizationId)))
     .innerJoin(facilities, and(eq(facilities.id, creditBatches.facilityId), eq(facilities.organizationId, ctx.organizationId)))
     .where(and(eq(emissionEntries.organizationId, ctx.organizationId), eq(creditBatches.facilityId, facilityId),
+      isNull(creditBatches.certifiedAt),
       inArray(emissionEntries.creditBatchId, scope.ownedBatchIds),
       scope.entryIds ? inArray(emissionEntries.id, scope.entryIds) : undefined,
       eq(emissionEntries.kind, "value"), isNull(emissionEntries.deletedAt),

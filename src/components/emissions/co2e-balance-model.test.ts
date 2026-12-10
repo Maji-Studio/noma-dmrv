@@ -44,6 +44,16 @@ describe("stored side with no application in a Removal (#1779)", () => {
     missingInputs, heldCo2eStoredTonnes: held, notInRemoval: { applicationIds: outsideIds, co2eStoredTonnes: 0.5, allOutside: results.length > 0 && results.every((entry) => outsideIds.includes(entry.applicationId)) }, applicationResults: results,
   });
 
+  it("names no application on a marked batch, and still drops the 0 kg stored column", () => {
+    const stored = co2eStoredOf({ co2eStoredPreview: preview(0, ["a1"], [result("a1")]) }, { certified: true });
+    expect(stored.notInRemoval).toMatchObject({ allOutside: true, certified: true });
+    const balance = buildCo2eBalance([diesel], stored);
+    expect(notInRemovalLine(balance)).toBeNull();
+    expect(balanceSentence(balance)).toBe("1 component with a preview.");
+    expect(balance.storedKg).toBeNull();
+    expect(buildChartModel(balance, { perGroup: false, breakAxis: false }).columns.some((column) => column.kind === "start")).toBe(false);
+  });
+
   it("has no stored figure, so the balance shows the emissions alone and the line", () => {
     const stored = co2eStoredOf({ co2eStoredPreview: preview(0, ["a1"], [result("a1")]) });
     expect(stored).toMatchObject({ tonnes: null, gap: null, notInRemoval: { applicationIds: ["a1"], allOutside: true } });

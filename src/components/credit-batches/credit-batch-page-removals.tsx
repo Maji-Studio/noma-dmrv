@@ -99,6 +99,17 @@ export function GhgStatementPanel({ model }: { model: CreditBatchPageModel }) {
 export function CreditBatchRemovalsTab() {
   const { batch, pageModel } = useCreditBatchPage();
   if (!pageModel) return null;
+  if (batch.certifiedAt != null) {
+    return (
+      <div className="border border-[var(--color-border-secondary)] bg-[var(--paper)]">
+        <EmptyState
+          padding="md"
+          icon={<ArchiveIcon size={40} />}
+          title="Not part of any Removal"
+        />
+      </div>
+    );
+  }
   const groups = removalBarGroups(pageModel);
   if (groups.length === 0) {
     return (

@@ -21,14 +21,14 @@ const LINES = [
   makeLine({ componentId: "line-2", displayName: "Empty line", state: "empty", entries: [] }),
 ];
 
-function renderList(readOnly: boolean) {
+function renderList(readOnly: boolean, commentsOpen = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <EmissionLineList
         lines={LINES}
         grouped
         scope={SCOPE}
-        actions={{ readOnly, toggle: vi.fn(), form: vi.fn(), comment: vi.fn(), editingComment: vi.fn(), deleteEntry: vi.fn() }}
+        actions={{ readOnly, commentsOpen, toggle: vi.fn(), form: vi.fn(), comment: vi.fn(), editingComment: vi.fn(), deleteEntry: vi.fn() }}
         expanded={new Set(["line-1"])}
         editingCommentId={null}
         undo={null}
@@ -53,6 +53,14 @@ describe("emission lines on a read-only batch", () => {
     expect(screen.queryByText("Add manual entry")).toBeNull();
     expect(screen.queryByRole("button", { name: /Actions for the (stopped )?manual entry/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Actions for the comment" })).toBeNull();
+  });
+
+  it("keeps the comment writable but every entry and file read-only when only comments stay open (a marked batch)", () => {
+    renderList(true, true);
+    expect(screen.getByRole("button", { name: "Actions for the comment" })).toBeTruthy();
+    expect(screen.queryByText("Add manual entry")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Actions for the (stopped )?manual entry/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Add file|Enter again|Confirm)/ })).toBeNull();
   });
 
   it("offers the writes when the batch is editable", () => {

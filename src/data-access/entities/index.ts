@@ -173,7 +173,7 @@ export async function getEntities(
         limit,
       });
     case "creditBatch":
-      return getCreditBatchesEntity(ctx, { search, facilityId: filterBy?.facilityId, limit });
+      return getCreditBatchesEntity(ctx, { search, facilityId: filterBy?.facilityId, excludeCertified: filterBy?.excludeCertified === "true", limit });
     default:
       return [];
   }

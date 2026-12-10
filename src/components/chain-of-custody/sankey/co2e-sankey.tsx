@@ -143,7 +143,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }))
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null, certified: batch.data.certifiedAt != null }))
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
@@ -177,12 +177,14 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const blocker = recovery?.blocker ?? null;
   // The batch read still knows which applications no Removal holds: name them beside a failed or blocked read (#1779).
   const outside = recovery && batch.data
-    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }).notInRemoval ?? null })
+    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null, certified: batch.data.certifiedAt != null }).notInRemoval ?? null })
     : null;
   const withOutside = (description: string) => (outside ? `${description} ${outside}` : description);
   if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
-    const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
+    // A marked batch takes no Removal template change: the read-only text and no Settings link, as on the Emissions tab.
+    const templateReadOnly = !canManageTemplates || batch.data?.certifiedAt != null;
+    const settings = !templateReadOnly ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
     // An incomplete read is retried here for everyone; managers keep the Settings link beside it, as the Emissions tab does.
     const action = blocker.code === "templateNotFullyRead"
       ? <>
@@ -192,7 +194,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
-      withOutside(templateSetupNoticeText(blocker, !canManageTemplates)),
+      withOutside(templateSetupNoticeText(blocker, templateReadOnly)),
       action,
     );
   }

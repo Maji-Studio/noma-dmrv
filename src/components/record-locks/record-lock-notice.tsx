@@ -11,10 +11,12 @@ import {
   type RecordLockLink,
   type RecordLockStatus,
   type RecordLockView,
+  isCertifiedMarkLock,
+  isHeldByCertifiedBatch,
   isTransportOnlyEditable,
 } from "@/lib/record-lock-view";
 import { IN_USE_HOW_TO_FREE, inUseHowToFree } from "@/lib/record-lock";
-import { recordLockLinkHref, recordLockLinkText } from "./record-lock-labels";
+import { CERTIFIED_MARK_LOCK_TEXT, recordLockLinkHref, recordLockLinkText } from "./record-lock-labels";
 
 /** Holders named inline; the rest are counted and listed under "Used by". */
 const NAMED_HOLDERS = 2;
@@ -114,6 +116,16 @@ function LockLine({ lock, subject = "record", inUseLocksNothing = false }: {
       <Notice tone="info" boxed data-record-lock-notice={lock.level}>
         {STORAGE_BIN_LOCKED}
         {lock.heldBy[0] && <> Latest: <HolderLink link={lock.heldBy[0]} />.</>}
+      </Notice>
+    );
+  }
+  if (isCertifiedMarkLock(lock)) {
+    return <Notice tone="info" boxed data-record-lock-notice="certified">{CERTIFIED_MARK_LOCK_TEXT}</Notice>;
+  }
+  if (isHeldByCertifiedBatch(lock)) {
+    return (
+      <Notice tone="info" boxed data-record-lock-notice="certified">
+        Nothing can be changed, because <HolderList holders={lock.heldBy} /> is marked as already certified. {lock.howToFree}
       </Notice>
     );
   }

@@ -43,6 +43,7 @@ const STATE_TITLE: Record<TimelineState, string> = {
   ready: "Ready",
   interrupted: REMOVAL_SUBMISSION_INTERRUPTED_LABEL,
   submitted: "Submitted",
+  certified: "Certified",
   issued: "Issued",
 };
 
@@ -61,13 +62,16 @@ export const STATE_TONE: Record<TimelineState, Tone & { title: string }> = {
   blocking: { ...TONE_BY_STATE_CLASS.warning, title: STATE_TITLE.blocking },
   ready: { ...TONE_BY_STATE_CLASS["in-progress"], title: STATE_TITLE.ready },
   submitted: { ...TONE_BY_STATE_CLASS.success, title: STATE_TITLE.submitted },
+  // Certified is set by hand and never sent, so it takes the quiet neutral tone: distinct from Submitted green and Issued ink.
+  certified: { ...TONE_BY_STATE_CLASS.neutral, title: STATE_TITLE.certified },
   issued: { ...INK_TONE, title: STATE_TITLE.issued },
 };
 
 /** Issued also carries a check mark, so the finished state reads without color. */
 export function StateMark({ state, size }: { state: TimelineState; size: number }) {
-  return state === "issued" ? (
-    <CheckCircleIcon size={size} weight="fill" className={cn("shrink-0", STATE_TONE.issued.text)} aria-hidden />
+  // Certified carries the check too, so a closed bar never reads like one whose state is still loading.
+  return state === "issued" || state === "certified" ? (
+    <CheckCircleIcon size={size} weight="fill" className={cn("shrink-0", STATE_TONE[state].text)} aria-hidden />
   ) : (
     <span className={cn("shrink-0 rounded-full", STATE_TONE[state].solid)} style={{ width: size, height: size }} aria-hidden />
   );
@@ -85,7 +89,7 @@ export function BlockingCount({ count, className, ...props }: { count: number } 
   );
 }
 
-export const STATE_ORDER: TimelineState[] = ["blocking", "ready", "interrupted", "submitted", "issued"];
+export const STATE_ORDER: TimelineState[] = ["blocking", "ready", "interrupted", "submitted", "issued", "certified"];
 
 export function YearSwitcher({
   year,
@@ -122,11 +126,11 @@ export function YearSwitcher({
   );
 }
 
-/** The four lifecycle steps; Submission interrupted only while a bar in view shows it. */
-export function StateLegend({ interrupted }: { interrupted: boolean }) {
+/** The four lifecycle steps; Submission interrupted and Certified only while a bar in view shows them. */
+export function StateLegend({ interrupted, certified = false }: { interrupted: boolean; certified?: boolean }) {
   return (
     <ul className={cn("flex flex-wrap items-center gap-x-16 gap-y-6 body-caption", MUTED)}>
-      {STATE_ORDER.filter((state) => interrupted || state !== "interrupted").map((state) => (
+      {STATE_ORDER.filter((state) => (interrupted || state !== "interrupted") && (certified || state !== "certified")).map((state) => (
         <li key={state} className="inline-flex items-center gap-6">
           <StateMark state={state} size={LEGEND_MARK_PX} />
           {STATE_TONE[state].title}

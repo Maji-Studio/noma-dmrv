@@ -42,6 +42,8 @@ export interface NotInRemoval {
   tonnes: number | null;
   /** A read-only batch says "not in any Removal": no Removal can take them. */
   readOnly: boolean;
+  /** A batch marked as already certified is in no Removal by design: no line names the applications. */
+  certified?: boolean;
   /** No Removal holds any application: there is no stored side, so no net. */
   allOutside: boolean;
 }
@@ -66,7 +68,7 @@ export interface Co2eStored {
 export function co2eStoredOf(batch: {
   co2eStoredPreview?: Pick<CreditBatchCo2eStoredPreview, "missingInputs" | "heldCo2eStoredTonnes" | "notInRemoval">
     & { applicationResults?: readonly Pick<ApplicationCo2eStoredPreview, "applicationId" | "missingInputs">[] } | null;
-}, { readOnly = false }: { readOnly?: boolean } = {}): Co2eStored {
+}, { readOnly = false, certified = false }: { readOnly?: boolean; certified?: boolean } = {}): Co2eStored {
   const preview = batch.co2eStoredPreview;
   const outside = preview?.notInRemoval;
   const outsideIds = new Set(outside?.applicationIds ?? []);
@@ -79,7 +81,7 @@ export function co2eStoredOf(batch: {
     tonnes: allOutside ? null : preview?.heldCo2eStoredTonnes ?? null,
     gap: allOutside ? null : carbonEstimateGap(missing),
     notInRemoval: outside && outside.applicationIds.length > 0
-      ? { applicationIds: outside.applicationIds, tonnes: outside.co2eStoredTonnes, readOnly, allOutside }
+      ? { applicationIds: outside.applicationIds, tonnes: outside.co2eStoredTonnes, readOnly, ...(certified ? { certified } : {}), allOutside }
       : null,
   };
 }
@@ -267,7 +269,7 @@ export function storedLabel(balance: Pick<Co2eBalance, "notInRemoval">): string 
  */
 export function notInRemovalLine(balance: Pick<Co2eBalance, "notInRemoval">): string | null {
   const outside = balance.notInRemoval;
-  if (!outside || outside.applicationIds.length === 0) return null;
+  if (!outside || outside.applicationIds.length === 0 || outside.certified) return null;
   const count = outside.applicationIds.length;
   const one = count === 1;
   // With every application left out the amount is the whole batch's, which the key number already shows.

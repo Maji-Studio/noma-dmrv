@@ -39,7 +39,7 @@ beforeEach(async () => {
   const [process] = await db.select({ id: productionProcesses.id }).from(productionProcesses).where(eq(productionProcesses.organizationId, a.ctx.organizationId));
   const [row] = await db.insert(creditBatches).values({
     organizationId: a.ctx.organizationId, code: `E2E-LAB-CB-${a.tag}-U`, facilityId: a.facility.id, feedstockTypeId: a.feedstockTypeId,
-    productionProcessId: process.id, sampling: "unsampled", startDate: "2026-10-01", endDate: "2026-10-31",
+    productionProcessId: process.id, certifiedAt: ARCHIVED_AT, sampling: "unsampled", startDate: "2026-10-01", endDate: "2026-10-31",
   }).returning();
   unsampled = row;
 }, TIMEOUT_MS);
@@ -56,14 +56,14 @@ describe("credit batch lookups", { timeout: TIMEOUT_MS }, () => {
       expect(creditBatchRepresentationSchema.parse(data)).toEqual(data);
       expect(data).toEqual({
         id: a.batchA.id, code: a.batchA.code, version: 1, facilityId: a.facility.id, feedstockTypeId: a.feedstockTypeId,
-        sampling: "sampled", startDate: "2026-09-01", endDate: "2026-09-30", archivedAt: null,
+        sampling: "sampled", startDate: "2026-09-01", endDate: "2026-09-30", archivedAt: null, certifiedAt: null,
         createdAt: expect.any(String), updatedAt: expect.any(String),
       });
       expect(data).not.toHaveProperty("status");
       for (const field of PRIVATE_FIELDS) expect(data).not.toHaveProperty(field);
     }
     const { data } = await (await get(unsampled.id)).json();
-    expect(data).toMatchObject({ sampling: "unsampled", startDate: "2026-10-01", endDate: "2026-10-31" });
+    expect(data).toMatchObject({ certifiedAt: ARCHIVED_AT.toISOString(), sampling: "unsampled", startDate: "2026-10-01", endDate: "2026-10-31" });
   });
 
   it("returns identical bytes on repeated reads and bumps the ETag with the row version", async () => {

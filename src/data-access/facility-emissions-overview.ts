@@ -17,6 +17,7 @@ export async function loadFacilityEmissionsOverviewScope(ctx: OrgContext, facili
       endDate: creditBatches.endDate,
       removalTemplateId: creditBatches.removalTemplateId,
       productionEmissionsClaimedByRemovalId: creditBatches.productionEmissionsClaimedByRemovalId,
+      certifiedAt: creditBatches.certifiedAt,
       productionEmissionsClaimReservedBySubmissionId: creditBatches.productionEmissionsClaimReservedBySubmissionId,
     }).from(creditBatches).where(and(
       eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.facilityId, facilityId),
