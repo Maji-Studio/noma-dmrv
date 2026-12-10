@@ -21,6 +21,7 @@ function batchQuery(ctx: OrgContext, executor: Executor) {
     sampling: creditBatches.sampling,
     startDate: creditBatches.startDate,
     endDate: creditBatches.endDate,
+    certifiedAt: creditBatches.certifiedAt,
     archivedAt: creditBatches.archivedAt,
     createdAt: creditBatches.createdAt,
     updatedAt: creditBatches.updatedAt,

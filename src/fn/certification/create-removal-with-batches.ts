@@ -1,5 +1,6 @@
 "use server";
 
+import { assertBatchCanJoinRemoval } from "@/lib/credit-batches/certified-mark";
 import { createRemovalWithCreditBatches } from "@/data-access/certifier-removals";
 import { requireOrgFacility } from "@/data-access/utils";
 import { deriveBatchHealth } from "@/lib/certification/batch-health";
@@ -58,7 +59,7 @@ export async function createRemovalWithBatchesAction(
     // gate. Each ungrouped batch resolves a 1:1 scope, so `ctx.facilityId` /
     // `ctx.removalId` describe the batch alone: the same load that feeds the
     // classifier also confirms same-facility + ungrouped.
-    const { contextsByBatch } = await buildCreditBatchContexts(
+    const { contextsByBatch, accountingByBatch } = await buildCreditBatchContexts(
       orgCtx,
       uniqueIds,
       facilityFacts,
@@ -77,6 +78,8 @@ export async function createRemovalWithBatchesAction(
         throw new SafeError(`${code} belongs to a different facility.`);
       }
 
+      const batch = accountingByBatch[batchId]?.batch;
+      if (batch) assertBatchCanJoinRemoval(batch);
       const health = deriveBatchHealth(toBatchHealthFacts(ctx, batchId));
       if (health.state !== "ready") {
         const noun = health.issueCount === 1 ? "issue" : "issues";

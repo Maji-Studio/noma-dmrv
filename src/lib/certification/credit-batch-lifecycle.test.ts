@@ -9,6 +9,7 @@ function summary(
 ): CreditBatchHealthSummary {
   return {
     state: "ready",
+    certifiedAt: null,
     issueCount: 0,
     linesToDecide: 0,
     checkCount: 0,
@@ -25,6 +26,11 @@ function summary(
 }
 
 describe("deriveCreditBatchLifecycle", () => {
+  it("shows the hand-set mark ahead of readiness, with no registry steps", () => {
+    expect(deriveCreditBatchLifecycle(summary({ certifiedAt: new Date(), state: "incomplete" })))
+      .toMatchObject({ currentStep: "certified", label: "Certified", stepStates: [] });
+  });
+
   it("distinguishes incomplete from submission-ready pre-submission batches", () => {
     expect(deriveCreditBatchLifecycle(summary())).toMatchObject({
       badgeStatus: "ready",

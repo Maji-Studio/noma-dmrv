@@ -16,8 +16,9 @@ import { facilityToday } from "@/lib/date-utils";
 import { db } from "@/db";
 import { activityEvents, certificationSubmissions, certifierGhgStatements, certifierRemovals, creditBatches,
   emissionEntries, emissionEntryValues, productionProcesses, productionRuns, removalTemplateObservations, users } from "@/db/schema";
+import { updateCreditBatch } from "@/data-access/credit-batches";
 import { createEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
-import { listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
+import { listCarryRemovalMembers, listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
 import { loadBatchesEmissionLines } from "@/lib/read-models/batches-emission-lines";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { loadBatchEmissionEntryCarry, loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
@@ -680,6 +681,14 @@ it("refuses Enter again for a different receiver pin, then keeps a compatible re
     const [original] = await db.select().from(emissionEntries).where(and(
       eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.id, entry.id)));
     expect(original).toMatchObject({ deletedAt: expect.any(Date), sentByRemovalId: receiving.removalId });
+    const originSlices = eq(creditBatchApplications.creditBatchId, origin.batchId);
+    await db.update(creditBatchApplications).set({ removalId: null }).where(originSlices);
+    const [receiver] = await db.select().from(certifierRemovals).where(eq(certifierRemovals.id, receiving.removalId));
+    const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, origin.batchId));
+    await expect(updateCreditBatch(ctx, batch.id, { expectedVersion: batch.version, certified: true }))
+      .rejects.toMatchObject({ code: "certification_locked",
+        message: expect.stringContaining(`Removal ${receiver.code}. The mark is unavailable while that Removal holds them.`) });
+    await db.update(creditBatchApplications).set({ removalId: origin.removalId }).where(originSlices);
     const contributions = await contributionsFor(receiving.removalId);
     expect(contributions.manifest.flatMap(input => input.entries.map(value => value.entryId))).toEqual([replacement.id]);
     expect(contributions.entrySet).toEqual([{ entryId: replacement.id, contentRevision: replacement.contentRevision }]);
@@ -723,4 +732,30 @@ it("refuses Enter again for a different receiver pin, then keeps a compatible re
     ));
     await db.delete(removalTemplateObservations).where(eq(removalTemplateObservations.id, current.id));
   }
+});
+
+it("excludes a marked batch from carry origins and receivers", async () => {
+  const scope = { entryIds: [entry.id] };
+  await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, origin.batchId));
+  // A free entry after the final application is otherwise movable.
+  await db.update(emissionEntries).set({ occurredOn: "2026-06-20" }).where(eq(emissionEntries.id, entry.id));
+  expect((await listCarryCandidates(ctx, origin.facilityId, db, scope)).map(row => row.entry.id)).toContain(entry.id);
+  await db.update(creditBatches).set({ certifiedAt: new Date() }).where(eq(creditBatches.id, origin.batchId));
+  expect(await listCarryCandidates(ctx, origin.facilityId, db, scope)).toEqual([]);
+  const receivers = await listCarryRemovalMembers(ctx, origin.facilityId, db);
+  expect(receivers.map(row => row.batch.id)).toContain(receiving.batchId);
+  expect(receivers.map(row => row.batch.id)).not.toContain(origin.batchId);
+  await expect(updateEmissionEntry(ctx, { id: entry.id, expectedVersion: entry.version, note: "Updated note" }))
+    .rejects.toMatchObject({ code: "certification_locked" });
+});
+
+it("refuses the certified mark when a late entry is reserved by another Removal without an assigned slice", async () => {
+  await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, origin.batchId));
+  const row = await attempt();
+  await db.update(emissionEntries).set({ occurredOn: "2026-06-20", sendReservedBySubmissionId: row.id }).where(eq(emissionEntries.id, entry.id));
+  const [receiver] = await db.select().from(certifierRemovals).where(eq(certifierRemovals.id, receiving.removalId));
+  const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, origin.batchId));
+  await expect(updateCreditBatch(ctx, batch.id, { expectedVersion: batch.version, certified: true }))
+    .rejects.toMatchObject({ code: "certification_locked",
+      message: expect.stringContaining(`Removal ${receiver.code}. The mark is unavailable while that Removal holds them.`) });
 });

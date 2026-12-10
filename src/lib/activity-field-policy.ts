@@ -340,6 +340,7 @@ export const activityFieldPolicies: Record<string, ActivityEntityPolicy> = {
     startDate: "value",
     endDate: "value",
     certifier: "value",
+    certifiedAt: "value",
     siteManagementNotes: "name",
     ch4CompositionPercent: "value",
     ch4Ppm: "value",

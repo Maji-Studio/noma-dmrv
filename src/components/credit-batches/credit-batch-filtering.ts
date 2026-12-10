@@ -14,13 +14,19 @@ export function readinessErrorWithholdsResults(
   readiness: CreditBatchReadinessFilter,
   error: Error | null,
 ): boolean {
-  return readiness !== "all" && error !== null;
+  // Certified reads the batch's own mark, so it never waits on the readiness read.
+  return (readiness === "ready" || readiness === "needs_attention") && error !== null;
+}
+
+/** The missing-status warning: not while Certified is selected, which reads the batch's own mark. */
+export function readinessWarningShown(readiness: CreditBatchReadinessFilter, error: Error | null): boolean {
+  return error !== null && readiness !== "certified";
 }
 
 export function readinessErrorMessage(
   readiness: CreditBatchReadinessFilter,
 ): string {
-  return readiness === "all"
+  return readiness === "all" || readiness === "certified"
     ? "Certification progress could not be loaded. Batches are still shown without lifecycle status."
     : "Certification data status could not be loaded. Clear the data-status filter to view batches.";
 }
@@ -32,7 +38,7 @@ export function readinessErrorMessage(
  */
 export function filterCreditBatches(
   batches: CreditBatchWithRelations[],
-  healthStates: Record<string, BatchHealthState | undefined>,
+  healthStates: Record<string, BatchHealthState | null | undefined>,
   filters: CreditBatchFilterValues,
 ): CreditBatchWithRelations[] {
   const selectedFeedstocks = new Set(filters.feedstockTypeIds);
@@ -51,10 +57,13 @@ export function filterCreditBatches(
       selectedFeedstocks.size === 0 ||
       selectedFeedstocks.has(batch.feedstockTypeId);
     const healthState = healthStates[batch.id];
+    // A marked batch has one state: a stale summary never makes it Ready or Needs attention.
+    const marked = batch.certifiedAt != null;
     const matchesReadiness =
       filters.readiness === "all" ||
-      (filters.readiness === "ready" && healthState === "ready") ||
-      (filters.readiness === "needs_attention" && healthState === "incomplete");
+      (filters.readiness === "ready" && !marked && healthState === "ready") ||
+      (filters.readiness === "needs_attention" && !marked && healthState === "incomplete") ||
+      (filters.readiness === "certified" && marked);
 
     return (
       matchesSearch &&

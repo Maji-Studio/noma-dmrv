@@ -1,4 +1,4 @@
-import type { RecordLock } from "./record-lock";
+import { formatRecordLockHolders, type RecordLock, type RecordLockHolderLabel } from "./record-lock";
 import { TRY_AGAIN_LABEL } from "./copy-utils";
 
 /** Record kinds a screen can ask about: every lineage kind plus storage bins. */
@@ -76,9 +76,38 @@ export type RecordLockViews = Record<string, RecordLockView>;
  */
 export function isRecordFieldLocked(view: RecordLockView | null | undefined, field: string): boolean {
   if (!view || view.level === "open") return false;
+  if (isCertifiedMarkLock(view)) return !view.freeFields.includes(field);
   if (isTransportOnlyEditable(view)) return !FEEDSTOCK_TRANSPORT_FIELDS.includes(field);
   if (view.level === "sent") return !(view.canAssignDeliveryVehicle && field === "vehicleId");
   return !view.freeFields.includes(field);
+}
+
+/**
+ * A credit batch locked by its own Already certified mark: Sent-level, but
+ * its name, notes and the mark stay free, so it can still be edited
+ * (an unmarked batch a Removal holds never frees the mark).
+ */
+export function isCertifiedMarkLock(view: RecordLockView | null | undefined): boolean {
+  return view?.level === "sent" && view.freeFields.includes("certified");
+}
+
+export interface RecordLockMessageFacts {
+  level: RecordLock["level"];
+  heldBy: readonly RecordLockHolderLabel[];
+  howToFree?: string | null;
+}
+
+/**
+ * Held by a credit batch marked as already certified: that batch itself, or a
+ * sample or production run of it. Locked like Sent, but nothing was sent.
+ */
+export function isHeldByCertifiedBatch(view: RecordLockMessageFacts | null | undefined): boolean {
+  return view?.level === "sent" && view.heldBy.length > 0 && view.heldBy.every((link) => link.kind === "creditBatch");
+}
+
+export function formatCertifiedBatchLockMessage(message: string, lock: RecordLockMessageFacts | undefined): string | undefined {
+  if (!lock || !isHeldByCertifiedBatch(lock)) return undefined;
+  return `${message}${formatRecordLockHolders(lock)}${lock.howToFree ? ` ${lock.howToFree}` : ""}`;
 }
 
 /** The feedstock fields that belong to its transport (the server's transport scope). */
@@ -97,7 +126,7 @@ export type RecordLockStatus = "pending" | "error" | "ready";
 
 /** Edit is offered once the lock answered and something is still free. */
 export function isRecordEditable(view: RecordLockView | null | undefined): boolean {
-  return !!view && (view.level !== "sent" || view.canAssignDeliveryVehicle === true || isTransportOnlyEditable(view));
+  return !!view && (view.level !== "sent" || view.canAssignDeliveryVehicle === true || isTransportOnlyEditable(view) || isCertifiedMarkLock(view));
 }
 
 /** Delete is offered once the lock answered Open: nothing uses it and it was never sent. */
@@ -125,7 +154,10 @@ export interface RecordLockSaveBlock {
  * turns the whole form read-only. The draft always stays.
  */
 export function recordLockSaveBlock(view: RecordLockView | undefined, status: RecordLockStatus): RecordLockSaveBlock | null {
-  if (view?.level === "sent" && !isRecordEditable(view)) return { reason: RECORD_LOCK_SENT_SAVE_MESSAGE, tone: "error", readOnly: true };
+  if (view?.level === "sent" && !isRecordEditable(view)) {
+    const reason = formatCertifiedBatchLockMessage("This record cannot be saved.", view) ?? RECORD_LOCK_SENT_SAVE_MESSAGE;
+    return { reason, tone: "error", readOnly: true };
+  }
   if (view) return null;
   if (status === "error") return { reason: RECORD_LOCK_ERROR_MESSAGE, tone: "error", readOnly: false };
   return status === "pending" ? { reason: RECORD_LOCK_PENDING_MESSAGE, tone: "info", readOnly: false } : null;

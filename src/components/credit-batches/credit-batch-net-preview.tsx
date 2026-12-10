@@ -28,7 +28,7 @@ export function CreditBatchNetPreview() {
   // After a failed refresh the stored CO₂e is the older read: a net drawn from it would look current.
   if (onEmissionsTab || batchRefreshFailed) return null;
   // The caption comes from the batch's own preview, so a failed emissions read still names the applications left out.
-  const stored = co2eStoredOf(batch, { readOnly: !!readOnly });
+  const stored = co2eStoredOf(batch, { readOnly: !!readOnly, certified: batch.certifiedAt != null });
   const outside = notInRemovalLine({ notInRemoval: stored.notInRemoval ?? null });
   const caption = outside && <span className={cn("body-caption", MUTED_TEXT)}>{outside}</span>;
   if (lines.isError) return caption || null;

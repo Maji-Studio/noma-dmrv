@@ -170,3 +170,26 @@ describe("logUnexpectedSaveError", () => {
     error.mockRestore();
   });
 });
+
+describe("saving an edit of a marked batch", () => {
+  const markLock: RecordLockView = { ...lock("sent", []), freeFields: ["code", "name", "siteManagementNotes", "certified"] };
+  const edited = { ...FORM, siteManagementNotes: "Dry season", certified: true };
+
+  it("keeps the mark and strips the locked definition", async () => {
+    const update = vi.fn().mockResolvedValue({ success: true });
+    await saveCreditBatchEdit({ data: { ...edited, sampling: "sampled" } as never, saved: { ...SAVED, id: "b1", version: 2 }, lock: markLock, update });
+    const sent = update.mock.calls[0][0];
+    expect(sent.certified).toBe(true);
+    expect(sent.startDate).toBeUndefined();
+    expect(sent.siteManagementNotes).toBe("Dry season");
+  });
+
+  it("sends the whole edit with the mark removed in one save", async () => {
+    const update = vi.fn().mockResolvedValue({ success: true });
+    await saveCreditBatchEdit({ data: { ...edited, certified: false, sampling: "sampled" } as never, saved: { ...SAVED, id: "b1", version: 2 }, lock: markLock, update });
+    const sent = update.mock.calls[0][0];
+    expect(sent.certified).toBe(false);
+    expect(sent.startDate).toEqual(edited.startDate);
+    expect(sent.productionRunIds).toEqual(edited.productionRunIds);
+  });
+});

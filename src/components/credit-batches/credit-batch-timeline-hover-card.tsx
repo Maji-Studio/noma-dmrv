@@ -38,6 +38,7 @@ const STATE_BADGE: Record<TimelineState, StatusValue> = {
   ready: "running",
   interrupted: "failed",
   submitted: "complete",
+  certified: "complete",
   issued: "issued",
 };
 
@@ -113,7 +114,12 @@ export function HoverCardBody({ batch }: { batch: HoverCardBatch }) {
           <Figure label="Applied (dry)" value={applied} />
         </dl>
       )}
-      {facts && notInRemoval > NEGLIGIBLE_TONNES && (
+      {state === "certified" && (
+        <p className={cn("border-t border-[var(--color-border-tertiary)] px-16 py-10 body-small", MUTED)}>
+          Marked as already certified by hand
+        </p>
+      )}
+      {facts && state !== "certified" && notInRemoval > NEGLIGIBLE_TONNES && (
         <p className={cn("border-t border-[var(--color-border-tertiary)] px-16 py-10 body-small", MUTED)}>
           {`${formatTonnes(notInRemoval)} not in a Removal`}
         </p>

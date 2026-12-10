@@ -298,6 +298,13 @@ describe("Removal Application-slice assignment", () => {
         .set({ durabilityOption: "200_year" })
         .where(eq(facilities.id, facility.id));
 
+      const [selected, omitted] = batches;
+      await db.update(creditBatches).set({ certifiedAt: new Date() }).where(eq(creditBatches.id, omitted.id));
+      await expect(createRemovalWithCreditBatches(ctx, facility.id, [selected.id])).rejects.toThrow(
+        `${omitted.code} is marked as already certified and shares an Application with ${selected.code}. Untick Already certified on ${omitted.code} to send them together.`,
+      );
+      await db.update(creditBatches).set({ certifiedAt: null }).where(eq(creditBatches.id, omitted.id));
+
       removalId = await createRemovalWithCreditBatches(
         ctx,
         facility.id,

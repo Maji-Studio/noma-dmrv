@@ -793,6 +793,7 @@ export async function getDashboardAttentionItems(
       .where(
         and(
           activeBatchesWhere(orgId, facilityId),
+          isNull(creditBatches.certifiedAt),
           eq(creditBatches.organizationId, orgId),
         ),
       )

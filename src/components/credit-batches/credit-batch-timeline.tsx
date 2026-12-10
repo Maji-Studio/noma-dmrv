@@ -109,12 +109,13 @@ function Bar({ batch, spot, view }: { batch: TimelineBatch; spot: BarPlacement; 
         )}
       >
         {narrow ? (
-          <CutMark side={spot.cutStart ? "start" : "end"} />
+          // The check takes the caret's space on a narrow Certified bar; the control's label still gives the full dates, so no clipping is lost.
+          view.state === "certified" ? <StateMark state="certified" size={BAR_MARK_PX} /> : <CutMark side={spot.cutStart ? "start" : "end"} />
         ) : (
           <>
             {spot.cutStart && <CutMark side="start" />}
             {/* An unnamed bar drops the shared "CB-" prefix; a named one shows its name. The control's label carries the full code. */}
-            {view.state === "issued" && <StateMark state="issued" size={BAR_MARK_PX} />}
+            {(view.state === "issued" || view.state === "certified") && <StateMark state={view.state} size={BAR_MARK_PX} />}
             <span className="truncate body-caption font-medium tabular-nums">{batch.name ?? batch.code.replace(/^CB-/, "")}</span>
             {spot.cutEnd && (
               <span className="ml-auto">
@@ -202,11 +203,12 @@ export function CreditBatchTimeline({
   const readinessFailed = health.error != null;
   const factsFailed = factsQuery.error != null;
 
-  const viewOf = (batch: TimelineBatch): BatchView => creditBatchStateOf(summaries[batch.id]);
+  const viewOf = (batch: TimelineBatch): BatchView => creditBatchStateOf(summaries[batch.id], batch.source.certifiedAt);
 
   const inYear = timelineBatches.filter((batch) => placeOnYear(batch, year));
   const openCount = inYear.filter((batch) => viewOf(batch).state === "blocking").length;
   const anyInterrupted = inYear.some((batch) => viewOf(batch).state === "interrupted");
+  const anyCertified = inYear.some((batch) => viewOf(batch).state === "certified");
   const todayPct = monthIndexIn(year, today) >= 0 ? dayPercentOfYear(today) : null;
 
   return (
@@ -244,7 +246,7 @@ export function CreditBatchTimeline({
             {openCount > 0 && `, ${openCount} open`}
           </p>
         </div>
-        <StateLegend interrupted={anyInterrupted} />
+        <StateLegend interrupted={anyInterrupted} certified={anyCertified} />
       </div>
       {/* Scrolls inside the panel on narrow screens; the page itself never scrolls sideways. */}
       <div ref={centerOnToday(year, todayPct)} className="relative -mx-20 overflow-x-auto px-20 sm:mx-0 sm:px-0">

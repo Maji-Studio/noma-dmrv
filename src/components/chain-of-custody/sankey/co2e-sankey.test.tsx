@@ -68,6 +68,14 @@ describe("Co2eSankey recovery", () => {
     expect(screen.getByRole("link")).toBeTruthy();
   });
 
+  it("gives a marked batch the read-only text and no Settings link, even for a manager", () => {
+    mocks.canManage = true;
+    mocks.batch = { ...mocks.batch, data: { id: "cb", facilityId: "fac", co2eStoredPreview: null, certifiedAt: new Date("2026-12-10") } };
+    blocked("missingFixedDatapoint");
+    renderSankey();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("keeps the Settings link, without Try again, for a blocker that needs a template change", () => {
     mocks.canManage = true;
     blocked("missingFixedDatapoint");

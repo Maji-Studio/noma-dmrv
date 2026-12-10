@@ -499,3 +499,37 @@ describe("RecordLockNotice on a Sent feedstock with open transport", () => {
     expect(text).not.toContain("Nothing can be changed");
   });
 });
+
+describe("a record held by a credit batch marked as already certified", () => {
+  const BATCH: RecordLockLink = { kind: "creditBatch", id: "batch-1", label: "CB-26-001", facilityId: FACILITY };
+  const HOW_TO_FREE = "Untick Already certified on the credit batch first to make this change.";
+  const sample = { ...view("sent", [BATCH], []), howToFree: HOW_TO_FREE };
+  const ownMark = { ...sample, freeFields: ["code", "name", "siteManagementNotes", "certified"] };
+
+  it("reads Certified, not Sent, on the overview chip, the sheet chip and the list mark", () => {
+    const { container } = render(<><RecordLockOverviewChip lock={sample} /><RecordLockSentMark lock={sample} /></>);
+    expect(screen.getByText("Certified").getAttribute("data-record-lock")).toBe("sent");
+    expect(screen.queryByText("Sent")).toBeNull();
+    expect(container.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("Certified");
+    cleanup();
+    const props = recordLockSheetProps({ lock: sample, status: "ready" });
+    render(<>{props.titleBadge}</>);
+    expect(screen.getByText("Certified")).toBeTruthy();
+  });
+
+  it("leaves the batch's own list row to its state, with no second chip", () => {
+    const { container } = render(<><RecordLockOverviewChip lock={ownMark} /><RecordLockSentMark lock={ownMark} /></>);
+    expect(container.textContent).toBe("");
+  });
+
+  it("names the batch and says to remove its mark", () => {
+    const { container } = render(<RecordLockNotice lock={sample} />);
+    expect(container.textContent).toContain("because credit batch CB-26-001 is marked as already certified. Untick Already certified on the credit batch first to make this change.");
+    expect(container.textContent).not.toContain("sent to Isometric");
+  });
+
+  it("keeps Sent for a record a sent Removal holds", () => {
+    render(<RecordLockOverviewChip lock={view("sent", [REMOVAL])} />);
+    expect(screen.getByText("Sent")).toBeTruthy();
+  });
+});

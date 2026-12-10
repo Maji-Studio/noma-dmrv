@@ -34,7 +34,7 @@ vi.mock("./batch-emissions-query", () => ({
   useOpenedFromEmissionsList: () => mocks.fromList,
 }));
 vi.mock("./batch-emissions-pager", () => ({ BatchEmissionsPager: () => <nav aria-label="Credit batches" /> }));
-vi.mock("./batch-emissions-toolbar", () => ({ BatchKpiStrip: () => null, LineToolbar: () => null, lineChipLabel: () => null }));
+vi.mock("./batch-emissions-toolbar", () => ({ BatchKpiStrip: () => null, LineToolbar: () => null, lineChipLabel: () => null, effectiveLineFilter: (filter: unknown) => filter }));
 vi.mock("./emission-entry-form-panel", () => ({ EmissionEntryFormPanel: () => null }));
 // The list itself is covered by emission-line-list.test.tsx; here each row offers a Delete and shows its Undo bar.
 vi.mock("./emission-line-list", async (importOriginal) => {

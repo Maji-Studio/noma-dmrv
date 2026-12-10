@@ -18,6 +18,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useBatchDurabilitySummary } from "@/hooks/use-certification";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
+import { CertifiedState } from "./credit-batch-lifecycle";
 import { creditBatchListHref } from "@/lib/certification/batch-health-links";
 import { traceabilityBatchHref } from "@/lib/certification/links";
 import { LOAD_FAILED, MISSING_VALUE } from "@/lib/copy-utils";
@@ -31,7 +32,7 @@ import {
   type CreditBatchPrimaryAction,
 } from "@/lib/credit-batches/batch-page";
 import { formatDateRange, formatTonnes } from "@/lib/format-utils";
-import { isRecordEditable } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, isRecordEditable } from "@/lib/record-lock-view";
 import { cn } from "@/lib/utils";
 import { isCreditBatchDeletable } from "./credit-batch-list-rows";
 import { useCreditBatchPage } from "./credit-batch-page-context";
@@ -87,6 +88,7 @@ function ProgressSteps() {
   const { batch, pageModel, blockingCount, openItems, facilityTimeZone } = useCreditBatchPage();
   const { timeZone } = useFacilityClock(batch.facilityId, { timeZone: facilityTimeZone });
   const steps = creditBatchMilestones({ timeZone, blockingCount, openCount: overviewBadgeCount(openItems), pageModel });
+  if (batch.certifiedAt != null) return <CertifiedState />;
   return (
     <>
       <CreditBatchProgressCompact steps={steps} className="sm:hidden" />
@@ -113,7 +115,8 @@ function ProgressSteps() {
 
 function HeaderButtons({ primary, onPrimary, onDelete }: CreditBatchHeaderActions) {
   const { startEdit, pageModel, lock, readOnly } = useCreditBatchPage();
-  const sent = isCreditBatchSent({ pageModel, lock });
+  // Unticking the mark is the only way out of a marked batch, so it keeps the Edit button a sent batch loses.
+  const sent = isCreditBatchSent({ pageModel, lock }) && !isCertifiedMarkLock(lock);
   // Read only: no primary step, Edit or overflow (Delete).
   if (readOnly) return null;
   return (
@@ -182,6 +185,8 @@ function appliedNumber(pageModel: ReturnType<typeof useCreditBatchPage>["pageMod
   if (!pageModel && failed) return { label: APPLIED_DRY_LABEL, value: { reason: LOAD_FAILED }, sub: null };
   if (!pageModel) return { label: APPLIED_DRY_LABEL, value: null, sub: null };
   const { appliedDryKg, notInRemovalDryKg } = pageModel.mass;
+  // A marked batch's biochar is in no Removal by design, so there is nothing to say about it.
+  if (pageModel.certifiedAt) return { label: APPLIED_DRY_LABEL, value: formatTonnes(kgToTonnes(appliedDryKg)), sub: null };
   let sub: string | null = null;
   // Nothing in a Removal yet: "not in a Removal" would repeat the number above.
   if (notInRemovalDryKg > 0 && appliedDryKg - notInRemovalDryKg > SAME_MASS_TOLERANCE_KG) sub = `${formatTonnes(kgToTonnes(notInRemovalDryKg))} not in a Removal`;
@@ -213,7 +218,8 @@ export function CreditBatchKeyNumbers() {
           ? "Unsampled credit batch"
           : summary.usableReplicateCount >= summary.minimumReplicates
             ? "Enough for a sampled credit batch"
-            : `A sampled credit batch needs ${summary.minimumReplicates}`,
+            // A marked batch is closed, so what it would still need is no to-do.
+            : batch.certifiedAt != null ? null : `A sampled credit batch needs ${summary.minimumReplicates}`,
     },
   ];
   return (

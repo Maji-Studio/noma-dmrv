@@ -60,6 +60,7 @@ function renderRow(overrides: Partial<Parameters<typeof CreditBatchListRow>[0]> 
 describe("CreditBatchListRow", () => {
   it("keeps the interrupted status and the batch page's open to-do count together", () => {
     const view = creditBatchStateOf({
+      certifiedAt: null,
       state: "incomplete", issueCount: 2, checkCount: 1, linesToDecide: 0,
       removalId: "interrupted", removalCode: "RM-26-001", removalStatus: null, removalInterrupted: true, hasSubmittedRemoval: false,
       productionEmissionsClaimedByRemovalCode: null, ghgStatementId: null, ghgStatementStatus: null,
@@ -158,5 +159,25 @@ describe("creditBatchRowActions", () => {
     const lock = lockAt("inUse");
     lock.usedBy = [{ kind: "removal", id: "draft-removal", label: "R-13", facilityId: creditBatch.facilityId }];
     expect(creditBatchRowActions({ creditBatch, lock, ...handlers }).map(({ label }) => label)).toEqual(["Open details", "Edit", "Delete"]);
+  });
+});
+
+describe("a batch marked as already certified", () => {
+  const markLock: RecordLockView = {
+    level: "sent", heldBy: [{ kind: "creditBatch", id: "batch-1", label: "CB-26-009", facilityId: "facility-1" }], usedBy: [],
+    freeFields: ["code", "name", "siteManagementNotes", "certified"], howToFree: "Untick Already certified on the credit batch first to make this change.", returnedBy: [],
+  };
+  const view = { state: "certified" as const, blockingCount: 0, openTodoCount: 0 };
+
+  it("reads Certified with no to-do count and no Sent chip", () => {
+    const { row } = renderRow({ view, lock: markLock });
+    expect(within(row).getByText("Certified")).toBeTruthy();
+    expect(row.querySelector("[aria-label$='open to-dos'], [aria-label$='open to-do']")).toBeNull();
+    expect(document.querySelector("[data-record-lock]")).toBeNull();
+  });
+
+  it("still offers Edit, so the mark can be removed, but not Delete", () => {
+    const labels = creditBatchRowActions({ creditBatch, lock: markLock, onOpen: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() }).map(({ label }) => label);
+    expect(labels).toEqual(["Open details", "Edit"]);
   });
 });

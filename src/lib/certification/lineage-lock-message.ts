@@ -1,4 +1,5 @@
 import { recordLocks, withRecordLockGuidance, formatRecordLockHolders, type RecordLock } from "@/lib/record-lock";
+import { formatCertifiedBatchLockMessage, type RecordLockMessageFacts } from "@/lib/record-lock-view";
 
 const SENT_LOCK = recordLocks.removal({ dependents: [], removals: [{ id: "removal", submissions: [{ status: "submitted" }], statements: [] }] });
 
@@ -32,9 +33,7 @@ export const RECORD_FILES_INTERRUPTED_MESSAGE =
   "This record is in a Removal whose submission was interrupted, so its files cannot change.";
 
 /** The lock fields the files line reads; the server lock and its screen view both fit. */
-interface FilesLockFacts {
-  level: RecordLock["level"];
-  heldBy: readonly unknown[];
+interface FilesLockFacts extends RecordLockMessageFacts {
   interruptedHolders?: readonly unknown[];
 }
 
@@ -44,6 +43,8 @@ interface FilesLockFacts {
  * An unknown lock keeps the submitted line, as before the lock read answers.
  */
 export function formatRecordFilesLockedMessage(lock: FilesLockFacts | undefined): string {
+  const certified = formatCertifiedBatchLockMessage("This record's files cannot change.", lock);
+  if (certified) return certified;
   const interrupted = lock?.level === "sent" ? lock.interruptedHolders?.length ?? 0 : 0;
   return lock && interrupted > 0 && interrupted >= lock.heldBy.length
     ? RECORD_FILES_INTERRUPTED_MESSAGE
@@ -80,6 +81,9 @@ export function formatCertificationLineageLockMessage({
   lineageRelationship,
   lock = SENT_LOCK,
 }: CertificationLineageLockMessageInput): string {
+  if (lock.heldBy.some(holder => holder.kind === "creditBatch")) {
+    return withRecordLockGuidance(`Cannot ${mutation} this ${ENTITY_LABELS[subjectEntityType]} because its credit batch is marked as already certified.`, lock);
+  }
   if (subjectEntityType === lineageEntityType) {
     return withRecordLockGuidance(`Cannot ${mutation} this ${ENTITY_LABELS[subjectEntityType]} because it is locked by a certification submission.`, lock);
   }

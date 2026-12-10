@@ -27,11 +27,11 @@ vi.mock("@/hooks/use-facility-context", () => ({
 }));
 vi.mock("@/components/forms", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/components/forms")>(),
-  EntitySelect: ({ id, value, onChange, onAutoSelect, disabled }: { id: string; value: string; onChange: (value: string) => void; onAutoSelect?: (value: string) => void; disabled: boolean }) => {
+  EntitySelect: ({ id, value, onChange, onAutoSelect, disabled, filterBy }: { filterBy?: Record<string, string>; id: string; value: string; onChange: (value: string) => void; onAutoSelect?: (value: string) => void; disabled: boolean }) => {
     // The real select picks a facility's only batch by itself (autoSelectSingle).
     useEffect(() => { if (autoSelect.on && !value) (onAutoSelect ?? onChange)("00000000-0000-4000-8000-000000000001"); }, [value, onChange, onAutoSelect]);
     return (
-    <select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
+    <select id={id} data-filter={JSON.stringify(filterBy)} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
       <option value="">Choose a batch</option>
       <option value="00000000-0000-4000-8000-000000000001">CB-1</option>
     </select>
@@ -67,6 +67,14 @@ function input(container: HTMLElement, id: string) {
 
 beforeEach(() => { batch.data = undefined; batch.status = "pending"; autoSelect.on = false; });
 afterEach(cleanup);
+
+describe("SampleForm batch picker", () => {
+  it("leaves out batches marked as already certified", () => {
+    loadBatch();
+    const { container } = render(<SampleForm onSubmit={vi.fn()} />);
+    expect(JSON.parse(input(container, "creditBatchId").getAttribute("data-filter")!)).toMatchObject({ excludeCertified: "true" });
+  });
+});
 
 describe("SampleForm transport step", () => {
   it("hides the Transport step", () => {

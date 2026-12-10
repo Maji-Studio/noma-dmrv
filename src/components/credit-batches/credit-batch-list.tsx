@@ -64,6 +64,7 @@ import {
   filterCreditBatches,
   readinessErrorWithholdsResults,
   readinessErrorMessage,
+  readinessWarningShown,
 } from "./credit-batch-filtering";
 import {
   useCreditBatches,
@@ -226,7 +227,7 @@ export function CreditBatchList({
   // The timeline loads its own readiness for the year it shows.
   const healthBatchIds = view === "timeline"
     ? []
-    : readinessFilter === "all"
+    : readinessFilter === "all" || readinessFilter === "certified"
       ? visibleFacetIds
       : facetFilteredItems.map((batch) => batch.id);
   // The sheet's lifecycle rail needs the focused batch's summary even when it
@@ -248,7 +249,7 @@ export function CreditBatchList({
       summaryBatchIds,
     );
   const listLoading =
-    batchesLoading || (readinessFilter !== "all" && healthLoading);
+    batchesLoading || (readinessFilter !== "all" && readinessFilter !== "certified" && healthLoading);
   const filteredItems = filterCreditBatches(
     facetFilteredItems,
     Object.fromEntries(
@@ -785,7 +786,7 @@ export function CreditBatchList({
           onClear={clearFilters}
         />
 
-        {healthError && (
+        {readinessWarningShown(readinessFilter, healthError ?? null) && (
           <Notice
             tone="warning"
             action={
@@ -857,7 +858,7 @@ export function CreditBatchList({
                 <CreditBatchListRow
                   key={batch.id}
                   creditBatch={batch}
-                  view={creditBatchStateOf(healthError ? undefined : batchHealthSummaries[batch.id])}
+                  view={creditBatchStateOf(healthError ? undefined : batchHealthSummaries[batch.id], batch.certifiedAt)}
                   readinessStatus={healthError ? "failed" : healthLoading ? "loading" : "ready"}
                   facts={factsQuery.data[batch.id]}
                   factsStatus={factsQuery.error ? "failed" : factsQuery.isLoading ? "loading" : "ready"}

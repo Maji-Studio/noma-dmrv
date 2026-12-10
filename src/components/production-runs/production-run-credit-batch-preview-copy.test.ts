@@ -38,6 +38,7 @@ const ALL_VIEWS: ProductionRunCreditBatchPreviewView[] = [
   { state: "match", batch: OCTOBER, basis: END_BASIS, expected: true },
   { state: "match", batch: SEPTEMBER, basis: START_BASIS, expected: true },
   { state: "locked", batch: OCTOBER, basis: END_BASIS, expected: false },
+  { state: "certified", batch: OCTOBER, basis: END_BASIS, expected: false, reason: "is marked as already certified, so the run stays unassigned" },
   { state: "ambiguous", batches: [OCTOBER, SEPTEMBER], basis: END_BASIS, expected: false },
   { state: "no-match", basis: END_BASIS, expected: false },
   { state: "no-match", basis: START_BASIS, expected: true },
@@ -105,6 +106,12 @@ describe("describeCreditBatchPreview", () => {
       .toBe("Expected credit batch CB-26-010-A is locked, so the run would stay unassigned.");
     expect(line({ state: "locked", batch: OCTOBER, basis: END_BASIS, expected: false }))
       .toBe("Credit batch CB-26-010-A is locked, so the run stays unassigned.");
+  });
+
+  it("names a marked batch and says the run stays unassigned", () => {
+    const view = { state: "certified", batch: OCTOBER, basis: END_BASIS, expected: false, reason: "is marked as already certified, so the run stays unassigned" } as const;
+    expect(line(view)).toBe("Credit batch CB-26-010-A is marked as already certified, so the run stays unassigned.");
+    expect(describeCreditBatchPreview(view).tone).toBe("warning");
   });
 
   it("says pending while checking, with no batch", () => {

@@ -228,6 +228,7 @@ async function lockMembershipFacilities(ctx: OrgContext, tx: DbTransaction, ids:
 }
 
 const batchMembershipFields = {
+  certifiedAt: creditBatches.certifiedAt,
   version: creditBatches.version,
   code: creditBatches.code,
   facilityId: creditBatches.facilityId,
@@ -251,15 +252,17 @@ export async function prepareCreditBatchMembershipWrite(
   id: string,
   target: { facilityId?: string; feedstockTypeId?: string; startDate?: string | Date; endDate?: string | Date } = {},
   refreshMembership = false,
+  removingCertifiedMark = false,
 ) {
   requireOrgScope(ctx);
   const [snapshot] = await tx.select(batchMembershipFields).from(creditBatches)
     .where(and(eq(creditBatches.id, id), eq(creditBatches.organizationId, ctx.organizationId)));
   if (!snapshot) throw new SafeError("Credit batch not found");
+  const refresh = refreshMembership && (!snapshot.certifiedAt || removingCertifiedMark);
   await lockMembershipFacilities(ctx, tx, [snapshot.facilityId, target.facilityId ?? snapshot.facilityId]);
   const currentProductionRunIds = await readMembershipRunIds(ctx, tx, id);
   const certifier = await getFacilityCertifierWithExecutor(ctx, tx, target.facilityId ?? snapshot.facilityId);
-  const matchingProductionRunIds = refreshMembership
+  const matchingProductionRunIds = refresh
     ? await findMatchingUnassignedProductionRunIds(ctx, tx, {
         facilityId: target.facilityId ?? snapshot.facilityId,
         feedstockTypeId: target.feedstockTypeId ?? snapshot.feedstockTypeId,
@@ -269,7 +272,7 @@ export async function prepareCreditBatchMembershipWrite(
       })
     : undefined;
   const currentFailedRunIds = await findFailedEmissionCohortRunIds(ctx, tx, snapshot);
-  const prospectiveFailedRunIds = refreshMembership
+  const prospectiveFailedRunIds = refresh
     ? await findFailedEmissionCohortRunIds(ctx, tx, {
         facilityId: target.facilityId ?? snapshot.facilityId,
         feedstockTypeId: target.feedstockTypeId ?? snapshot.feedstockTypeId,
@@ -279,7 +282,7 @@ export async function prepareCreditBatchMembershipWrite(
   const lockedRemovals = await lockCreditBatchArtifacts(ctx, tx, id);
   // Refresh acquires these in the sorted material/failed union below. Scalar
   // updates and deletion also hold failed sources before the process scope.
-  if (!refreshMembership) await lockCreditBatchProductionRuns(ctx, tx, currentFailedRunIds);
+  if (!refresh) await lockCreditBatchProductionRuns(ctx, tx, currentFailedRunIds);
   return { snapshot, currentProductionRunIds, matchingProductionRunIds, currentFailedRunIds, prospectiveFailedRunIds, lockedRemovals, certifier };
 }
 
@@ -766,7 +769,7 @@ export async function attachProductionRunToMatchingCreditBatch(
     .from(creditBatches)
     .where(and(eq(creditBatches.id, batch.id), eq(creditBatches.organizationId, ctx.organizationId),
       eq(creditBatches.facilityId, run.facilityId), eq(creditBatches.feedstockTypeId, feedstockTypeId),
-      lte(creditBatches.startDate, run.membershipDate), gte(creditBatches.endDate, run.membershipDate), isNull(creditBatches.archivedAt)))
+      lte(creditBatches.startDate, run.membershipDate), gte(creditBatches.endDate, run.membershipDate), isNull(creditBatches.certifiedAt), isNull(creditBatches.archivedAt)))
     .for("update");
   if (!lockedBatch) return null;
   try {
@@ -817,6 +820,7 @@ export async function findCreditBatchesCoveringDay(
   return executor.select({
     id: creditBatches.id,
     code: creditBatches.code,
+    certifiedAt: creditBatches.certifiedAt,
     startDate: creditBatches.startDate,
     endDate: creditBatches.endDate,
   }).from(creditBatches).where(and(

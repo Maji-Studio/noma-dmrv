@@ -59,7 +59,7 @@ it("locks comment ancestors without any correction scope or statement reads", as
   const { lockEmissionCorrectionScope, revalidateEmissionCorrectionScope } = await import("./emission-entry-corrections");
   vi.mocked(lockEmissionCorrectionScope).mockClear();
   vi.mocked(revalidateEmissionCorrectionScope).mockClear();
-  const batch = { id: "batch", facilityId: "facility" };
+  const batch = { id: "batch", facilityId: "facility", certifiedAt: new Date() };
   await lockEmissionCommentBatch(ctx, transaction([[batch], [{}], [batch]]), "batch");
   expect(locks).toEqual([[facilities, "share"], [creditBatches, "update"]]);
   expect(lockEmissionCorrectionScope).not.toHaveBeenCalled();

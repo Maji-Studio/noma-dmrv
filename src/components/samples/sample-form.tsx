@@ -366,7 +366,8 @@ export function SampleForm({
                       placeholder={contextFacilityId ? "Select a credit batch..." : "Select a facility first"}
                       disabled={isSubmitting || !!preselectedCreditBatchId || !contextFacilityId}
                       error={!!errors.creditBatchId}
-                      filterBy={{ facilityId: contextFacilityId ?? NO_FACILITY_SENTINEL }}
+                      // A batch marked as already certified takes no new Samples; an existing Sample still shows its batch through the by-id lookup.
+                      filterBy={{ facilityId: contextFacilityId ?? NO_FACILITY_SENTINEL, excludeCertified: "true" }}
                       autoSelectSingle
                     />
                   )}
