@@ -466,7 +466,7 @@ the sending Removal on it. This claim is independent of the batch production cla
 _Avoid_: batch, issuance; "production batch" as a separate entity —
 the credit batch *is* noma's production batch.
 
-**Certified mark**: An operator marks a credit batch as already certified outside noma. The mark documents the operator's record and is independent of Isometric's issued state. Only a batch outside every Removal can be marked. Removing the mark reopens the batch under its usual locks.
+**Already certified mark**: An operator marks a credit batch as already certified outside noma. The mark documents the operator's record and is independent of Isometric's issued state. Only a batch outside every Removal can be marked. Unticking **Already certified** reopens the batch under its usual locks.
 
 **Certification readiness**:
 The current assessment of whether a **credit batch** has the evidence and
@@ -630,9 +630,12 @@ _Avoid_: automatic figure, records source.
 Whether a record can change because of what uses it. **Open** means nothing
 uses it. **In use** means a later record took a number from it; numeric facts
 stay protected until that dependency is corrected or removed, while reference
-codes and notes may remain free. **Sent** means registry creation has started
-for its Removal and every field locks. A fresh return of the covering statement
-from Isometric can remove Sent, but does not remove existing dependencies.
+codes and notes may remain free. A registry-held **Sent** lock covers every
+field once registry creation starts for the Removal. A fresh return
+of the covering statement from Isometric can remove that lock. Existing
+dependencies still apply. A credit batch held by its own **Already certified
+mark** also has a **Sent** lock. Its name, site management notes and mark stay
+editable. Untick **Already certified** to remove the mark.
 _Avoid_: treating a failed submission attempt as a verifier rejection, or a
 latest failed attempt as proof that earlier submissions no longer hold the record.
 

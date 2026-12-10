@@ -21,12 +21,14 @@ import { toCreditBatchEntityOption } from "./credit-batch-option";
 export async function getCreditBatchesEntity(ctx: OrgContext, params: {
   search?: string;
   facilityId?: string;
+  excludeCertified?: boolean;
   limit: number;
 }): Promise<EntityOption[]> {
   requireOrgScope(ctx);
-  const { search, facilityId, limit } = params;
+  const { search, facilityId, excludeCertified, limit } = params;
 
   const conditions: SQL[] = [isNull(creditBatches.archivedAt)];
+  if (excludeCertified) conditions.push(isNull(creditBatches.certifiedAt));
 
   if (facilityId) {
     conditions.push(eq(creditBatches.facilityId, facilityId));

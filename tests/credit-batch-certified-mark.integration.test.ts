@@ -8,6 +8,7 @@ import { attachProductionRunToMatchingCreditBatch } from "@/data-access/credit-b
 import { requestDocumentUploadInTransaction } from "@/data-access/document-writes";
 import { getProductionRunCreditBatchPreview } from "@/data-access/production-run-credit-batch-preview";
 import { readCreditBatchMembershipSubmissionLock } from "@/data-access/credit-batch-certification-lock";
+import { getEntities, getEntityById } from "@/data-access/entities";
 import { updateSample } from "@/data-access/samples";
 import { getRecordLocksForTargets } from "@/data-access/record-certification-lock";
 import { cleanupLineageFixture, createLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
@@ -27,11 +28,12 @@ afterEach(async () => {
   await cleanupLineageFixture(fixture);
 });
 
-it("names the draft Removal that already holds a slice", async () => {
+it("names the draft Removal that holds a slice and says how to free the batch", async () => {
   const [removal] = await db.select().from(certifierRemovals).where(eq(certifierRemovals.id, fixture.removalId));
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, fixture.batchId));
   await expect(updateCreditBatch(ctx, batch.id, { expectedVersion: batch.version, certified: true }))
-    .rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(removal.code) });
+    .rejects.toMatchObject({ code: "certification_locked",
+      message: expect.stringContaining(`Held by Removal ${removal.code}. To change this, first correct or remove the record that uses it.`) });
 });
 
 it("holds the batch outside every Removal until the operator removes the mark", async () => {
@@ -39,10 +41,15 @@ it("holds the batch outside every Removal until the operator removes the mark", 
   await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, batchId));
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, batchId));
   const pickerIds = async () => (await listUngroupedCreditBatches(ctx, facilityId)).map(row => row.id);
+  const samplePicker = { entityType: "creditBatch", search: batch.code, filterBy: { facilityId, excludeCertified: "true" } } as const;
   expect(await pickerIds()).toContain(batchId);
+  expect(await getEntities(ctx, samplePicker)).toContainEqual(expect.objectContaining({ id: batchId }));
   const marked = await updateCreditBatch(ctx, batchId, { expectedVersion: batch.version, certified: true });
   expect(marked.certifiedAt).toBeInstanceOf(Date);
   expect(await pickerIds()).not.toContain(batchId);
+  expect(await getEntities(ctx, samplePicker)).not.toContainEqual(expect.objectContaining({ id: batchId }));
+  expect(await getEntities(ctx, { ...samplePicker, filterBy: { facilityId } })).toContainEqual(expect.objectContaining({ id: batchId }));
+  expect(await getEntityById(ctx, "creditBatch", batchId)).toMatchObject({ id: batchId });
   await expect(createRemovalWithCreditBatches(ctx, facilityId, [batchId])).rejects.toThrow(`${batch.code} is marked as already certified`);
   const locks = await getRecordLocksForTargets(ctx, [{ entityType: "creditBatch", entityId: batchId }, { entityType: "sample", entityId: sampleId }]);
   expect(locks.map(lock => lock.level)).toEqual(["sent", "sent"]);
@@ -57,6 +64,7 @@ it("holds the batch outside every Removal until the operator removes the mark", 
   const reopened = await updateCreditBatch(ctx, batchId, { expectedVersion: renamed.version, certified: false, endDate });
   expect(reopened).toMatchObject({ endDate: "2026-06-29", certifiedAt: null });
   expect(await pickerIds()).toContain(batchId);
+  expect(await getEntities(ctx, samplePicker)).toContainEqual(expect.objectContaining({ id: batchId }));
   const events = await db.select().from(activityEvents).where(and(eq(activityEvents.organizationId, ctx.organizationId),
     eq(activityEvents.entityId, batchId))).orderBy(activityEvents.sequence);
   expect(events.flatMap(event => event.changes.certifiedAt ? [event.changes.certifiedAt] : [])).toEqual([
