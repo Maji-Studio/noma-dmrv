@@ -3,7 +3,7 @@ import type { DbTransaction } from "@/db";
 import {
   certifierRemovals,
 } from "@/db/schema/certification";
-import { creditBatchApplications } from "@/db/schema/credits";
+import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
 import { acquireCertificationArtifactLocksSorted } from "@/lib/certification/submission-lock";
 import { formatCertificationLineageLockMessage } from "@/lib/certification/lineage-lock-message";
 import { isRemoteSubmission, recordLocks, withRecordLockGuidance } from "@/lib/record-lock";
@@ -151,7 +151,9 @@ export async function readCreditBatchesMembershipSubmissionLocks(
     removalId: row.id, ghgStatementId: row.ghgStatementId,
   })));
   const factsById = new Map(facts.map(fact => [fact.id, fact]));
-  const sentByBatch = new Map<string, string[]>();
+  const marked = await executor.select({ id: creditBatches.id }).from(creditBatches)
+    .where(and(eq(creditBatches.organizationId, ctx.organizationId), inArray(creditBatches.id, [...creditBatchIds]), isNotNull(creditBatches.certifiedAt)));
+  const sentByBatch = new Map<string, string[]>(marked.map(row => [row.id, []]));
   for (const row of rows.sort((a, b) => a.code.localeCompare(b.code) || a.id.localeCompare(b.id))) {
     const fact = factsById.get(row.id)!;
     if (recordLocks.creditBatch({ removals: [fact], dependents: [] }).level !== "sent") continue;

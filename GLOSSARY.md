@@ -466,6 +466,8 @@ the sending Removal on it. This claim is independent of the batch production cla
 _Avoid_: batch, issuance; "production batch" as a separate entity —
 the credit batch *is* noma's production batch.
 
+**Certified mark**: An operator marks a credit batch as already certified outside noma. The mark documents the operator's record and is independent of Isometric's issued state. Only a batch outside every Removal can be marked. Removing the mark reopens the batch under its usual locks.
+
 **Certification readiness**:
 The current assessment of whether a **credit batch** has the evidence and
 linked data needed for certification. An open readiness issue is one

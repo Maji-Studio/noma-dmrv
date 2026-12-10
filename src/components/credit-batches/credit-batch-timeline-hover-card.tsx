@@ -38,6 +38,7 @@ const STATE_BADGE: Record<TimelineState, StatusValue> = {
   ready: "running",
   interrupted: "failed",
   submitted: "complete",
+  certified: "complete",
   issued: "issued",
 };
 

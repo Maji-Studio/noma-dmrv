@@ -5,6 +5,7 @@ import { deriveCreditBatchLifecycle } from "@/lib/certification/credit-batch-lif
 import { deriveRemovalStatus, type LocalSubmissionStatus } from "@/lib/certification/status";
 
 const open: CreditBatchHealthSummary = {
+  certifiedAt: null,
   state: "incomplete",
   issueCount: 2,
   linesToDecide: 0,
@@ -101,4 +102,9 @@ describe("creditBatchStateOf", () => {
       ghgStatementStatus: { kind: "issued", value: "issued", label: "Issued", isActionable: false, isTerminal: true },
     })).toEqual({ state: "issued", blockingCount: 0, openTodoCount: 0 });
   });
+});
+
+it("shows Certified on the timeline without any open to-dos", () => {
+  expect(creditBatchStateOf({ ...open, certifiedAt: new Date(), issueCount: 3, checkCount: 2 }))
+    .toEqual({ state: "certified", blockingCount: 0, openTodoCount: 0 });
 });

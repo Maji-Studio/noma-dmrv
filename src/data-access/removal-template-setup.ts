@@ -45,12 +45,13 @@ export async function listSetupCreditBatches(ctx: OrgContext, facilityId: string
   requireOrgScope(ctx);
   return db.transaction(async (tx) => {
     const batches = await tx.select({ id: creditBatches.id, code: creditBatches.code, version: creditBatches.version,
-      removalTemplateId: creditBatches.removalTemplateId, archivedAt: creditBatches.archivedAt })
+      removalTemplateId: creditBatches.removalTemplateId, certifiedAt: creditBatches.certifiedAt, archivedAt: creditBatches.archivedAt })
       .from(creditBatches).where(and(eq(creditBatches.organizationId, ctx.organizationId), eq(creditBatches.facilityId, facilityId))).orderBy(creditBatches.id);
     const result = [];
     for (const batch of batches) {
       let reason: TemplateKeptReason | null = null;
       if (batch.archivedAt) reason = "archived";
+      else if (batch.certifiedAt) reason = "certified";
       else if (await readCreditBatchMembershipSubmissionLock(ctx, tx, batch.id)) reason = "removalSent";
       else if ((await getSavedCertifiedLineage(ctx, tx, { entityType: "creditBatch", entityId: batch.id })).some(isSubmittedLineageRow)) reason = "certified";
       result.push({ ...batch, reason });

@@ -32,7 +32,7 @@ export function readinessErrorMessage(
  */
 export function filterCreditBatches(
   batches: CreditBatchWithRelations[],
-  healthStates: Record<string, BatchHealthState | undefined>,
+  healthStates: Record<string, BatchHealthState | null | undefined>,
   filters: CreditBatchFilterValues,
 ): CreditBatchWithRelations[] {
   const selectedFeedstocks = new Set(filters.feedstockTypeIds);

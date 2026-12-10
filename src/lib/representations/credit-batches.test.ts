@@ -7,7 +7,7 @@ const other = "ea31ace1-5b30-4443-adb4-26b43bfa5599";
 const now = new Date("2026-10-06T12:00:00Z");
 const row: CreditBatchRepresentationInput = {
   id, code: "CB-26-0001", version: 2, facilityId: id, feedstockTypeId: other, sampling: "sampled",
-  startDate: "2026-09-01", endDate: "2026-09-30", archivedAt: null, createdAt: now, updatedAt: now,
+  startDate: "2026-09-01", endDate: "2026-09-30", certifiedAt: null, archivedAt: null, createdAt: now, updatedAt: now,
 };
 
 it("projects the narrow lookup fields and strips the rich batch row", () => {

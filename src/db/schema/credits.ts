@@ -63,6 +63,7 @@ export const creditBatches = pgTable(
     startDate: date('start_date').notNull(),
     endDate: date('end_date').notNull(),
     certifier: text('certifier'),
+    certifiedAt: timestamp('certified_at'),
 
     // --- Credit Details (Isometric Protocol Section 8) ---
     // Applied weight is derived on read from member applications

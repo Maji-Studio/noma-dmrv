@@ -1,3 +1,4 @@
+import { assertBatchMarkAllowsMutation } from "@/lib/credit-batches/certified-mark";
 import { entryHoldingRemovalId } from "@/lib/certification/removal-emission-contributions";
 import { loadEmissionEntryHolds } from "./emission-entry-holds";
 import { lockEmissionCorrectionScope, revalidateEmissionCorrectionScope, emissionCorrectionWindow } from "./emission-entry-corrections";
@@ -61,6 +62,7 @@ export async function lockEmissionCommentBatch(ctx: OrgContext, tx: DbTransactio
     .for("update");
   if (!batch) throw new DomainError("not_found", "Credit batch was not found.");
   if (batch.facilityId !== initial.facilityId) throw emissionEntryParentChanged();
+  assertBatchMarkAllowsMutation(batch);
   return { batch, facility };
 }
 export function emissionEntryParentChanged() {

@@ -148,7 +148,7 @@ async function parity(
     assert(result.success, JSON.stringify(result));
     summaries = result.data;
   }
-  const todos = await loadCreditBatchTodos(scope.ctx, scope.facilityId, rows);
+  const todos = await loadCreditBatchTodos(scope.ctx, scope.facilityId, rows.map(row => ({ ...row, certifiedAt: null })));
   for (const [index, row] of rows.entries()) {
     const value = todos.get(row.id)!;
     expectItems(value, expected[index].blocking, expected[index].check);
@@ -385,7 +385,7 @@ it("reads interrupted on the list and timeline when an older holder is interrupt
       // The newest holder alone would read Submitted; the batch-level rule reads every holder.
       expect(summary).toMatchObject({ removalId: newer.id, removalStatus: { kind: "submitted" }, removalInterrupted: true });
       const pageTodos = (await loadCreditBatchTodos(lineageCtx, lineage.facilityId, [
-        { id: lineage.batchId, removalTemplateId: null },
+        { id: lineage.batchId, removalTemplateId: null, certifiedAt: null },
       ])).get(lineage.batchId)!;
       expect(pageTodos.check.some(item => item.id === `interrupted:${lineage.removalId}`)).toBe(true);
       const view = creditBatchStateOf(summary);

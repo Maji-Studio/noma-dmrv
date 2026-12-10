@@ -53,6 +53,7 @@ export const creditBatchFormSchemaForCertifier = (certifier: CertifierProvider |
   .object({
     // === Section 1: Overview ===
     name: creditBatchNameSchema,
+    certified: z.boolean().default(false),
     facilityId: z.string().min(1, "Select a facility.").uuid("Choose a valid facility."),
     // Declared up front (ADR 0016 amendment): resolves the production process +
     // Method A/B and scopes the run cohort to a single feedstock.
@@ -103,6 +104,7 @@ export const createCreditBatchSchema = creditBatchFormSchema;
  * Schema for updating a credit batch (server action)
  */
 export const updateCreditBatchSchema = z.object({
+  certified: z.boolean().optional(),
   expectedVersion: expectedVersionSchema,
   creditBatchId: z.string().uuid("Choose a valid credit batch."),
   code: z

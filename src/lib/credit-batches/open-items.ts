@@ -76,6 +76,7 @@ export interface CreditBatchOpenItem {
 }
 
 export interface CreditBatchOpenItemsInput {
+  certifiedAt?: Date | null;
   facilityId: string;
   creditBatchId: string;
   health?: BatchHealth;
@@ -262,6 +263,7 @@ export function buildCreditBatchOpenItems(input: CreditBatchOpenItemsInput) {
   const blocking: CreditBatchOpenItem[] = [];
   const check: CreditBatchOpenItem[] = [];
 
+  if (input.certifiedAt) return { blocking, check };
   const late = input.missingProductionRuns;
   if (late?.sentRemovalCodes.length) {
     const codes = joinWithAnd(late.sentRemovalCodes);
@@ -452,6 +454,7 @@ export function buildCreditBatchOpenItems(input: CreditBatchOpenItemsInput) {
 /** Items the batch is waiting on. They need the page model and never count as to-dos. */
 export function buildCreditBatchWaitingItems(pageModel: CreditBatchPageModel | undefined): CreditBatchOpenItem[] {
   const waiting: CreditBatchOpenItem[] = [];
+  if (pageModel?.certifiedAt) return waiting;
   for (const statement of pageModel?.milestones.ghgStatements ?? []) {
     if (statement.status.kind !== "in-verification") continue;
     waiting.push({

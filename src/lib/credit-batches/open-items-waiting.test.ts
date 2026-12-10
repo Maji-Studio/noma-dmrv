@@ -4,6 +4,7 @@ import { buildCreditBatchWaitingItems } from "./open-items";
 
 function pageModel(): CreditBatchPageModel {
   return {
+    certifiedAt: null,
     creditBatchId: "batch",
     facilityId: "facility",
     slices: [],
@@ -112,4 +113,8 @@ describe("buildCreditBatchWaitingItems", () => {
     Object.assign(model.milestones.ghgStatements[0], period);
     expect(buildCreditBatchWaitingItems(model)[0].title).toBe(title);
   });
+});
+
+it("suppresses waiting prompts for a hand-certified batch even with unapplied mass", () => {
+  expect(buildCreditBatchWaitingItems({ ...pageModel(), certifiedAt: new Date() })).toEqual([]);
 });

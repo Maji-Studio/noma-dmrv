@@ -30,7 +30,7 @@ import { ISOMETRIC_PROVIDER, REMOVAL_ENTITY_TYPE, REMOVAL_SUBMISSION_TYPE } from
 import { loadCreditBatchTodos } from "./credit-batch-todos-core";
 
 const ORG_CTX = makeTestOrgContext();
-const BATCHES = ["batch-1", "batch-2"].map((id) => ({ id, removalTemplateId: null }));
+const BATCHES = ["batch-1", "batch-2"].map((id) => ({ id, certifiedAt: null, removalTemplateId: null }));
 const INTERRUPTED: RemovalDisplay = {
   id: "removal-1", code: "RM-26-003", phase: "draft",
   status: { kind: "interrupted", label: "Submission interrupted", value: "failed", isActionable: true, isTerminal: false },
@@ -139,4 +139,9 @@ describe("loadCreditBatchTodos interrupted attempt outcomes", () => {
     expect(hasFinalizedSubmission).not.toHaveBeenCalled();
     expect(result.get("batch-1")?.check).toEqual([]);
   });
+});
+
+it("returns empty to-do lists for a marked batch without loading readiness", async () => {
+  const result = await loadCreditBatchTodos(ORG_CTX, "facility", [{ ...BATCHES[0], certifiedAt: new Date() }]);
+  expect(result.get(BATCHES[0].id)).toMatchObject({ state: null, blocking: [], check: [], linesToDecide: 0 });
 });

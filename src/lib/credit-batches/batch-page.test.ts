@@ -54,6 +54,7 @@ function statement(kind: Statement["status"]["kind"], overrides: Partial<Stateme
 
 function model(overrides: { removals?: Removal[]; mass?: Partial<CreditBatchPageModel["mass"]>; milestones?: Partial<CreditBatchPageModel["milestones"]> } = {}): CreditBatchPageModel {
   return {
+    certifiedAt: null,
     creditBatchId: "batch",
     facilityId: "facility",
     slices: [],

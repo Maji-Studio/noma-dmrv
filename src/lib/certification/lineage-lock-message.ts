@@ -80,6 +80,9 @@ export function formatCertificationLineageLockMessage({
   lineageRelationship,
   lock = SENT_LOCK,
 }: CertificationLineageLockMessageInput): string {
+  if (lock.heldBy.some(holder => holder.kind === "creditBatch")) {
+    return withRecordLockGuidance(`Cannot ${mutation} this ${ENTITY_LABELS[subjectEntityType]} because its credit batch is marked as already certified.`, lock);
+  }
   if (subjectEntityType === lineageEntityType) {
     return withRecordLockGuidance(`Cannot ${mutation} this ${ENTITY_LABELS[subjectEntityType]} because it is locked by a certification submission.`, lock);
   }

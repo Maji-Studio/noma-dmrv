@@ -33,7 +33,7 @@ type StoredEntries = Awaited<ReturnType<typeof listEmissionEntriesForBatches>>;
 /** Shared display read for an already authorized set of batches. */
 export async function loadBatchesEmissionLines(
   ctx: OrgContext,
-  batches: readonly { id: string; facilityId: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
+  batches: readonly { id: string; certifiedAt?: Date | null; facilityId: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
   { comments = false }: { comments?: boolean } = {},
 ): Promise<Map<string, BatchEmissionLinesResult>> {
   if (!batches.length) return new Map();

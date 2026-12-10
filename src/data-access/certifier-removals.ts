@@ -1,3 +1,4 @@
+import { assertBatchCanJoinRemoval } from "@/lib/credit-batches/certified-mark";
 import { releaseDeletedRemovalEntries } from "./emission-entry-deletion";
 import { CODE_CONFLICT_MESSAGES, withAutoCodes } from "./code-generator";
 import { recordActivityChange } from "./activity-events";
@@ -348,6 +349,7 @@ export async function listUngroupedCreditBatches(
     .where(
       and(
         eq(creditBatches.facilityId, facilityId),
+        isNull(creditBatches.certifiedAt),
         exists(
           db
             .select({ value: sql`1` })
@@ -411,6 +413,8 @@ export async function createRemovalWithCreditBatches(
       .select({
         id: creditBatches.id,
         facilityId: creditBatches.facilityId,
+        certifiedAt: creditBatches.certifiedAt,
+        code: creditBatches.code,
       })
       .from(creditBatches)
       .where(and(inArray(creditBatches.id, uniqueIds), eq(creditBatches.organizationId, ctx.organizationId)))
@@ -423,6 +427,7 @@ export async function createRemovalWithCreditBatches(
       throw new SafeError("One or more selected credit batches no longer exist.");
     }
     for (const batch of batches) {
+      assertBatchCanJoinRemoval(batch);
       if (batch.facilityId !== facilityId) {
         throw new SafeError(
           "A credit batch can only join a Removal in the same facility.",

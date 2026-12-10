@@ -176,3 +176,11 @@ describe("interrupted Removals", () => {
     expect(lock.howToFree).toBe("To edit again, delete or resume those Removals, and wait for Isometric to send the GHG Statement back.");
   });
 });
+
+it("keeps only descriptive fields and the mark free on a hand-certified batch", () => {
+  const holder = { kind: "creditBatch", id: "batch", label: "CB-123" };
+  expect(recordLocks.creditBatch({ certifiedBatch: holder, removals: [], dependents: [] })).toMatchObject({
+    level: "sent", freeFields: ["code", "name", "siteManagementNotes", "certified"], heldBy: [holder],
+    howToFree: expect.stringContaining("Remove the Already certified mark"),
+  });
+});

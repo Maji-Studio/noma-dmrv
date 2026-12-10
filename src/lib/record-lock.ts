@@ -123,6 +123,7 @@ export interface RecordLockRemoval {
 }
 
 export interface RecordLockFacts {
+  certifiedBatch?: RecordLockHolder;
   dependents: readonly RecordLockHolder[];
   removals: readonly RecordLockRemoval[];
 }
@@ -235,6 +236,7 @@ function returnedBy(facts: RecordLockFacts): Pick<RecordLock, "returnedBy"> {
 }
 
 function recordLock<Kind extends keyof RecordUpdateInputs>(facts: RecordLockFacts, freeFields: readonly (keyof RecordUpdateInputs[Kind] & string)[]): RecordLock<keyof RecordUpdateInputs[Kind] & string> {
+  if (facts.certifiedBatch) return { level: "sent", heldBy: [facts.certifiedBatch], freeFields: [], howToFree: CERTIFIED_BATCH_GUIDANCE };
   const sent = facts.removals.filter(isSentRemoval);
   const toHolder = (removal: RecordLockRemoval): RecordLockHolder => ({ kind: "removal", id: removal.id, ...(removal.label ? { label: removal.label } : {}) });
   const heldBy = [...new Map(sent.map(removal => [removal.id, toHolder(removal)])).values()];
@@ -251,6 +253,13 @@ function recordLock<Kind extends keyof RecordUpdateInputs>(facts: RecordLockFact
   return { level: "open", heldBy: [], freeFields, howToFree: null, ...returnedBy(facts) };
 }
 
+const CERTIFIED_BATCH_FREE_FIELDS = ["code", "name", "siteManagementNotes", "certified"] as const satisfies readonly (keyof UpdateCreditBatchData)[];
+const CERTIFIED_BATCH_GUIDANCE = "Remove the Already certified mark first to make this change.";
+
+export function certifiedBatchHolder(batch: { id: string; code: string; certifiedAt: Date | null }): RecordLockHolder | undefined {
+  return batch.certifiedAt ? { kind: "creditBatch", id: batch.id, label: batch.code } : undefined;
+}
+
 export const recordLocks = {
   feedstock: (facts: RecordLockFacts) => recordLock<"feedstock">(facts, ["notes", "massWetKg", "moistureContentPercent", "facilityId", "deliveryDate", "supplierId", "vehicleId", "feedstockTypeId", "storageLocationId", "overrideJustification", "transportDistanceKm", "transportDistanceSource"]),
   productionRun: (facts: RecordLockFacts) => recordLock<"productionRun">(facts, ["code", "operatorId", "cancellationReason", "feedstockDraws", "feedstockMoisturePercent", "feedingRateKgHr", "residenceTimeMinutes", "dieselOperationLiters", "dieselGensetLiters", "preprocessingFuelLiters", "electricityKwh", ...(facts.dependents.every(holder => holder.kind === "creditBatch") ? ["status", "startTime", "endTime", "facilityId", "reactorId", "biocharStorageLocationId", "biocharOutputKg", "biocharMoisturePercent"] as const : [])]),
@@ -263,7 +272,9 @@ export const recordLocks = {
   order: (facts: RecordLockFacts) => recordLock<"order">(facts, ["code", "quantityKg", "orderDate", "packaging"]),
   delivery: (facts: RecordLockFacts) => recordLock<"delivery">(facts, ["code", "driverId", "vehicleId", "distanceKmOverride", "distanceSource", "distanceNote"]),
   application: (facts: RecordLockFacts) => recordLock<"application">(facts, ["code", "applicationDate", "fieldSizeHa", "fieldIdentifier", "cropType", "applicationMethod", "evidenceMethod", "gpsLatitude", "gpsLongitude", "gisBoundary", "soilTemperatureSource", "soilTemperatureC"]),
-  creditBatch: (facts: RecordLockFacts) => recordLock<"creditBatch">(facts, ["code", "name", "siteManagementNotes", ...(facts.dependents.every(holder => holder.kind === "sample") ? ["startDate", "endDate", "facilityId", "feedstockTypeId", "productionRunIds"] as const : [])]),
+  creditBatch: (facts: RecordLockFacts): RecordLock<keyof UpdateCreditBatchData> => facts.certifiedBatch
+    ? { level: "sent", heldBy: [facts.certifiedBatch], freeFields: CERTIFIED_BATCH_FREE_FIELDS, howToFree: CERTIFIED_BATCH_GUIDANCE }
+    : recordLock<"creditBatch">(facts, ["code", "name", "siteManagementNotes", ...(facts.dependents.some(holder => holder.kind === "removal") ? [] : ["certified"] as const), ...(facts.dependents.every(holder => holder.kind === "sample") ? ["startDate", "endDate", "facilityId", "feedstockTypeId", "productionRunIds"] as const : [])]),
   removal: (facts: RecordLockFacts) => recordLock<"removal">(facts, []),
   stockEntry: (facts: RecordLockFacts) => recordLock<"stockEntry">(facts, []),
   storageLocation: (facts: RecordLockFacts) => recordLock<"storageLocation">(facts, ["code", "name", "capacityKg", "storageDescription", "storageMethod", "drawOrder", "stockMode", "mergedAt", "formulationId"]),

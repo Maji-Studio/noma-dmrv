@@ -1,3 +1,4 @@
+import { readCertifiedBatchHolders } from "./record-lock-certified-batches";
 import { alias } from "drizzle-orm/pg-core";
 import { failedRunEmissionBatchCondition } from "./failed-run-emission-predicate";
 import { db, type DbTransaction } from "@/db";
@@ -26,7 +27,7 @@ import {
 } from "@/lib/certification/lineage-lock-message";
 import { TRANSPORT_FEEDSTOCK_IDS_KEY } from "@/lib/certification/removal-snapshot-readers";
 import { SUBMISSION_EXTERNAL_MUTATIONS, SUBMISSION_METADATA_KEYS } from "@/lib/certification/submission-metadata";
-import { recordLocks, type RecordLockRemoval } from "@/lib/record-lock";
+import { recordLocks, type RecordLockHolder, type RecordLockRemoval } from "@/lib/record-lock";
 import { DomainError } from "@/lib/domain-errors";
 import {
   acquireCertificationArtifactLocksSorted,
@@ -489,7 +490,7 @@ export async function assertCanMutateCertifiedLineage(
 ): Promise<void> {
   requireOrgScope(ctx);
   const lineage = await getLockedCertifiedLineage(ctx, tx, target);
-  const refusal = mutationRefusal(lineage, { target, mutation, subjectEntityType, lineageRelationship });
+  const refusal = mutationRefusal(lineage, { target, mutation, subjectEntityType, lineageRelationship }, await markedHolder(ctx, tx, target));
   if (refusal) throw refusal;
 }
 
@@ -501,11 +502,18 @@ export async function certifiedLineageMutationRefusal(
   check: CertifiedLineageCheck,
 ): Promise<DomainError | null> {
   requireOrgScope(ctx);
-  return mutationRefusal(await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target), check);
+  const lineage = await getLineageUnderLockedArtifacts(ctx, tx, lockedKeys, check.target);
+  // A batch edit checks its own mark against the changed fields after locking its failed sources.
+  const checkingOwnBatch = check.subjectEntityType === "creditBatch" && check.target.entityType === "creditBatch";
+  return mutationRefusal(lineage, check, checkingOwnBatch ? undefined : await markedHolder(ctx, tx, check.target));
 }
 
-function mutationRefusal(lineage: LockedCertifiedLineageRow[], { target, mutation, subjectEntityType = target.entityType, lineageRelationship }: CertifiedLineageCheck) {
-  const lock = recordLocks[target.entityType]({ removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
+async function markedHolder(ctx: OrgContext, tx: DbTransaction, target: CertifiedLineageTarget) {
+  return (await readCertifiedBatchHolders(ctx, tx, [target])).get(`${target.entityType}:${target.entityId}`);
+}
+
+function mutationRefusal(lineage: LockedCertifiedLineageRow[], { target, mutation, subjectEntityType = target.entityType, lineageRelationship }: CertifiedLineageCheck, certifiedBatch?: RecordLockHolder) {
+  const lock = recordLocks[target.entityType]({ certifiedBatch, removals: lineage.map(row => row.recordLockRemoval), dependents: [] });
   if (lock.level !== "sent") return null;
 
   return new DomainError(
@@ -525,6 +533,7 @@ export async function getLockedRecordLock(ctx: OrgContext, tx: DbTransaction, ta
   requireOrgScope(ctx);
   const lineage = await getLockedCertifiedLineage(ctx, tx, target);
   return recordLocks[target.entityType]({
+    certifiedBatch: await markedHolder(ctx, tx, target),
     removals: lineage.map(row => row.recordLockRemoval),
     dependents: await readRecordDependents(ctx, tx, target),
   });
@@ -535,6 +544,7 @@ export async function getRecordLock(ctx: OrgContext, tx: DbTransaction, target: 
   requireOrgScope(ctx);
   const lineage = await getCertifiedLineage(ctx, tx, target);
   return recordLocks[target.entityType]({
+    certifiedBatch: await markedHolder(ctx, tx, target),
     removals: lineage.map(row => row.recordLockRemoval),
     dependents: await readRecordDependents(ctx, tx, target),
   });
@@ -563,7 +573,9 @@ export async function getRecordLocks(ctx: OrgContext, tx: Pick<DbTransaction, "s
   })));
   const groups = targets.map(target => rowsByGroup.get(groupKey(target))!.filter(row => row.targetId === target.entityId));
   const facts = await readRecordLockLineage(ctx, tx, groups.flat(), true);
+  const marked = await readCertifiedBatchHolders(ctx, tx, targets);
   return Promise.all(targets.map(async (target, index) => recordLocks[target.entityType]({
+    certifiedBatch: marked.get(`${target.entityType}:${target.entityId}`),
     removals: facts.filter(fact => groups[index].some(row => row.removalId === fact.id)),
     dependents: options.sentOnly ? [] : await readRecordDependents(ctx, tx, target),
   })));

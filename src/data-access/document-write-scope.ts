@@ -12,7 +12,7 @@ import type { OrgContext } from "@/lib/auth/server";
 import { DomainError } from "@/lib/domain-errors";
 import { SafeError } from "@/lib/errors";
 import { DOCUMENT_ENTITY_TYPES, type DocumentEntityType } from "@/schemas/documents";
-import { assertLockedLineagesAllowMutation, CertificationLineageChangedError, getCertifiedLineage, isSubmittedLineageRow, lockCertifiedLineageArtifacts, type CertifiedLineageTarget } from "./certification-lineage-guards";
+import { assertLockedLineagesAllowMutation, CertificationLineageChangedError, getRecordLocks, lockCertifiedLineageArtifacts, type CertifiedLineageTarget } from "./certification-lineage-guards";
 import { requireOrgScope } from "./utils";
 
 type OwnerTable = AnyPgTable & { id: AnyPgColumn; organizationId: AnyPgColumn; archivedAt?: AnyPgColumn };
@@ -143,8 +143,7 @@ export async function inspectDocumentOwner(ctx: OrgContext, tx: DbTransaction, e
 }
 export async function ownerHasSubmittedLineage(ctx: OrgContext, tx: DbTransaction, targets: CertifiedLineageTarget[]): Promise<boolean> {
   requireOrgScope(ctx);
-  for (const target of targets) if ((await getCertifiedLineage(ctx, tx, target)).some(isSubmittedLineageRow)) return true;
-  return false;
+  return (await getRecordLocks(ctx, tx, targets, { sentOnly: true })).some(lock => lock.level === "sent");
 }
 export async function readDocumentForWrite(ctx: OrgContext, tx: DbTransaction, id: string, lock = false) {
   requireOrgScope(ctx);

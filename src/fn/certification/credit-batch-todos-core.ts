@@ -17,7 +17,7 @@ import { loadBatchesEmissionLines } from "@/lib/read-models/batches-emission-lin
 import { buildCreditBatchContexts, loadFacilityCertifierFacts } from "@/lib/certification/certify-context-core";
 
 export interface CreditBatchTodos {
-  state: BatchHealthState;
+  state: BatchHealthState | null;
   linesToDecide: number;
   blocking: CreditBatchOpenItem[];
   check: CreditBatchOpenItem[];
@@ -31,9 +31,14 @@ export interface CreditBatchTodos {
 export async function loadCreditBatchTodos(
   ctx: OrgContext,
   facilityId: string,
-  batches: readonly { id: string; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
+  rows: readonly { id: string; certifiedAt: Date | null; removalTemplateId: string | null; productionEmissionsClaimedByRemovalId?: string | null; productionEmissionsClaimReservedBySubmissionId?: string | null }[],
 ): Promise<Map<string, CreditBatchTodos>> {
-  if (!batches.length) return new Map();
+  const results = new Map<string, CreditBatchTodos>();
+  const batches = rows.filter(batch => !batch.certifiedAt);
+  for (const batch of rows) {
+    if (batch.certifiedAt) results.set(batch.id, { state: null, linesToDecide: 0, blocking: [], check: [], removalInterrupted: false, hasSubmittedRemoval: false });
+  }
+  if (!batches.length) return results;
   const ids = batches.map((batch) => batch.id);
   // Observations written by this read must be available to the emission loader.
   const facilityFacts = await loadFacilityCertifierFacts(ctx, facilityId);
@@ -68,7 +73,7 @@ export async function loadCreditBatchTodos(
   const finalizedByRemoval = new Map(finalizedEntries);
   const canManage = ctx.isPlatformAdmin || ctx.orgRole === "admin";
   const canDeleteRegistryRemovals = hasOrgRole(ctx, REMOVAL_REGISTRY_DELETION_MIN_ROLE);
-  return new Map(ids.map((id) => {
+  for (const id of ids) {
     const health = healthByBatch.get(id)!;
     const emissionDisplay = emissionDisplayByBatch.get(id);
     const removals = removalsByBatch.get(id);
@@ -84,10 +89,11 @@ export async function loadCreditBatchTodos(
       emissionLines: emissionDisplay?.status === "ready" ? emissionDisplay.lines : undefined,
       missingProductionRuns: missingProductionRunsByBatch.get(id),
     });
-    return [id, {
+    results.set(id, {
       state: health.state, linesToDecide: batchLinesToDecide(health), blocking, check,
       removalInterrupted: findInterruptedRemoval(removals) !== undefined,
       hasSubmittedRemoval: hasSubmittedRemoval(removals),
-    }];
-  }));
+    });
+  }
+  return results;
 }

@@ -36,6 +36,7 @@ export async function withLockedFieldIssues<T>(work: () => Promise<T>, previous:
 export function assertRecordLockFields(lock: RecordLock, previous: object, changes: object, refusal?: string): void {
   if (lock.level === 'open') return;
   const blocked = changedRecordFields(previous, changes, lock.freeFields);
+  if (!blocked.length && lock.freeFields.length) return;
   assertRecordLockPaths(lock, blocked.map(([field]) => [field]), refusal);
 }
 

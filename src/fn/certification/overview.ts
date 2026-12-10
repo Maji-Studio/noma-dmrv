@@ -91,7 +91,8 @@ const RECENT_SYNC_EVENTS_LIMIT = 10;
  * downstream Removal and GHG Statement lifecycles needed by the card rail.
  */
 export interface CreditBatchHealthSummary {
-  state: BatchHealthState;
+  certifiedAt: Date | null;
+  state: BatchHealthState | null;
   /** Count of unmet (blocking) checks; 0 when ready. */
   issueCount: number;
   /** Template components without a saved decision, from the Components decided check (`batchLinesToDecide`); 0 when none. */
@@ -461,6 +462,7 @@ export async function loadCreditBatchHealthSummaries(
           };
         }));
       summaries[batchId] = {
+        certifiedAt: batchRow!.certifiedAt,
         recordLock: locksById.get(batchId)!,
         state: todos.state,
         issueCount: todos.blocking.length,

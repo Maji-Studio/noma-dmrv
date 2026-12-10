@@ -17,7 +17,7 @@ import { db } from "@/db";
 import { activityEvents, certificationSubmissions, certifierGhgStatements, certifierRemovals, creditBatches,
   emissionEntries, emissionEntryValues, productionProcesses, productionRuns, removalTemplateObservations, users } from "@/db/schema";
 import { createEmissionEntry, getEmissionEntry, updateEmissionEntry, replaceEmissionEntry } from "@/data-access/emission-entries";
-import { listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
+import { listCarryRemovalMembers, listCarryCandidates, listOwnedCarryEntries } from "@/data-access/emission-entry-carry-queries";
 import { loadBatchesEmissionLines } from "@/lib/read-models/batches-emission-lines";
 import { getEmissionAllocation } from "@/data-access/emission-allocation";
 import { loadBatchEmissionEntryCarry, loadFacilityEmissionEntryCarry } from "@/data-access/emission-entry-carry";
@@ -723,4 +723,19 @@ it("refuses Enter again for a different receiver pin, then keeps a compatible re
     ));
     await db.delete(removalTemplateObservations).where(eq(removalTemplateObservations.id, current.id));
   }
+});
+
+it("excludes a marked batch from carry origins and receivers", async () => {
+  const scope = { entryIds: [entry.id] };
+  await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, origin.batchId));
+  // A free entry after the final application is otherwise movable.
+  await db.update(emissionEntries).set({ occurredOn: "2026-06-20" }).where(eq(emissionEntries.id, entry.id));
+  expect((await listCarryCandidates(ctx, origin.facilityId, db, scope)).map(row => row.entry.id)).toContain(entry.id);
+  await db.update(creditBatches).set({ certifiedAt: new Date() }).where(eq(creditBatches.id, origin.batchId));
+  expect(await listCarryCandidates(ctx, origin.facilityId, db, scope)).toEqual([]);
+  const receivers = await listCarryRemovalMembers(ctx, origin.facilityId, db);
+  expect(receivers.map(row => row.batch.id)).toContain(receiving.batchId);
+  expect(receivers.map(row => row.batch.id)).not.toContain(origin.batchId);
+  await expect(updateEmissionEntry(ctx, { id: entry.id, expectedVersion: entry.version, note: "Updated note" }))
+    .rejects.toMatchObject({ code: "certification_locked" });
 });

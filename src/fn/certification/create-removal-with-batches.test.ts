@@ -203,3 +203,15 @@ it.each([false, true])("checks remaining-mass readiness with claimed production 
     expect(mocks.createRemovalWithCreditBatches).not.toHaveBeenCalled();
   }
 });
+
+it("names a selected batch marked since the picker opened", async () => {
+  vi.clearAllMocks();
+  mocks.requireOrgContext.mockResolvedValue(ORG_CONTEXT);
+  mocks.loadFacilityCertifierFacts.mockResolvedValue(CONNECTED);
+  mocks.buildCreditBatchContexts.mockResolvedValue({
+    ...contexts(), accountingByBatch: { [CREDIT_BATCH_ID]: { batch: { id: CREDIT_BATCH_ID, code: "CB-1", certifiedAt: new Date() } } },
+  });
+  const result = await createRemovalWithBatchesAction({ facilityId: FACILITY_ID, creditBatchIds: [CREDIT_BATCH_ID] });
+  expect(result).toMatchObject({ success: false, error: "CB-1 is marked as already certified, so it cannot join a Removal." });
+  expect(mocks.createRemovalWithCreditBatches).not.toHaveBeenCalled();
+});

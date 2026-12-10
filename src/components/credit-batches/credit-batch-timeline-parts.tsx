@@ -43,6 +43,7 @@ const STATE_TITLE: Record<TimelineState, string> = {
   ready: "Ready",
   interrupted: REMOVAL_SUBMISSION_INTERRUPTED_LABEL,
   submitted: "Submitted",
+  certified: "Certified",
   issued: "Issued",
 };
 
@@ -61,6 +62,7 @@ export const STATE_TONE: Record<TimelineState, Tone & { title: string }> = {
   blocking: { ...TONE_BY_STATE_CLASS.warning, title: STATE_TITLE.blocking },
   ready: { ...TONE_BY_STATE_CLASS["in-progress"], title: STATE_TITLE.ready },
   submitted: { ...TONE_BY_STATE_CLASS.success, title: STATE_TITLE.submitted },
+  certified: { ...TONE_BY_STATE_CLASS.success, title: STATE_TITLE.certified },
   issued: { ...INK_TONE, title: STATE_TITLE.issued },
 };
 
