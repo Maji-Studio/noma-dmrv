@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { TEMPORAL_INPUT_CLASSES } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-export type CreditBatchReadinessFilter = "all" | "needs_attention" | "ready";
+export type CreditBatchReadinessFilter = "all" | "needs_attention" | "ready" | "certified";
 
 export interface CreditBatchFeedstockFilterOption {
   id: string;
@@ -205,6 +205,7 @@ export function CreditBatchFilters({
                 <option value="all">All batches</option>
                 <option value="needs_attention">Needs attention</option>
                 <option value="ready">Ready for submission</option>
+                <option value="certified">Certified</option>
               </select>
             </label>
 

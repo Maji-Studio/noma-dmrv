@@ -161,3 +161,23 @@ describe("creditBatchRowActions", () => {
     expect(creditBatchRowActions({ creditBatch, lock, ...handlers }).map(({ label }) => label)).toEqual(["Open details", "Edit", "Delete"]);
   });
 });
+
+describe("a batch marked as already certified", () => {
+  const markLock: RecordLockView = {
+    level: "sent", heldBy: [{ kind: "creditBatch", id: "batch-1", label: "CB-26-009", facilityId: "facility-1" }], usedBy: [],
+    freeFields: ["code", "name", "siteManagementNotes", "certified"], howToFree: "Remove the Already certified mark first to make this change.", returnedBy: [],
+  };
+  const view = { state: "certified" as const, blockingCount: 0, openTodoCount: 0 };
+
+  it("reads Certified with no to-do count and no Sent chip", () => {
+    const { row } = renderRow({ view, lock: markLock });
+    expect(within(row).getByText("Certified")).toBeTruthy();
+    expect(row.querySelector("[aria-label$='open to-dos'], [aria-label$='open to-do']")).toBeNull();
+    expect(document.querySelector("[data-record-lock]")).toBeNull();
+  });
+
+  it("still offers Edit, so the mark can be removed, but not Delete", () => {
+    const labels = creditBatchRowActions({ creditBatch, lock: markLock, onOpen: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn() }).map(({ label }) => label);
+    expect(labels).toEqual(["Open details", "Edit"]);
+  });
+});

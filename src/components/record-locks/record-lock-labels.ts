@@ -12,6 +12,9 @@ export const RECORD_LOCK_LEVEL_LABELS: Record<RecordLockView["level"], string> =
 /** The Sent tag when sending every holding Removal was started and not finished (matches the Removal's own badge). */
 export const RECORD_LOCK_INTERRUPTED_LABEL = REMOVAL_SUBMISSION_INTERRUPTED_LABEL;
 export const RECORD_LOCK_SENT_TITLE = "Sent to Isometric";
+/** The chip word and the lock line of a credit batch locked by its own Already certified mark. */
+export const CERTIFIED_MARK_CHIP_LABEL = "Certified";
+export const CERTIFIED_MARK_LOCK_TEXT = "This credit batch is marked as already certified, so only its name and notes can change. Untick Already certified in Edit to change the rest.";
 export const RECORD_LOCK_INTERRUPTED_TITLE = "Sending to Isometric was started and not finished";
 
 /** Sent with every holder interrupted. Mixed or normal Sent keeps "Sent". */

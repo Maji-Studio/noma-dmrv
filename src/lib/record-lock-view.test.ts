@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBinFormulationLocked, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
+import { isBinFormulationLocked, isCertifiedMarkLock, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
 
 const lock = (level: RecordLockView["level"]): RecordLockView => ({
   level, heldBy: [], usedBy: [], freeFields: level === "sent" ? [] : ["code", "quantityKg"], howToFree: null, returnedBy: [],
@@ -108,5 +108,26 @@ describe("a Sent feedstock whose transport no sent Removal counted", () => {
       expect(isRecordFieldLocked(view, "vehicleId")).toBe(true);
       expect(recordLockSaveBlock(view, "ready")?.readOnly).toBe(true);
     }
+  });
+});
+
+describe("a credit batch locked by its own Already certified mark", () => {
+  const mark: RecordLockView = { ...lock("sent"), freeFields: ["code", "name", "siteManagementNotes", "certified"], heldBy: [{ kind: "creditBatch", id: "b1", label: "CB-1", facilityId: null }] };
+  const heldByRemoval: RecordLockView = { ...lock("sent"), freeFields: ["code", "name", "siteManagementNotes"], heldBy: [{ kind: "removal", id: "r1", label: "RM-1", facilityId: null }] };
+
+  it("is Sent-level but editable, with only its free fields open", () => {
+    expect(isCertifiedMarkLock(mark)).toBe(true);
+    expect(isRecordEditable(mark)).toBe(true);
+    expect(recordLockSaveBlock(mark, "ready")).toBeNull();
+    expect(isRecordFieldLocked(mark, "name")).toBe(false);
+    expect(isRecordFieldLocked(mark, "certified")).toBe(false);
+    expect(isRecordFieldLocked(mark, "startDate")).toBe(true);
+    expect(isRecordDeletable(mark)).toBe(false);
+  });
+
+  it("is not confused with a batch a sent Removal holds", () => {
+    expect(isCertifiedMarkLock(heldByRemoval)).toBe(false);
+    expect(isRecordEditable(heldByRemoval)).toBe(false);
+    expect(isRecordFieldLocked(heldByRemoval, "name")).toBe(true);
   });
 });

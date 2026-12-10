@@ -228,6 +228,7 @@ function RemovalsPanel() {
 const MEMBERSHIP_LOCK_TEXT =
   "A Removal holds biochar from this credit batch, so its feedstock type and dates are locked. Notes stay open.";
 const SENT_LOCK_TEXT = "This credit batch was sent with its Removal, so every field is locked.";
+const CERTIFIED_LOCK_TEXT = "This credit batch is marked as already certified, so its feedstock type and dates are locked. Name and notes stay open.";
 
 /** Shown only when something is locked; an editable batch carries no symbol. */
 function LockMark({ text }: { text: string }) {
@@ -247,7 +248,8 @@ function DetailsPanel() {
   // When everything is locked the panel says so once and the rows stay quiet.
   const rowLock = membershipLocked && !sent && !readOnly;
   // A read-only batch offers no edit, so the membership lock and its "notes stay open" reason have nothing to explain.
-  const lockText = sent ? SENT_LOCK_TEXT : membershipLocked && !readOnly ? MEMBERSHIP_LOCK_TEXT : null;
+  const certified = batch.certifiedAt != null;
+  const lockText = certified ? CERTIFIED_LOCK_TEXT : sent ? SENT_LOCK_TEXT : membershipLocked && !readOnly ? MEMBERSHIP_LOCK_TEXT : null;
   return (
     <FocusRow rowId={CREDIT_BATCH_DETAILS_ROW}>
       <PagePanel title="Batch details" labelledBy="credit-batch-details" titleAddon={lockText ? <LockMark text={lockText} /> : undefined}>
@@ -261,7 +263,7 @@ function DetailsPanel() {
             <DetailRow label="Sampling" value={batch.sampling === "unsampled" ? "Unsampled" : "Sampled"} />
             <DetailRow label="Notes" value={batch.siteManagementNotes?.trim() || null} />
           </dl>
-          <CreditBatchRemovalTemplate creditBatch={batch} canManage={canManage} activeFocusTarget={focus} linesToDecide={linesToDecide} inRemoval={membershipLocked} readOnly={!!readOnly} asDetailRow />
+          <CreditBatchRemovalTemplate creditBatch={batch} canManage={canManage} activeFocusTarget={focus} linesToDecide={linesToDecide} inRemoval={membershipLocked} readOnly={!!readOnly || certified} asDetailRow />
         </div>
       </PagePanel>
     </FocusRow>
@@ -269,7 +271,15 @@ function DetailsPanel() {
 }
 
 export function CreditBatchOverview() {
-  const { pageModel, blockingCount } = useCreditBatchPage();
+  const { batch, pageModel, blockingCount } = useCreditBatchPage();
+  // A marked batch has no to-dos and no Removals to start: the details are all the Overview has.
+  if (batch.certifiedAt != null) {
+    return (
+      <div className="max-w-[560px]">
+        <DetailsPanel />
+      </div>
+    );
+  }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-24 lg:grid-cols-[360px_minmax(0,1fr)]">
       {/* Sticky beside the work on desktop (main is the scrollport); it scrolls on its own when taller than the window. */}

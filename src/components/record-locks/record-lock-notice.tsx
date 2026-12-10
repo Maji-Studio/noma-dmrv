@@ -11,10 +11,11 @@ import {
   type RecordLockLink,
   type RecordLockStatus,
   type RecordLockView,
+  isCertifiedMarkLock,
   isTransportOnlyEditable,
 } from "@/lib/record-lock-view";
 import { IN_USE_HOW_TO_FREE, inUseHowToFree } from "@/lib/record-lock";
-import { recordLockLinkHref, recordLockLinkText } from "./record-lock-labels";
+import { CERTIFIED_MARK_LOCK_TEXT, recordLockLinkHref, recordLockLinkText } from "./record-lock-labels";
 
 /** Holders named inline; the rest are counted and listed under "Used by". */
 const NAMED_HOLDERS = 2;
@@ -116,6 +117,9 @@ function LockLine({ lock, subject = "record", inUseLocksNothing = false }: {
         {lock.heldBy[0] && <> Latest: <HolderLink link={lock.heldBy[0]} />.</>}
       </Notice>
     );
+  }
+  if (isCertifiedMarkLock(lock)) {
+    return <Notice tone="info" boxed data-record-lock-notice="certified">{CERTIFIED_MARK_LOCK_TEXT}</Notice>;
   }
   if (isTransportOnlyEditable(lock)) {
     return (

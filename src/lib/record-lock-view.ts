@@ -76,9 +76,19 @@ export type RecordLockViews = Record<string, RecordLockView>;
  */
 export function isRecordFieldLocked(view: RecordLockView | null | undefined, field: string): boolean {
   if (!view || view.level === "open") return false;
+  if (isCertifiedMarkLock(view)) return !view.freeFields.includes(field);
   if (isTransportOnlyEditable(view)) return !FEEDSTOCK_TRANSPORT_FIELDS.includes(field);
   if (view.level === "sent") return !(view.canAssignDeliveryVehicle && field === "vehicleId");
   return !view.freeFields.includes(field);
+}
+
+/**
+ * A credit batch locked by its own Already certified mark: Sent-level, but
+ * its code, name, notes and the mark stay free, so it can still be edited
+ * (an unmarked batch a Removal holds never frees the mark).
+ */
+export function isCertifiedMarkLock(view: RecordLockView | null | undefined): boolean {
+  return view?.level === "sent" && view.freeFields.includes("certified");
 }
 
 /** The feedstock fields that belong to its transport (the server's transport scope). */
@@ -97,7 +107,7 @@ export type RecordLockStatus = "pending" | "error" | "ready";
 
 /** Edit is offered once the lock answered and something is still free. */
 export function isRecordEditable(view: RecordLockView | null | undefined): boolean {
-  return !!view && (view.level !== "sent" || view.canAssignDeliveryVehicle === true || isTransportOnlyEditable(view));
+  return !!view && (view.level !== "sent" || view.canAssignDeliveryVehicle === true || isTransportOnlyEditable(view) || isCertifiedMarkLock(view));
 }
 
 /** Delete is offered once the lock answered Open: nothing uses it and it was never sent. */

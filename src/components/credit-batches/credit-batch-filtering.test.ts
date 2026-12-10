@@ -114,3 +114,18 @@ describe("readinessErrorWithholdsResults", () => {
     );
   });
 });
+
+describe("filterCreditBatches certified filter", () => {
+  const filters = { startDate: "", endDate: "", feedstockTypeIds: [], readiness: "certified" as const };
+
+  it("keeps only batches whose health state is null, never ones still loading", () => {
+    const states = { "batch-hardwood": null, "batch-straw": undefined };
+    expect(filterCreditBatches(batches, states, filters).map((batch) => batch.id)).toEqual(["batch-hardwood"]);
+  });
+
+  it("leaves a marked batch out of Needs attention and Ready for submission", () => {
+    const states = { "batch-hardwood": null, "batch-straw": "incomplete" as const };
+    expect(filterCreditBatches(batches, states, { ...filters, readiness: "needs_attention" }).map((batch) => batch.id)).toEqual(["batch-straw"]);
+    expect(filterCreditBatches(batches, states, { ...filters, readiness: "ready" })).toEqual([]);
+  });
+});

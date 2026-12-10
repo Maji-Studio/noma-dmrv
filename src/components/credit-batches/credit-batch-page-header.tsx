@@ -18,6 +18,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useBatchDurabilitySummary } from "@/hooks/use-certification";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
+import { STATE_TONE } from "./credit-batch-timeline-parts";
 import { creditBatchListHref } from "@/lib/certification/batch-health-links";
 import { traceabilityBatchHref } from "@/lib/certification/links";
 import { LOAD_FAILED, MISSING_VALUE } from "@/lib/copy-utils";
@@ -83,10 +84,29 @@ const STEP_BAR: Record<CreditBatchMilestone["state"], string> = {
  * across from `sm`; below it, where they would wrap, one compact row that
  * opens the same four in a popover.
  */
+export const CERTIFIED_MARK_LINE = "Marked as already certified by hand. noma does not send it to Isometric.";
+
+/** A hand-marked batch has one state: the four Isometric steps do not apply to it. */
+export function CertifiedState() {
+  return (
+    <div className="flex flex-col gap-8">
+      <span aria-hidden className={cn("h-4 w-full", STATE_TONE.certified.solid)} />
+      <span className="flex flex-col gap-2">
+        <span className="inline-flex items-center gap-6 body-small font-medium">
+          <CheckIcon size={16} weight="bold" className="shrink-0" aria-hidden />
+          {STATE_TONE.certified.title}
+        </span>
+        <span className={cn("body-caption", MUTED_TEXT)}>{CERTIFIED_MARK_LINE}</span>
+      </span>
+    </div>
+  );
+}
+
 function ProgressSteps() {
   const { batch, pageModel, blockingCount, openItems, facilityTimeZone } = useCreditBatchPage();
   const { timeZone } = useFacilityClock(batch.facilityId, { timeZone: facilityTimeZone });
   const steps = creditBatchMilestones({ timeZone, blockingCount, openCount: overviewBadgeCount(openItems), pageModel });
+  if (batch.certifiedAt != null) return <CertifiedState />;
   return (
     <>
       <CreditBatchProgressCompact steps={steps} className="sm:hidden" />
@@ -182,6 +202,8 @@ function appliedNumber(pageModel: ReturnType<typeof useCreditBatchPage>["pageMod
   if (!pageModel && failed) return { label: APPLIED_DRY_LABEL, value: { reason: LOAD_FAILED }, sub: null };
   if (!pageModel) return { label: APPLIED_DRY_LABEL, value: null, sub: null };
   const { appliedDryKg, notInRemovalDryKg } = pageModel.mass;
+  // A marked batch's biochar is in no Removal by design, so there is nothing to say about it.
+  if (pageModel.certifiedAt) return { label: APPLIED_DRY_LABEL, value: formatTonnes(kgToTonnes(appliedDryKg)), sub: null };
   let sub: string | null = null;
   // Nothing in a Removal yet: "not in a Removal" would repeat the number above.
   if (notInRemovalDryKg > 0 && appliedDryKg - notInRemovalDryKg > SAME_MASS_TOLERANCE_KG) sub = `${formatTonnes(kgToTonnes(notInRemovalDryKg))} not in a Removal`;

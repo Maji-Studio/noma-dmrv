@@ -1,5 +1,5 @@
 import { isActionError } from "@/lib/action-error";
-import type { RecordLockView } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, type RecordLockView } from "@/lib/record-lock-view";
 import type { CreditBatchFormData, UpdateCreditBatchData } from "@/schemas/credit-batches";
 
 import { creditBatchOnlyAddsRuns, unchangedDay, type CreditBatchMembershipDefinition } from "@/lib/credit-batch-membership-change";
@@ -103,7 +103,9 @@ export async function saveCreditBatchEdit({
   try {
     const { sampling, ...mutableData } = data;
     void sampling;
-    const patch = creditBatchUpdatePatch(mutableData, saved, lock);
+    // Unticking the mark frees the batch in the same save: the server allows the removal plus any other change.
+    const effectiveLock = isCertifiedMarkLock(lock) && mutableData.certified === false ? undefined : lock;
+    const patch = creditBatchUpdatePatch(mutableData, saved, effectiveLock);
     if (!patch) return { status: "error", message: CREDIT_BATCH_MEMBERSHIP_HELD_MESSAGE };
     const result = await update({ creditBatchId: saved.id, expectedVersion: saved.version, savedFacilityId: saved.facilityId, ...patch });
     if (!result.success) return { status: "error", message: result.error || NOT_SAVED_MESSAGE };

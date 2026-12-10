@@ -46,7 +46,10 @@ import { MethodBPrerequisitesSetup } from "./method-b-prerequisites-setup";
 import { COMPLETED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { CreditBatchProductionRunsPreview } from "./credit-batch-production-runs-preview";
 import { Notice } from "@/components/ui/notice";
-import type { RecordLockView } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, type RecordLockView } from "@/lib/record-lock-view";
+import { InfoHint } from "@/components/ui/tooltip";
+import { LABEL_HIT_AREA } from "@/components/ui/touch-target";
+import { cn } from "@/lib/utils";
 import { canAddCreditBatchRuns, isCreditBatchMembershipLocked } from "./credit-batch-update-patch";
 import { CreditBatchAddRuns } from "./credit-batch-add-runs";
 
@@ -68,6 +71,28 @@ function parseWatchedDate(value: unknown): Date | null {
   }
 
   return null;
+}
+
+export const CERTIFIED_MARK_LABEL = "Already certified";
+export const CERTIFIED_MARK_EXPLANATION =
+  "For your records. noma does not send this credit batch to Isometric, and its emissions and applied biochar stay out of every Removal.";
+
+/**
+ * Why the mark is off the table, or null when it can be set or removed. A
+ * batch a Removal holds cannot be marked; the lock's holders name the Removals.
+ * Until an edit's lock answers the mark stays closed (fail closed).
+ */
+export function certifiedMarkBlockedReason(lock: RecordLockView | undefined, isEditMode: boolean): string | null {
+  if (!isEditMode) return null;
+  if (!lock) return "Checking whether this credit batch can be marked.";
+  if (isCertifiedMarkLock(lock)) return null;
+  const removals = [...lock.heldBy, ...lock.usedBy].filter((link) => link.kind === "removal");
+  const codes = [...new Set(removals.map((link) => link.label).filter((label): label is string => !!label))];
+  if (codes.length > 0) {
+    return `${codes.length === 1 ? "Removal" : "Removals"} ${codes.join(", ")} ${codes.length === 1 ? "holds" : "hold"} this credit batch, so it cannot be marked as already certified.`;
+  }
+  if (lock.level === "open" || lock.freeFields.includes("certified")) return null;
+  return "A Removal holds this credit batch, so it cannot be marked as already certified.";
 }
 
 // ============================================
@@ -125,7 +150,7 @@ export function CreditBatchForm({
   const isEditMode = !!creditBatch;
   // Fail closed: the definition stays fixed until the lock answers, so a
   // lock that arrives Held can never meet an edited membership.
-  const membershipLocked = isEditMode && (!lock || isCreditBatchMembershipLocked(lock));
+  const markLock = isCertifiedMarkLock(lock);
   const { facilityId: contextFacilityId } = useFacilityContext();
   const { timeZone } = useFacilityClock(creditBatch?.facilityId ?? contextFacilityId);
   const today = facilityToday(timeZone);
@@ -150,6 +175,7 @@ export function CreditBatchForm({
       sampling: creditBatch?.sampling ?? "sampled",
       productionRunIds: creditBatch?.productionRunIds ?? [],
       siteManagementNotes: creditBatch?.siteManagementNotes ?? "",
+      certified: creditBatch?.certifiedAt != null,
     },
   });
 
@@ -169,6 +195,11 @@ export function CreditBatchForm({
   const watchedFeedstockTypeId = useWatch({ control, name: "feedstockTypeId" });
   const watchedSampling = useWatch({ control, name: "sampling" });
   const watchedProductionRunIds = useWatch({ control, name: "productionRunIds" });
+  const watchedCertified = useWatch({ control, name: "certified" });
+  // A marked batch locks like a sent one, but unticking the mark frees it in this same edit.
+  const unmarking = markLock && watchedCertified === false;
+  const membershipLocked = isEditMode && (!lock || (isCreditBatchMembershipLocked(lock) && !unmarking));
+  const markBlockedReason = certifiedMarkBlockedReason(lock, isEditMode);
   const effectiveFacilityId = watchedFacilityId || contextFacilityId || "";
   const certifierSummary = useFacilityCertifierSummary(effectiveFacilityId, !!effectiveFacilityId);
   // A blank name shows the code, so the grey text is the batch's code: its own
@@ -510,6 +541,26 @@ export function CreditBatchForm({
               })}
             />
           </FormField>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-4">
+            <label htmlFor="certified" className={cn(LABEL_HIT_AREA, "flex items-center gap-12", markBlockedReason ? "cursor-not-allowed" : "cursor-pointer")}>
+              <input
+                type="checkbox"
+                id="certified"
+                className="h-[18px] w-[18px] border border-[var(--color-border-primary)] accent-[var(--clr-dark-purple)] cursor-pointer disabled:cursor-not-allowed"
+                disabled={isSubmitting || markBlockedReason !== null}
+                aria-describedby={markBlockedReason ? "certified-hint" : undefined}
+                {...register("certified", { onChange: () => onClearServerError?.() })}
+              />
+              <span className="body-medium text-[var(--color-text-primary)]">{CERTIFIED_MARK_LABEL}</span>
+            </label>
+            <InfoHint label={`About ${CERTIFIED_MARK_LABEL}`}>{CERTIFIED_MARK_EXPLANATION}</InfoHint>
+          </div>
+          {markBlockedReason && (
+            <p id="certified-hint" className="body-caption text-[var(--color-text-tertiary)]">{markBlockedReason}</p>
+          )}
         </div>
 
       </FormSection>

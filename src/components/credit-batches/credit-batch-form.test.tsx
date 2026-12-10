@@ -536,3 +536,72 @@ describe("CreditBatchForm next code in grey", () => {
     expect(nameInput().placeholder).toBe("CB-26-001");
   });
 });
+
+describe("CreditBatchForm Already certified", () => {
+  const BATCH_ID = "00000000-0000-4000-8000-000000000001";
+  const base = {
+    id: BATCH_ID, code: "CB-26-001", facilityId: ISOMETRIC_FACILITY_ID, feedstockTypeId: FEEDSTOCK_TYPE_ID,
+    startDate: "2026-01-01", endDate: "2026-01-31", sampling: "sampled", certifier: null, productionRunIds: [],
+  };
+  const unmarked = base as unknown as CreditBatch;
+  const marked = { ...base, certifiedAt: new Date("2026-12-10T10:00:00Z") } as unknown as CreditBatch;
+  const markLock = {
+    ...OPEN_LOCK, level: "sent", freeFields: ["code", "name", "siteManagementNotes", "certified"],
+    heldBy: [{ kind: "creditBatch", id: BATCH_ID, label: "CB-26-001", facilityId: null }],
+    howToFree: "Remove the Already certified mark first to make this change.",
+  } as typeof OPEN_LOCK;
+  const inRemission = (level: "inUse" | "sent") => ({
+    ...OPEN_LOCK, level, freeFields: ["code", "name", "siteManagementNotes"],
+    heldBy: [{ kind: "removal", id: "removal-1", label: "RM-26-001", facilityId: null }],
+    usedBy: [{ kind: "removal", id: "removal-1", label: "RM-26-001", facilityId: null }],
+  }) as typeof OPEN_LOCK;
+  const checkbox = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Already certified" });
+  const dateInput = (container: HTMLElement) => container.querySelector<HTMLInputElement>('input[name="startDate"]')!;
+
+  it("offers the unticked mark when creating and sends it ticked", async () => {
+    mocks.contextFacilityId = ISOMETRIC_FACILITY_ID;
+    mocks.certifierSummary.mockReturnValue({ data: { mapping: null } });
+    mocks.realPicker = true;
+    mocks.autoPick = true;
+    const onSubmit = vi.fn();
+    const { container } = render(<CreditBatchForm onSubmit={onSubmit} />);
+    expect(checkbox().checked).toBe(false);
+    expect(checkbox().disabled).toBe(false);
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Feedstock type" }).value).toBe(FEEDSTOCK_TYPE_ID));
+    fireEvent.click(checkbox());
+    fireEvent.submit(container.querySelector("form")!);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0][0].certified).toBe(true);
+  });
+
+  it("starts ticked for a marked batch and locks its definition like a sent batch", () => {
+    const { container } = render(<CreditBatchForm creditBatch={marked} lock={markLock} onSubmit={vi.fn()} />);
+    expect(checkbox().checked).toBe(true);
+    expect(checkbox().disabled).toBe(false);
+    expect(dateInput(container).disabled).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Name" }).disabled).toBe(false);
+  });
+
+  it("frees the definition in the same edit once the mark is unticked", () => {
+    const { container } = render(<CreditBatchForm creditBatch={marked} lock={markLock} onSubmit={vi.fn()} />);
+    fireEvent.click(checkbox());
+    expect(checkbox().checked).toBe(false);
+    expect(dateInput(container).disabled).toBe(false);
+    fireEvent.click(checkbox());
+    expect(dateInput(container).disabled).toBe(true);
+  });
+
+  it.each(["inUse", "sent"] as const)("disables the mark with the Removal's code when a Removal holds the batch (%s)", (level) => {
+    render(<CreditBatchForm creditBatch={unmarked} lock={inRemission(level)} onSubmit={vi.fn()} />);
+    expect(checkbox().disabled).toBe(true);
+    expect(screen.getByText("Removal RM-26-001 holds this credit batch, so it cannot be marked as already certified.")).toBeTruthy();
+  });
+
+  it("keeps the mark closed until the lock answers, and open for a free batch", () => {
+    const { unmount } = render(<CreditBatchForm creditBatch={unmarked} onSubmit={vi.fn()} />);
+    expect(checkbox().disabled).toBe(true);
+    unmount();
+    render(<CreditBatchForm creditBatch={unmarked} lock={OPEN_LOCK} onSubmit={vi.fn()} />);
+    expect(checkbox().disabled).toBe(false);
+  });
+});

@@ -57,3 +57,15 @@ describe("HoverCardBody", () => {
     expect(html).not.toContain("Produced (dry)");
   });
 });
+
+describe("HoverCardBody for a marked batch", () => {
+  it("badges it Certified in the neutral tone and says it was marked by hand", () => {
+    const facts = { producedDryKg: 900, appliedDryKg: 320, notInRemovalDryKg: 320, removalCodes: [] } as Partial<CreditBatchTimelineFacts> as CreditBatchTimelineFacts;
+    const html = renderToStaticMarkup(<HoverCardBody batch={batch({ state: "certified", facts })} />);
+    expect(html).toContain("Certified");
+    expect(html).toContain("--st-off");
+    expect(html).toContain("Marked as already certified by hand");
+    expect(html).not.toContain("not in a Removal");
+    expect(html).not.toContain("Open to-dos");
+  });
+});

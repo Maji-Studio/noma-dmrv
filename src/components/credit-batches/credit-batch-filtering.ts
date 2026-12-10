@@ -54,7 +54,9 @@ export function filterCreditBatches(
     const matchesReadiness =
       filters.readiness === "all" ||
       (filters.readiness === "ready" && healthState === "ready") ||
-      (filters.readiness === "needs_attention" && healthState === "incomplete");
+      (filters.readiness === "needs_attention" && healthState === "incomplete") ||
+      // A marked batch has no data readiness at all: its health state is null, not unloaded (undefined).
+      (filters.readiness === "certified" && healthState === null);
 
     return (
       matchesSearch &&
