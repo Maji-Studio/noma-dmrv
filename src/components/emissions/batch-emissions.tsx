@@ -77,6 +77,8 @@ interface BatchEmissionsProps {
   readOnly?: boolean;
   /** Entries are read-only but line comments stay writable (a batch marked as already certified). */
   commentsOpen?: boolean;
+  /** Hides the open-work counts (a batch marked as already certified has none). */
+  hideOpenWork?: boolean;
   /** The batch's own facility zone when that facility is archived and outside the facility list. */
   timeZone?: string;
   /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
@@ -95,7 +97,7 @@ function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTr
   }, 0));
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOpen = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
+export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOpen = false, hideOpenWork = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
@@ -234,7 +236,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOp
               The credit batch could not be refreshed, so the CO₂e preview is hidden.
             </Notice>
           ) : balance && <Co2eWaterfall balance={balance} selection={activeSelection} onSelect={selectStep} />}
-          <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} />
+          <BatchKpiStrip kpis={batchKpis(lines, timeZone, today)} timeZone={timeZone} filter={filter} onFilter={setFilter} hideOpenWork={hideOpenWork} />
           <div
             className="flex flex-col gap-12"
             ref={(element) => {
@@ -243,7 +245,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOp
               scrollToRow(lineRowId(lineParam), "center");
             }}
           >
-            <LineToolbar counts={counts} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
+            <LineToolbar counts={counts} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} hideOpenWork={hideOpenWork} />
             {groupPick && (
               <GroupFilterLine label={lines.find((line) => line.groupKey === groupPick)?.groupName ?? ""} onClear={() => setSelection(null)} />
             )}

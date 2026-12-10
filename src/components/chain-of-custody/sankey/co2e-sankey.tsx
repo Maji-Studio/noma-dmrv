@@ -182,7 +182,9 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const withOutside = (description: string) => (outside ? `${description} ${outside}` : description);
   if (blocker) {
     // The blocker's own fact and repair step, and where it is fixed: only an unpinned template is "not set".
-    const settings = canManageTemplates ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
+    // A marked batch takes no Removal template change: the read-only text and no Settings link, as on the Emissions tab.
+    const templateReadOnly = !canManageTemplates || batch.data?.certifiedAt != null;
+    const settings = !templateReadOnly ? link(templateSetupLink(blocker, facilityId, batchId)) : null;
     // An incomplete read is retried here for everyone; managers keep the Settings link beside it, as the Emissions tab does.
     const action = blocker.code === "templateNotFullyRead"
       ? <>
@@ -192,7 +194,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
       : settings;
     return empty(
       blocker.code === "unpinnedTemplate" ? NO_TEMPLATE_TITLE : NO_PREVIEW_HEADLINE,
-      withOutside(templateSetupNoticeText(blocker, !canManageTemplates)),
+      withOutside(templateSetupNoticeText(blocker, templateReadOnly)),
       action,
     );
   }

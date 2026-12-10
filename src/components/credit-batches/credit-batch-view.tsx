@@ -21,7 +21,7 @@ import type {
 import { StockRows } from "@/components/storage-locations/stock-figures";
 import { formatDate, formatTonnes } from "@/lib/format-utils";
 import { formatWetDryMass, PERCENT_SCALE } from "@/lib/mass-moisture";
-import { CreditBatchLifecycleSteps } from "./credit-batch-lifecycle";
+import { CertifiedState, CreditBatchLifecycleSteps } from "./credit-batch-lifecycle";
 import { CreditBatchRemovalTemplate } from "./credit-batch-removal-template";
 import { SheetLinkRow, SheetLinkRows } from "@/components/ui/sheet-link-row";
 import { COMPLETED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
@@ -178,12 +178,16 @@ interface CreditBatchRunsContentProps {
 
 function CreditBatchRunsContent({
   creditBatch,
-  productionRuns,
+  productionRuns: allRuns,
   isLoadingRuns,
   runsError,
   isRetryingRuns,
   onRetryRuns,
 }: CreditBatchRunsContentProps) {
+  // A marked batch takes no new runs, so running runs are not previews of it.
+  const productionRuns = creditBatch.certifiedAt != null
+    ? allRuns.filter((run) => run.status === COMPLETED_PRODUCTION_RUN_STATUS)
+    : allRuns;
   if (runsError) {
     return (
       <Notice
@@ -309,7 +313,10 @@ export function creditBatchSheetSections({
       fields: [],
       content: (
         <>
-          {healthSummary ? (
+          {creditBatch.certifiedAt != null ? (
+            // The batch's own mark answers before any readiness read.
+            <CertifiedState />
+          ) : healthSummary ? (
             <CreditBatchLifecycleSteps summary={healthSummary} />
           ) : (
             <span
@@ -430,6 +437,7 @@ export function creditBatchSheetSections({
           creditBatchId={creditBatch.id}
           facilityId={creditBatch.facilityId}
           readOnly={readOnly}
+          certified={creditBatch.certifiedAt != null}
         />
       ),
     },

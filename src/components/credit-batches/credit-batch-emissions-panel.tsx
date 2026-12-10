@@ -46,11 +46,14 @@ export function CreditBatchEmissionsPanel({
   creditBatchId,
   facilityId,
   readOnly = false,
+  certified = false,
 }: {
   creditBatchId: string;
   facilityId: string;
   /** A read-only batch states a template problem and offers no repair link. */
   readOnly?: boolean;
+  /** A batch marked as already certified has no open work: the plain recorded state. */
+  certified?: boolean;
 }) {
   const { data: lines, isLoading, error, refetch, isRefetching } = useBatchEmissionLines(
     facilityId && creditBatchId ? { facilityId, creditBatchId } : null,
@@ -88,13 +91,13 @@ export function CreditBatchEmissionsPanel({
   }
 
   const open = lines.filter(isOpen);
-  if (open.length === 0) {
+  if (open.length === 0 || certified) {
     return (
       <PanelSection>
         <div className="flex items-center justify-between gap-12">
           <span className="flex items-center gap-8 body-small text-[var(--color-text-secondary)]">
             <CheckCircleIcon size={16} weight="bold" aria-hidden />
-            All components recorded
+            {certified ? "Emissions stay as recorded" : "All components recorded"}
           </span>
           <OpenEmissionsLink creditBatchId={creditBatchId} facilityId={facilityId} />
         </div>

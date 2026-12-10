@@ -64,6 +64,7 @@ import {
   filterCreditBatches,
   readinessErrorWithholdsResults,
   readinessErrorMessage,
+  readinessWarningShown,
 } from "./credit-batch-filtering";
 import {
   useCreditBatches,
@@ -785,7 +786,7 @@ export function CreditBatchList({
           onClear={clearFilters}
         />
 
-        {healthError && (
+        {readinessWarningShown(readinessFilter, healthError ?? null) && (
           <Notice
             tone="warning"
             action={

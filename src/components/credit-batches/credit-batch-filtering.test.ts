@@ -4,6 +4,7 @@ import {
   filterCreditBatches,
   readinessErrorWithholdsResults,
   readinessErrorMessage,
+  readinessWarningShown,
 } from "./credit-batch-filtering";
 
 const batches = [
@@ -134,5 +135,21 @@ describe("filterCreditBatches certified filter", () => {
     const states = { "batch-hardwood": null, "batch-straw": "incomplete" as const };
     expect(filterCreditBatches(marked, states, { ...filters, readiness: "needs_attention" }).map((batch) => batch.id)).toEqual(["batch-straw"]);
     expect(filterCreditBatches(marked, states, { ...filters, readiness: "ready" })).toEqual([]);
+  });
+
+  it("shows no missing-status warning while Certified is selected", () => {
+    const failure = new Error("boom");
+    expect(readinessWarningShown("certified", failure)).toBe(false);
+    expect(readinessWarningShown("all", failure)).toBe(true);
+    expect(readinessWarningShown("all", null)).toBe(false);
+  });
+
+  it("keeps a marked batch out of Ready and Needs attention even with a stale summary, and in All and Certified", () => {
+    const stale = { "batch-hardwood": "ready" as const, "batch-straw": "incomplete" as const };
+    const markedBoth = marked.map((batch) => ({ ...batch, certifiedAt: new Date("2026-12-10") })) as CreditBatchWithRelations[];
+    expect(filterCreditBatches(markedBoth, stale, { ...filters, readiness: "ready" })).toEqual([]);
+    expect(filterCreditBatches(markedBoth, stale, { ...filters, readiness: "needs_attention" })).toEqual([]);
+    expect(filterCreditBatches(markedBoth, stale, { ...filters, readiness: "all" })).toHaveLength(2);
+    expect(filterCreditBatches(markedBoth, stale, filters)).toHaveLength(2);
   });
 });

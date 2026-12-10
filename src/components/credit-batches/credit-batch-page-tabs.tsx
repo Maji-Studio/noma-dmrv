@@ -66,8 +66,8 @@ export function CreditBatchProductionTab() {
       <EmptyState
         padding="sm"
         icon={<FactoryIcon size={32} />}
-        title="No production runs in this credit batch"
-        description="Completed runs of this feedstock type inside the batch window join it when the batch is saved."
+        title={batch.certifiedAt != null ? "No attached production runs" : "No production runs in this credit batch"}
+        description={batch.certifiedAt != null ? undefined : "Completed runs of this feedstock type inside the batch window join it when the batch is saved."}
       />
     );
   } else {
@@ -127,7 +127,7 @@ export function CreditBatchSamplesTab() {
   const { batch, focus, readOnly } = useCreditBatchPage();
   return (
     <div className={cn(PAGE_PANEL, "p-16 sm:p-24 [&>section]:border-t-0 [&>section]:pt-0")}>
-      <CreditBatchDurabilityPanel creditBatchId={batch.id} facilityId={batch.facilityId} focusedSampleId={focus} canRecord={!readOnly && batch.certifiedAt == null} showReadiness={batch.certifiedAt == null} />
+      <CreditBatchDurabilityPanel creditBatchId={batch.id} facilityId={batch.facilityId} focusedSampleId={focus} canRecord={!readOnly && batch.certifiedAt == null} showReadiness={batch.certifiedAt == null} submitted={batch.certifiedAt == null} />
     </div>
   );
 }

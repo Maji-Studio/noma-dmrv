@@ -37,4 +37,14 @@ describe("durability panel with Samples on a marked batch", () => {
     render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" />);
     expect(screen.getByTestId("durability-readiness-signals")).toBeTruthy();
   });
+
+  it("does not label a hand-marked batch's figures as submitted", () => {
+    summary.value = { sampleCount: 3, replicates: [], submitted: { hToCorg: null, totalCarbonPercent: null, inorganicCarbonPercent: null, productMassKg: 0 } };
+    render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" canRecord={false} showReadiness={false} submitted={false} />);
+    expect(screen.queryByText(/Submitted to registry/)).toBeNull();
+    expect(screen.getByText("Chemistry of the Samples (mean ± s.d.)")).toBeTruthy();
+    cleanup();
+    render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" />);
+    expect(screen.getByText(/Submitted to registry/)).toBeTruthy();
+  });
 });

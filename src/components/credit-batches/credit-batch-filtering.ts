@@ -18,6 +18,11 @@ export function readinessErrorWithholdsResults(
   return (readiness === "ready" || readiness === "needs_attention") && error !== null;
 }
 
+/** The missing-status warning: not while Certified is selected, which reads the batch's own mark. */
+export function readinessWarningShown(readiness: CreditBatchReadinessFilter, error: Error | null): boolean {
+  return error !== null && readiness !== "certified";
+}
+
 export function readinessErrorMessage(
   readiness: CreditBatchReadinessFilter,
 ): string {
@@ -52,11 +57,13 @@ export function filterCreditBatches(
       selectedFeedstocks.size === 0 ||
       selectedFeedstocks.has(batch.feedstockTypeId);
     const healthState = healthStates[batch.id];
+    // A marked batch has one state: a stale summary never makes it Ready or Needs attention.
+    const marked = batch.certifiedAt != null;
     const matchesReadiness =
       filters.readiness === "all" ||
-      (filters.readiness === "ready" && healthState === "ready") ||
-      (filters.readiness === "needs_attention" && healthState === "incomplete") ||
-      (filters.readiness === "certified" && batch.certifiedAt != null);
+      (filters.readiness === "ready" && !marked && healthState === "ready") ||
+      (filters.readiness === "needs_attention" && !marked && healthState === "incomplete") ||
+      (filters.readiness === "certified" && marked);
 
     return (
       matchesSearch &&

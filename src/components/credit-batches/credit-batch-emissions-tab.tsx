@@ -24,6 +24,7 @@ export function CreditBatchEmissionsTab() {
           facilityId={batch.facilityId}
           readOnly={!!readOnly || certified}
           commentsOpen={certified && !readOnly}
+          hideOpenWork={certified}
           timeZone={facilityTimeZone}
           batch={{ creditBatchId: batch.id, code: batch.code, startDate: batch.startDate, endDate: batch.endDate }}
           // No stored figure to build a net from while the batch failed to refresh: the chart and net stay hidden, as on Traceability.

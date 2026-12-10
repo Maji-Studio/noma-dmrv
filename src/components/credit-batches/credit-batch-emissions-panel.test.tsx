@@ -71,4 +71,13 @@ describe("CreditBatchEmissionsPanel", () => {
     expect(screen.queryByRole("link", { name: "Set template" })).toBeNull();
     expect(screen.getByText(/Removal template/)).toBeTruthy();
   });
+
+  it("shows the plain recorded state with the link, and no open list, for a marked batch", () => {
+    query.data = [line("a", "Diesel", "empty"), line("c", "Lab", "missingEvidence")];
+    render(<CreditBatchEmissionsPanel creditBatchId="cb-1" facilityId="f-1" certified />);
+    expect(screen.queryByText("Diesel")).toBeNull();
+    expect(screen.queryByText(/still open/)).toBeNull();
+    expect(screen.getByText("Emissions stay as recorded")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open emissions/ })).toBeTruthy();
+  });
 });

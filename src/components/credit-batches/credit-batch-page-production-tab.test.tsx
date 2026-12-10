@@ -61,4 +61,10 @@ describe("credit batch Production tab", () => {
     expect(harness.linkedEnabled.every((enabled) => !enabled)).toBe(true);
     expect(harness.optionParams.every((params) => params.facilityId === "facility-1")).toBe(true);
   });
+
+  it("promises no joining on save when a marked batch has no runs", () => {
+    mount({ batch: { ...BATCH, productionRunIds: [], certifiedAt: new Date("2026-12-10") } as never });
+    expect(screen.getByText("No attached production runs")).toBeTruthy();
+    expect(screen.queryByText(/join it when the batch is saved/)).toBeNull();
+  });
 });

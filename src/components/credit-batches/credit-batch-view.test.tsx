@@ -379,3 +379,35 @@ describe("credit batch sheet missing runs", () => {
     expect(screen.queryByTestId("credit-batch-missing-runs")).toBeNull();
   });
 });
+
+describe("credit batch sheet on a marked batch", () => {
+  const options = {
+    failedContributorRuns: { runs: [], isLoading: false, error: null },
+    productionRuns: [makeRun("running", 2), makeRun("complete", 3)],
+    isLoadingRuns: false,
+    runsError: null,
+    isRetryingRuns: false,
+    onRetryRuns: vi.fn(),
+  };
+  const section = (title: string, isHealthLoading: boolean) => {
+    const sections = creditBatchSheetSections({ ...options, creditBatch: makeBatch({ certifiedAt: new Date("2026-12-10") } as never), isHealthLoading });
+    return renderToStaticMarkup(<>{sections.find((entry) => entry.title === title)?.content}</>);
+  };
+
+  it("shows Certified before any health summary, never a loading or unavailable line", () => {
+    for (const loading of [true, false]) {
+      const html = section("Certification progress", loading);
+      expect(html).toContain("Certified");
+      expect(html).not.toContain("Loading certification progress");
+      expect(html).not.toContain("Certification progress unavailable");
+    }
+  });
+
+  it("lists no running run as a preview of the batch", () => {
+    const html = section("Production runs", false);
+    expect(html).not.toContain("Running");
+    expect(html).toContain("May 15, 2026");
+    expect(html).not.toContain("preview");
+  });
+});
+
