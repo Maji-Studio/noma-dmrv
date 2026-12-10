@@ -7,6 +7,8 @@ for biochar carbon removal. It helps operators trace biomass from intake through
 pyrolysis, biochar delivery, and application, then prepare auditable removal data
 for carbon registries.
 
+Website: [noma.maji.studio](https://noma.maji.studio). It shows the [product](https://noma.maji.studio/product), explains [why noma is open source](https://noma.maji.studio/why) and is where to [get started](https://noma.maji.studio/get-started).
+
 The project is under active development and is not yet a production system.
 
 ## What it covers
