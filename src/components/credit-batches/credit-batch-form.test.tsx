@@ -604,4 +604,19 @@ describe("CreditBatchForm Already certified", () => {
     render(<CreditBatchForm creditBatch={unmarked} lock={OPEN_LOCK} onSubmit={vi.fn()} />);
     expect(checkbox().disabled).toBe(false);
   });
+
+  it("stops promising automatic attachment while the box is ticked", async () => {
+    mocks.contextFacilityId = ISOMETRIC_FACILITY_ID;
+    mocks.certifierSummary.mockReturnValue({ data: { mapping: null } });
+    mocks.realPicker = true;
+    mocks.autoPick = true;
+    render(<CreditBatchForm onSubmit={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Feedstock type" }).value).toBe(FEEDSTOCK_TYPE_ID));
+    await waitFor(() => expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy());
+    fireEvent.click(checkbox());
+    expect(screen.getByText("Runs do not attach automatically while the batch is marked as already certified.")).toBeTruthy();
+    expect(screen.queryByText("Matching completed runs attach automatically.")).toBeNull();
+    fireEvent.click(checkbox());
+    expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy();
+  });
 });

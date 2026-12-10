@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   tab: "overview" as string,
   batchRefreshFailed: false,
   readOnly: false,
+  certifiedAt: null as Date | null,
+  durability: undefined as undefined | Record<string, unknown>,
   useLines: vi.fn(),
 }));
 
@@ -29,7 +31,7 @@ vi.mock("./credit-batch-page-context", () => ({
     tab: state.tab,
     batchRefreshFailed: state.batchRefreshFailed,
     readOnly: state.readOnly ? { reason: "archived" } : undefined,
-    batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, removalTemplateId: state.removalTemplateId },
+    batch: { id: "b1", facilityId: "f1", co2eStoredPreview: state.preview, certifiedAt: state.certifiedAt, removalTemplateId: state.removalTemplateId },
     pageModel: undefined,
     pageModelError: null,
     go: vi.fn(),
@@ -37,7 +39,7 @@ vi.mock("./credit-batch-page-context", () => ({
 }));
 vi.mock("@/hooks/use-certification", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-certification")>()),
-  useBatchDurabilitySummary: () => ({ data: undefined, isError: false }),
+  useBatchDurabilitySummary: () => ({ data: state.durability, isError: false }),
 }));
 vi.mock("@/hooks/use-emission-entries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/use-emission-entries")>()),
@@ -50,6 +52,8 @@ describe("CreditBatchKeyNumbers", () => {
     state.tab = "overview";
     state.batchRefreshFailed = false;
     state.readOnly = false;
+    state.certifiedAt = null;
+    state.durability = undefined;
     state.useLines.mockReset().mockImplementation((scope) => scope ? state.lines : {});
     state.preview = null;
     state.lines = { data: undefined };
@@ -64,6 +68,16 @@ describe("CreditBatchKeyNumbers", () => {
     expect(html).toContain("sm:grid-cols-3");
     expect(html).not.toContain("sm:grid-cols-2");
     expect(html.match(/<dt/g)).toHaveLength(3);
+  });
+
+  it("drops the sample to-do hint on a marked batch and keeps the count", () => {
+    state.preview = stored(null);
+    state.durability = { sampling: "sampled", usableReplicateCount: 0, minimumReplicates: 3, sampleCount: 0 };
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("A sampled credit batch needs 3");
+    state.certifiedAt = new Date("2026-12-10");
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).toContain("0 of 3");
+    expect(html).not.toContain("A sampled credit batch needs");
   });
 
   it("adds the net preview as a second line under the stored figure", () => {

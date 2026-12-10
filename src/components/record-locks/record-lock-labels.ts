@@ -14,6 +14,7 @@ export const RECORD_LOCK_INTERRUPTED_LABEL = REMOVAL_SUBMISSION_INTERRUPTED_LABE
 export const RECORD_LOCK_SENT_TITLE = "Sent to Isometric";
 /** The chip word and the lock line of a credit batch locked by its own Already certified mark. */
 export const CERTIFIED_MARK_CHIP_LABEL = "Certified";
+export const CERTIFIED_MARK_LOCK_TITLE = "Held by a credit batch marked as already certified";
 export const CERTIFIED_MARK_LOCK_TEXT = "This credit batch is marked as already certified, so only its name and notes can change. Untick Already certified in Edit to change the rest.";
 export const RECORD_LOCK_INTERRUPTED_TITLE = "Sending to Isometric was started and not finished";
 

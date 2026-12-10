@@ -12,6 +12,7 @@ import {
   type RecordLockStatus,
   type RecordLockView,
   isCertifiedMarkLock,
+  isHeldByCertifiedBatch,
   isTransportOnlyEditable,
 } from "@/lib/record-lock-view";
 import { IN_USE_HOW_TO_FREE, inUseHowToFree } from "@/lib/record-lock";
@@ -120,6 +121,13 @@ function LockLine({ lock, subject = "record", inUseLocksNothing = false }: {
   }
   if (isCertifiedMarkLock(lock)) {
     return <Notice tone="info" boxed data-record-lock-notice="certified">{CERTIFIED_MARK_LOCK_TEXT}</Notice>;
+  }
+  if (isHeldByCertifiedBatch(lock)) {
+    return (
+      <Notice tone="info" boxed data-record-lock-notice="certified">
+        Nothing can be changed, because <HolderList holders={lock.heldBy} /> is marked as already certified. {lock.howToFree}
+      </Notice>
+    );
   }
   if (isTransportOnlyEditable(lock)) {
     return (

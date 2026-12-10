@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { SubmitBlockContext, type SubmitBlock } from "@/components/ui/submit-block-context";
-import { RECORD_LOCK_RETRY_LABEL, isCertifiedMarkLock, recordLockSaveBlock, type RecordLockStatus, type RecordLockView } from "@/lib/record-lock-view";
+import { RECORD_LOCK_RETRY_LABEL, isHeldByCertifiedBatch, recordLockSaveBlock, type RecordLockStatus, type RecordLockView } from "@/lib/record-lock-view";
 import { RefusalSlotContext } from "@/components/ui/refusal-slot-context";
 import { RecordLockChip } from "./record-lock-chip";
 import { isInterruptedLockDisplay } from "./record-lock-labels";
@@ -44,7 +44,7 @@ export function recordLockSheetProps(options: RecordLockSheetOptions) {
   // In use that locks nothing has no line below, so the chip would claim a lock that isn't there.
   const showChip = !!lock && !(lock.level === "inUse" && inUseLocksNothing);
   return {
-    titleBadge: showChip ? <RecordLockChip level={lock.level} interrupted={isInterruptedLockDisplay(lock)} label={isCertifiedMarkLock(lock) ? CERTIFIED_MARK_CHIP_LABEL : undefined} /> : undefined,
+    titleBadge: showChip ? <RecordLockChip level={lock.level} interrupted={isInterruptedLockDisplay(lock)} label={isHeldByCertifiedBatch(lock) ? CERTIFIED_MARK_CHIP_LABEL : undefined} /> : undefined,
     viewModeNotice: (
       <RecordLockNotice lock={lock} status={status} onRetry={retry} retrying={retrying} subject={subject} inUseLocksNothing={inUseLocksNothing} />
     ),

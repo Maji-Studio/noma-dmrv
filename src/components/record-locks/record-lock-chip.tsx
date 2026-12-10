@@ -1,11 +1,11 @@
 import { LinkSimpleIcon, LockSimpleIcon, LockSimpleOpenIcon } from "@phosphor-icons/react/dist/ssr";
-import { isCertifiedMarkLock, type RecordLockView } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, isHeldByCertifiedBatch, type RecordLockView } from "@/lib/record-lock-view";
 import { statusBadgeVariants } from "@/components/ui/status-badge";
 import { RECORD_LOCK_CHIP_CLASSES, STATUS_STATE_BADGE_CLASSES } from "@/lib/status-state";
 import { cn } from "@/lib/utils";
 import {
   isInterruptedLockDisplay, RECORD_LOCK_INTERRUPTED_LABEL, RECORD_LOCK_INTERRUPTED_TITLE,
-  RECORD_LOCK_LEVEL_LABELS, RECORD_LOCK_SENT_TITLE,
+  CERTIFIED_MARK_CHIP_LABEL, CERTIFIED_MARK_LOCK_TITLE, RECORD_LOCK_LEVEL_LABELS, RECORD_LOCK_SENT_TITLE,
 } from "./record-lock-labels";
 
 const CHIP_ICON_SIZE = 14;
@@ -57,11 +57,12 @@ const SENT_MARK_SIZE = "1em";
 export function RecordLockSentMark({ lock, className }: { lock: RecordLockView | undefined; className?: string }) {
   if (lock?.level !== "sent" || isCertifiedMarkLock(lock)) return null;
   const interrupted = isInterruptedLockDisplay(lock);
+  const certified = isHeldByCertifiedBatch(lock);
   return (
     <span
       role="img"
-      aria-label={interrupted ? RECORD_LOCK_INTERRUPTED_LABEL : RECORD_LOCK_LEVEL_LABELS.sent}
-      title={interrupted ? RECORD_LOCK_INTERRUPTED_TITLE : RECORD_LOCK_SENT_TITLE}
+      aria-label={certified ? CERTIFIED_MARK_CHIP_LABEL : interrupted ? RECORD_LOCK_INTERRUPTED_LABEL : RECORD_LOCK_LEVEL_LABELS.sent}
+      title={certified ? CERTIFIED_MARK_LOCK_TITLE : interrupted ? RECORD_LOCK_INTERRUPTED_TITLE : RECORD_LOCK_SENT_TITLE}
       data-record-lock="sent"
       className={cn("inline-flex shrink-0", interrupted ? "text-[var(--st-bad)]" : "text-[var(--st-run)]", className)}
     >
@@ -77,5 +78,6 @@ export function RecordLockSentMark({ lock, className }: { lock: RecordLockView |
  */
 export function RecordLockOverviewChip({ lock, className }: { lock: RecordLockView | undefined; className?: string }) {
   // A hand-marked batch shows its own Certified state beside it, so a Sent chip would repeat it wrongly.
-  return lock?.level === "sent" && !isCertifiedMarkLock(lock) ? <RecordLockChip level="sent" interrupted={isInterruptedLockDisplay(lock)} className={className} /> : null;
+  if (lock?.level !== "sent" || isCertifiedMarkLock(lock)) return null;
+  return <RecordLockChip level="sent" interrupted={isInterruptedLockDisplay(lock)} label={isHeldByCertifiedBatch(lock) ? CERTIFIED_MARK_CHIP_LABEL : undefined} className={className} />;
 }

@@ -91,6 +91,14 @@ export function isCertifiedMarkLock(view: RecordLockView | null | undefined): bo
   return view?.level === "sent" && view.freeFields.includes("certified");
 }
 
+/**
+ * Held by a credit batch marked as already certified: that batch itself, or a
+ * sample or production run of it. Locked like Sent, but nothing was sent.
+ */
+export function isHeldByCertifiedBatch(view: RecordLockView | null | undefined): boolean {
+  return view?.level === "sent" && view.heldBy.length > 0 && view.heldBy.every((link) => link.kind === "creditBatch");
+}
+
 /** The feedstock fields that belong to its transport (the server's transport scope). */
 export const FEEDSTOCK_TRANSPORT_FIELDS: readonly string[] = ["vehicleId", "transportDistanceKm", "transportDistanceSource", "distanceNote"];
 

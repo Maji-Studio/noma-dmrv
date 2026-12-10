@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBinFormulationLocked, isCertifiedMarkLock, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
+import { isBinFormulationLocked, isCertifiedMarkLock, isHeldByCertifiedBatch, isProductionRunOutputLocked, isRecordDeletable, isRecordEditable, isRecordFieldHeld, isRecordFieldLocked, isTransportOnlyEditable, recordLockSaveBlock, type RecordLockView } from "./record-lock-view";
 
 const lock = (level: RecordLockView["level"]): RecordLockView => ({
   level, heldBy: [], usedBy: [], freeFields: level === "sent" ? [] : ["code", "quantityKg"], howToFree: null, returnedBy: [],
@@ -129,5 +129,16 @@ describe("a credit batch locked by its own Already certified mark", () => {
     expect(isCertifiedMarkLock(heldByRemoval)).toBe(false);
     expect(isRecordEditable(heldByRemoval)).toBe(false);
     expect(isRecordFieldLocked(heldByRemoval, "name")).toBe(true);
+  });
+});
+
+describe("isHeldByCertifiedBatch", () => {
+  const held = (kinds: string[]): RecordLockView => ({ ...lock("sent"), heldBy: kinds.map((kind, index) => ({ kind, id: `${kind}-${index}`, label: null, facilityId: null })) });
+  it("is true only for Sent held solely by credit batches", () => {
+    expect(isHeldByCertifiedBatch(held(["creditBatch"]))).toBe(true);
+    expect(isHeldByCertifiedBatch(held(["removal"]))).toBe(false);
+    expect(isHeldByCertifiedBatch(held(["creditBatch", "removal"]))).toBe(false);
+    expect(isHeldByCertifiedBatch({ ...held(["creditBatch"]), level: "inUse" })).toBe(false);
+    expect(isHeldByCertifiedBatch(undefined)).toBe(false);
   });
 });

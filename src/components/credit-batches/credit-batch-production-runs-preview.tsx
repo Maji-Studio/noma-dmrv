@@ -37,6 +37,8 @@ interface CreditBatchProductionRunsPreviewProps {
   summary?: ReactNode;
   /** Replaces the default hint, for a batch that does not attach runs by itself. */
   hint?: string;
+  /** The empty state's line; the default promises automatic attachment. */
+  emptyDescription?: string;
   /** Facility of the batch: with it, run codes link to the run in a new tab. */
   facilityId?: string;
   /** Runs added in this edit and not yet saved; only these can be taken back. */
@@ -167,6 +169,7 @@ export function CreditBatchProductionRunsPreview({
   onRetry,
   summary,
   hint = "Completed runs matching this feedstock and production window are attached automatically. Non-complete runs are shown as previews.",
+  emptyDescription = "Matching completed runs attach automatically.",
   facilityId,
   removableRunIds,
   onRemoveRun,
@@ -226,7 +229,7 @@ export function CreditBatchProductionRunsPreview({
         <EmptyState
           icon={<FactoryIcon size={32} weight="bold" aria-hidden />}
           title="No matching production runs"
-          description="Matching completed runs attach automatically."
+          description={emptyDescription}
           padding="sm"
         />
       ) : (

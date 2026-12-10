@@ -235,7 +235,8 @@ export function CreditBatchKeyNumbers() {
           ? "Unsampled credit batch"
           : summary.usableReplicateCount >= summary.minimumReplicates
             ? "Enough for a sampled credit batch"
-            : `A sampled credit batch needs ${summary.minimumReplicates}`,
+            // A marked batch is closed, so what it would still need is no to-do.
+            : batch.certifiedAt != null ? null : `A sampled credit batch needs ${summary.minimumReplicates}`,
     },
   ];
   return (
