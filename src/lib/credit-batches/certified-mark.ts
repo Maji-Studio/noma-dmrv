@@ -16,5 +16,5 @@ export function assertBatchMarkAllowsMutation(batch: BatchMark) {
 
 export function assertBatchCanJoinRemoval(batch: BatchMark) {
   if (batch.certifiedAt) throw new DomainError("certification_locked",
-    `${batch.code} is marked as already certified, so it cannot join a Removal.`);
+    `${batch.code} is marked as already certified, so it cannot join a Removal. Untick Already certified on ${batch.code} to add it.`);
 }

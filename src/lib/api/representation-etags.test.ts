@@ -8,8 +8,8 @@ it("builds strong ETags from row version and representation revision", () => {
   }
 });
 
-it("uses revision 2 for the credit batch representation without status", () => {
-  expect(creditBatchEtag({ version: 7 })).toBe('"7.2"');
+it("uses revision 3 for the credit batch representation with certifiedAt", () => {
+  expect(creditBatchEtag({ version: 7 })).toBe('"7.3"');
 });
 
 it("uses revision 2 for formulations with description and archive state", () => {

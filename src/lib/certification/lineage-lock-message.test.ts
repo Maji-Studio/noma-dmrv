@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recordLocks } from "@/lib/record-lock";
 import {
   formatCertificationLineageLockMessage,
   formatRecordFilesLockedMessage,
@@ -150,6 +151,16 @@ it("never prints internal holder IDs when a human label is missing", () => {
 describe("formatRecordFilesLockedMessage", () => {
   const interrupted = { kind: "removal", id: "interrupted" };
   const submitted = { kind: "removal", id: "submitted" };
+
+  it("names the marked credit batch and how to free the files", () => {
+    const lock = recordLocks.sample({
+      certifiedBatch: { kind: "creditBatch", id: "batch", label: "CB-1" },
+      dependents: [], removals: [],
+    });
+    expect(formatRecordFilesLockedMessage(lock)).toBe(
+      "This record's files cannot change. Held by credit batch CB-1. Untick Already certified on the credit batch first to make this change.",
+    );
+  });
 
   it("reads interrupted only when every holder was interrupted, as the record header does", () => {
     expect(formatRecordFilesLockedMessage({ level: "sent", heldBy: [interrupted], interruptedHolders: [interrupted] }))

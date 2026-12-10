@@ -43,6 +43,18 @@ describe("record lock view helpers", () => {
     expect(recordLockSaveBlock(lock("inUse"), "ready")).toBeNull();
   });
 
+  it("names the marked credit batch and how to save again", () => {
+    const view: RecordLockView = {
+      ...lock("sent"),
+      heldBy: [{ kind: "creditBatch", id: "batch", label: "CB-1", facilityId: null }],
+      howToFree: "Untick Already certified on the credit batch first to make this change.",
+    };
+    expect(recordLockSaveBlock(view, "ready")).toEqual({
+      reason: "This record cannot be saved. Held by credit batch CB-1. Untick Already certified on the credit batch first to make this change.",
+      tone: "error", readOnly: true,
+    });
+  });
+
   it("keeps the fields an In use record holds closed until the lock answers", () => {
     const free = ["code", "quantityKg"];
     expect(isRecordFieldHeld(undefined, free, "customerId")).toBe(true);

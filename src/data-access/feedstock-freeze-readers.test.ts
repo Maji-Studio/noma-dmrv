@@ -45,3 +45,8 @@ it('keeps share links in advisory and write feedstock-type freezes', async () =>
   expect(await getLockedFeedstockTypeLinkLock(ctx, write.tx, 'type')).toEqual({ locked: true, removals: [removal] });
   expectNoMassFilter(write.clauses);
 });
+it('leaves the Isometric link unlocked when only a marked credit batch holds the run', async () => {
+  mocks.locks.mockResolvedValue([{ level: 'sent', heldBy: [{ kind: 'creditBatch', id: 'batch' }] }]);
+  const { tx } = reader([[{ id: 'type' }], [{ id: 'saved-run' }]]);
+  expect(await getFeedstockTypeLinkLock(ctx, tx, 'type')).toEqual({ locked: false, removals: [] });
+});

@@ -212,6 +212,6 @@ it("names a selected batch marked since the picker opened", async () => {
     ...contexts(), accountingByBatch: { [CREDIT_BATCH_ID]: { batch: { id: CREDIT_BATCH_ID, code: "CB-1", certifiedAt: new Date() } } },
   });
   const result = await createRemovalWithBatchesAction({ facilityId: FACILITY_ID, creditBatchIds: [CREDIT_BATCH_ID] });
-  expect(result).toMatchObject({ success: false, error: "CB-1 is marked as already certified, so it cannot join a Removal." });
+  expect(result).toMatchObject({ success: false, error: "CB-1 is marked as already certified, so it cannot join a Removal. Untick Already certified on CB-1 to add it." });
   expect(mocks.createRemovalWithCreditBatches).not.toHaveBeenCalled();
 });

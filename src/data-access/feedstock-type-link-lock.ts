@@ -79,7 +79,7 @@ export async function getFeedstockTypeLinkLock(
     }
   }
   return {
-    locked: locks.some(lock => lock.level === "sent"),
+    locked: removals.size > 0,
     removals: await withRemovalFacilities(ctx, tx, removals),
   };
 }

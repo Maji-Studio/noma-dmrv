@@ -306,7 +306,9 @@ const HOLDER_LABELS: Record<string, string> = {
   application: "application", creditBatch: "credit batch", stockEntry: "stock entry", storageLocation: "storage bin",
 };
 
-function describeHolders(holderList: readonly RecordLockHolder[]): string {
+export type RecordLockHolderLabel = { kind: string; label?: string | null };
+
+function describeHolders(holderList: readonly RecordLockHolderLabel[]): string {
   const holders = holderList.map(holder => {
     const kind = HOLDER_LABELS[holder.kind] ?? "record";
     return holder.label ? `${kind} ${holder.label}` : `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${kind}`;
@@ -314,7 +316,7 @@ function describeHolders(holderList: readonly RecordLockHolder[]): string {
   return [...new Set(holders)].join(", ");
 }
 
-export function formatRecordLockHolders(lock: RecordLock): string {
+export function formatRecordLockHolders(lock: { heldBy: readonly RecordLockHolderLabel[] }): string {
   const holders = describeHolders(lock.heldBy);
   return holders ? ` Held by ${holders}.` : "";
 }
