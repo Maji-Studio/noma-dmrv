@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BatchKpiStrip, LineToolbar } from "./batch-emissions-toolbar";
+import { BatchKpiStrip, LineToolbar, effectiveLineFilter } from "./batch-emissions-toolbar";
 
 // The working facility is UTC; the strip must still read the batch's own zone.
 vi.mock("@/hooks/use-facility-context", () => ({
@@ -32,5 +32,20 @@ describe("BatchKpiStrip Last entry", () => {
     expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^File missing/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^All/ })).toBeTruthy();
+  });
+
+  it("reads a hidden Open or File missing filter as All, and keeps the others", () => {
+    expect(effectiveLineFilter("open")).toBeNull();
+    expect(effectiveLineFilter("missing")).toBeNull();
+    expect(effectiveLineFilter("review")).toBe("review");
+    expect(effectiveLineFilter(null)).toBeNull();
+  });
+
+  it("sizes the desktop grid to the two tiles left on a marked batch", () => {
+    const { container } = render(<BatchKpiStrip kpis={kpis} timeZone="UTC" filter={null} onFilter={vi.fn()} hideOpenWork />);
+    expect(container.firstElementChild?.className).not.toContain("lg:grid-cols-4");
+    cleanup();
+    const full = render(<BatchKpiStrip kpis={kpis} timeZone="UTC" filter={null} onFilter={vi.fn()} />);
+    expect(full.container.firstElementChild?.className).toContain("lg:grid-cols-4");
   });
 });

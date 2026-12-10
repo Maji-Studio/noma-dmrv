@@ -33,7 +33,7 @@ export function BatchKpiStrip({ kpis, timeZone, filter, onFilter, hideOpenWork =
   ];
   const cells = all.filter((cell) => !(hideOpenWork && cell.filter));
   return (
-    <div className="grid grid-cols-2 bg-[var(--paper)] [border:var(--panel-border)] lg:grid-cols-4">
+    <div className={cn("grid grid-cols-2 bg-[var(--paper)] [border:var(--panel-border)]", cells.length > 2 && "lg:grid-cols-4")}>
       {cells.map((cell, index) => {
         const active = !!cell.filter && filter === cell.filter;
         const edge = cn(
@@ -78,6 +78,11 @@ export const LINE_CHIPS: { filter: LineFilter | null; label: string; count: keyo
   { filter: "notRecorded", label: "Not recorded", count: "notRecorded" },
   { filter: "done", label: "Done", count: "done" },
 ];
+
+/** The filter a marked batch shows: the hidden Open and File missing chips fall back to All. */
+export function effectiveLineFilter(filter: LineFilter | null): LineFilter | null {
+  return filter === "open" || filter === "missing" ? null : filter;
+}
 
 export function lineChipLabel(filter: LineFilter | null): string | null {
   return filter ? (LINE_CHIPS.find((chip) => chip.filter === filter)?.label ?? null) : null;

@@ -64,7 +64,7 @@ export function CreditBatchEmissionsPanel({
     return (
       <PanelSection>
         <TemplateSetupNotice
-          blocker={error.blocker} facilityId={facilityId} creditBatchId={creditBatchId} readOnly={readOnly}
+          blocker={error.blocker} facilityId={facilityId} creditBatchId={creditBatchId} readOnly={readOnly || certified}
           retryAction={error.blocker.code === "templateNotFullyRead" ? retryAction : undefined}
         />
       </PanelSection>

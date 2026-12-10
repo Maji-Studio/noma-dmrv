@@ -80,4 +80,14 @@ describe("CreditBatchEmissionsPanel", () => {
     expect(screen.getByText("Emissions stay as recorded")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open emissions/ })).toBeTruthy();
   });
+
+  it("offers no Set template link on a marked batch with an unpinned template, and keeps Try again for an incomplete read", () => {
+    query.error = new EmissionLinesBlockedError(removalTemplateBlocker("unpinnedTemplate"));
+    const view = render(<CreditBatchEmissionsPanel creditBatchId="cb-1" facilityId="f-1" certified />);
+    expect(screen.queryByRole("link", { name: "Set template" })).toBeNull();
+    view.unmount();
+    query.error = new EmissionLinesBlockedError(removalTemplateBlocker("templateNotFullyRead"));
+    render(<CreditBatchEmissionsPanel creditBatchId="cb-1" facilityId="f-1" certified />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
 });

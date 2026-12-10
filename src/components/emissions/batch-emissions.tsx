@@ -25,7 +25,7 @@ import { formatFacilityDate } from "@/lib/date-utils";
 import { toSaveErrorMessage } from "@/lib/stale-version";
 import { useBatchLineQuery, useOpenedFromEmissionsList } from "./batch-emissions-query";
 import { BatchEmissionsPager } from "./batch-emissions-pager";
-import { BatchKpiStrip, LineToolbar, lineChipLabel, type BatchKpis } from "./batch-emissions-toolbar";
+import { BatchKpiStrip, LineToolbar, effectiveLineFilter, lineChipLabel, type BatchKpis } from "./batch-emissions-toolbar";
 import { EmissionEntryFormPanel } from "./emission-entry-form-panel";
 import type { EntryFormMode } from "./manual-entry-form";
 import { EmissionLineList, lineRowId } from "./emission-line-list";
@@ -104,7 +104,9 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOp
   const today = formatFacilityDate(new Date(), timeZone);
   const fromEmissionsList = useOpenedFromEmissionsList();
   const linesQuery = useBatchEmissionLines(scope);
-  const { filter, sort, setFilter, setSort } = useBatchLineQuery();
+  const { filter: queryFilter, sort, setFilter, setSort } = useBatchLineQuery();
+  // A marked batch hides the Open and File missing chips, so a link to either reads as All.
+  const filter = hideOpenWork ? effectiveLineFilter(queryFilter) : queryFilter;
   const [form, setForm] = useState<{ componentId: string; mode: EntryFormMode } | null>(null);
   // `?line=` opens one line on arrival (the Traceability CO₂e records link here).
   const lineParam = useSearchParams()?.get("line") ?? null;
