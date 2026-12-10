@@ -515,7 +515,7 @@ export async function createRemovalWithCreditBatches(
       const marked = omitted.find(slice => slice.certifiedAt);
       if (marked) {
         const partners = siblingSlices.filter(slice => slice.applicationId === marked.applicationId && selectedIdSet.has(slice.creditBatchId));
-        throw new SafeError(`${marked.batchCode} is marked as already certified and shares an Application with ${partners.map(slice => slice.batchCode).join(", ")}. Remove the Already certified mark from ${marked.batchCode} to send them together.`);
+        throw new SafeError(`${marked.batchCode} is marked as already certified and shares an Application with ${partners.map(slice => slice.batchCode).join(", ")}. Untick Already certified on ${marked.batchCode} to send them together.`);
       }
       throw new SafeError(
         "A selected Application also has unassigned mass in another credit batch. Select every related credit batch so the Application is assigned to one Removal in full.",

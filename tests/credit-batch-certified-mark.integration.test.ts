@@ -53,7 +53,7 @@ it("holds the batch outside every Removal until the operator removes the mark", 
   await expect(createRemovalWithCreditBatches(ctx, facilityId, [batchId])).rejects.toThrow(`${batch.code} is marked as already certified`);
   const locks = await getRecordLocksForTargets(ctx, [{ entityType: "creditBatch", entityId: batchId }, { entityType: "sample", entityId: sampleId }]);
   expect(locks.map(lock => lock.level)).toEqual(["sent", "sent"]);
-  const refusal = { code: "certification_locked", message: expect.stringContaining("Remove the Already certified mark") };
+  const refusal = { code: "certification_locked", message: expect.stringContaining("Untick Already certified") };
   await expect(updateSample(ctx, sampleId, { expectedVersion: 1, labName: "Lab" })).rejects.toMatchObject(refusal);
   await expect(deleteCreditBatch(ctx, batchId, marked.version)).rejects.toMatchObject(refusal);
   await expect(updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, code: "CB-CHANGED" })).rejects.toMatchObject(refusal);

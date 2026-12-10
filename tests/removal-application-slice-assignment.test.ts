@@ -301,7 +301,7 @@ describe("Removal Application-slice assignment", () => {
       const [selected, omitted] = batches;
       await db.update(creditBatches).set({ certifiedAt: new Date() }).where(eq(creditBatches.id, omitted.id));
       await expect(createRemovalWithCreditBatches(ctx, facility.id, [selected.id])).rejects.toThrow(
-        `${omitted.code} is marked as already certified and shares an Application with ${selected.code}. Remove the Already certified mark from ${omitted.code} to send them together.`,
+        `${omitted.code} is marked as already certified and shares an Application with ${selected.code}. Untick Already certified on ${omitted.code} to send them together.`,
       );
       await db.update(creditBatches).set({ certifiedAt: null }).where(eq(creditBatches.id, omitted.id));
 
