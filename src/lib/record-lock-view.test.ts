@@ -112,7 +112,7 @@ describe("a Sent feedstock whose transport no sent Removal counted", () => {
 });
 
 describe("a credit batch locked by its own Already certified mark", () => {
-  const mark: RecordLockView = { ...lock("sent"), freeFields: ["code", "name", "siteManagementNotes", "certified"], heldBy: [{ kind: "creditBatch", id: "b1", label: "CB-1", facilityId: null }] };
+  const mark: RecordLockView = { ...lock("sent"), freeFields: ["name", "siteManagementNotes", "certified"], heldBy: [{ kind: "creditBatch", id: "b1", label: "CB-1", facilityId: null }] };
   const heldByRemoval: RecordLockView = { ...lock("sent"), freeFields: ["code", "name", "siteManagementNotes"], heldBy: [{ kind: "removal", id: "r1", label: "RM-1", facilityId: null }] };
 
   it("is Sent-level but editable, with only its free fields open", () => {
@@ -121,6 +121,7 @@ describe("a credit batch locked by its own Already certified mark", () => {
     expect(recordLockSaveBlock(mark, "ready")).toBeNull();
     expect(isRecordFieldLocked(mark, "name")).toBe(false);
     expect(isRecordFieldLocked(mark, "certified")).toBe(false);
+    expect(isRecordFieldLocked(mark, "code")).toBe(true);
     expect(isRecordFieldLocked(mark, "startDate")).toBe(true);
     expect(isRecordDeletable(mark)).toBe(false);
   });

@@ -1,10 +1,13 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { activityEvents, certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches } from "@/db/schema";
+import { activityEvents, certificationSubmissions, certifierRemovals, creditBatchApplications, creditBatchProductionRuns, creditBatches, productionRuns } from "@/db/schema";
 import { createCreditBatch, deleteCreditBatch, updateCreditBatch } from "@/data-access/credit-batches";
 import { createRemovalWithCreditBatches, listUngroupedCreditBatches } from "@/data-access/certifier-removals";
 import { attachProductionRunToMatchingCreditBatch } from "@/data-access/credit-batch-membership";
+import { requestDocumentUploadInTransaction } from "@/data-access/document-writes";
+import { getProductionRunCreditBatchPreview } from "@/data-access/production-run-credit-batch-preview";
+import { readCreditBatchMembershipSubmissionLock } from "@/data-access/credit-batch-certification-lock";
 import { updateSample } from "@/data-access/samples";
 import { getRecordLocksForTargets } from "@/data-access/record-certification-lock";
 import { cleanupLineageFixture, createLineageFixture, type LineageFixture } from "./helpers/certification-lineage-fixture";
@@ -46,6 +49,7 @@ it("holds the batch outside every Removal until the operator removes the mark", 
   const refusal = { code: "certification_locked", message: expect.stringContaining("Remove the Already certified mark") };
   await expect(updateSample(ctx, sampleId, { expectedVersion: 1, labName: "Lab" })).rejects.toMatchObject(refusal);
   await expect(deleteCreditBatch(ctx, batchId, marked.version)).rejects.toMatchObject(refusal);
+  await expect(updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, code: "CB-CHANGED" })).rejects.toMatchObject(refusal);
   const endDate = new Date("2026-06-29");
   await expect(updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, endDate })).rejects.toMatchObject(refusal);
   const renamed = await updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, name: "Recorded batch", certified: true });
@@ -61,12 +65,17 @@ it("holds the batch outside every Removal until the operator removes the mark", 
 });
 
 it("creates an already certified batch and refuses moving a sample onto it", async () => {
+  await db.delete(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.productionRunId, fixture.productionRunId));
+  await db.delete(creditBatchApplications).where(eq(creditBatchApplications.creditBatchId, fixture.batchId));
+  await db.update(productionRuns).set({ startTime: new Date("2026-07-02T08:00:00Z"), endTime: new Date("2026-07-02T12:00:00Z") })
+    .where(eq(productionRuns.id, fixture.productionRunId));
   const marked = await createCreditBatch(ctx, {
     facilityId: fixture.facilityId, feedstockTypeId: fixture.feedstockTypeId,
     code: `CB-CERT-${fixture.batchId}`, certified: true, productionRunIds: [],
     startDate: new Date("2026-07-01"), endDate: new Date("2026-07-31"),
   });
   try {
+    expect(marked.productionRunIds).toEqual([fixture.productionRunId]);
     expect(marked.certifiedAt).toBeInstanceOf(Date);
     await expect(updateSample(ctx, fixture.sampleId, { expectedVersion: 1, creditBatchId: marked.id }))
       .rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(marked.code) });
@@ -74,6 +83,8 @@ it("creates an already certified batch and refuses moving a sample onto it", asy
     expect(created.changes.certifiedAt).toEqual({ from: null, to: marked.certifiedAt!.toISOString() });
   } finally {
     await db.delete(activityEvents).where(eq(activityEvents.creditBatchId, marked.id));
+    await db.delete(creditBatchApplications).where(eq(creditBatchApplications.creditBatchId, marked.id));
+    await db.delete(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.creditBatchId, marked.id));
     await db.delete(creditBatches).where(eq(creditBatches.id, marked.id));
   }
 });
@@ -83,9 +94,41 @@ it("leaves a matching completed run unassigned while the batch is marked", async
   await db.delete(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.creditBatchId, batchId));
   await db.delete(creditBatchApplications).where(eq(creditBatchApplications.creditBatchId, batchId));
   const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, batchId));
+  const [run] = await db.select().from(productionRuns).where(eq(productionRuns.id, productionRunId));
+  await db.update(productionRuns).set({ status: "running", endTime: null }).where(eq(productionRuns.id, productionRunId));
   const marked = await updateCreditBatch(ctx, batchId, { expectedVersion: batch.version, certified: true });
+  expect(await readCreditBatchMembershipSubmissionLock(ctx, db, batchId)).toBe(false);
+  const preview = await getProductionRunCreditBatchPreview(ctx, { facilityId: fixture.facilityId, productionRunId,
+    status: "complete", startTime: run.startTime.toISOString(), endTime: run.endTime?.toISOString() ?? null, feedstockStorageLocationIds: [fixture.feedstockBinId] });
+  expect(preview).toMatchObject({ state: "certified", batch: { id: batchId },
+    reason: "is marked as already certified, so the run stays unassigned" });
+  await db.update(productionRuns).set({ status: "complete", endTime: run.endTime }).where(eq(productionRuns.id, productionRunId));
   const attach = () => db.transaction(tx => attachProductionRunToMatchingCreditBatch(ctx, tx, productionRunId));
   expect(await attach()).toBeNull();
   await updateCreditBatch(ctx, batchId, { expectedVersion: marked.version, certified: false });
   expect(await attach()).toBe(batchId);
+});
+
+it("attaches an already completed match on the edit that sets the mark", async () => {
+  const { batchId, productionRunId } = fixture;
+  await db.delete(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.productionRunId, productionRunId));
+  await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, batchId));
+  const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, batchId));
+  const marked = await updateCreditBatch(ctx, batchId, { expectedVersion: batch.version, certified: true });
+  expect(marked.productionRunIds).toEqual([productionRunId]);
+});
+
+it("locks a failed contributor and its document uploads under the same certified batch", async () => {
+  const { batchId, productionRunId } = fixture;
+  await db.update(creditBatchApplications).set({ removalId: null }).where(eq(creditBatchApplications.creditBatchId, batchId));
+  await db.delete(creditBatchProductionRuns).where(eq(creditBatchProductionRuns.productionRunId, productionRunId));
+  await db.update(productionRuns).set({ status: "failed" }).where(eq(productionRuns.id, productionRunId));
+  const [batch] = await db.select().from(creditBatches).where(eq(creditBatches.id, batchId));
+  await updateCreditBatch(ctx, batchId, { expectedVersion: batch.version, certified: true });
+  const [lock] = await getRecordLocksForTargets(ctx, [{ entityType: "productionRun", entityId: productionRunId }]);
+  expect(lock).toMatchObject({ level: "sent", heldBy: [{ kind: "creditBatch", id: batchId, label: batch.code }] });
+  await expect(db.transaction(tx => requestDocumentUploadInTransaction(ctx, tx, {
+    entityType: "production_run", entityId: productionRunId, documentType: "pdf", fileName: "report.pdf",
+    contentType: "application/pdf", sizeBytes: 8, storageProvider: "local-fs", storageBucket: "local-fs",
+  }))).rejects.toMatchObject({ code: "certification_locked", message: expect.stringContaining(batch.code) });
 });

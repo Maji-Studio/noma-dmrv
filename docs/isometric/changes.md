@@ -7,6 +7,7 @@ API traps belong in [registry behavior](./registry-behavior.md). Existing entry
 anchors remain here so older links still work. Add future dated logs to the
 archive and link them here.
 
+- 2026-12-10 (#1837). A credit batch with the [Already certified mark](../database.md#record-locks) stays outside every Removal until the operator removes the mark.
 - <a id="2026-12-04-transport-one-way-1767"></a> [2026-12-04: Transport counts one-way distance (#1767)](../archive/2026-12-04-transport-one-way.md). Isometric agreed on 2026-12-04; the round-trip doubling is gone. Removals sent before the change keep what they sent.
 - <a id="2026-12-02-whole-delivery-transport-1724"></a> [2026-12-02: Whole-delivery transport, PRODUCTION_CLAIM_POLICY v6 and migration 0180 (#1724)](../archive/2026-12-02-whole-delivery-transport.md). As with production, finalization stamps the claim and only Removal deletion releases it. Removals that already sent zero for the trip keep that result.
 - <a id="2026-11-11-drop-the-credit-batch-status-and-its-durability-evidence-triggers-1046"></a> [2026-11-11: Drop the credit batch status and its durability-evidence triggers (#1046)](../archive/2026-10-30-isometric-change-history.md#2026-11-11-drop-the-credit-batch-status-and-its-durability-evidence-triggers-1046)

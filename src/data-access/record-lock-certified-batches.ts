@@ -1,9 +1,10 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { creditBatches, creditBatchProductionRuns, samples } from "@/db/schema";
+import { creditBatches, creditBatchProductionRuns, productionRuns, samples } from "@/db/schema";
 import type { OrgContext } from "@/lib/auth/server";
 import type { RecordLockHolder } from "@/lib/record-lock";
 import type { CertifiedLineageTarget } from "./certification-lineage-guards";
+import { failedRunEmissionBatchCondition } from "./failed-run-emission-predicate";
 import { requireOrgScope } from "./utils";
 
 /** Hand-set holders have no Removal lineage. Resolve batch, sample and member run targets in sets. */
@@ -27,7 +28,10 @@ export async function readCertifiedBatchHolders(
       : await tx.select({ ...columns, target: creditBatchProductionRuns.productionRunId }).from(creditBatches)
         .innerJoin(creditBatchProductionRuns, and(eq(creditBatchProductionRuns.organizationId, ctx.organizationId),
           eq(creditBatchProductionRuns.creditBatchId, creditBatches.id)))
-        .where(and(scope, inArray(creditBatchProductionRuns.productionRunId, ids)));
+        .where(and(scope, inArray(creditBatchProductionRuns.productionRunId, ids)))
+        .unionAll(tx.select({ ...columns, target: productionRuns.id }).from(creditBatches)
+          .innerJoin(productionRuns, failedRunEmissionBatchCondition(ctx))
+          .where(and(eq(productionRuns.organizationId, ctx.organizationId), isNotNull(creditBatches.certifiedAt), inArray(productionRuns.id, ids))));
     for (const row of rows) holders.set(`${kind}:${row.target}`, { kind: "creditBatch", id: row.id, label: row.label });
   }
   return holders;

@@ -1,3 +1,6 @@
+import { alias } from "drizzle-orm/pg-core";
+import { emissionEntries } from "@/db/schema/emission-entries";
+import { heldEmissionEntryPredicate } from "./emission-entry-holds";
 import { registryMissingComponentFileRemovalIds } from "./component-file-corrections";
 import { decideSubmissionClaim } from "@/lib/isometric/utils/submission-claim";
 import { LOCK_TTL_MS } from "@/lib/isometric/utils/lock";
@@ -12,7 +15,7 @@ import { applications } from "@/db/schema/application";
 import { certifierRemovals, certificationSubmissions } from "@/db/schema/certification";
 import { creditBatchApplications, creditBatches } from "@/db/schema/credits";
 import type { OrgContext } from "@/lib/auth/server";
-import { deriveRemovalEntryWindow, type EntryContender } from "@/lib/certification/removal-emission-contributions";
+import { deriveRemovalEntryWindow, isLiveEntryReservation, type EntryContender } from "@/lib/certification/removal-emission-contributions";
 import { requireOrgScope, type Executor } from "./utils";
 
 /** Every unsubmitted Removal is a contender, even before it acquires a ledger row.
@@ -84,6 +87,24 @@ export async function loadEmissionEntryReservations(ctx: OrgContext, submissionI
     .from(certificationSubmissions).where(and(eq(certificationSubmissions.organizationId, ctx.organizationId),
       inArray(certificationSubmissions.id, submissionIds), eq(certificationSubmissions.localEntityType, "removal"),
       eq(certificationSubmissions.submissionType, "removal")));
+}
+
+/** Read under the batch lock before an operator sets the Already certified mark. */
+export async function readBatchEmissionRemovalHolders(ctx: OrgContext, tx: DbTransaction, batchId: string) {
+  requireOrgScope(ctx);
+  const original = alias(emissionEntries, "held_original");
+  const entries = await tx.select({ sent: emissionEntries.sentByRemovalId, held: original.sentByRemovalId,
+    reservation: emissionEntries.sendReservedBySubmissionId }).from(emissionEntries)
+    .leftJoin(original, heldEmissionEntryPredicate(ctx, original))
+    .where(and(eq(emissionEntries.organizationId, ctx.organizationId), eq(emissionEntries.creditBatchId, batchId)));
+  const reservations = await loadEmissionEntryReservations(ctx, entries.flatMap(row => row.reservation ? [row.reservation] : []), tx);
+  const now = Date.now();
+  const ids = [...entries.flatMap(row => [row.sent, row.held].filter((id): id is string => !!id)),
+    ...reservations.filter(row => row.status === "draft" || isLiveEntryReservation(row, now)).map(row => row.removalId)];
+  if (!ids.length) return [];
+  return tx.select({ code: certifierRemovals.code }).from(certifierRemovals)
+    .where(and(eq(certifierRemovals.organizationId, ctx.organizationId), inArray(certifierRemovals.id, ids)))
+    .orderBy(certifierRemovals.code);
 }
 
 /** Applications still available to a current or future draft, compared as calendar dates. */

@@ -180,7 +180,7 @@ describe("interrupted Removals", () => {
 it("keeps only descriptive fields and the mark free on a hand-certified batch", () => {
   const holder = { kind: "creditBatch", id: "batch", label: "CB-123" };
   expect(recordLocks.creditBatch({ certifiedBatch: holder, removals: [], dependents: [] })).toMatchObject({
-    level: "sent", freeFields: ["code", "name", "siteManagementNotes", "certified"], heldBy: [holder],
+    level: "sent", freeFields: ["name", "siteManagementNotes", "certified"], heldBy: [holder],
     howToFree: expect.stringContaining("Remove the Already certified mark"),
   });
 });

@@ -1,3 +1,4 @@
+import { readBatchEmissionRemovalHolders } from "./emission-entry-contenders";
 import { assertBatchMarkAllowsMutation } from "@/lib/credit-batches/certified-mark";
 import { getTransportFreezeFeedstockIds, prepareFeedstockTransportOwnershipFreeze } from "./feedstock-transport-ownership-freeze";
 import { creditBatchOnlyAddsRuns } from "@/lib/credit-batch-membership-change";
@@ -419,7 +420,6 @@ export async function createCreditBatchInTransaction(
       startDate: batchData.startDate,
       endDate: batchData.endDate,
       requestedProductionRunIds: productionRunIds ?? [],
-      expand: !batchData.certified,
     },
   );
   await assertNoOverlappingCreditBatchCohort(ctx, tx, {
@@ -606,7 +606,7 @@ export async function updateCreditBatch(
     updateFields.startDate !== undefined ||
     updateFields.endDate !== undefined;
   const requestsMembership =
-    productionRunIds !== undefined || cohortDefinitionUpdated;
+    productionRunIds !== undefined || cohortDefinitionUpdated || certified === true;
 
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
@@ -675,6 +675,11 @@ export async function updateCreditBatch(
       throw new DomainError("certification_locked", withRecordLockGuidance(
         "Only a credit batch outside every Removal can be marked as already certified.",
         recordLocks.creditBatch({ removals: [], dependents: holders })));
+    }
+    if (certified && !existingBatch.row.certifiedAt) {
+      const holders = await readBatchEmissionRemovalHolders(ctx, tx, id);
+      if (holders.length) throw new DomainError("certification_locked",
+        `This credit batch cannot be marked as already certified because its emissions entries belong to ${holders.map(row => `Removal ${row.code}`).join(", ")}.`);
     }
     if (certified !== undefined) attemptUpdateData.certifiedAt = certified ? existingBatch.row.certifiedAt ?? new Date() : null;
     await assertRemovalAllowsCreditBatchMutation(ctx, tx, id, "update", existingBatch.lockedRemovals);

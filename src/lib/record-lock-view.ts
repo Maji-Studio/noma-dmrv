@@ -84,7 +84,7 @@ export function isRecordFieldLocked(view: RecordLockView | null | undefined, fie
 
 /**
  * A credit batch locked by its own Already certified mark: Sent-level, but
- * its code, name, notes and the mark stay free, so it can still be edited
+ * its name, notes and the mark stay free, so it can still be edited
  * (an unmarked batch a Removal holds never frees the mark).
  */
 export function isCertifiedMarkLock(view: RecordLockView | null | undefined): boolean {

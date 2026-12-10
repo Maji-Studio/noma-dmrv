@@ -475,11 +475,15 @@ export async function createRemovalWithCreditBatches(
     });
     const siblingSlices = await tx
       .select({
+        batchCode: creditBatches.code,
+        certifiedAt: creditBatches.certifiedAt,
         creditBatchId: creditBatchApplications.creditBatchId,
         applicationId: creditBatchApplications.applicationId,
         removalId: creditBatchApplications.removalId,
       })
       .from(creditBatchApplications)
+      .innerJoin(creditBatches, and(eq(creditBatches.id, creditBatchApplications.creditBatchId),
+        eq(creditBatches.organizationId, ctx.organizationId)))
       .where(
         and(
           inArray(
@@ -493,7 +497,7 @@ export async function createRemovalWithCreditBatches(
         creditBatchApplications.applicationId,
         creditBatchApplications.creditBatchId,
       )
-      .for("update");
+      .for("update", { of: creditBatchApplications });
     if (
       !splitsApplicationsByBatch &&
       siblingSlices.some((slice) => slice.removalId != null)
@@ -506,14 +510,13 @@ export async function createRemovalWithCreditBatches(
       (slice) => slice.removalId == null,
     );
     const selectedIdSet = new Set(uniqueIds);
-    const omittedSiblingBatchIds = [
-      ...new Set(
-        unassignedSiblingSlices
-          .filter((slice) => !selectedIdSet.has(slice.creditBatchId))
-          .map((slice) => slice.creditBatchId),
-      ),
-    ];
-    if (!splitsApplicationsByBatch && omittedSiblingBatchIds.length > 0) {
+    const omitted = unassignedSiblingSlices.filter(slice => !selectedIdSet.has(slice.creditBatchId));
+    if (!splitsApplicationsByBatch && omitted.length) {
+      const marked = omitted.find(slice => slice.certifiedAt);
+      if (marked) {
+        const partners = siblingSlices.filter(slice => slice.applicationId === marked.applicationId && selectedIdSet.has(slice.creditBatchId));
+        throw new SafeError(`${marked.batchCode} is marked as already certified and shares an Application with ${partners.map(slice => slice.batchCode).join(", ")}. Remove the Already certified mark from ${marked.batchCode} to send them together.`);
+      }
       throw new SafeError(
         "A selected Application also has unassigned mass in another credit batch. Select every related credit batch so the Application is assigned to one Removal in full.",
       );

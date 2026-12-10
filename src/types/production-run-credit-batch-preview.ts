@@ -66,6 +66,7 @@ export type ProductionRunCreditBatchPreviewState =
    * not complete: it joins only once completed.
    */
   | { state: "match"; batch: CreditBatchPreviewBatch; basis: ProductionRunCreditBatchPreviewBasis; expected: boolean }
+  | { state: "certified"; reason: string; batch: CreditBatchPreviewBatch; basis: ProductionRunCreditBatchPreviewBasis; expected: boolean }
   /** One batch covers the day, but a submitted Removal locks its membership. */
   | { state: "locked"; batch: CreditBatchPreviewBatch; basis: ProductionRunCreditBatchPreviewBasis; expected: boolean }
   /** More than one batch covers the day; the save path attaches to none. */

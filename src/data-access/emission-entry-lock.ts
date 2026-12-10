@@ -44,6 +44,7 @@ export async function lockEmissionEntryBatch(ctx: OrgContext, tx: DbTransaction,
   requireOrgScope(ctx);
   await lockEmissionCorrectionScope(ctx, tx, creditBatchId);
   const result = await lockEmissionCommentBatch(ctx, tx, creditBatchId);
+  assertBatchMarkAllowsMutation(result.batch);
   await revalidateEmissionCorrectionScope(ctx, tx, creditBatchId);
   return result;
 }
@@ -62,7 +63,6 @@ export async function lockEmissionCommentBatch(ctx: OrgContext, tx: DbTransactio
     .for("update");
   if (!batch) throw new DomainError("not_found", "Credit batch was not found.");
   if (batch.facilityId !== initial.facilityId) throw emissionEntryParentChanged();
-  assertBatchMarkAllowsMutation(batch);
   return { batch, facility };
 }
 export function emissionEntryParentChanged() {

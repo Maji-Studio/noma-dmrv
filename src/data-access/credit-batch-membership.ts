@@ -820,6 +820,7 @@ export async function findCreditBatchesCoveringDay(
   return executor.select({
     id: creditBatches.id,
     code: creditBatches.code,
+    certifiedAt: creditBatches.certifiedAt,
     startDate: creditBatches.startDate,
     endDate: creditBatches.endDate,
   }).from(creditBatches).where(and(

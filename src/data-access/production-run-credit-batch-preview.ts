@@ -76,6 +76,8 @@ async function readDraftPreview(ctx: OrgContext, input: ProductionRunCreditBatch
   if (batches.length === 0) return { state: "no-match", basis, expected };
   if (batches.length > 1) return { state: "ambiguous", batches, basis, expected };
   const [batch] = batches;
+  if (batch.certifiedAt) return { state: "certified", batch, basis, expected,
+    reason: "is marked as already certified, so the run stays unassigned" };
   const locked = await readCreditBatchMembershipSubmissionLock(ctx, reader, batch.id);
   return { state: locked ? "locked" : "match", batch, basis, expected };
 }
