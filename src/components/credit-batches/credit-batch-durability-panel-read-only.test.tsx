@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CreditBatchDurabilityPanel } from "./credit-batch-durability-panel";
 
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("@/hooks/use-certification", () => ({ useBatchDurabilitySummary: () => ({ data: { sampleCount: 0 }, isLoading: false, error: null }) }));
+const summary = vi.hoisted(() => ({ value: { sampleCount: 0 } as Record<string, unknown> }));
+vi.mock("@/hooks/use-certification", () => ({ useBatchDurabilitySummary: () => ({ data: summary.value, isLoading: false, error: null }) }));
+vi.mock("@/components/certification/durability-readiness", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/certification/durability-readiness")>()),
+  DurabilityReadinessSignals: () => <p data-testid="durability-readiness-signals">needs 3</p>,
+}));
 
 afterEach(cleanup);
 
@@ -18,5 +23,18 @@ describe("durability panel empty state", () => {
   it("keeps the guidance for an editable batch", () => {
     render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" />);
     expect(screen.getByText(/Record at least three/)).toBeTruthy();
+  });
+});
+
+describe("durability panel with Samples on a marked batch", () => {
+  it("keeps the Sample history and drops the readiness prompts and the record action", () => {
+    summary.value = { sampleCount: 3, replicates: [], submitted: { hToCorg: null, totalCarbonPercent: null, inorganicCarbonPercent: null, productMassKg: 0 } };
+    render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" canRecord={false} showReadiness={false} />);
+    expect(screen.queryByTestId("durability-readiness-signals")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Record/ })).toBeNull();
+    expect(screen.getByText("View chemistry details")).toBeTruthy();
+    cleanup();
+    render(<CreditBatchDurabilityPanel creditBatchId="cb" facilityId="fac" />);
+    expect(screen.getByTestId("durability-readiness-signals")).toBeTruthy();
   });
 });

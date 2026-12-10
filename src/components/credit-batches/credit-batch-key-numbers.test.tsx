@@ -70,6 +70,16 @@ describe("CreditBatchKeyNumbers", () => {
     expect(html.match(/<dt/g)).toHaveLength(3);
   });
 
+  it("names no application as not in a Removal on a marked batch", () => {
+    state.preview = stored(4, 2, 1);
+    state.lines = { data: [diesel] };
+    expect(renderToStaticMarkup(<CreditBatchKeyNumbers />)).toContain("is not in a Removal yet");
+    state.certifiedAt = new Date("2026-12-10");
+    const html = renderToStaticMarkup(<CreditBatchKeyNumbers />);
+    expect(html).not.toContain("not in a Removal");
+    expect(html).toContain("CO₂e stored");
+  });
+
   it("drops the sample to-do hint on a marked batch and keeps the count", () => {
     state.preview = stored(null);
     state.durability = { sampling: "sampled", usableReplicateCount: 0, minimumReplicates: 3, sampleCount: 0 };

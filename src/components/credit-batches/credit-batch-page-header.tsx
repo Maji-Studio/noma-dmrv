@@ -18,7 +18,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/loading-skeleton";
 import { useBatchDurabilitySummary } from "@/hooks/use-certification";
 import { kgToTonnes } from "@/lib/calculations/unit-conversions";
-import { STATE_TONE } from "./credit-batch-timeline-parts";
+import { CertifiedState } from "./credit-batch-lifecycle";
 import { creditBatchListHref } from "@/lib/certification/batch-health-links";
 import { traceabilityBatchHref } from "@/lib/certification/links";
 import { LOAD_FAILED, MISSING_VALUE } from "@/lib/copy-utils";
@@ -32,7 +32,7 @@ import {
   type CreditBatchPrimaryAction,
 } from "@/lib/credit-batches/batch-page";
 import { formatDateRange, formatTonnes } from "@/lib/format-utils";
-import { isRecordEditable } from "@/lib/record-lock-view";
+import { isCertifiedMarkLock, isRecordEditable } from "@/lib/record-lock-view";
 import { cn } from "@/lib/utils";
 import { isCreditBatchDeletable } from "./credit-batch-list-rows";
 import { useCreditBatchPage } from "./credit-batch-page-context";
@@ -84,24 +84,6 @@ const STEP_BAR: Record<CreditBatchMilestone["state"], string> = {
  * across from `sm`; below it, where they would wrap, one compact row that
  * opens the same four in a popover.
  */
-export const CERTIFIED_MARK_LINE = "Marked as already certified by hand. noma does not send it to Isometric.";
-
-/** A hand-marked batch has one state: the four Isometric steps do not apply to it. */
-export function CertifiedState() {
-  return (
-    <div className="flex flex-col gap-8">
-      <span aria-hidden className={cn("h-4 w-full", STATE_TONE.certified.solid)} />
-      <span className="flex flex-col gap-2">
-        <span className="inline-flex items-center gap-6 body-small font-medium">
-          <CheckIcon size={16} weight="bold" className="shrink-0" aria-hidden />
-          {STATE_TONE.certified.title}
-        </span>
-        <span className={cn("body-caption", MUTED_TEXT)}>{CERTIFIED_MARK_LINE}</span>
-      </span>
-    </div>
-  );
-}
-
 function ProgressSteps() {
   const { batch, pageModel, blockingCount, openItems, facilityTimeZone } = useCreditBatchPage();
   const { timeZone } = useFacilityClock(batch.facilityId, { timeZone: facilityTimeZone });
@@ -133,7 +115,8 @@ function ProgressSteps() {
 
 function HeaderButtons({ primary, onPrimary, onDelete }: CreditBatchHeaderActions) {
   const { startEdit, pageModel, lock, readOnly } = useCreditBatchPage();
-  const sent = isCreditBatchSent({ pageModel, lock });
+  // Unticking the mark is the only way out of a marked batch, so it keeps the Edit button a sent batch loses.
+  const sent = isCreditBatchSent({ pageModel, lock }) && !isCertifiedMarkLock(lock);
   // Read only: no primary step, Edit or overflow (Delete).
   if (readOnly) return null;
   return (

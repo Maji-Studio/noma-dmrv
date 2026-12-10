@@ -69,8 +69,9 @@ export const STATE_TONE: Record<TimelineState, Tone & { title: string }> = {
 
 /** Issued also carries a check mark, so the finished state reads without color. */
 export function StateMark({ state, size }: { state: TimelineState; size: number }) {
-  return state === "issued" ? (
-    <CheckCircleIcon size={size} weight="fill" className={cn("shrink-0", STATE_TONE.issued.text)} aria-hidden />
+  // Certified carries the check too, so a closed bar never reads like one whose state is still loading.
+  return state === "issued" || state === "certified" ? (
+    <CheckCircleIcon size={size} weight="fill" className={cn("shrink-0", STATE_TONE[state].text)} aria-hidden />
   ) : (
     <span className={cn("shrink-0 rounded-full", STATE_TONE[state].solid)} style={{ width: size, height: size }} aria-hidden />
   );

@@ -46,6 +46,7 @@ import { MethodBPrerequisitesSetup } from "./method-b-prerequisites-setup";
 import { COMPLETED_PRODUCTION_RUN_STATUS } from "@/lib/production-runs/lifecycle";
 import { CreditBatchProductionRunsPreview } from "./credit-batch-production-runs-preview";
 import { Notice } from "@/components/ui/notice";
+import { CERTIFIED_MARK_LOCK_TEXT } from "@/components/record-locks/record-lock-labels";
 import { isCertifiedMarkLock, type RecordLockView } from "@/lib/record-lock-view";
 import { InfoHint } from "@/components/ui/tooltip";
 import { LABEL_HIT_AREA } from "@/components/ui/touch-target";
@@ -74,7 +75,7 @@ function parseWatchedDate(value: unknown): Date | null {
 }
 
 export const CERTIFIED_MARK_LABEL = "Already certified";
-export const CERTIFIED_NO_AUTO_ATTACH = "Runs do not attach automatically while the batch is marked as already certified.";
+export const CERTIFIED_ATTACH_ON_SAVE = "Matching completed runs attach when you save. Runs completed later stay unassigned while the batch is marked.";
 export const CERTIFIED_MARK_EXPLANATION =
   "For your records. noma does not send this credit batch to Isometric, and its emissions and applied biochar stay out of every Removal.";
 
@@ -200,6 +201,8 @@ export function CreditBatchForm({
   // A marked batch locks like a sent one, but unticking the mark frees it in this same edit.
   const unmarking = markLock && watchedCertified === false;
   const membershipLocked = isEditMode && (!lock || (isCreditBatchMembershipLocked(lock) && !unmarking));
+  // A saved mark that stays shows only the batch's own runs; a mark set in this save attaches the matching ones.
+  const savedMarkStays = markLock && watchedCertified === true;
   const markBlockedReason = certifiedMarkBlockedReason(lock, isEditMode);
   const effectiveFacilityId = watchedFacilityId || contextFacilityId || "";
   const certifierSummary = useFacilityCertifierSummary(effectiveFacilityId, !!effectiveFacilityId);
@@ -426,6 +429,7 @@ export function CreditBatchForm({
   return (
     <form id={formId} onSubmit={handleFormSubmit} className="space-y-20">
       <ResolvedErrorRevalidator control={control} trigger={trigger} />
+      {savedMarkStays && <Notice tone="info" boxed data-record-lock-notice="certified">{CERTIFIED_MARK_LOCK_TEXT}</Notice>}
       {/* ── Batch definition ── */}
       <FormSection title="Batch definition" divider={false}>
         <FormField
@@ -568,7 +572,7 @@ export function CreditBatchForm({
 
       {/* ── Production cohort ── */}
       <CreditBatchProductionRunsPreview
-        matchingRuns={canAddRuns ? selectedRuns : typedRunOptions}
+        matchingRuns={canAddRuns || savedMarkStays ? selectedRuns : typedRunOptions}
         facilityId={effectiveFacilityId || undefined}
         {...(canAddRuns
           ? {
@@ -585,9 +589,11 @@ export function CreditBatchForm({
                 />
               ),
             }
-          : watchedCertified
-            ? { hint: CERTIFIED_NO_AUTO_ATTACH, emptyDescription: CERTIFIED_NO_AUTO_ATTACH }
-            : {})}
+          : savedMarkStays
+            ? { emptyTitle: "No attached production runs", emptyDescription: null }
+            : watchedCertified
+              ? { hint: CERTIFIED_ATTACH_ON_SAVE, emptyDescription: null }
+              : {})}
         retainedRuns={retainedProductionRunOptions}
         currentCreditBatchId={creditBatch?.id}
         isReady={isCohortReady}

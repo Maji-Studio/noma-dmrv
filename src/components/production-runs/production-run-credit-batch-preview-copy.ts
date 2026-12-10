@@ -205,6 +205,18 @@ export function describeCreditBatchPreview(view: ProductionRunCreditBatchPreview
           `Its Removal was submitted, so runs do not join it. If the registry returned the Removal for revision, the save checks again and the run can still join. You can save the run either way. ${matchedOn(view.basis)}`,
         ),
       };
+    case "certified":
+      return {
+        ...CREDIT_BATCH_LINE_BASE,
+        tone: "warning",
+        lead: view.expected ? "Expected credit batch " : "Credit batch ",
+        batches: [view.batch],
+        tail: ` ${view.reason}${byStartDay(view.basis)}.`,
+        info: provisional(
+          view.basis,
+          `A batch marked as already certified takes no new runs. Remove its Already certified mark on the credit batch page to let this run join. You can save the run either way. ${matchedOn(view.basis)}`,
+        ),
+      };
     case "ambiguous":
       return {
         ...CREDIT_BATCH_LINE_BASE,

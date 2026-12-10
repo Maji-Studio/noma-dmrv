@@ -265,6 +265,7 @@ export function CreditBatchDurabilityPanel({
   facilityId,
   focusedSampleId,
   canRecord = true,
+  showReadiness = true,
 }: {
   creditBatchId: string;
   facilityId: string;
@@ -272,6 +273,8 @@ export function CreditBatchDurabilityPanel({
   focusedSampleId?: string | null;
   /** False on a read-only batch: no Record a Sample action. */
   canRecord?: boolean;
+  /** False on a batch marked as already certified: its Samples are history, not a submission to prepare. */
+  showReadiness?: boolean;
 }) {
   const { data: summary, isLoading, error } =
     useBatchDurabilitySummary(creditBatchId);
@@ -324,7 +327,7 @@ export function CreditBatchDurabilityPanel({
 
   return (
     <Section action={action}>
-      <DurabilityReadinessSignals summary={summary} />
+      {showReadiness && <DurabilityReadinessSignals summary={summary} />}
       <SampleSummaryRows summary={summary} facilityId={facilityId} focusedSampleId={focusedSampleId} />
 
       <details className="group border border-[var(--color-border-tertiary)]">

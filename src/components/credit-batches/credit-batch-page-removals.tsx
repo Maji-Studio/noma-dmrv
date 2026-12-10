@@ -106,7 +106,6 @@ export function CreditBatchRemovalsTab() {
           padding="md"
           icon={<ArchiveIcon size={40} />}
           title="Not part of any Removal"
-          description="This credit batch is marked as already certified, so its applied biochar stays out of every Removal."
         />
       </div>
     );

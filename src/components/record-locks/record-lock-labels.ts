@@ -15,7 +15,9 @@ export const RECORD_LOCK_SENT_TITLE = "Sent to Isometric";
 /** The chip word and the lock line of a credit batch locked by its own Already certified mark. */
 export const CERTIFIED_MARK_CHIP_LABEL = "Certified";
 export const CERTIFIED_MARK_LOCK_TITLE = "Held by a credit batch marked as already certified";
-export const CERTIFIED_MARK_LOCK_TEXT = "This credit batch is marked as already certified, so only its name and notes can change. Untick Already certified in Edit to change the rest.";
+/** Read-only batch page (archived facility): nothing can be unticked, so no way out is promised. */
+export const CERTIFIED_MARK_READ_ONLY_TEXT = "This credit batch is marked as already certified, so its fields are locked.";
+export const CERTIFIED_MARK_LOCK_TEXT = "This credit batch is marked as already certified, so only its name and notes can change. Untick Already certified to change the rest.";
 export const RECORD_LOCK_INTERRUPTED_TITLE = "Sending to Isometric was started and not finished";
 
 /** Sent with every holder interrupted. Mixed or normal Sent keeps "Sent". */

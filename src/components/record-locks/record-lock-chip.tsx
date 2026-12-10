@@ -11,6 +11,8 @@ import {
 const CHIP_ICON_SIZE = 14;
 /** Interrupted matches the Removal's own red "Submission interrupted" badge. */
 const INTERRUPTED_CHIP_CLASSES = STATUS_STATE_BADGE_CLASSES.error;
+/** A chip with its own word is the Certified lock: the neutral family of the Certified state on the list and timeline. */
+const CERTIFIED_CHIP_CLASSES = STATUS_STATE_BADGE_CLASSES.neutral;
 
 
 /** Open lock, link, closed lock: the icon repeats the level for colour-blind readers. */
@@ -39,7 +41,7 @@ export function RecordLockChip({ level, interrupted = false, label, className }:
     <span
       data-record-lock={level}
       // StatusBadge's anatomy; the lock colours replace its status colours.
-      className={cn(statusBadgeVariants({ size: "default" }), "gap-4", level === "sent" && interrupted ? INTERRUPTED_CHIP_CLASSES : RECORD_LOCK_CHIP_CLASSES[level], className)}
+      className={cn(statusBadgeVariants({ size: "default" }), "gap-4", label ? CERTIFIED_CHIP_CLASSES : level === "sent" && interrupted ? INTERRUPTED_CHIP_CLASSES : RECORD_LOCK_CHIP_CLASSES[level], className)}
     >
       <LevelIcon level={level} />
       {label ?? (level === "sent" && interrupted ? RECORD_LOCK_INTERRUPTED_LABEL : RECORD_LOCK_LEVEL_LABELS[level])}
@@ -64,7 +66,7 @@ export function RecordLockSentMark({ lock, className }: { lock: RecordLockView |
       aria-label={certified ? CERTIFIED_MARK_CHIP_LABEL : interrupted ? RECORD_LOCK_INTERRUPTED_LABEL : RECORD_LOCK_LEVEL_LABELS.sent}
       title={certified ? CERTIFIED_MARK_LOCK_TITLE : interrupted ? RECORD_LOCK_INTERRUPTED_TITLE : RECORD_LOCK_SENT_TITLE}
       data-record-lock="sent"
-      className={cn("inline-flex shrink-0", interrupted ? "text-[var(--st-bad)]" : "text-[var(--st-run)]", className)}
+      className={cn("inline-flex shrink-0", interrupted ? "text-[var(--st-bad)]" : certified ? "text-[var(--st-off)]" : "text-[var(--st-run)]", className)}
     >
       <LockSimpleIcon size={SENT_MARK_SIZE} weight="bold" aria-hidden />
     </span>

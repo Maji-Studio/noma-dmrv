@@ -75,6 +75,8 @@ interface BatchEmissionsProps {
   batch: EmissionBatch;
   /** The credit batch page is read only: entries and comments show, nothing can be added, edited or deleted. */
   readOnly?: boolean;
+  /** Entries are read-only but line comments stay writable (a batch marked as already certified). */
+  commentsOpen?: boolean;
   /** The batch's own facility zone when that facility is archived and outside the facility list. */
   timeZone?: string;
   /** CO₂e stored on the batch, for the CO₂e waterfall above the lines (#1723). */
@@ -93,7 +95,7 @@ function scrollToRow(id: string, block: ScrollLogicalPosition = "start", focusTr
   }, 0));
 }
 
-export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
+export function BatchEmissions({ facilityId, batch, readOnly = false, commentsOpen = false, timeZone: zone, co2eStored, batchRefreshError }: BatchEmissionsProps) {
   const scope: EmissionBatchScope = { facilityId, creditBatchId: batch.creditBatchId };
   const toast = useToast();
   const { timeZone } = useFacilityClock(scope.facilityId, { timeZone: zone });
@@ -257,6 +259,7 @@ export function BatchEmissions({ facilityId, batch, readOnly = false, timeZone: 
               previewInfo={!balance?.hasPreview}
               actions={{
                 readOnly,
+                commentsOpen,
                 toggle: toggleLine,
                 form: (line, mode) => setForm({ componentId: line.componentId, mode }),
                 comment: (line) => {

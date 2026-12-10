@@ -8,7 +8,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CreditBatchWithRelations } from "@/data-access/credit-batches";
 import type { CreditBatchPageModel } from "@/data-access/credit-batch-page-model";
 import { CreditBatchPageProvider, type CreditBatchPageContextValue } from "./credit-batch-page-context";
-import { CERTIFIED_MARK_LINE, CertifiedState } from "./credit-batch-page-header";
+import { CERTIFIED_MARK_LINE, CertifiedState, CreditBatchLifecycleSteps } from "./credit-batch-lifecycle";
+import { CERTIFIED_MARK_LOCK_TEXT, CERTIFIED_MARK_READ_ONLY_TEXT } from "@/components/record-locks/record-lock-labels";
+import { StateMark } from "./credit-batch-timeline-parts";
+import { renderToStaticMarkup } from "react-dom/server";
 import { CreditBatchOverview } from "./credit-batch-page-overview";
 import { CreditBatchRemovalsTab } from "./credit-batch-page-removals";
 
@@ -58,5 +61,22 @@ describe("marked credit batch page", () => {
     renderWith(<CreditBatchRemovalsTab />, { certified: true });
     expect(screen.getByText("Not part of any Removal")).toBeTruthy();
     expect(screen.queryByText("removal bar")).toBeNull();
+  });
+
+  it("draws the single Certified state in the list's sheet, not the four Isometric steps", () => {
+    render(<CreditBatchLifecycleSteps summary={{ certifiedAt: new Date("2026-12-10"), state: null } as never} />);
+    expect(screen.getByText("Certified")).toBeTruthy();
+    expect(screen.queryByText("Credits issued")).toBeNull();
+  });
+
+  it("gives a Certified bar the check an Issued bar has, and a loading bar none", () => {
+    expect(renderToStaticMarkup(<StateMark state="certified" size={10} />)).toContain("<svg");
+    expect(renderToStaticMarkup(<StateMark state="blocking" size={10} />)).not.toContain("<svg");
+  });
+
+  it("uses one lock wording, and none that points to Edit, on the page", () => {
+    expect(CERTIFIED_MARK_LOCK_TEXT).toBe("This credit batch is marked as already certified, so only its name and notes can change. Untick Already certified to change the rest.");
+    expect(CERTIFIED_MARK_LOCK_TEXT).not.toContain("in Edit");
+    expect(CERTIFIED_MARK_READ_ONLY_TEXT).not.toContain("Untick");
   });
 });

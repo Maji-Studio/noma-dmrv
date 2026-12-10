@@ -127,7 +127,7 @@ export function CreditBatchSamplesTab() {
   const { batch, focus, readOnly } = useCreditBatchPage();
   return (
     <div className={cn(PAGE_PANEL, "p-16 sm:p-24 [&>section]:border-t-0 [&>section]:pt-0")}>
-      <CreditBatchDurabilityPanel creditBatchId={batch.id} facilityId={batch.facilityId} focusedSampleId={focus} canRecord={!readOnly} />
+      <CreditBatchDurabilityPanel creditBatchId={batch.id} facilityId={batch.facilityId} focusedSampleId={focus} canRecord={!readOnly && batch.certifiedAt == null} showReadiness={batch.certifiedAt == null} />
     </div>
   );
 }

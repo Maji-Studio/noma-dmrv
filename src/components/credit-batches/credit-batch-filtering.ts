@@ -14,13 +14,14 @@ export function readinessErrorWithholdsResults(
   readiness: CreditBatchReadinessFilter,
   error: Error | null,
 ): boolean {
-  return readiness !== "all" && error !== null;
+  // Certified reads the batch's own mark, so it never waits on the readiness read.
+  return (readiness === "ready" || readiness === "needs_attention") && error !== null;
 }
 
 export function readinessErrorMessage(
   readiness: CreditBatchReadinessFilter,
 ): string {
-  return readiness === "all"
+  return readiness === "all" || readiness === "certified"
     ? "Certification progress could not be loaded. Batches are still shown without lifecycle status."
     : "Certification data status could not be loaded. Clear the data-status filter to view batches.";
 }
@@ -55,8 +56,7 @@ export function filterCreditBatches(
       filters.readiness === "all" ||
       (filters.readiness === "ready" && healthState === "ready") ||
       (filters.readiness === "needs_attention" && healthState === "incomplete") ||
-      // A marked batch has no data readiness at all: its health state is null, not unloaded (undefined).
-      (filters.readiness === "certified" && healthState === null);
+      (filters.readiness === "certified" && batch.certifiedAt != null);
 
     return (
       matchesSearch &&

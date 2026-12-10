@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { METHOD_B_MINIMUM_METHOD_A_SAMPLES } from "@/config/certification";
 import type { CreditBatch } from "@/db/schema/credits";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
-import { CreditBatchForm } from "./credit-batch-form";
+import { CERTIFIED_ATTACH_ON_SAVE, CreditBatchForm } from "./credit-batch-form";
 
 const mocks = vi.hoisted(() => ({
   certifierSummary: vi.fn(), methodBEligibility: vi.fn(), recordPrerequisites: vi.fn(),
@@ -605,7 +605,7 @@ describe("CreditBatchForm Already certified", () => {
     expect(checkbox().disabled).toBe(false);
   });
 
-  it("stops promising automatic attachment while the box is ticked", async () => {
+  it("says once, in the hint, that a ticked box attaches matching runs on save", async () => {
     mocks.contextFacilityId = ISOMETRIC_FACILITY_ID;
     mocks.certifierSummary.mockReturnValue({ data: { mapping: null } });
     mocks.realPicker = true;
@@ -614,9 +614,20 @@ describe("CreditBatchForm Already certified", () => {
     await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Feedstock type" }).value).toBe(FEEDSTOCK_TYPE_ID));
     await waitFor(() => expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy());
     fireEvent.click(checkbox());
-    expect(screen.getByText("Runs do not attach automatically while the batch is marked as already certified.")).toBeTruthy();
     expect(screen.queryByText("Matching completed runs attach automatically.")).toBeNull();
+    expect(screen.queryByText(CERTIFIED_ATTACH_ON_SAVE)).toBeNull();
+    expect(screen.getByText("No matching production runs")).toBeTruthy();
     fireEvent.click(checkbox());
     expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy();
+  });
+
+  it("shows only the saved runs, and an empty state of its own, for a mark that stays", async () => {
+    mocks.claimedRun = { endsOn: "2026-01-10", run: { id: "r-other", code: "PR-OTHER", date: "2026-01-10", status: "complete", feedstockTypeIds: [FEEDSTOCK_TYPE_ID], assignedCreditBatchId: null, biocharOutputKg: 1, biocharDryMassKg: 1, biocharStorageName: "Pad" } };
+    render(<CreditBatchForm creditBatch={marked} lock={markLock} onSubmit={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText("No attached production runs")).toBeTruthy();
+    expect(screen.queryByText("PR-OTHER")).toBeNull();
+    fireEvent.click(checkbox());
+    expect(screen.getByText("PR-OTHER")).toBeTruthy();
   });
 });

@@ -29,16 +29,19 @@ interface AccordionBodyProps {
   editingComment: boolean;
   /** A read-only batch: no add, edit or delete of entries, files or the comment. */
   readOnly?: boolean;
+  /** A read-only batch whose line comments stay writable (a batch marked as already certified). */
+  commentsOpen?: boolean;
   onEditingComment: (editing: boolean) => void;
   onForm: (mode: EntryFormMode) => void;
   onDeleteEntry: (line: EmissionLine, entry: EmissionEntry) => void;
 }
 
-export function EmissionLineAccordionBody({ id, line, scope, editingComment, readOnly = false, onEditingComment, onForm, onDeleteEntry }: AccordionBodyProps) {
+export function EmissionLineAccordionBody({ id, line, scope, editingComment, readOnly = false, commentsOpen = false, onEditingComment, onForm, onDeleteEntry }: AccordionBodyProps) {
   const model = lineBodyModel(line);
   const setup = line.state === "needsSetup";
   // A line removed from the template takes no comment; the server refuses one.
-  const addComment = !readOnly && !setup && !line.removedFromTemplate && !line.comment && !editingComment;
+  const commentLocked = readOnly && !commentsOpen;
+  const addComment = !commentLocked && !setup && !line.removedFromTemplate && !line.comment && !editingComment;
   return (
     <div id={id} role="region" aria-label={`${line.displayName} details`} className="flex flex-col pb-10">
       {(setup || model.reviewWithoutEntries) && (
@@ -53,7 +56,7 @@ export function EmissionLineAccordionBody({ id, line, scope, editingComment, rea
       ) : (
         <SourcesTable line={line} scope={scope} model={model} readOnly={readOnly} onForm={onForm} onDeleteEntry={onDeleteEntry} />
       ))}
-      {!setup && <LineComment line={line} scope={scope} readOnly={readOnly} editing={editingComment} onEditingChange={onEditingComment} />}
+      {!setup && <LineComment line={line} scope={scope} readOnly={commentLocked} editing={editingComment} onEditingChange={onEditingComment} />}
       {((!readOnly && model.canAddInBody) || addComment) && (
         <div className={cn(TABLE_ROW, "pt-10")}>
           <div className={cn(TEXT_CELL, "flex flex-wrap items-center gap-x-24 gap-y-4")}>

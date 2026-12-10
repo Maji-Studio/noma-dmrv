@@ -117,15 +117,22 @@ describe("readinessErrorWithholdsResults", () => {
 
 describe("filterCreditBatches certified filter", () => {
   const filters = { startDate: "", endDate: "", feedstockTypeIds: [], readiness: "certified" as const };
+  const marked = [{ ...batches[0], certifiedAt: new Date("2026-12-10") }, { ...batches[1], certifiedAt: null }] as CreditBatchWithRelations[];
 
-  it("keeps only batches whose health state is null, never ones still loading", () => {
-    const states = { "batch-hardwood": null, "batch-straw": undefined };
-    expect(filterCreditBatches(batches, states, filters).map((batch) => batch.id)).toEqual(["batch-hardwood"]);
+  it("matches the batch's own mark with no health summary at all", () => {
+    expect(filterCreditBatches(marked, {}, filters).map((batch) => batch.id)).toEqual(["batch-hardwood"]);
+  });
+
+  it("is not withheld while readiness failed, unlike Ready and Needs attention", () => {
+    const failure = new Error("boom");
+    expect(readinessErrorWithholdsResults("certified", failure)).toBe(false);
+    expect(readinessErrorWithholdsResults("ready", failure)).toBe(true);
+    expect(readinessErrorWithholdsResults("needs_attention", failure)).toBe(true);
   });
 
   it("leaves a marked batch out of Needs attention and Ready for submission", () => {
     const states = { "batch-hardwood": null, "batch-straw": "incomplete" as const };
-    expect(filterCreditBatches(batches, states, { ...filters, readiness: "needs_attention" }).map((batch) => batch.id)).toEqual(["batch-straw"]);
-    expect(filterCreditBatches(batches, states, { ...filters, readiness: "ready" })).toEqual([]);
+    expect(filterCreditBatches(marked, states, { ...filters, readiness: "needs_attention" }).map((batch) => batch.id)).toEqual(["batch-straw"]);
+    expect(filterCreditBatches(marked, states, { ...filters, readiness: "ready" })).toEqual([]);
   });
 });

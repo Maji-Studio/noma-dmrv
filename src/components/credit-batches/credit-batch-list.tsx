@@ -226,7 +226,7 @@ export function CreditBatchList({
   // The timeline loads its own readiness for the year it shows.
   const healthBatchIds = view === "timeline"
     ? []
-    : readinessFilter === "all"
+    : readinessFilter === "all" || readinessFilter === "certified"
       ? visibleFacetIds
       : facetFilteredItems.map((batch) => batch.id);
   // The sheet's lifecycle rail needs the focused batch's summary even when it
@@ -248,7 +248,7 @@ export function CreditBatchList({
       summaryBatchIds,
     );
   const listLoading =
-    batchesLoading || (readinessFilter !== "all" && healthLoading);
+    batchesLoading || (readinessFilter !== "all" && readinessFilter !== "certified" && healthLoading);
   const filteredItems = filterCreditBatches(
     facetFilteredItems,
     Object.fromEntries(

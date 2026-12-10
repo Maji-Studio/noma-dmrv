@@ -24,6 +24,7 @@ import {
 import { removalBarGroups, showOverviewRemovals } from "@/lib/credit-batches/removal-bar";
 import { formatDate } from "@/lib/format-utils";
 import { cn } from "@/lib/utils";
+import { CERTIFIED_MARK_LOCK_TEXT, CERTIFIED_MARK_READ_ONLY_TEXT } from "@/components/record-locks/record-lock-labels";
 import { isCreditBatchMembershipLocked } from "./credit-batch-update-patch";
 import { useCreditBatchPage } from "./credit-batch-page-context";
 import { FOCUS_RING, FocusRow, MUTED_TEXT, DetailRow, PagePanel, ROW_RULE, StatusDot, TODO_TONE } from "./credit-batch-page-parts";
@@ -228,7 +229,6 @@ function RemovalsPanel() {
 const MEMBERSHIP_LOCK_TEXT =
   "A Removal holds biochar from this credit batch, so its feedstock type and dates are locked. Notes stay open.";
 const SENT_LOCK_TEXT = "This credit batch was sent with its Removal, so every field is locked.";
-const CERTIFIED_LOCK_TEXT = "This credit batch is marked as already certified, so its feedstock type and dates are locked. Name and notes stay open.";
 
 /** Shown only when something is locked; an editable batch carries no symbol. */
 function LockMark({ text }: { text: string }) {
@@ -249,7 +249,7 @@ function DetailsPanel() {
   const rowLock = membershipLocked && !sent && !readOnly;
   // A read-only batch offers no edit, so the membership lock and its "notes stay open" reason have nothing to explain.
   const certified = batch.certifiedAt != null;
-  const lockText = certified ? CERTIFIED_LOCK_TEXT : sent ? SENT_LOCK_TEXT : membershipLocked && !readOnly ? MEMBERSHIP_LOCK_TEXT : null;
+  const lockText = certified ? (readOnly ? CERTIFIED_MARK_READ_ONLY_TEXT : CERTIFIED_MARK_LOCK_TEXT) : sent ? SENT_LOCK_TEXT : membershipLocked && !readOnly ? MEMBERSHIP_LOCK_TEXT : null;
   return (
     <FocusRow rowId={CREDIT_BATCH_DETAILS_ROW}>
       <PagePanel title="Batch details" labelledBy="credit-batch-details" titleAddon={lockText ? <LockMark text={lockText} /> : undefined}>
@@ -275,7 +275,7 @@ export function CreditBatchOverview() {
   // A marked batch has no to-dos and no Removals to start: the details are all the Overview has.
   if (batch.certifiedAt != null) {
     return (
-      <div className="max-w-[560px]">
+      <div className="content-measure-form">
         <DetailsPanel />
       </div>
     );
