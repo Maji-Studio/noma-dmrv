@@ -214,7 +214,7 @@ export function describeCreditBatchPreview(view: ProductionRunCreditBatchPreview
         tail: ` ${view.reason}${byStartDay(view.basis)}.`,
         info: provisional(
           view.basis,
-          `A batch marked as already certified takes no new runs. Remove its Already certified mark on the credit batch page to let this run join. You can save the run either way. ${matchedOn(view.basis)}`,
+          `A batch marked as already certified takes no new runs. Untick Already certified on the credit batch page to let this run join. You can save the run either way. ${matchedOn(view.basis)}`,
         ),
       };
     case "ambiguous":

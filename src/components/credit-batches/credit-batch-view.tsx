@@ -341,7 +341,7 @@ export function creditBatchSheetSections({
           activeFocusTarget={activeFocusTarget}
           linesToDecide={healthSummary?.linesToDecide ?? 0}
           inRemoval={inRemoval}
-          readOnly={readOnly}
+          readOnly={readOnly || creditBatch.certifiedAt != null}
         />
       ),
     },

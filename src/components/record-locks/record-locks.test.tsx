@@ -502,7 +502,7 @@ describe("RecordLockNotice on a Sent feedstock with open transport", () => {
 
 describe("a record held by a credit batch marked as already certified", () => {
   const BATCH: RecordLockLink = { kind: "creditBatch", id: "batch-1", label: "CB-26-001", facilityId: FACILITY };
-  const HOW_TO_FREE = "Remove the Already certified mark first to make this change.";
+  const HOW_TO_FREE = "Untick Already certified on the credit batch first to make this change.";
   const sample = { ...view("sent", [BATCH], []), howToFree: HOW_TO_FREE };
   const ownMark = { ...sample, freeFields: ["code", "name", "siteManagementNotes", "certified"] };
 
@@ -524,7 +524,7 @@ describe("a record held by a credit batch marked as already certified", () => {
 
   it("names the batch and says to remove its mark", () => {
     const { container } = render(<RecordLockNotice lock={sample} />);
-    expect(container.textContent).toContain("because credit batch CB-26-001 is marked as already certified. Remove the Already certified mark first to make this change.");
+    expect(container.textContent).toContain("because credit batch CB-26-001 is marked as already certified. Untick Already certified on the credit batch first to make this change.");
     expect(container.textContent).not.toContain("sent to Isometric");
   });
 

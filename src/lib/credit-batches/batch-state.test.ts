@@ -108,3 +108,8 @@ it("shows Certified on the timeline without any open to-dos", () => {
   expect(creditBatchStateOf({ ...open, certifiedAt: new Date(), issueCount: 3, checkCount: 2 }))
     .toEqual({ state: "certified", blockingCount: 0, openTodoCount: 0 });
 });
+
+it("shows Certified from the batch's own mark when no summary was read", () => {
+  expect(creditBatchStateOf(undefined, new Date())).toEqual({ state: "certified", blockingCount: 0, openTodoCount: 0 });
+  expect(creditBatchStateOf(undefined, null)).toEqual({ state: null, blockingCount: 0, openTodoCount: 0 });
+});

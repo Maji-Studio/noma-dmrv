@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { METHOD_B_MINIMUM_METHOD_A_SAMPLES } from "@/config/certification";
 import type { CreditBatch } from "@/db/schema/credits";
 import { expectStayedClean, renderReportingDirty } from "../../../tests/helpers/form-dialog-dirty";
-import { CERTIFIED_ATTACH_ON_SAVE, CreditBatchForm } from "./credit-batch-form";
+import { CERTIFIED_ATTACH_ON_SAVE, CERTIFIED_RUNS_STAY, CreditBatchForm } from "./credit-batch-form";
 
 const mocks = vi.hoisted(() => ({
   certifierSummary: vi.fn(), methodBEligibility: vi.fn(), recordPrerequisites: vi.fn(),
@@ -106,7 +106,7 @@ vi.mock("@/components/forms/entity-select/entity-select", () => ({
 }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn() }) }));
 vi.mock("@/components/ui/tooltip", () => ({
-  InfoHint: () => null,
+  InfoHint: ({ children }: { children: ReactNode }) => <span data-testid="info-hint">{children}</span>,
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
@@ -548,7 +548,7 @@ describe("CreditBatchForm Already certified", () => {
   const markLock = {
     ...OPEN_LOCK, level: "sent", freeFields: ["code", "name", "siteManagementNotes", "certified"],
     heldBy: [{ kind: "creditBatch", id: BATCH_ID, label: "CB-26-001", facilityId: null }],
-    howToFree: "Remove the Already certified mark first to make this change.",
+    howToFree: "Untick Already certified on the credit batch first to make this change.",
   } as typeof OPEN_LOCK;
   const inRemission = (level: "inUse" | "sent") => ({
     ...OPEN_LOCK, level, freeFields: ["code", "name", "siteManagementNotes"],
@@ -615,7 +615,8 @@ describe("CreditBatchForm Already certified", () => {
     await waitFor(() => expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy());
     fireEvent.click(checkbox());
     expect(screen.queryByText("Matching completed runs attach automatically.")).toBeNull();
-    expect(screen.queryByText(CERTIFIED_ATTACH_ON_SAVE)).toBeNull();
+    expect(screen.getByText(CERTIFIED_ATTACH_ON_SAVE)).toBeTruthy();
+    expect(screen.queryByText(CERTIFIED_RUNS_STAY)).toBeNull();
     expect(screen.getByText("No matching production runs")).toBeTruthy();
     fireEvent.click(checkbox());
     expect(screen.getByText("Matching completed runs attach automatically.")).toBeTruthy();
@@ -626,6 +627,8 @@ describe("CreditBatchForm Already certified", () => {
     render(<CreditBatchForm creditBatch={marked} lock={markLock} onSubmit={vi.fn()} />);
     await act(async () => {});
     expect(screen.getByText("No attached production runs")).toBeTruthy();
+    expect(screen.getByText(CERTIFIED_RUNS_STAY)).toBeTruthy();
+    expect(screen.queryByText(CERTIFIED_ATTACH_ON_SAVE)).toBeNull();
     expect(screen.queryByText("PR-OTHER")).toBeNull();
     fireEvent.click(checkbox());
     expect(screen.getByText("PR-OTHER")).toBeTruthy();

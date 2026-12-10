@@ -224,6 +224,12 @@ describe("creditBatchMilestones", () => {
 });
 
 describe("creditBatchPrimaryAction", () => {
+  it("offers no Start Removal on a marked batch, even before its lock answers", () => {
+    const marked = { ...model({ mass: { notInRemovalDryKg: 800 } }), certifiedAt: new Date("2026-12-10") };
+    expect(creditBatchPrimaryAction({ blocking: [], pageModel: marked, lock: undefined })).toBeNull();
+    expect(creditBatchPrimaryAction({ blocking: [], pageModel: model({ mass: { notInRemovalDryKg: 800 } }), lock: undefined })).toMatchObject({ kind: "start" });
+  });
+
   it("waits for the health and the page model", () => {
     expect(creditBatchPrimaryAction({ blocking: undefined, pageModel: model(), lock: undefined })).toBeNull();
     expect(creditBatchPrimaryAction({ blocking: [], pageModel: undefined, lock: undefined })).toBeNull();

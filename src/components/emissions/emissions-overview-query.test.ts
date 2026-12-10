@@ -15,9 +15,11 @@ const NO_FILTER: EmissionsOverviewQuery = {
 };
 
 function counts(overrides: Partial<EmissionLineCounts> = {}): EmissionLineCounts {
+  // Recorded is what is left once the open lines are taken out, as the read model counts it.
+  const open = overrides.open ?? 0;
   return {
-    total: 10, open: 0, fileMissing: 0, needsReview: 0, notRecorded: 0,
-    needsSetup: 0, recorded: 10, ...overrides,
+    total: 10, open, fileMissing: 0, needsReview: 0, notRecorded: 0,
+    needsSetup: 0, recorded: 10 - open, ...overrides,
   };
 }
 
@@ -78,6 +80,11 @@ describe("filterAndSortBatches", () => {
   it("does not count a batch without lines as done", () => {
     const empty = batch("CB-EMPTY", "2026-10-01", null, counts({ total: 0, recorded: 0 }));
     expect(codes(filterAndSortBatches([empty], { ...NO_FILTER, status: "done" }, TODAY))).toEqual([]);
+  });
+
+  it("does not read a marked batch with nothing recorded as done, though it has no open work", () => {
+    const marked = batch("CB-MARKED", "2026-10-01", null, counts({ total: 4, open: 0, recorded: 0, notRecorded: 4 }));
+    expect(codes(filterAndSortBatches([marked], { ...NO_FILTER, status: "done" }, TODAY))).toEqual([]);
   });
 
   it("sorts by open lines and by code in either direction", () => {

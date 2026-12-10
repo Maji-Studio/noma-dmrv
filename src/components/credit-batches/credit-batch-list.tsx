@@ -857,7 +857,7 @@ export function CreditBatchList({
                 <CreditBatchListRow
                   key={batch.id}
                   creditBatch={batch}
-                  view={creditBatchStateOf(healthError ? undefined : batchHealthSummaries[batch.id])}
+                  view={creditBatchStateOf(healthError ? undefined : batchHealthSummaries[batch.id], batch.certifiedAt)}
                   readinessStatus={healthError ? "failed" : healthLoading ? "loading" : "ready"}
                   facts={factsQuery.data[batch.id]}
                   factsStatus={factsQuery.error ? "failed" : factsQuery.isLoading ? "loading" : "ready"}

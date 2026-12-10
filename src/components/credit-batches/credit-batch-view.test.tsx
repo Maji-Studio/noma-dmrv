@@ -13,7 +13,7 @@ import { creditBatchSheetSections } from "./credit-batch-view";
 
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => <a href={href} {...props}>{children}</a> }));
 // The pinned template block reads live queries; its own suite covers it.
-vi.mock("./credit-batch-removal-template", () => ({ CreditBatchRemovalTemplate: () => <div>Removal template block</div> }));
+vi.mock("./credit-batch-removal-template", () => ({ CreditBatchRemovalTemplate: ({ readOnly }: { readOnly?: boolean }) => <div>{readOnly ? "Removal template read-only" : "Removal template block"}</div> }));
 
 afterEach(cleanup);
 
@@ -226,6 +226,18 @@ describe("credit batch sheet applied biochar", () => {
   it("waits while the page model loads and says when it failed", () => {
     expect(applied(undefined)).toMatchObject({ value: null, pending: true });
     expect(applied(null)).toMatchObject({ value: "Could not load", pending: false, valuePresent: false });
+  });
+});
+
+describe("credit batch sheet Removal template row", () => {
+  const row = (certifiedAt: Date | null) => {
+    const section = creditBatchSheetSections({ ...baseOptions, creditBatch: makeBatch({ certifiedAt } as never) }).find((entry) => entry.title === "Removal template");
+    return renderToStaticMarkup(<>{section?.content}</>);
+  };
+
+  it("is read-only on a marked batch, and open otherwise", () => {
+    expect(row(new Date("2026-12-10"))).toContain("Removal template read-only");
+    expect(row(null)).toContain("Removal template block");
   });
 });
 

@@ -109,7 +109,8 @@ function Bar({ batch, spot, view }: { batch: TimelineBatch; spot: BarPlacement; 
         )}
       >
         {narrow ? (
-          <CutMark side={spot.cutStart ? "start" : "end"} />
+          // The check takes the caret's space on a narrow Certified bar; the control's label still gives the full dates, so no clipping is lost.
+          view.state === "certified" ? <StateMark state="certified" size={BAR_MARK_PX} /> : <CutMark side={spot.cutStart ? "start" : "end"} />
         ) : (
           <>
             {spot.cutStart && <CutMark side="start" />}
@@ -202,7 +203,7 @@ export function CreditBatchTimeline({
   const readinessFailed = health.error != null;
   const factsFailed = factsQuery.error != null;
 
-  const viewOf = (batch: TimelineBatch): BatchView => creditBatchStateOf(summaries[batch.id]);
+  const viewOf = (batch: TimelineBatch): BatchView => creditBatchStateOf(summaries[batch.id], batch.source.certifiedAt);
 
   const inYear = timelineBatches.filter((batch) => placeOnYear(batch, year));
   const openCount = inYear.filter((batch) => viewOf(batch).state === "blocking").length;

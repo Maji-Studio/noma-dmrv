@@ -143,7 +143,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const [chartWidth, measureChart] = useMeasuredWidth();
   const emissionsHref = recordHref("creditBatch", batchId, { facilityId, tab: "emissions" });
   const balance = batch.data && lines.data
-    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }))
+    ? buildCo2eBalance(lines.data, co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null, certified: batch.data.certifiedAt != null }))
     : null;
   const focus = useCo2eFocus(balance?.netKg !== null ? "net" : "total");
 
@@ -177,7 +177,7 @@ export function Co2eSankey({ batchId, facilityId, applied }: { batchId: string; 
   const blocker = recovery?.blocker ?? null;
   // The batch read still knows which applications no Removal holds: name them beside a failed or blocked read (#1779).
   const outside = recovery && batch.data
-    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null }).notInRemoval ?? null })
+    ? notInRemovalLine({ notInRemoval: co2eStoredOf(batch.data, { readOnly: batch.data.archivedAt != null, certified: batch.data.certifiedAt != null }).notInRemoval ?? null })
     : null;
   const withOutside = (description: string) => (outside ? `${description} ${outside}` : description);
   if (blocker) {

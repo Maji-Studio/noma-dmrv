@@ -172,7 +172,7 @@ export function matchesStatus(batch: FacilityEmissionsOverviewBatch, status: Bat
   const counts = batch.lineCounts;
   switch (status) {
     case "open": return counts.open > 0;
-    case "done": return counts.total > 0 && counts.open === 0;
+    case "done": return counts.total > 0 && counts.recorded === counts.total;
     case "files": return counts.fileMissing > 0;
     case "review": return counts.needsReview > 0;
   }

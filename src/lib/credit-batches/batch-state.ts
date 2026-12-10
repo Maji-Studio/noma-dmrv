@@ -19,7 +19,10 @@ export interface CreditBatchStateView {
 
 export function creditBatchStateOf(
   summary: CreditBatchHealthSummary | undefined,
+  /** The batch's own mark: Certified needs no readiness read, so it wins before any summary. */
+  certifiedAt?: Date | string | null,
 ): CreditBatchStateView {
+  if (certifiedAt) return { state: "certified", blockingCount: 0, openTodoCount: 0 };
   if (!summary) return { state: null, blockingCount: 0, openTodoCount: 0 };
   const lifecycle = deriveCreditBatchLifecycle(summary);
   const state = deriveTimelineState({

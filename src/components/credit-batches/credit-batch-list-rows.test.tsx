@@ -165,7 +165,7 @@ describe("creditBatchRowActions", () => {
 describe("a batch marked as already certified", () => {
   const markLock: RecordLockView = {
     level: "sent", heldBy: [{ kind: "creditBatch", id: "batch-1", label: "CB-26-009", facilityId: "facility-1" }], usedBy: [],
-    freeFields: ["code", "name", "siteManagementNotes", "certified"], howToFree: "Remove the Already certified mark first to make this change.", returnedBy: [],
+    freeFields: ["code", "name", "siteManagementNotes", "certified"], howToFree: "Untick Already certified on the credit batch first to make this change.", returnedBy: [],
   };
   const view = { state: "certified" as const, blockingCount: 0, openTodoCount: 0 };
 

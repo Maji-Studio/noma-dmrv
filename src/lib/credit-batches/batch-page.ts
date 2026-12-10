@@ -246,6 +246,8 @@ export function isCreditBatchSent({ pageModel, lock }: { pageModel: CreditBatchP
  */
 export function creditBatchPrimaryAction({ blocking, pageModel, lock }: CreditBatchPrimaryActionInput): CreditBatchPrimaryAction | null {
   if (!blocking || !pageModel) return null;
+  // A marked batch is in no Removal by design, whether or not its lock has answered.
+  if (pageModel.certifiedAt) return null;
   if (isCreditBatchSent({ pageModel, lock })) return null;
   if (blocking.length > 0) return null;
   const draft = pageModel.removals.find((removal) => removal.phase === "draft");

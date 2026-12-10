@@ -75,6 +75,7 @@ function parseWatchedDate(value: unknown): Date | null {
 }
 
 export const CERTIFIED_MARK_LABEL = "Already certified";
+export const CERTIFIED_RUNS_STAY = "Runs already in this batch stay. New matching runs stay unassigned while the batch is marked.";
 export const CERTIFIED_ATTACH_ON_SAVE = "Matching completed runs attach when you save. Runs completed later stay unassigned while the batch is marked.";
 export const CERTIFIED_MARK_EXPLANATION =
   "For your records. noma does not send this credit batch to Isometric, and its emissions and applied biochar stay out of every Removal.";
@@ -590,7 +591,7 @@ export function CreditBatchForm({
               ),
             }
           : savedMarkStays
-            ? { emptyTitle: "No attached production runs", emptyDescription: null }
+            ? { hint: CERTIFIED_RUNS_STAY, emptyTitle: "No attached production runs", emptyDescription: null }
             : watchedCertified
               ? { hint: CERTIFIED_ATTACH_ON_SAVE, emptyDescription: null }
               : {})}

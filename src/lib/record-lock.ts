@@ -254,7 +254,7 @@ function recordLock<Kind extends keyof RecordUpdateInputs>(facts: RecordLockFact
 }
 
 const CERTIFIED_BATCH_FREE_FIELDS = ["name", "siteManagementNotes", "certified"] as const satisfies readonly (keyof UpdateCreditBatchData)[];
-const CERTIFIED_BATCH_GUIDANCE = "Remove the Already certified mark first to make this change.";
+const CERTIFIED_BATCH_GUIDANCE = "Untick Already certified on the credit batch first to make this change.";
 
 export function certifiedBatchHolder(batch: { id: string; code: string; certifiedAt: Date | null }): RecordLockHolder | undefined {
   return batch.certifiedAt ? { kind: "creditBatch", id: batch.id, label: batch.code } : undefined;

@@ -27,7 +27,7 @@ export function CreditBatchEmissionsTab() {
           timeZone={facilityTimeZone}
           batch={{ creditBatchId: batch.id, code: batch.code, startDate: batch.startDate, endDate: batch.endDate }}
           // No stored figure to build a net from while the batch failed to refresh: the chart and net stay hidden, as on Traceability.
-          co2eStored={batchRefreshFailed ? undefined : co2eStoredOf(batch, { readOnly: !!readOnly })}
+          co2eStored={batchRefreshFailed ? undefined : co2eStoredOf(batch, { readOnly: !!readOnly, certified })}
           batchRefreshError={batchRefreshFailed ? { retry: retryBatch, busy: retryingBatch } : undefined}
         />
       </TemplatePermissionProvider>
