@@ -1,9 +1,9 @@
 ---
 name: codex-implementation
-description: Ask Codex CLI (gpt-6.2-sol at high reasoning effort) to implement scoped code changes in the current repository, then have Claude inspect the resulting diff and verification. This is how the Codex model is invoked for implementation work. Use when the shared model policy (`~/.claude/model-selection.md`) routes implementation to Codex, which by default covers non-UI work.
+description: Ask Codex CLI (gpt-6.3-astra at high reasoning effort, low for easy mechanical changes) to implement scoped code changes in the current repository, then have Claude inspect the resulting diff and verification. This is how the Codex model is invoked for implementation work. Use when the shared model policy (`~/.claude/model-selection.md`) routes implementation to Codex, which by default covers non-UI work.
 ---
 
-Delegate a **bounded** implementation task to the Codex CLI (gpt-6.2-sol, high reasoning, explicitly selected below), then bring the diff
+Delegate a **bounded** implementation task to the Codex CLI (gpt-6.3-astra, explicitly selected below: `high` reasoning by default, `low` for an easy mechanical change), then bring the diff
 back for Claude to review and verify. Claude remains responsible for scoping the task,
 reviewing the diff, running or checking verification, and explaining the final result. Do not
 let Codex commit, push, deploy, or edit global config. Codex output is **evidence, not
@@ -28,7 +28,7 @@ When a command below runs in the background (`codex exec` or a stdin-fed `codex 
   CODEX="$(command -v codex || echo "$HOME/Library/pnpm/bin/codex")"
   ```
   Both `~/.local/bin/codex` (standalone, first on PATH) and the pnpm global must be
-  codex-cli 0.169.0 or newer for the gpt-6.2 models.
+  a codex-cli that knows gpt-6.3-astra (0.177.3 works; 0.169.0 does not).
 - If the CLI reports `"requires a newer version of Codex"` or `"model is not supported"`,
   upgrade with `codex update` (standalone) and `pnpm add -g @openai/codex@<latest version>`
   (pnpm may hold back the newest release unless you name it), then retry.
@@ -56,7 +56,7 @@ When a command below runs in the background (`codex exec` or a stdin-fed `codex 
 4. **Run with repo write access:**
    ```bash
    "$CODEX" exec \
-     -m gpt-6.2-sol -c 'model_reasoning_effort="high"' \
+     -m gpt-6.3-astra -c 'model_reasoning_effort="high"' \
      -C "$PWD" \
      --add-dir "$ARTIFACT_DIR" \
      -s workspace-write \
