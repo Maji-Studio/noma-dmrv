@@ -3,7 +3,7 @@ name: codex-implementation
 description: Ask Codex CLI (gpt-6.3-astra at high reasoning effort, low for easy mechanical changes) to implement scoped code changes in the current repository, then have Claude inspect the resulting diff and verification. This is how the Codex model is invoked for implementation work. Use when the shared model policy (`~/.claude/model-selection.md`) routes implementation to Codex, which by default covers non-UI work.
 ---
 
-Delegate a **bounded** implementation task to the Codex CLI (gpt-6.3-astra, explicitly selected below: `high` reasoning by default, `low` for an easy mechanical change), then bring the diff
+Delegate a **bounded** implementation task to the Codex CLI (gpt-6.3-astra at `high` reasoning, explicitly selected below), then bring the diff
 back for Claude to review and verify. Claude remains responsible for scoping the task,
 reviewing the diff, running or checking verification, and explaining the final result. Do not
 let Codex commit, push, deploy, or edit global config. Codex output is **evidence, not
@@ -63,6 +63,8 @@ When a command below runs in the background (`codex exec` or a stdin-fed `codex 
      -o "$REPORT" \
      "$(cat "$PROMPT")"
    ```
+   Effort: `high` is the default. Swap in `-c 'model_reasoning_effort="low"'` only for an easy
+   mechanical change that touches no security, auth, tenancy, money or data code.
    Use `-s workspace-write` by default. Use `-s danger-full-access` only when the task truly
    needs machine-level access (app launch, simulators, package-manager global state).
 5. **Inspect** `git status` and `git diff` after Codex exits.
