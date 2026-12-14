@@ -11,7 +11,8 @@ output is **evidence, not authority**.
 effort and is required for plan reviews and for diffs that touch security, auth/tenancy, money
 or data integrity. Use `-c 'model_reasoning_effort="low"'` only for a small low-risk diff, and
 rerun at `high` when a `low` review looks shallow. When gpt-6.3-astra also wrote the change,
-review it in a fresh session, never the one that implemented it. Model
+review it in a fresh session, never the one that implemented it; that review does not count as
+model-independent, so implement-ticket routes auth, tenancy and data fixes to Claude instead. Model
 assignments in the project's CLAUDE.md take precedence over these defaults.
 
 ## Safety preamble

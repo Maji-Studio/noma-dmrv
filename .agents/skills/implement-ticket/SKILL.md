@@ -77,7 +77,9 @@ node .agents/skills/pr-review-suite/scripts/run-pr-review-suite.mjs --pr <n> --p
 
 A plan target adds the same `--spec <plan path>` as its local rounds.
 
-Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states why it is valid; decline invalid findings with a one-line reason. A fix commit that touches auth, tenancy or data code (schema, migrations, data-access) gets a **codex-review** of that delta before landing, at `high` effort, in a fresh Codex session and never the session that wrote the fix (the conductor's own review of the fix diff is the second model family); no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
+The light profile runs Codex at `low` effort on every PR, auth and data diffs included: the full local rounds already reviewed the same head at `high`, so this pass is exempt from codex-review's `high` rule for those diffs.
+
+Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states why it is valid; decline invalid findings with a one-line reason. A fix commit that touches auth, tenancy or data code (schema, migrations, data-access) is written by a Claude implementer, not Codex, and gets a **codex-review** of that delta at `high` effort before landing, so the reviewer is never the model that wrote the fix; no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
 
 CodeRabbit and Greptile comments on the ready PR get the same triage as the light-pass findings above, including the codex-review for auth, tenancy or data fixes; reply on each comment with the outcome (fixed SHA, filed issue, or one-line decline reason).
 

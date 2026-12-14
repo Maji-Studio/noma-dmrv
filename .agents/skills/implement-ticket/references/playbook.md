@@ -64,7 +64,7 @@ A backend-only change shows a test that fails on `origin/staging` and passes on 
 
 ## Fixer
 
-Give the valid findings to an implementer routed like step 2 (Codex for non-UI). Prompt:
+Give the valid findings to an implementer routed like step 2 (Codex for non-UI). Exception: a fix that touches auth, tenancy or data code (schema, migrations, data-access) goes to a Claude implementer, because gpt-6.3-astra is the only Codex model and it must stay free to review that fix. Prompt:
 
 > Fix these review findings in the worktree `<path>` (branch `<branch>`), each with the smallest change that removes the defect: `<id, path:lines, problem, smallest safe fix>` per finding. Leave everything else as it is. Follow `.claude/CLAUDE.md`. Confirm `git branch --show-current` is `<branch>` before every commit. Run `pnpm verify:static` and `<tests>`; once they are green, commit one `fix:` commit per finding or one per round, body naming the finding ids. Return under ~200 words: finding id → commit sha, and the gate results.
 
