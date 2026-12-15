@@ -100,7 +100,7 @@ Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still t
 Read the PR body and linked issue first (\`gh pr view ${pr} --json title,body\`; \`gh issue view <n>\` if referenced) so you can judge spec fit, then review the full diff for bugs, regressions, security issues, missing tests, and requirement mismatches.
 ${repoRules}
 ${context ? `Task context: ${context}` : ''}
-If you cannot read the diff, return status: "failed" with findings: [] and explain why in summary. Once you have reviewed the diff, return status: "completed".
+If you cannot read the diff or the PR body, return status: "failed" with findings: [] and explain why in summary. Once you have reviewed the diff, return status: "completed".
 Report findings only — no praise, no summary padding. Every finding needs a concrete failure mode. If the diff is clean, return findings: [] and say so in summary.`,
       { label: `claude:review-pr-${pr}`, model: 'opus', schema: FINDINGS_SCHEMA, phase: 'Review' },
     ),
