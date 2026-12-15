@@ -42,7 +42,7 @@ A plan-file target has no issue: skip board moves and `Closes #`.
 
 ## Implementer
 
-Non-UI: run the **codex-implementation** skill yourself with the worktree as `-C`; its prompt carries the brief's goal and acceptance criteria. UI: spawn a Claude subagent (Sonnet for a picked design, Opus for variants) with this prompt:
+Non-UI: run the **codex-implementation** skill yourself with the worktree as `-C`; its prompt carries the brief's goal and acceptance criteria. Sensitive code (SKILL.md step 2): spawn a Claude subagent on Opus with the same brief instead; split a ticket that mixes both so each part goes to its implementer. UI: spawn a Claude subagent (Sonnet for a picked design, Opus for variants) with this prompt:
 
 > Implement the change in `<brief path>` in the worktree `<path>` (branch `<branch>`). Load the `noma-design` skill and follow `.claude/CLAUDE.md`. Commit on this branch with conventional commits whose body says why. Confirm `git branch --show-current` is `<branch>` before every commit. Kill only the PID on your own port (`lsof -nP -iTCP:<port> -sTCP:LISTEN -t`); set work aside with a WIP commit, never `git stash`. Return under ~200 words: files changed, decisions and deviations, what you ran and its result. No diffs or file contents.
 
@@ -64,7 +64,7 @@ A backend-only change shows a test that fails on `origin/staging` and passes on 
 
 ## Fixer
 
-Give the valid findings to an implementer routed like step 2 (Codex for non-UI). Exception: a fix that touches auth, tenancy or data code (schema, migrations, data-access) goes to a Claude implementer, because gpt-6.3-astra is the only Codex model and it must stay free to review that fix. Prompt:
+Give the valid findings to an implementer routed like step 2 (Codex for non-UI, Claude for sensitive code). Prompt:
 
 > Fix these review findings in the worktree `<path>` (branch `<branch>`), each with the smallest change that removes the defect: `<id, path:lines, problem, smallest safe fix>` per finding. Leave everything else as it is. Follow `.claude/CLAUDE.md`. Confirm `git branch --show-current` is `<branch>` before every commit. Run `pnpm verify:static` and `<tests>`; once they are green, commit one `fix:` commit per finding or one per round, body naming the finding ids. Return under ~200 words: finding id → commit sha, and the gate results.
 
