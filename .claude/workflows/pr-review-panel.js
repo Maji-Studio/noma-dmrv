@@ -1,7 +1,7 @@
 export const meta = {
   name: 'pr-review-panel',
   description:
-    'Multi-model review panel for one PR: gpt-6.2-astra (codex) + a fresh Claude reviewer in parallel, then one adversarial verifier that dedupes and confirms findings',
+    'Multi-model review panel for one PR: gpt-6.3-astra (codex) + a fresh Claude reviewer in parallel, then one adversarial verifier that dedupes and confirms findings',
   whenToUse:
     'Called per-PR by the resolve-open-prs skill; standalone with args {pr, head, base?, context?} after the PR branch is checked out locally',
   phases: [
@@ -19,8 +19,8 @@ const context = input.context ?? ''
 if (!pr || !head) throw new Error('args must include {pr, head}; optional {base, context}')
 
 // Keep in step with meta.description, which must stay a pure literal.
-const CODEX_MODEL = 'gpt-6.2-astra'
-const CODEX_EFFORT = 'medium'
+const CODEX_MODEL = 'gpt-6.3-astra'
+const CODEX_EFFORT = 'high'
 
 const FINDINGS_SCHEMA = {
   type: 'object',
@@ -86,7 +86,7 @@ phase('Review')
 const [codexReview, claudeReview] = await parallel([
   () =>
     agent(
-      `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m ${CODEX_MODEL} -c 'model_reasoning_effort="${CODEX_EFFORT}"': PR reviews run on gpt-6.2-astra, not the skill's gpt-6.2-sol default. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
+      `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m ${CODEX_MODEL} -c 'model_reasoning_effort="${CODEX_EFFORT}"'. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
 ${target}
 ${context ? `Task context to include in the codex prompt: ${context}` : ''}
 Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. When the report arrives, translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If codex is unavailable or errors after one retry, return findings: [] and explain in summary.`,
