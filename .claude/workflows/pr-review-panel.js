@@ -55,8 +55,9 @@ const VERDICT_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['severity', 'file', 'title', 'detail', 'sources', 'evidence'],
+        required: ['ids', 'severity', 'file', 'title', 'detail', 'sources', 'evidence'],
         properties: {
+          ids: { type: 'array', items: { type: 'number' }, description: 'id of every input finding this entry covers' },
           severity: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'] },
           file: { type: 'string' },
           line: { type: 'number' },
@@ -72,8 +73,8 @@ const VERDICT_SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['title', 'reason'],
-        properties: { title: { type: 'string' }, reason: { type: 'string' } },
+        required: ['ids', 'title', 'reason'],
+        properties: { ids: { type: 'array', items: { type: 'number' }, description: 'id of every input finding this entry covers' }, title: { type: 'string' }, reason: { type: 'string' } },
       },
     },
   },
@@ -116,7 +117,7 @@ for (const [source, review] of [
     reviewerFailures.push({ reviewer: source, reason: review?.summary || 'Reviewer did not complete' })
     continue
   }
-  for (const f of review.findings ?? []) raw.push({ ...f, source })
+  for (const f of review.findings ?? []) raw.push({ ...f, source, id: raw.length + 1 })
 }
 log(`${raw.length} raw findings (codex: ${codexReview?.findings?.length ?? 'n/a'}, claude: ${claudeReview?.findings?.length ?? 'n/a'})`)
 
@@ -135,20 +136,23 @@ phase('Verify')
 const verdict = await agent(
   `Adversarially verify this batch of code-review findings for ${target}
 False positives are common here, including bogus P0s — your default stance is REJECT unless you can prove the defect against the actual code (cite file:line evidence for every confirmation). First merge findings that describe the same defect (keep the clearest wording, union their sources), then verify each merged finding by reading the code. Style opinions that contradict the repo's documented conventions are rejections, not confirmations.
-If you cannot read the code, return status: "failed" with confirmed: [] and rejected: []; never reject a finding because you could not check it. Otherwise return status: "completed" with every merged finding in confirmed or rejected.
+If you cannot read the code, return status: "failed" with confirmed: [] and rejected: []; never reject a finding because you could not check it. Otherwise return status: "completed" with every merged finding in confirmed or rejected. Each entry lists in ids the id of every input finding it covers, so every input id appears in confirmed or rejected.
 ${repoRules}
 Findings (JSON): ${JSON.stringify(raw)}`,
   { label: `verify-pr-${pr}`, model: 'opus', schema: VERDICT_SCHEMA, phase: 'Verify' },
 )
 
-// An empty verdict for a non-empty batch means nothing was verified.
-const verified = verdict?.status === 'completed' && verdict.confirmed.length + verdict.rejected.length > 0
-if (!verified) reviewerFailures.push({ reviewer: 'verifier', reason: 'Verification did not complete' })
+// Every raw finding needs a verdict; one without stays unverified and blocks the merge.
+const done = verdict?.status === 'completed'
+const covered = new Set(done ? [...verdict.confirmed, ...verdict.rejected].flatMap((v) => v.ids ?? []) : [])
+const unverified = raw.filter((f) => !covered.has(f.id))
+if (unverified.length) reviewerFailures.push({ reviewer: 'verifier', reason: done ? `${unverified.length} findings left without a verdict` : 'Verification did not complete' })
+const confirmed = done ? verdict.confirmed : []
 return {
-  mergeReady: verified && verdict.confirmed.length === 0 && reviewerFailures.length === 0,
+  mergeReady: confirmed.length === 0 && reviewerFailures.length === 0,
   reviewerFailures,
-  confirmed: verified ? verdict.confirmed : [],
-  rejected: verified ? verdict.rejected : [],
-  unverified: verified ? [] : raw,
+  confirmed,
+  rejected: done ? verdict.rejected : [],
+  unverified,
   reviewerSummaries: { codex: codexReview?.summary ?? 'unavailable', claude: claudeReview?.summary ?? 'unavailable' },
 }
