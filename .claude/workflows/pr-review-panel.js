@@ -24,8 +24,9 @@ const CODEX_EFFORT = 'high'
 
 const FINDINGS_SCHEMA = {
   type: 'object',
-  required: ['summary', 'findings'],
+  required: ['status', 'summary', 'findings'],
   properties: {
+    status: { type: 'string', enum: ['completed', 'failed'] },
     summary: { type: 'string', description: 'One-paragraph overall assessment' },
     findings: {
       type: 'array',
@@ -89,7 +90,7 @@ const [codexReview, claudeReview] = await parallel([
       `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m ${CODEX_MODEL} -c 'model_reasoning_effort="${CODEX_EFFORT}"'. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
 ${target}
 ${context ? `Task context to include in the codex prompt: ${context}` : ''}
-Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. When the report arrives, translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If codex is unavailable or errors after one retry, return findings: [] and explain in summary.`,
+Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. Return status: "completed" only when Codex produces a report. Translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If the Codex CLI is unavailable or still errors after one retry, return status: "failed" with findings: [] and explain why in summary.`,
       { label: `gpt-6:review-pr-${pr}`, model: 'sonnet', effort: 'low', schema: FINDINGS_SCHEMA, phase: 'Review' },
     ),
   () =>
@@ -98,23 +99,30 @@ Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still t
 Read the PR body and linked issue first (\`gh pr view ${pr} --json title,body\`; \`gh issue view <n>\` if referenced) so you can judge spec fit, then review the full diff for bugs, regressions, security issues, missing tests, and requirement mismatches.
 ${repoRules}
 ${context ? `Task context: ${context}` : ''}
+If you cannot read the diff, return status: "failed" with findings: [] and explain why in summary. Once you have reviewed the diff, return status: "completed".
 Report findings only — no praise, no summary padding. Every finding needs a concrete failure mode. If the diff is clean, return findings: [] and say so in summary.`,
       { label: `claude:review-pr-${pr}`, model: 'opus', schema: FINDINGS_SCHEMA, phase: 'Review' },
     ),
 ])
 
 const raw = []
+const reviewerFailures = []
 for (const [source, review] of [
   [CODEX_MODEL, codexReview],
   ['claude-opus', claudeReview],
 ]) {
-  for (const f of review?.findings ?? []) raw.push({ ...f, source })
+  if (review?.status !== 'completed') {
+    reviewerFailures.push({ reviewer: source, reason: review?.summary || 'Reviewer did not complete' })
+    continue
+  }
+  for (const f of review.findings ?? []) raw.push({ ...f, source })
 }
 log(`${raw.length} raw findings (codex: ${codexReview?.findings?.length ?? 'n/a'}, claude: ${claudeReview?.findings?.length ?? 'n/a'})`)
 
 if (raw.length === 0) {
   return {
-    mergeReady: true,
+    mergeReady: reviewerFailures.length === 0,
+    reviewerFailures,
     confirmed: [],
     rejected: [],
     reviewerSummaries: { codex: codexReview?.summary ?? 'unavailable', claude: claudeReview?.summary ?? 'unavailable' },
@@ -132,7 +140,8 @@ Findings (JSON): ${JSON.stringify(raw)}`,
 
 const confirmed = verdict?.confirmed ?? raw.map((f) => ({ ...f, sources: [f.source], evidence: 'verifier unavailable — unverified' }))
 return {
-  mergeReady: confirmed.length === 0,
+  mergeReady: confirmed.length === 0 && reviewerFailures.length === 0,
+  reviewerFailures,
   confirmed,
   rejected: verdict?.rejected ?? [],
   reviewerSummaries: { codex: codexReview?.summary ?? 'unavailable', claude: claudeReview?.summary ?? 'unavailable' },
