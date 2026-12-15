@@ -48,8 +48,9 @@ const FINDINGS_SCHEMA = {
 
 const VERDICT_SCHEMA = {
   type: 'object',
-  required: ['confirmed', 'rejected'],
+  required: ['status', 'confirmed', 'rejected'],
   properties: {
+    status: { type: 'string', enum: ['completed', 'failed'] },
     confirmed: {
       type: 'array',
       items: {
@@ -90,7 +91,7 @@ const [codexReview, claudeReview] = await parallel([
       `You are a thin wrapper around the Codex CLI — do NOT review the code yourself. Read .claude/skills/codex-review/SKILL.md and follow its invocation rules exactly (binary lookup, Mode B custom prompt via stdin, artifact dir), but select -m ${CODEX_MODEL} -c 'model_reasoning_effort="${CODEX_EFFORT}"'. Review target for the prompt's first line: "Target: the diff of branch ${head} against ${base} (git diff ${base}...${head})."
 ${target}
 ${context ? `Task context to include in the codex prompt: ${context}` : ''}
-Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. Return status: "completed" only when Codex produces a report. Translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If the Codex CLI is unavailable or still errors after one retry, return status: "failed" with findings: [] and explain why in summary.`,
+Codex can run long: pass an explicit 600000ms timeout to Bash, and if it still times out, re-run in the background and poll for the report file. Return status: "completed" only when the Codex run finished and its report shows it reviewed the requested diff. A report that says it could not read the diff, an empty report, or a run that never finished is status: "failed". Translate its findings into the structured output verbatim — raw and UNVERIFIED, do not filter or confirm them. If the Codex CLI is unavailable or still errors after one retry, return status: "failed" with findings: [] and explain why in summary.`,
       { label: `gpt-6:review-pr-${pr}`, model: 'sonnet', effort: 'low', schema: FINDINGS_SCHEMA, phase: 'Review' },
     ),
   () =>
@@ -125,6 +126,7 @@ if (raw.length === 0) {
     reviewerFailures,
     confirmed: [],
     rejected: [],
+    unverified: [],
     reviewerSummaries: { codex: codexReview?.summary ?? 'unavailable', claude: claudeReview?.summary ?? 'unavailable' },
   }
 }
@@ -133,16 +135,20 @@ phase('Verify')
 const verdict = await agent(
   `Adversarially verify this batch of code-review findings for ${target}
 False positives are common here, including bogus P0s — your default stance is REJECT unless you can prove the defect against the actual code (cite file:line evidence for every confirmation). First merge findings that describe the same defect (keep the clearest wording, union their sources), then verify each merged finding by reading the code. Style opinions that contradict the repo's documented conventions are rejections, not confirmations.
+If you cannot read the code, return status: "failed" with confirmed: [] and rejected: []; never reject a finding because you could not check it. Otherwise return status: "completed" with every merged finding in confirmed or rejected.
 ${repoRules}
 Findings (JSON): ${JSON.stringify(raw)}`,
   { label: `verify-pr-${pr}`, model: 'opus', schema: VERDICT_SCHEMA, phase: 'Verify' },
 )
 
-const confirmed = verdict?.confirmed ?? raw.map((f) => ({ ...f, sources: [f.source], evidence: 'verifier unavailable — unverified' }))
+// An empty verdict for a non-empty batch means nothing was verified.
+const verified = verdict?.status === 'completed' && verdict.confirmed.length + verdict.rejected.length > 0
+if (!verified) reviewerFailures.push({ reviewer: 'verifier', reason: 'Verification did not complete' })
 return {
-  mergeReady: confirmed.length === 0 && reviewerFailures.length === 0,
+  mergeReady: verified && verdict.confirmed.length === 0 && reviewerFailures.length === 0,
   reviewerFailures,
-  confirmed,
-  rejected: verdict?.rejected ?? [],
+  confirmed: verified ? verdict.confirmed : [],
+  rejected: verified ? verdict.rejected : [],
+  unverified: verified ? [] : raw,
   reviewerSummaries: { codex: codexReview?.summary ?? 'unavailable', claude: claudeReview?.summary ?? 'unavailable' },
 }
