@@ -16,7 +16,7 @@ Done when: the brief file exists, the worktree is on its own branch off `origin/
 
 ## 2. Implement
 
-Route by the model policy: non-UI changes go to Codex through the **codex-implementation** skill; UI, copy and API design stay with Claude and load **noma-design**. Sensitive code is this repo's exception to that policy (Kenji, 2026-12-15): security, auth, tenancy, money or data code (schema, migrations, data-access) goes to a Claude implementer, first implementation and fixes alike. gpt-6.3-astra is the only Codex model, so it reviews that code and never writes it. Give the implementer the brief path and the worktree path (playbook: Implementer). It commits on the feature branch with conventional commits.
+Route by the model policy: non-UI changes go to Codex through the **codex-implementation** skill; UI, copy and API design stay with Claude and load **noma-design**. Sensitive code follows the policy's own rule for it: security, auth, tenancy, money or data code (schema, migrations, data-access) goes to a Claude implementer, first implementation and fixes alike. gpt-6.3-astra is the only Codex model, so it reviews that code and never writes it. Give the implementer the brief path and the worktree path (playbook: Implementer). It commits on the feature branch with conventional commits.
 
 Done when: every acceptance criterion in the brief maps to a committed change, and the conductor has read the diff.
 
