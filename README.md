@@ -9,7 +9,7 @@ monitoring, reporting and verification. Your team records each delivery,
 production run and draw once. The same records run the plant, get carbon credits
 issued and show buyers the proof.
 
-A removal is only as credible as the records behind it. In noma you can follow
+Carbon removal is only as credible as the records behind it. In noma you can follow
 every figure back to its source, and every calculation is code you or your
 verifier can read, run and test. Self-hosting is free, and your data stays
 yours.
@@ -24,8 +24,9 @@ The project is under active development and is not yet a production system.
 
 - Record feedstock deliveries, production runs and draws on a phone at the
   reactor. Each entry links to the one before it.
-- See the stock, dry mass and moisture of every bin. Each kilogram stays linked
-  to the production run it came from.
+- See the stock of every bin: wet mass for feedstock bins, dry biochar and
+  moisture for biochar bins. Biochar drawn from a bin stays traced to the
+  production runs it came from.
 - noma refuses values that cannot be true, such as a dry output above the dry
   input.
 
