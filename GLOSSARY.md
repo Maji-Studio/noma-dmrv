@@ -2,7 +2,8 @@
 
 Use Isometric's term for a concept before inventing one; add our own word only where the registry has none.
 
-A biochar carbon-credit MRV (Monitoring, Reporting, Verification) system.
+Open-source MRV software for biochar plants. MRV means monitoring, reporting
+and verification.
 It traces biomass through pyrolysis to biochar application, aggregates the
 result, and submits it to the Isometric carbon registry for verification.
 
