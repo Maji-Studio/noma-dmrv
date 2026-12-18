@@ -2,22 +2,67 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**noma dMRV** is an open-source monitoring, reporting, and verification platform
-for biochar carbon removal. It helps operators trace biomass from intake through
-pyrolysis, biochar delivery, and application, then prepare auditable removal data
-for carbon registries.
+Open MRV for carbon removal.
 
-The project is under active development and is not yet a production system.
+noma is open-source dMRV software for biochar plants. dMRV means digital
+monitoring, reporting and verification. Your team records each delivery,
+production run and draw once. The same records run the plant, get carbon credits
+issued and show buyers the proof.
 
-## What it covers
+Website: [noma.maji.studio](https://noma.maji.studio). It shows the [product](https://noma.maji.studio/product), explains [why noma is open source](https://noma.maji.studio/why) and is where to [get started](https://noma.maji.studio/get-started).
 
-- End-to-end material traceability from facilities and reactors through feedstock,
-  production runs, biochar products, deliveries, applications, and credit batches
-- Chain-of-custody lineage with mass-balance and evidence tracking
-- Production energy, transport, and emissions accounting
-- Biochar sampling, laboratory characterization, and durability workflows
-- Isometric Certify integration for registry-aligned validation and submission
-- Facility-scoped access control, audit-friendly records, and document management
+The project is under active development.
+
+## Why it matters
+
+A carbon credit is worth what its records can prove. Buyers and verifiers ask
+where a tonne came from. noma answers from the records themselves.
+
+- **Every figure has a source.** Open a figure and follow it back to the
+  weighbridge ticket, the moisture reading and the share of each production run.
+- **The math is public.** The calculations follow Isometric's biochar protocol
+  and live in [`src/lib/calculations`](src/lib/calculations). They cover dry
+  mass, transport, durability and the carbon a tonne of biochar stores. You or
+  your verifier can read, run and test them.
+- **Your data stays yours.** Run noma on your own servers or let us host it.
+  The code is the same either way.
+- **Built where biochar is made.** We build noma with Dark Earth Carbon at a
+  working plant in Mafinga, Tanzania.
+
+## What it does
+
+### Run the plant
+
+- Record feedstock deliveries, production runs and draws on a phone at the
+  reactor. Each entry links to the one before it.
+- See the stock of every bin: wet mass for feedstock bins, dry biochar and
+  moisture for biochar bins. Biochar drawn from a bin stays traced to the
+  production runs it came from.
+- noma refuses values that cannot be true, such as a dry output above the dry
+  input.
+
+### Get credits issued
+
+- Production energy and transport emissions come off the carbon the biochar
+  stores. Each amount sits on the record where the work happened.
+- Record samples, lab results and durability evidence for each credit batch.
+- Each Removal lists its evidence and shows what is missing before you submit
+  it to Isometric Certify.
+
+### Sell with proof
+
+- Trace an application back to its feedstock sources, or see where the biochar
+  of a production run ended up.
+- Tickets, transport documents, photos and lab results sit on the record they
+  prove.
+- Follow a credit batch on the map, record by record, from the feedstock source
+  to the field.
+
+### Across your sites
+
+- One account holds every facility and reactor. Each organization sees only its
+  own records.
+- Connect your own software and AI tools through the REST and MCP API.
 
 ## Technology
 

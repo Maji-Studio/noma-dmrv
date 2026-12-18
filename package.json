@@ -1,7 +1,7 @@
 {
   "name": "noma-dmrv",
   "version": "1.0.0",
-  "description": "Maji dMRV - Biochar carbon credit MRV system",
+  "description": "Open MRV for carbon removal. Open-source software for biochar plants.",
   "private": true,
   "packageManager": "pnpm@11.28.13",
   "scripts": {

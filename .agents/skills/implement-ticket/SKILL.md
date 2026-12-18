@@ -16,7 +16,7 @@ Done when: the brief file exists, the worktree is on its own branch off `origin/
 
 ## 2. Implement
 
-Route by the model policy: non-UI changes go to Codex through the **codex-implementation** skill; UI, copy and API design stay with Claude and load **noma-design**. Give the implementer the brief path and the worktree path (playbook: Implementer). It commits on the feature branch with conventional commits.
+Route by the model policy: non-UI changes go to Codex through the **codex-implementation** skill; UI, copy and API design stay with Claude and load **noma-design**. Sensitive code follows the policy's own rule for it: security, auth, tenancy, money or data code (schema, migrations, data-access) goes to a Claude implementer, first implementation and fixes alike. gpt-6.3-astra is the only Codex model, so it reviews that code and never writes it. Give the implementer the brief path and the worktree path (playbook: Implementer). It commits on the feature branch with conventional commits.
 
 Done when: every acceptance criterion in the brief maps to a committed change, and the conductor has read the diff.
 
@@ -38,7 +38,7 @@ A plan target uses `--spec <plan path>` instead of `--issue`. Round 1 runs with 
 
 For each round:
 
-1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect and it has an **operator scenario**, or breaks an always-guarded rule or a standard ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach)). A defect the change did not introduce goes to its own issue. Decline the rest with a one-line reason (`no operator scenario` when that is why). Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
+1. The conductor verifies every finding against the code. A finding is **valid** when the code at the reviewed head shows the defect and it has an **operator scenario**, breaks an always-guarded rule or a standard, or is a test finding ([`docs/code-style.md`](../../../docs/code-style.md#guard-what-an-operator-can-reach) owns the rule). Always guarded: organization isolation, sent records staying locked, blockers that stop a wrong figure reaching the registry, secrets and PII, and migrations on existing rows. A finding that breaks one of these counts on its evidence, even when it takes two requests in the same second, for example a sent-record lock or registry blocker that only fails under statement-level timing. Standards findings and test findings (a test that does not prove what it claims, for example one that bypasses the path it claims to cover) need no operator scenario. Never decline these with `no operator scenario`. A defect the change did not introduce goes to its own issue. Decline the rest with a one-line reason (`no operator scenario` when that is why). Check fixes that add compatibility for old rows against the issue and the pre-production policy in `.claude/CLAUDE.md` first.
 2. An implementer fixes the valid ones and commits once the gates are green (playbook: Fixer); the conductor reviews the fix diff.
 3. Declined findings get a one-line reason in `report.json`. P3s are fixed only when trivial; otherwise decline them with a reason.
 4. Rerun the gates from step 3.
@@ -48,6 +48,8 @@ For each round:
 Done when: the stop rule ends the loop with every valid P0-P2 fixed, the gates are green on the last reviewed head, and every finding in every round carries a disposition.
 
 ## 5. Open the PR ready
+
+When commits after the last fully reviewed head touch sensitive code (step 2), run a **codex-review** of that delta (`git diff <last reviewed head>..HEAD`) at `high` effort first, and fix what it confirms. A fix that again touches sensitive code gets the same delta review, until the latest sensitive commit is covered. The light pass alone is not enough for them: it runs Codex at `low`.
 
 Push from the main checkout, open the PR against `staging` with the **pr** skill's body (`Closes #<n>`), and add this section, which later retros count:
 
@@ -77,9 +79,11 @@ node .agents/skills/pr-review-suite/scripts/run-pr-review-suite.mjs --pr <n> --p
 
 A plan target adds the same `--spec <plan path>` as its local rounds.
 
-Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states why it is valid; decline invalid findings with a one-line reason. A fix commit that touches auth, tenancy or data code (schema, migrations, data-access) gets a **codex-review** of that delta before landing, with that skill's escalation for auth and data diffs and never the model that wrote the fix; no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
+The light profile runs Codex at `low` effort on every PR, plan targets and sensitive code included. It is exempt from codex-review's `high` rule because every sensitive commit has had a `high` Codex review by then: in a full local round, or as a delta review under step 5 and the fix rule below.
 
-CodeRabbit and Greptile comments on the ready PR get the same triage as the light-pass findings above, including the codex-review for auth, tenancy or data fixes; reply on each comment with the outcome (fixed SHA, filed issue, or one-line decline reason).
+Verify each finding against the code. Fix valid P0 and P1 only, through the Fixer (playbook: Fixer), committing once the step 3 gates are green. Decline valid P2s with a reason in a PR comment, or file one as a follow-up issue that states why it is valid; decline invalid findings with a one-line reason. A fix commit that touches sensitive code (step 2) is written by a Claude implementer, and it gets a **codex-review** of that delta at `high` effort before landing, so the reviewer is never the model that wrote the fix; no second suite pass. Push the fixes from the main checkout and confirm the PR head is the fixed SHA.
+
+CodeRabbit and Greptile comments on the ready PR get the same triage as the light-pass findings above, including the codex-review for sensitive-code fixes; reply on each comment with the outcome (fixed SHA, filed issue, or one-line decline reason).
 
 Done when: the light-pass comment is on the PR, every P0/P1 is fixed or declined with a reason, every P2 is declined or filed, every bot comment is triaged, and CI is green on the head.
 

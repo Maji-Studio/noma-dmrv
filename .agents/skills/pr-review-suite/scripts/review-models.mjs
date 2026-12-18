@@ -1,10 +1,10 @@
 export const MODEL_PROFILES = {
   full: {
-    codex: { model: "gpt-6.2-astra", effort: "medium" },
+    codex: { model: "gpt-6.3-astra", effort: "high" },
     opus: { model: "opus", effort: "high" },
   },
   light: {
-    codex: { model: "gpt-6.2-sol", effort: "high" },
+    codex: { model: "gpt-6.3-astra", effort: "low" },
     opus: { model: "opus", effort: "medium" },
   },
 };
