@@ -11,7 +11,7 @@ issued and show buyers the proof.
 
 Website: [noma.maji.studio](https://noma.maji.studio). It shows the [product](https://noma.maji.studio/product), explains [why noma is open source](https://noma.maji.studio/why) and is where to [get started](https://noma.maji.studio/get-started).
 
-The project is under active development and is not yet a production system.
+The project is under active development.
 
 ## Why it matters
 
