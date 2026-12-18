@@ -3,8 +3,8 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "Maji dMRV",
-  description: "Biochar carbon credit MRV system",
+  title: "noma dMRV",
+  description: "Open MRV for carbon removal. Open-source software for biochar plants.",
 };
 
 // Mobile shell depends on the layout viewport matching the device width.
