@@ -11,9 +11,6 @@ const shotMode = process.env.NODE_ENV !== "production" &&
 const nextConfig: NextConfig = {
   ...(shotMode ? { devIndicators: false as const } : {}),
   reactCompiler: true,
-  typescript: {
-    tsconfigPath: "./tsconfig.build.json",
-  },
   // `next dev` otherwise writes a managed block into AGENTS.md and creates a
   // root CLAUDE.md whenever it detects a coding agent. Agent instructions live
   // in .claude/CLAUDE.md and the docs it indexes.
@@ -22,6 +19,9 @@ const nextConfig: NextConfig = {
   // for PR builds that explicitly persist the compiler cache.
   experimental: {
     turbopackFileSystemCacheForBuild: usesTurbopackBuildCache,
+  },
+  typescript: {
+    tsconfigPath: "./tsconfig.build.json",
   },
   // Next's development logger serializes Server Function arguments by default.
   // Some actions accept write-only credentials, so argument logging must remain
