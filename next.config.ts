@@ -11,6 +11,9 @@ const shotMode = process.env.NODE_ENV !== "production" &&
 const nextConfig: NextConfig = {
   ...(shotMode ? { devIndicators: false as const } : {}),
   reactCompiler: true,
+  typescript: {
+    tsconfigPath: "./tsconfig.build.json",
+  },
   // `next dev` otherwise writes a managed block into AGENTS.md and creates a
   // root CLAUDE.md whenever it detects a coding agent. Agent instructions live
   // in .claude/CLAUDE.md and the docs it indexes.
